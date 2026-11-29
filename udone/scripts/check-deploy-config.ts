@@ -7,7 +7,7 @@ const root = process.cwd();
 export const WRANGLER_REQUIREMENTS = [
   'name = "udone-oms"',
   'main = "apps/api/src/index.ts"',
-  'directory = "apps/web/dist"',
+  'directory = "../admin-clean/apps/web-antd/dist"',
   'not_found_handling = "single-page-application"',
   'run_worker_first = ["/api/*"]',
   '[version_metadata]',
@@ -169,7 +169,8 @@ export async function checkDeployConfig(): Promise<string[]> {
     issues.push('Wrangler configuration must not define ALLOW_LOCAL_JWT_AUTH');
   }
 
-  const artifactPaths = await filesUnder('apps/web/dist');
+  const frontendDist = '../admin-clean/apps/web-antd/dist';
+  const artifactPaths = await filesUnder(frontendDist);
   if (artifactPaths.length === 0)
     issues.push('Frontend build output is missing; run pnpm build first');
   const artifacts = await Promise.all(artifactPaths.map((path) => readText(path)));
@@ -178,7 +179,7 @@ export async function checkDeployConfig(): Promise<string[]> {
     const value = process.env[name];
     if (value) secretValues.push(value);
   }
-  for (const directory of [root, resolve(root, 'apps/web')]) {
+  for (const directory of [root, resolve(root, frontendDist)]) {
     const directoryFiles = await readdir(directory).catch(() => [] as string[]);
     const localEnvFiles = directoryFiles
       .filter((name) => /^\.dev\.vars(?:\..*)?$|^\.env(?:\..*)?$/.test(name))
