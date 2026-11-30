@@ -95,3 +95,44 @@ diagnose-db-state / diagnose-supabase）、`web-antd-deploy.yml`、`udone/script
 - **仓库根 `scripts/` 下 17 个 11-24/25 遗留的未跟踪脚本**（`apply-i18n-phase*.mjs`、
   `preview-rows.json`、`verify-*.mjs` 等）。删/归档需要用户点头，未动。
 - **生产库迁移**：红线禁止，只写操作步骤。
+
+## 4. 顺带发现并修掉 main 上的存量红：`apply-db-migrations.yml` 格式检查
+
+**发现方式**：推送后用 `git credential fill` 拿到的 PAT 查 Actions API，
+`ci.yml` 最近 4 次运行 **全部 failure**（`8824dbe` / `794cd30` / `053fd27` / `5283910`），
+失败点固定在第 6 步「格式检查」，后面 9 步全 skipped。
+
+**精确红点**（run `46356772036` 原始日志）：
+```
+[warn] ../.github/workflows/apply-db-migrations.yml
+```
+
+**根因不是「文件没格式化」，是两份配置的错配**：`format:check` 的 glob 包含
+`../.github/**/*.{yml,yaml}`（仓库根），而**仓库根没有 `.prettierrc.json`** ——
+prettier 按文件位置向上找配置，根目录文件找不到就退回**默认配置**（`singleQuote: false`、
+`printWidth: 80`），只有 `udone/` 下的文件才用 `udone/.prettierrc.json`（`singleQuote: true`、
+`printWidth: 100`）。我当初写这份 workflow 时按 udone 的口径用了单引号，于是根目录按默认配置
+一看就是「双引号才对」。
+
+**复现方式（可证伪，不靠猜）**：把索引里的 blob 用 `git -c core.autocrlf=false show :<path>`
+导出成 LF 副本，在**没有 `.prettierrc.json` 的临时目录**里跑 prettier —— exit 1，
+`--write` 的 diff 只有两行：
+```
+-        description: 'dry-run (preview) or apply (execute)'
++        description: "dry-run (preview) or apply (execute)"
+-        default: 'dry-run'
++        default: "dry-run"
+```
+对照实验：同一个 blob 旁边**放一份 `udone/.prettierrc.json`** 再 check 就是绿的 —— 证明
+差异完全来自配置来源，不是换行/版本。
+
+**修法（取最小）**：把这两处改成双引号，并在文件头留一行警告
+「本文件在仓库根，format:check 用 prettier 默认配置，引号必须双引号」。
+**没有**选择「给仓库根加一份 `.prettierrc.json`」：那会把 `../.workflow/*.yml`、
+`../package.json`、`../scripts/release/*.mjs` 一并从默认配置切到 `printWidth: 100 /
+singleQuote: true`，属于跨范围的批量重排（和 format:sql 那次同类风险），要做应单独开一条。
+
+**复验**：`git show :` 导出的 blob `CR count = 0`（3552 字节），在无配置目录下
+`prettier --check` → `All matched files use Prettier code style!`（exit 0）。
+
+**这是一条范围外但必须立刻说的发现**：main 从今天 13:00 起就是红的，而它不在本计划任何卡片里。

@@ -7,14 +7,17 @@ name: Apply database migrations
 # 若权限不足，则回退要求手动填 SUPABASE_DB_URL。
 #
 # 用法：Run workflow，mode=dry-run 预览 → 确认后 mode=apply 正式执行。
+#
+# 注意：本文件在仓库根，`format:check` 会用 prettier【默认配置】校验它（根目录没有
+# .prettierrc.json），所以这里的引号必须是双引号 —— 用单引号会让整条 CI 红。
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'dry-run (preview) or apply (execute)'
+        description: "dry-run (preview) or apply (execute)"
         required: true
-        default: 'dry-run'
+        default: "dry-run"
         type: choice
         options:
           - dry-run
