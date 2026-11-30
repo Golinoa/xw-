@@ -14,6 +14,7 @@ on:
     branches: [main]
     paths:
       - "admin-clean/**"
+      - "admin/**"
       - "udone/packages/contracts/**"
       - "udone/wrangler.toml"
       - "udone/scripts/check-deploy-config.ts"
@@ -98,6 +99,31 @@ jobs:
           test -f apps/web-antd/dist/_app.config.js
           test -d apps/web-antd/dist/js
           echo "Build output OK"
+
+      # 运营后台（admin/）挂到主 Worker 的 /ops/ 子路径，与主后台同源。
+      # VITE_BASE=/ops/ 让资源引用变成 /ops/js/...，避免与主后台的 /js/ 冲突。
+      # 后端 cookie 是 SameSite=Strict 且要求同源，所以必须同 Worker，不能独立域名。
+      - name: Install ops-admin dependencies
+        working-directory: admin
+        run: pnpm install --frozen-lockfile
+
+      - name: Build ops-admin at /ops/
+        working-directory: admin/apps/web-antd
+        env:
+          VITE_BASE: /ops/
+        run: pnpm build
+
+      - name: Merge ops-admin into main dist at ops/
+        run: |
+          MAIN_DIST="admin-clean/apps/web-antd/dist"
+          OPS_DIST="admin/apps/web-antd/dist"
+          rm -rf "$MAIN_DIST/ops"
+          mkdir -p "$MAIN_DIST/ops"
+          cp -r "$OPS_DIST/." "$MAIN_DIST/ops/"
+          test -f "$MAIN_DIST/ops/index.html"
+          test -d "$MAIN_DIST/ops/js"
+          grep -q 'src="/ops/' "$MAIN_DIST/ops/index.html"
+          echo "Ops admin merged into dist/ops/"
 
       # 不用 cloudflare/wrangler-action：它在本仓的 pnpm workspace 里装不上 wrangler
       # （pnpm add 被 workspace-root 挡住；指定 npm 后又报 Cannot read properties of null）。
