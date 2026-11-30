@@ -621,19 +621,43 @@ CRLF 噪音。换行归一化后仍有 **25 个文件**真不一致，且 `sql-f
 - 关闭任务时同步 `.harness/docs/exec-plans/tech-debt-tracker.md` 与 journal 当日记录。
 - 本文与 `Docs/superpowers/plans/2026-10-03-mvp-and-launch.md` 冲突时，以那份计划的阶段划分与验收为准；本文件只在「任务粒度与现状证据」上更细。
 
-## 9. 本计划完结后的走向（2026-11-20 起，2026-11-26 更新）
+## 9. 本计划完结后的走向（2026-11-20 起，2026-11-30 更新）
 
-**本文件 21 项已全部勾选，无剩余卡片。** 后续工作不在本计划内：
+**本文件所有卡片已勾选，无剩余卡片**（15 个顶层复选框全为 `- [x]`，`- [ ]` 计数为 0）。
+后续工作不在本计划内：
 
 - 前端改造（Vben Admin 迁移）见 **`.harness/docs/vben-migration-plan.md`**。
   **状态（2026-11-26）：阶段 0、1-A/1-B、3.1–3.5（17 页）、阶段 4 全部完成**；
   新后台门禁与 E2E 36 条均已在 GitHub Actions 跑绿（run `45651616866`）。
 - 功能基线（迁移后不得丢的东西）见 **`.harness/docs/frontend-function-map.md`**。
 
-**唯一剩余项是业务决策，不是技术债**：「默认路由切新工程 / 旧 `apps/web` 留一版回退」。
-技术侧已无未知项 —— 4 处改动 + 3 条实测证据见 `vben-migration-plan.md` §「切换清单」。
-卡点：**需要用户拍板切换时间点**。其中「CI artifact 不含 Supabase 构建期变量」是**既有发布方式的
-前提**（旧 `apps/web` 同样只从 gitignore 的 `.env.local` 取值），不是待修缺陷。
+**上线切换已完成（2026-11-30），不再是待决策项**：新后台已是线上默认入口
+`https://udone-oms-production.qq151536422.workers.dev`（run `46337534133` success，
+上传 250 文件 / 1623 KiB）；运营后台同源挂在 `/ops/`（run `46343378550` success）。
+回退方式 = 改回 `wrangler.toml` 的 `[assets] directory` 与 `check-deploy-config.ts` 里 3 处字面量。
+「CI artifact 不含 Supabase 构建期变量」是**既有发布方式的前提**（旧 `apps/web` 同样只从
+gitignore 的 `.env.local` 取值），不是待修缺陷。
 
-⇒ 自动化巡检本文件时若看到全部已勾选，**不要重复跑门禁、不要重做体检、不要回放 CI 全序列**：
-上面的状态已是最新。只剩「用户是否拍板切换」这一个外部条件。
+⇒ 自动化巡检本文件时若看到全部已勾选，**不要重复跑门禁、不要重做体检、不要回放 CI 全序列**。
+剩余的唯一前置条件在下节，且它**卡在用户凭据上，代码侧无工作可做**。
+
+### 9.1 唯一剩余前置条件：生产库缺 60 个迁移（2026-11-30）
+
+**状态：代码侧已无工作可做，卡在连接凭据。**
+
+- 证据（2026-11-30 只读实测）：生产 Supabase 的 PostgREST 只暴露 4 张表
+  （`organizations` / `organization_members` / `profiles` / `audit_events`）+ 4 个早期函数，
+  正是第 1 个迁移 `20261003000000_identity.sql` 的内容；本地 61 个迁移定义 72 张表
+  ⇒ **缺 60 个迁移、68 张表与全部业务函数**。
+- 后端链路本身是通的：生产 `/api/health` 返回
+  `{"status":"ok","dependencies":{"supabase":"available"}}`（本日复验）。
+- **需要用户在本人终端/控制台做（二选一）：**
+  1. Supabase 控制台 → Project Settings → Database → Connection string 复制 URI，
+     填进 GitHub Secrets `SUPABASE_DB_URL`；然后 Actions →「Apply DB migrations」，
+     先 `mode=dry-run` 再 `mode=apply`。
+  2. 重新生成一个**勾选全部权限**的 access token（缺 `api_gateway_keys_read` 时
+     `supabase link` 会失败），填进 `SUPABASE_ACCESS_TOKEN`，再同样触发上面的 workflow。
+- 该 workflow（`.github/workflows/apply-db-migrations.yml`）只做 `supabase link` + `db push`，
+  **不含 reset / seed / drop**。迁移里 71 处 `CREATE TABLE` 是裸写，必须靠
+  `supabase_migrations.schema_migrations` 记录增量应用，不能手工重复跑已应用的。
+- 受红线约束（禁止重置/灌注/重建库、禁止编辑生产库），自动化**不代为执行 DDL**。

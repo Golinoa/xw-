@@ -1,10 +1,12 @@
 # 旅行社 OMS MVP 与试运行上线实施计划
 
-> **状态（2026-11-18 整理）:** 本文件是**阶段划分与验收真源**，但 Task 4–9 的 TDD 步骤
-> 复选框没有随实际进度同步，39 个 `- [ ]` **不等于 39 条待办**。当前执行态以
-> `2026-10-29-business-completion-backlog.md` 为准：Task 4–6 的大部分已交付；Task 7 的
-> 结算部分代码已写待验证、通知未开始；Task 8 的回收站已交付，CRM/报表未开始；
-> Task 9 的 CI E2E 门禁配置已写、等流水线实跑。请勿按本文复选框数量估算进度。
+> **状态（2026-11-30 更新）:** 本文件是**阶段划分与验收真源**，但 Task 4–9 的 TDD 步骤
+> 复选框从未随实际进度同步，剩下的 39 个 `- [ ]` **全部是过期复选框，零待办**。
+> Task 4–9 已全部交付：业务清单全勾（`2026-10-29-business-completion-backlog.md`），
+> 前端已迁到 Vben Admin 并完成线上切换（`.harness/docs/vben-migration-plan.md` 阶段 0–4，
+> E2E 36 条在 GitHub Actions 跑绿）。
+> 唯一剩余的前置条件是**生产库还缺 60 个迁移**，见 backlog §9.1（卡在用户提供连接凭据）。
+> **请勿按本文复选框数量估算进度，也不要再把它们解读成待办。**
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
