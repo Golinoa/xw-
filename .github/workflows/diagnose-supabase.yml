@@ -1,0 +1,30 @@
+name: Diagnose Supabase connectivity
+
+# 一次性只读诊断：从 GitHub runner（网络正常）探测生产用的 Supabase 项目是否可达。
+# 不写数据库、不改配置，只输出 HTTP 状态与脱敏响应。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe Supabase auth health
+        env:
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+          KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          echo "=== auth/v1/health ==="
+          curl -sS --max-time 15 -o /tmp/health.json -w "HTTP=%{http_code}\n" \
+            -H "apikey: $KEY" "$URL/auth/v1/health" || true
+          cat /tmp/health.json 2>/dev/null | head -c 300
+          echo
+          echo "=== rest/v1/ (root, read-only) ==="
+          curl -sS --max-time 15 -o /dev/null -w "HTTP=%{http_code}\n" \
+            -H "apikey: $KEY" "$URL/rest/v1/" || true
+          echo "=== hostname resolve ==="
+          getent hosts "${URL#https://}" || echo "DNS resolve failed"
