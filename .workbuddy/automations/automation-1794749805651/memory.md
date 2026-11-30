@@ -345,3 +345,33 @@
   **别再重跑门禁、别再体检、别再改 CI 配置、别再动 wrangler。**
 - 🔴 已知未验证：`web-antd-deploy.yml` 新增步骤只在 admin-clean 有改动时触发，没在真实流水线里跑过。
 - 累计 9 轮无新卡，第 4 次建议：把间隔改成 1 天，或暂停，等生产库迁移凭据到位再开。
+
+## 2026-11-30 15:4x — 修掉「迁移流水线永远红在第一步」（本轮有真活）✅
+
+- **前 9 轮的「等用户凭据」是误判**：workflow 调的是
+  `/v1/projects/{ref}/database/connections` —— 官方 Management API **没有这个路径**
+  （拉 OpenAPI 核对：database 段只有 migrations/query/context/config/backups）⇒ 404 ⇒ jq 空
+  ⇒ 必然走「拿不到连接串」。填任何密钥都救不活。
+- 正解 `POST /v1/projects/{ref}/database/migrations`（body `{query,name}`，无需 DB 密码）。
+  新增 `udone/scripts/db/apply-migrations.mjs`（差集 + 逐条 POST + Idempotency-Key + 事后复核，
+  `--dry-run` 只列不写）+ 11 条单测；workflow 删掉 setup-cli 与 `db push`，action 钉 SHA。
+- 证据：假 token 打新端点 **401 `JWT could not be decoded`**（存在性可证伪）；无 token → 退出码 1；
+  `scripts/db`+`tests/tooling` **6 文件 / 47 用例**全过；eslint 0；prettier 三文件全过。
+- 未跑 pgTAP/HTTP/全量（无 DB/服务端/契约改动）。**未触发 apply**（生产 DDL 是用户红线）。
+- 提交 `214d959`，双远端已推。journal `2026-11-30-apply-migrations-api.md`。
+- 🔴 **下一轮**：先查 `214d959` 的 udone-ci 是否绿（`git credential fill` + Actions API）。
+  仍无业务卡片可做。用户侧只剩两个动作：① Actions 跑 migrations `dry-run` → `apply`
+  （补 60 条）；② 无其它。若用户没动作，只回一句「等你在 Actions 里按下 apply」，不重跑门禁。
+
+## 2026-11-30 17:2x — 实跑迁移：卡点从「假端点」变成「token 缺权限」✅ 部分
+
+- 用户授权后由我 `workflow_dispatch` 触发 dry-run（run **46389676631** @ `214d959`）。
+  结果 **403 `Missing required permission(s): database_migrations_read`** ⇒ token 有效、只是没勾权限。
+  权限名（OpenAPI 实查共四个）：`database_read` / `database_write` /
+  `database_migrations_read` / `database_migrations_write`（读列表用第一个 migrations 读、写用第二个）。
+- 脚本改进：403 时把「缺哪项权限 + 去哪重建 + 覆盖哪个 secret」直接写进报错（`permissionHint()`），
+  加 1 条用例。单测 `scripts/db` **2 文件 / 25 用例**过，eslint + prettier 全过。
+- **卡在用户账号**：新建带两权限的 token 覆盖 `SUPABASE_ACCESS_TOKEN`（不要贴对话）。
+- 🔴 **下一轮**：若 secret 已换 → 我触发 `mode=dry-run`（应报 本地 61 / 线上 1 / 待应用 60）
+  → 再 `apply` → 核对线上 61 条、PostgREST 表从 4 张到 72 张 → 删 backlog §9.1。
+  若未换 → 只回一句「等 token」，不要重跑门禁。

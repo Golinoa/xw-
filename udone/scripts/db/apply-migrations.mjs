@@ -86,10 +86,24 @@ function describe(body) {
   return String(body);
 }
 
+// 403 的实际含义几乎都是「token 有效但没勾这项权限」，直接把该勾的名字打出来，
+// 否则用户只看到一句权限不足，不知道要改什么。
+function permissionHint(body) {
+  const missing = body?.error?.missing_permissions;
+  if (!Array.isArray(missing) || missing.length === 0) return '';
+  return (
+    ` token 缺少权限：${missing.join(', ')}。` +
+    '去 Supabase 账号设置 → Access Tokens 新建一个勾上该权限的 token，' +
+    '覆盖 GitHub secret SUPABASE_ACCESS_TOKEN 后重跑。'
+  );
+}
+
 async function listAppliedVersions(fetchImpl, token, projectRef) {
   const listed = await callApi(fetchImpl, token, `/projects/${projectRef}/database/migrations`);
   if (!listed.ok) {
-    throw new Error(`读取线上迁移列表失败（HTTP ${listed.status}）：${describe(listed.body)}`);
+    throw new Error(
+      `读取线上迁移列表失败（HTTP ${listed.status}）：${describe(listed.body)}${permissionHint(listed.body)}`,
+    );
   }
   if (!Array.isArray(listed.body)) {
     throw new Error(`迁移列表响应不是数组：${describe(listed.body)}`);
@@ -144,7 +158,8 @@ export async function applyMigrations({
     });
     if (!result.ok) {
       throw new Error(
-        `应用 ${migration.file} 失败（HTTP ${result.status}）：${describe(result.body)}；` +
+        `应用 ${migration.file} 失败（HTTP ${result.status}）：${describe(result.body)}` +
+          `${permissionHint(result.body)}；` +
           `已成功 ${applied.length}/${pending.length} 条，修复后重跑会从断点继续。`,
       );
     }

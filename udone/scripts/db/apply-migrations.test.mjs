@@ -200,4 +200,27 @@ describe('applyMigrations', () => {
     );
     expect(calls).toHaveLength(0);
   });
+
+  it('403 缺权限时把要勾的权限名打出来，而不是只说权限不足', async () => {
+    const dir = makeMigrations(files);
+    const { impl } = fakeFetch([
+      {
+        status: 403,
+        body: {
+          message: 'Missing required permission(s): database_migrations_read',
+          error: { missing_permissions: ['database_migrations_read'] },
+        },
+      },
+    ]);
+    await expect(
+      applyMigrations({
+        mode: 'dry-run',
+        token: 't',
+        projectRef: 'p',
+        migrationsDir: dir,
+        fetchImpl: impl,
+        log: () => {},
+      }),
+    ).rejects.toThrow(/database_migrations_read.*Access Tokens/);
+  });
 });

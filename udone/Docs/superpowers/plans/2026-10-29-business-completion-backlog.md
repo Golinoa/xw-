@@ -664,7 +664,13 @@ gitignore 的 `.env.local` 取值），不是待修缺陷。
   Access Token（`sbp_` 开头，不需要数据库密码、不需要 `supabase link`），
   然后 Actions →「Apply database migrations」→ 先 `mode=dry-run` 核对待应用清单
   → 再 `mode=apply`。生产库缺的 60 条会按版本号顺序补上。
-- 若 token 报 401/403：去 Supabase 账号设置重新生成一个 Access Token 覆盖该 secret，其它不用动。
+- **实跑结果（run `46389676631`，2026-11-30 17:2x）**：workflow 不再红在路径上，改为
+  `403 Missing required permission(s): database_migrations_read`
+  ⇒ **token 有效但没勾权限**。该 API 的权限名只有四个：`database_read` / `database_write` /
+  `database_migrations_read` / `database_migrations_write`；读列表要第一个，应用要第二个。
+- **需要用户本人做（两步，账号不在我手上）**：Supabase 账号设置 → Access Tokens → 新建一个
+  勾上 `database_migrations_read` + `database_migrations_write` 的 token → 覆盖 GitHub secret
+  `SUPABASE_ACCESS_TOKEN`（**不要贴进对话**）。覆盖完触发 workflow 即可，其余已就绪。
 - 该 workflow **只提交本地迁移文件的原文**，不含 reset / seed / drop。
   迁移里 71 处 `CREATE TABLE` 是裸写，必须靠 `supabase_migrations.schema_migrations`
   记录增量应用，不能手工重复跑已应用的 —— 脚本按这个表做差集，重跑不会重复执行。
