@@ -8,6 +8,8 @@ name: Apply database migrations
 # 只应用「本地有、线上没有」的迁移，不做 reset / seed / truncate / drop。
 #
 # 用法：Run workflow，mode=dry-run 预览 → 确认后 mode=apply 正式执行。
+# 权限报错（403 missing_permissions）时用 mode=probe：对每个候选端点发只读请求，
+# 判断该「换个 token」还是「换传输方式」，不用靠猜。
 #
 # 注意：本文件在仓库根，`format:check` 会用 prettier【默认配置】校验它（根目录没有
 # .prettierrc.json），所以这里的引号必须是双引号 —— 用单引号会让整条 CI 红。
@@ -16,13 +18,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run (preview) or apply (execute)"
+        description: "dry-run (preview) / apply (execute) / probe (diagnose token)"
         required: true
         default: "dry-run"
         type: choice
         options:
           - dry-run
           - apply
+          - probe
 
 permissions:
   contents: read
@@ -45,13 +48,13 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Apply migrations via Management API
+      - name: Run migration tooling
         working-directory: udone
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          if [ "${{ inputs.mode }}" = "apply" ]; then
-            node scripts/db/apply-migrations.mjs --apply
-          else
-            node scripts/db/apply-migrations.mjs --dry-run
-          fi
+          case "${{ inputs.mode }}" in
+            apply) node scripts/db/apply-migrations.mjs --apply ;;
+            probe) node scripts/db/probe-token.mjs ;;
+            *) node scripts/db/apply-migrations.mjs --dry-run ;;
+          esac
