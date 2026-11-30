@@ -82,6 +82,10 @@ jobs:
       - name: 数据库 schema 清单
         working-directory: udone
         run: pnpm schema:check
+      # 这里只校验配置字面量（wrangler.toml / env 类型面 / .env.example 三者一致）。
+      # 前端产物里的密钥扫描在这里**不会**跑：产物由 admin-clean 构建，本 job 不建它，
+      # 缺产物是正常的，脚本会明确打印「跳过」而不是假装扫过。真正的产物扫描在设了
+      # REQUIRE_FRONTEND_DIST=1 的地方 —— web-antd-deploy.yml，紧接着构建之后。
       - name: 部署配置
         working-directory: udone
         run: pnpm check:deploy

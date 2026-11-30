@@ -136,3 +136,59 @@ singleQuote: true`，属于跨范围的批量重排（和 format:sql 那次同�
 `prettier --check` → `All matched files use Prettier code style!`（exit 0）。
 
 **这是一条范围外但必须立刻说的发现**：main 从今天 13:00 起就是红的，而它不在本计划任何卡片里。
+
+## 5. 修掉第二、三层红：切新工程时漏改的守卫
+
+格式门禁修好之后，`ci.yml` 才第一次跑到第 9 步以后 —— 暴露出**两个从没跑过的红**。
+它们都是同一个原因：**11-30 切默认前端时改了实现，没改守卫**。
+
+### 5.1 单元测试红：`deploy-config.test.ts` 还断言旧产物目录
+
+```
+FAIL tests/tooling/deploy-config.test.ts > builds the SPA and routes API requests ...
+AssertionError: expected 'name = "udone-oms"\nmain = "apps/api/…' to contain 'directory = "apps/web/dist"'
+Test Files  1 failed | 74 passed (75)  /  Tests  1 failed | 930 passed (931)
+```
+
+`wrangler.toml` 已经指向 `../admin-clean/apps/web-antd/dist`，测试还写死旧的 `apps/web/dist`。
+
+**修法**：不把两处都写死。把产物目录收成**一个常量** `FRONTEND_DIST`，`wrangler.toml`
+的断言由它派生；测试里只保留**一处**字面量钉住这个一次性决定（切换/回退会红），
+另加一条断言 `REQUIRE_ARTIFACT_ENV === 'REQUIRE_FRONTEND_DIST'`。
+
+### 5.2 `check:deploy` 会红：它扫的产物已经不由本仓构建
+
+`check:deploy` 的语义是「产物里不许出现服务端密钥」，扫描目录现在是
+`admin-clean/apps/web-antd/dist` —— 但 `ci.yml` 的质量门禁跑的是 `udone/pnpm build`
+（只产 `apps/web/dist` 与 API bundle），**根本不会生成那份产物**。
+
+**探针验证（不靠推理）**：把本地 `admin-clean/apps/web-antd/dist` 挪走再跑脚本 →
+`Deployment configuration check failed (1 issue): - Frontend build output is missing; run pnpm build first`。
+挪回即绿 ⇒ 确实会在 CI 里红，且那时 step 10–16 已全 skipped，等于整条门禁再次形同虚设。
+
+**修法（关掉「假装扫过」这条路，而不是关掉守卫）**：
+
+- 脚本导出 `FRONTEND_DIST` 与 `REQUIRE_ARTIFACT_ENV`；产物缺失时
+  - 设了 `REQUIRE_FRONTEND_DIST=1` ⇒ **红**（「该流水线本应已构建」）；
+  - 没设 ⇒ **明确打印**「跳过前端产物密钥扫描：… 不存在」，不静默。
+- `web-antd-deploy.yml` 在「构建 + 合并 ops-admin 到 dist/ops/」之后、部署之前加一步
+  `REQUIRE_FRONTEND_DIST=1 pnpm check:deploy` —— 这是唯一「产物刚构建完、马上要发出去」
+  的时刻，扫的就是真正要上线的字。`dist/ops/` 也在递归扫描范围内。
+- `ci.yml` 那一步保持不设变量，并加注释说明「这里只校验配置字面量，产物扫描在部署流水线」。
+
+**三态实测**（本机，产物挪走/挪回）：
+
+| 场景 | 结果 |
+|---|---|
+| 产物存在 | `Deployment configuration checks passed.` exit 0 |
+| 产物缺失、不设变量 | 打印「跳过…（未设 REQUIRE_FRONTEND_DIST=1）」+ passed，exit 0 |
+| 产物缺失、设 `=1` | failed，`前端产物目录为空：../admin-clean/apps/web-antd/dist（该流水线本应已构建）` |
+
+### 5.3 本轮门禁数字
+
+- 单测：**75 文件 / 932 用例全过**（新加 1 条；`deploy-config.test.ts` 6 条）
+- `typecheck`：apps/api + apps/web 均 Done
+- `eslint`（改动文件）：exit 0
+- 格式：4 个改动文件按 CI 口径（根目录走 prettier 默认配置、udone 走 `udone/.prettierrc.json`）
+  在 LF 副本上 `--check` 全绿
+- 未跑 pgTAP / http 集成：本轮零数据库、零 API 行为改动

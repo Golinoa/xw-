@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ENV_EXAMPLE_VARIABLES,
+  FRONTEND_DIST,
+  REQUIRE_ARTIFACT_ENV,
   WRANGLER_REQUIREMENTS,
   hasSecretLeak,
 } from '../../scripts/check-deploy-config';
@@ -18,12 +20,24 @@ describe('Worker deployment configuration', () => {
     expect(hasSecretLeak(['ordinary frontend code'], ['test-only-secret'])).toBe(false);
   });
 
+  /**
+   * 唯一一处把**新前端产物目录**写死的地方。
+   *
+   * 它守的是「默认路由切没切新工程」这个一次性决定。其余引用（`wrangler.toml` 的
+   * 断言、产物扫描）都从 `FRONTEND_DIST` 派生 —— 只留一个可改点，改它就必须改这里，
+   * 改这里就会红，逼人再想一遍。
+   */
+  it('deploys the new frontend artifact, not the retired apps/web build', () => {
+    expect(FRONTEND_DIST).toBe('../admin-clean/apps/web-antd/dist');
+    expect(REQUIRE_ARTIFACT_ENV).toBe('REQUIRE_FRONTEND_DIST');
+  });
+
   it('builds the SPA and routes API requests through a Worker with the required bindings', async () => {
     const config = await readFile(resolve(root, 'wrangler.toml'), 'utf8');
     const workerEnv = await readFile(resolve(root, 'apps/api/src/env.d.ts'), 'utf8');
 
     expect(config).toContain('main = "apps/api/src/index.ts"');
-    expect(config).toContain('directory = "apps/web/dist"');
+    expect(config).toContain(`directory = "${FRONTEND_DIST}"`);
     expect(config).toContain('run_worker_first = ["/api/*"]');
     expect(config).toContain('[version_metadata]');
     expect(config).toContain('binding = "CF_VERSION_METADATA"');

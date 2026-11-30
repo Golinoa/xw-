@@ -128,6 +128,16 @@ jobs:
           grep -q 'src="/ops/' "$MAIN_DIST/ops/index.html"
           echo "Ops admin merged into dist/ops/"
 
+      # 只在这里扫前端产物里的服务端密钥：这是唯一「产物刚构建完、马上要发出去」的时刻。
+      # REQUIRE_FRONTEND_DIST=1 让产物缺失直接失败 —— 本 job 若连 dist 都没有，
+      # 说明前面构建步骤出了问题，不该靠「目录不存在所以扫不到」蒙过去。
+      # ci.yml 的质量门禁不构建新前端，那里不设这个变量，脚本会明确打印跳过。
+      - name: Check deploy config and scan bundle for server secrets
+        working-directory: udone
+        env:
+          REQUIRE_FRONTEND_DIST: "1"
+        run: pnpm check:deploy
+
       # 不用 cloudflare/wrangler-action：它在本仓的 pnpm workspace 里装不上 wrangler
       # （pnpm add 被 workspace-root 挡住；指定 npm 后又报 Cannot read properties of null）。
       # 直接用 npx 跑本机 dry-run 验证过的 4.145.0，token 走 wrangler 原生环境变量。

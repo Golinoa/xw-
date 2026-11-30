@@ -3,11 +3,29 @@ import { join, resolve } from 'node:path';
 
 const root = process.cwd();
 
+/**
+ * 实际被部署的前端产物目录（相对 `udone/`）。
+ *
+ * 前端默认入口切到新工程后，这份产物**不再由本仓 `pnpm build` 生成**（那是
+ * `admin-clean` 的事），所以「产物在不在」取决于跑在哪个流水线里。目录只在这里
+ * 写一次，`wrangler.toml` 的断言与扫描都从它派生。
+ */
+export const FRONTEND_DIST = '../admin-clean/apps/web-antd/dist';
+
+/**
+ * 设为 `1` 时产物缺失即失败。
+ *
+ * 只有「产物刚被构建出来」的流水线该设它（见 `web-antd-deploy.yml`）；
+ * `ci.yml` 的质量门禁不构建新前端，那里缺产物是正常的，但**必须明确打印跳过**，
+ * 不能静默当作扫过了。
+ */
+export const REQUIRE_ARTIFACT_ENV = 'REQUIRE_FRONTEND_DIST';
+
 /** Every literal that must appear in wrangler.toml for a deployable Worker. */
 export const WRANGLER_REQUIREMENTS = [
   'name = "udone-oms"',
   'main = "apps/api/src/index.ts"',
-  'directory = "../admin-clean/apps/web-antd/dist"',
+  `directory = "${FRONTEND_DIST}"`,
   'not_found_handling = "single-page-application"',
   'run_worker_first = ["/api/*"]',
   '[version_metadata]',
@@ -169,17 +187,23 @@ export async function checkDeployConfig(): Promise<string[]> {
     issues.push('Wrangler configuration must not define ALLOW_LOCAL_JWT_AUTH');
   }
 
-  const frontendDist = '../admin-clean/apps/web-antd/dist';
-  const artifactPaths = await filesUnder(frontendDist);
-  if (artifactPaths.length === 0)
-    issues.push('Frontend build output is missing; run pnpm build first');
+  const artifactPaths = await filesUnder(FRONTEND_DIST);
+  if (artifactPaths.length === 0) {
+    if (process.env[REQUIRE_ARTIFACT_ENV] === '1') {
+      issues.push(`前端产物目录为空：${FRONTEND_DIST}（该流水线本应已构建）`);
+    } else {
+      console.log(
+        `跳过前端产物密钥扫描：${FRONTEND_DIST} 不存在（未设 ${REQUIRE_ARTIFACT_ENV}=1）`,
+      );
+    }
+  }
   const artifacts = await Promise.all(artifactPaths.map((path) => readText(path)));
   const secretValues: string[] = [];
   for (const name of ['SUPABASE_SERVICE_ROLE_KEY', 'VITE_SUPABASE_SERVICE_ROLE_KEY']) {
     const value = process.env[name];
     if (value) secretValues.push(value);
   }
-  for (const directory of [root, resolve(root, frontendDist)]) {
+  for (const directory of [root, resolve(root, FRONTEND_DIST)]) {
     const directoryFiles = await readdir(directory).catch(() => [] as string[]);
     const localEnvFiles = directoryFiles
       .filter((name) => /^\.dev\.vars(?:\..*)?$|^\.env(?:\..*)?$/.test(name))
