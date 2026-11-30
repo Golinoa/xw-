@@ -1,0 +1,90 @@
+name: Apply database migrations
+
+# 把本地 61 个迁移增量应用到线上 Supabase（线上目前只应用了第 1 个）。
+# 只运行 supabase db push（增量 DDL），不做 reset / seed / truncate / drop。
+#
+# 前置 secret（需你添加）：SUPABASE_ACCESS_TOKEN
+#   获取：Supabase 控制台 → Account → Access Tokens → Generate new token
+#   https://supabase.com/dashboard/account/tokens
+#
+# 用法：
+#   1) 先 Run workflow，input mode=dry-run —— 只读预览将应用哪些迁移
+#   2) 看日志确认无误后，再 Run workflow，input mode=apply —— 正式增量建表
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run (preview) or apply (execute)'
+        required: true
+        default: 'dry-run'
+        type: choice
+        options:
+          - dry-run
+          - apply
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apply-db-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Apply migrations (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Verify token present
+        env:
+          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::缺少 SUPABASE_ACCESS_TOKEN secret。请到 https://supabase.com/dashboard/account/tokens 生成后填入 GitHub Secrets"
+            exit 1
+          fi
+          echo "Token present."
+
+      - name: Link project
+        working-directory: udone
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase link --project-ref uxshseqgleiqyopnmomt
+
+      - name: Show remote migration state (read-only)
+        working-directory: udone
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase db remote list
+
+      - name: Dry-run (preview only)
+        if: inputs.mode == 'dry-run'
+        working-directory: udone
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase db push --dry-run
+
+      - name: Apply migrations (incremental)
+        if: inputs.mode == 'apply'
+        working-directory: udone
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase db push
+
+      - name: Verify after apply (read-only)
+        if: inputs.mode == 'apply'
+        working-directory: udone
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          echo "=== Remote migration list after apply ==="
+          supabase db remote list
