@@ -689,3 +689,8 @@ gitignore 的 `.env.local` 取值），不是待修缺陷。
   记录增量应用，不能手工重复跑已应用的 —— 脚本按这个表做差集，重跑不会重复执行。
 - 受红线约束（禁止重置/灌注/重建库、禁止编辑生产库），自动化**不代为执行 DDL**：
   本轮只做到「跑起来不会第一步就红」，按下 apply 的那一下仍是用户的动作。
+- **复验记录（2026-11-30 19:40，run `46411048293` @ `6209863`）**：`mode=probe` 仍然
+  `project 200` / `migrations-read 403` / `query 403` ⇒ secret 里的 token **尚未更换**。
+  在这三个数字变化之前，重复触发 probe / dry-run 只会得到同一份日志，**不必再跑**。
+  解除条件只有一个：GitHub secret `SUPABASE_ACCESS_TOKEN` 换成带
+  `database_migrations_read` + `database_migrations_write` 的 token。

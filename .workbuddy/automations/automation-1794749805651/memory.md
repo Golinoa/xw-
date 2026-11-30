@@ -375,3 +375,33 @@
 - 🔴 **下一轮**：若 secret 已换 → 我触发 `mode=dry-run`（应报 本地 61 / 线上 1 / 待应用 60）
   → 再 `apply` → 核对线上 61 条、PostgREST 表从 4 张到 72 张 → 删 backlog §9.1。
   若未换 → 只回一句「等 token」，不要重跑门禁。
+
+## 2026-11-30 17:4x — 探针把「token 能调什么」问死：无旁路 ⏸（本轮有真活）
+
+- 计划内 21 项全勾，唯一剩余是 §9.1「生产库缺 60 个迁移」。上一轮卡在 403 缺
+  `database_migrations_read`，结论是「让用户重建 token」—— 但**没验证还有没有别的传输方式**，
+  如果有，让用户动账号就是白折腾。
+- 本轮新增 `udone/scripts/db/probe-token.mjs` + workflow `mode=probe`（三端点只读，唯一 POST 是
+  `select 1`，6 条单测）。run `46393034526` 实测：`project` 200 / `migrations-read` 403 缺
+  `database_migrations_read` / `query` 403 缺 `database_read` ⇒ **token 只能读项目元数据**，
+  query 旁路证伪，直连 5432 也要数据库密码 ⇒ **只差用户换 token，没有旁路**。
+- 提交 `8009119`（探针）+ `68f4c7f`（§9.1 实测表 + journal `2026-11-30-token-capability-probe.md`）
+  + `6209863`（记忆），双远端已推；`udone-ci` 在 8009119 与 68f4c7f 均 **success**。
+- 未跑 pgTAP / 全量单测 / HTTP 集成（只加诊断脚本 + 一个 workflow 输入，没碰 DB/服务端/契约）；
+  定向门禁：`scripts/db` 6 用例过、eslint 0、prettier（含根 YAML）过。
+- 🔴 **下一轮**：先跑 `mode=probe`（约 30 秒）看 `migrations-read` 是否变 OK。
+  变了 → `dry-run` → `apply` → 核对线上 61 条 / PostgREST 4→72 张表 → 删 §9.1。
+  仍 403 ⇒ **不要再跑探针、不要重跑门禁**，只回一句「等 token」，并建议暂停本自动化。
+- 新坑：`format:check` 的 glob **不含 Markdown**，手动对 .md 跑 prettier 的 warn 是假信号。
+
+## 2026-11-30 19:4x — 复验 token 仍未换（第 11 轮无卡片）⏸
+
+- 按上轮约定只做一件事：`workflow_dispatch` 跑 `mode=probe`（run `46411048293` @ `6209863`）。
+  结果与 17:4x 完全一致：`project 200` / `migrations-read 403` / `query 403`
+  ⇒ **secret `SUPABASE_ACCESS_TOKEN` 还没换**，§9.1 的卡点没变。
+- 顺手核实：backlog `- [x]`=15 / `- [ ]`=0；HEAD == origin(main) == `6209863`；
+  `udone-ci` 在 `6209863` = **success**（48 分钟前跑完）。
+- 只在 §9.1 加了一条「复验记录」（run id + 结论 + 解除条件），本轮**没跑任何门禁套件**、
+  没碰运行代码、没动 wrangler/路由/CI 配置。提交见下。
+- 🔴 **下一轮**：`migrations-read` 若仍 403，**连 probe 都不用跑**（一份日志已连续两次相同），
+  只回一句「等 token」。已第 5 次建议：**暂停本自动化**，等用户换完 token 再开。
