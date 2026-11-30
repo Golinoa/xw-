@@ -109,9 +109,12 @@ jobs:
 
       - name: Build ops-admin at /ops/
         working-directory: admin/apps/web-antd
-        env:
-          VITE_BASE: /ops/
-        run: pnpm build
+        run: |
+          # Vite 的 --mode production 从 .env.production 读 VITE_BASE，
+          # 进程环境变量会被文件值覆盖，所以必须改文件本身。
+          sed -i 's#^VITE_BASE=.*#VITE_BASE=/ops/#' .env.production
+          grep '^VITE_BASE=' .env.production
+          pnpm build
 
       - name: Merge ops-admin into main dist at ops/
         run: |
@@ -120,15 +123,10 @@ jobs:
           rm -rf "$MAIN_DIST/ops"
           mkdir -p "$MAIN_DIST/ops"
           cp -r "$OPS_DIST/." "$MAIN_DIST/ops/"
-          echo "--- ops dir listing ---"
-          ls -la "$MAIN_DIST/ops" | head -20
-          echo "--- index.html head ---"
-          head -c 500 "$MAIN_DIST/ops/index.html" 2>&1
-          echo ""
-          echo "--- checks ---"
-          test -f "$MAIN_DIST/ops/index.html" && echo "index OK" || echo "index MISSING"
-          test -d "$MAIN_DIST/ops/js" && echo "js OK" || echo "js MISSING"
-          grep -q 'src="/ops/' "$MAIN_DIST/ops/index.html" && echo "base OK" || echo "base WRONG"
+          test -f "$MAIN_DIST/ops/index.html"
+          test -d "$MAIN_DIST/ops/js"
+          grep -q 'src="/ops/' "$MAIN_DIST/ops/index.html"
+          echo "Ops admin merged into dist/ops/"
 
       # 不用 cloudflare/wrangler-action：它在本仓的 pnpm workspace 里装不上 wrangler
       # （pnpm add 被 workspace-root 挡住；指定 npm 后又报 Cannot read properties of null）。
