@@ -1,0 +1,28 @@
+name: Diagnose database state
+
+# 一次性只读诊断：查空库里有没有建表、有没有 auth 用户。不写任何数据。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe auth users count (read-only)
+        env:
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+          KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          echo "=== auth/v1/health ==="
+          curl -sS --max-time 15 -w " HTTP=%{http_code}\n" "$URL/auth/v1/health" | head -c 200
+
+      - name: Probe operators table via SQL (read-only)
+        env:
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+        run: |
+          echo "=== rest/v1 schema cache probe ==="
+          curl -sS --max-time 15 -w " HTTP=%{http_code}\n" "$URL/rest/v1/" | head -c 300
