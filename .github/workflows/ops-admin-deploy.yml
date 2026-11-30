@@ -1,0 +1,97 @@
+name: Ops-admin deploy
+
+# 运营后台（admin/）独立入口：push main 且 admin/ 有改动时，构建 + 部署到独立 Worker。
+# 独立 Worker 的 /api/* 会转发到主 Worker，浏览器同源，主 Worker 的 CORS 白名单无需改动。
+# 前置 secret（复用主后台那 4 个里的 2 个）：
+#   CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "admin/**"
+      - "ops-admin-worker/**"
+      - ".github/workflows/ops-admin-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-admin-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build and deploy ops admin
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check required secrets
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=""
+          [ -n "$CF_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -n "$CF_ACCOUNT" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::缺少 Actions secrets:$missing"
+            exit 1
+          fi
+          echo "Cloudflare secrets present."
+
+      # admin/ 是完整的 pnpm workspace（packageManager 10.33.4，node 24.20.0）。
+      # 本机 node_modules 残缺（缺 debug 链接）是沙箱历史遗留，CI 全新安装不受影响。
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.4
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.20.0
+          cache: pnpm
+          cache-dependency-path: admin/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: admin
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        working-directory: admin/apps/web-antd
+        run: pnpm typecheck
+
+      - name: Build
+        working-directory: admin/apps/web-antd
+        run: pnpm build
+
+      - name: Verify build output
+        working-directory: admin
+        run: |
+          test -f apps/web-antd/dist/index.html
+          test -f apps/web-antd/dist/_app.config.js
+          test -d apps/web-antd/dist/js
+          echo "Ops admin build output OK"
+
+      # 不用 cloudflare/wrangler-action（在 pnpm workspace 里装不上 wrangler），
+      # 直接 npx 跑与主后台相同的 4.145.0，token 走原生环境变量。
+      - name: Deploy ops admin Worker (production)
+        working-directory: ops-admin-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.145.0 deploy --env production
+
+      - name: Deployment summary
+        if: success()
+        run: |
+          echo "### 运营后台已部署（独立入口）" >> $GITHUB_STEP_SUMMARY
+          echo "- 提交: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Worker: udone-ops-admin-production" >> $GITHUB_STEP_SUMMARY
+          echo "- 产物: admin/apps/web-antd/dist" >> $GITHUB_STEP_SUMMARY
