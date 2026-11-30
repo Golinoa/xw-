@@ -41,6 +41,18 @@ E2E job 绿（36 passed / 2.9m，job 3m50s）。**唯一剩下的「默认路由
 （仓库 Actions secrets 实测 0 个，`VITE_SUPABASE_*` 只在 gitignore 的 `.env.local` 里 —— 旧
 `apps/web` 同样如此，是既有发布方式不是缺陷）；④ 回退 = 改回 ①② 两行。
 
+### 🔴 生产库迁移（backlog §9.1，唯一剩余项）
+
+生产 Supabase 只应用了第 1 个迁移（4 张表 / 本地 61 迁移 72 表）。执行路径两条，
+**都只差用户一个动作**，代码侧没活：① Actions「Apply database migrations」需 secret
+`SUPABASE_ACCESS_TOKEN` 勾上 `database_migrations_read`+`database_migrations_write`（现在只勾了项目读，
+probe 连续三次 200/403/403）；② 本机 Supabase CLI 手动推。
+
+🔴 CLI 命令口径（按官方文档核对，别再写错）：`supabase link <ref>`（会要数据库密码）→
+`supabase migration list --remote` → `supabase db push --dry-run --remote` → `supabase db push --remote`。
+**`db push` 不带 `--remote` 默认打本地库**（看着成功、线上一条没加）；`db remote list`
+在 v2 就删了，用 `migration list`；`--linked` 是 v3 旧名，v4 移除。
+
 ### 🔴 构建/检查的坑
 - **每次 build 前 `rm -rf dist/js dist/css dist/jse dist/_app.config.js dist/index.html`**：
   否则 vite 的 emptyOutDir 被 safe-delete 拦，表现为「零输出 + exit 1 + 连 echo 都不跑」。

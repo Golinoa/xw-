@@ -405,3 +405,21 @@
   没碰运行代码、没动 wrangler/路由/CI 配置。提交见下。
 - 🔴 **下一轮**：`migrations-read` 若仍 403，**连 probe 都不用跑**（一份日志已连续两次相同），
   只回一句「等 token」。已第 5 次建议：**暂停本自动化**，等用户换完 token 再开。
+
+## 2026-11-30 21:4x — 修「用 CLI 推迁移」手册的三处命令错误 ✅（本轮有真活）
+
+- 前提仍是：backlog 15/15 已勾、`- [ ]`=0，计划内无卡；唯一剩余 §9.1（生产库缺 60 迁移）。
+- **第三次 probe**（run `46430385073` @ `10637d6`）：`project 200` / `migrations-read 403` /
+  `query 403`，与前两次完全一致 ⇒ token 未换。**别再跑 probe，日志形态已固定。**
+- 真活：把上午那份《线上表结构检查与修正方案》里的 CLI 命令对着 `supabase/cli` 官方文档
+  （`apps/cli/docs/supabase/{link,migration/list,db/push}.md`）逐条核对，查出三处致命错误：
+  ① `supabase db remote list` 在 v2 就删了（现为 `migration list`）；② `db push`/`--dry-run`
+  缺 `--remote` ⇒ **默认打本地库**，看着成功、线上一条没加；③ 没提 link 要数据库密码、
+  push 会弹一次默认 No 的确认。
+- 改动：backlog 新增 **§9.1.1**（五条正确命令 + 三个坑，仓库真源）；手册正文改写 + 文末更正段；
+  journal `2026-11-30-cli-migration-commands-fix.md`。提交 `c9242da`，双远端已推。
+- 门禁：零代码改动（两个 .md，Markdown 不在 `format:check` glob）⇒ 不跑测试套件（分级规则）。
+  `udone-ci` @`10637d6` = success。
+- 🔴 **下一轮**：若 `migrations-read` 变 OK → `dry-run` → `apply` → 复核 61 条 / 4→72 张表 → 删 §9.1。
+  仍 403 ⇒ 一句话回复「等 token」，**不跑 probe、不跑门禁、不改 CI**。
+  已第 6 次建议：本自动化当前无卡片可做，建议暂停或把间隔拉到 1 天。
