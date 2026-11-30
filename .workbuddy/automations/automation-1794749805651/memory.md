@@ -436,3 +436,22 @@
 - 提交 `c939635`、`501e174` 等，双远端已推。journal `2026-11-30-prod-migrations-applied.md`。
 - 🔴 **下一轮**：业务清单仍无卡片，迁移也已闭环 ⇒ 没有可做的自动化单元了。
   除非用户给新需求，本轮起应建议**暂停本自动化**（每 2 小时无产出）。不要重跑 probe/dry-run/verify。
+
+## 2026-11-30 23:4x — 无剩余项：独立复验迁移已完成 + 记忆压缩 ✅（本轮无业务单元）
+
+- 前提变了：上一窗口（23:2x–23:5x）在用户换 token 后**已把生产库 61 个迁移全部应用**
+  （journal `2026-11-30-prod-migrations-applied.md`）。backlog §9 已写明「本计划已无任何剩余项」。
+- 本轮真活①：**换一条链路独立复验**，不用上一位执行者的数字：`/api/health` 200
+  `supabase: available`；7 张业务表（customers/orders/tourists/routes/finance_applications/
+  company_settings/leads）用 publishable key 探一律 `401 42501`（表在、匿名无授权；
+  不存在会是 `404 PGRST205`）⇒ 迁移结论成立。
+- 本轮真活②：`MEMORY.md` 触到注入上限（12KiB）被截尾 ⇒ 重写成 131 行 / 11.1KB，规则未删。
+  写入时与另一执行窗口撞车（出现「File has been modified since read」），最终版本并入 `ebd2700`。
+- 新坑（记住）：`GET /rest/v1/` 的 OpenAPI 自省现在要求 **secret** key，publishable key 拿
+  `401 Secret API key required` ⇒ 不能再靠它一次数出表数量，只能逐表探。
+- 状态：backlog `- [ ]`=0；HEAD=origin=github=`ebd2700`；`udone-ci` @ebd2700 23:38 触发（前一个 `501e174` success）。
+  零代码改动 ⇒ 未跑门禁套件。
+- 🔴 **下一轮：没有任何卡片可做，建议直接暂停本自动化**（已第 7 次）。真要跑也只该做一件事：
+  确认 `udone-ci` @最新提交是 success，其余什么都别动、别重跑门禁、别跑 probe。
+  恢复工作的条件（需用户）：① 授权建测试账号/灌种子数据 → 才能做登录/下单/收款端到端验收；
+  ② 或把关注点转到运营后台（`/ops/`）的功能补齐。
