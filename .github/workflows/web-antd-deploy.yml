@@ -99,20 +99,17 @@ jobs:
           test -d apps/web-antd/dist/js
           echo "Build output OK"
 
-      # 用官方 action 部署。workingDirectory 设为 udone，因为 wrangler.toml 在那里，
+      # 不用 cloudflare/wrangler-action：它在本仓的 pnpm workspace 里装不上 wrangler
+      # （pnpm add 被 workspace-root 挡住；指定 npm 后又报 Cannot read properties of null）。
+      # 直接用 npx 跑本机 dry-run 验证过的 4.145.0，token 走 wrangler 原生环境变量。
+      # working-directory 设为 udone，因为 wrangler.toml 在那里，
       # 而 [assets] directory 用的是相对该文件的 "../admin-clean/apps/web-antd/dist"。
       - name: Deploy to Cloudflare Workers (production)
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: udone
-          command: deploy --env production
-          # 不指定时 action 看到 pnpm-lock.yaml 就用 pnpm add wrangler，
-          # 被 pnpm 的 workspace-root 保护挡住（ERR_PNPM_ADDING_TO_ROOT）。
-          # 用 npm 安装绕开；版本与本地 dry-run 验证过的 4.145.0 一致。
-          packageManager: npm
-          wranglerVersion: "4.145.0"
+        working-directory: udone
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.145.0 deploy --env production
 
       - name: Deployment summary
         if: success()
