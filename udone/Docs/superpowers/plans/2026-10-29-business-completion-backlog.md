@@ -641,9 +641,9 @@ gitignore 的 `.env.local` 取值），不是待修缺陷。
 ⇒ 自动化巡检本文件时若看到全部已勾选，**不要重复跑门禁、不要重做体检、不要回放 CI 全序列**。
 剩余的唯一前置条件在下节，且它**卡在用户凭据上，代码侧无工作可做**。
 
-### 9.1 唯一剩余前置条件：生产库缺 60 个迁移（2026-11-30）
+### 9.1 唯一剩余前置条件：生产库缺 60 个迁移（2026-11-30 起，2026-11-30 15:4x 修好执行路径）
 
-**状态：代码侧已无工作可做，卡在连接凭据。**
+**状态：执行路径已修好，只剩「用户在 Actions 页面点一次 apply」这一个动作。**
 
 - 证据（2026-11-30 只读实测）：生产 Supabase 的 PostgREST 只暴露 4 张表
   （`organizations` / `organization_members` / `profiles` / `audit_events`）+ 4 个早期函数，
@@ -651,13 +651,22 @@ gitignore 的 `.env.local` 取值），不是待修缺陷。
   ⇒ **缺 60 个迁移、68 张表与全部业务函数**。
 - 后端链路本身是通的：生产 `/api/health` 返回
   `{"status":"ok","dependencies":{"supabase":"available"}}`（本日复验）。
-- **需要用户在本人终端/控制台做（二选一）：**
-  1. Supabase 控制台 → Project Settings → Database → Connection string 复制 URI，
-     填进 GitHub Secrets `SUPABASE_DB_URL`；然后 Actions →「Apply DB migrations」，
-     先 `mode=dry-run` 再 `mode=apply`。
-  2. 重新生成一个**勾选全部权限**的 access token（缺 `api_gateway_keys_read` 时
-     `supabase link` 会失败），填进 `SUPABASE_ACCESS_TOKEN`，再同样触发上面的 workflow。
-- 该 workflow（`.github/workflows/apply-db-migrations.yml`）只做 `supabase link` + `db push`，
-  **不含 reset / seed / drop**。迁移里 71 处 `CREATE TABLE` 是裸写，必须靠
-  `supabase_migrations.schema_migrations` 记录增量应用，不能手工重复跑已应用的。
-- 受红线约束（禁止重置/灌注/重建库、禁止编辑生产库），自动化**不代为执行 DDL**。
+- 🔴 **旧 workflow 红的真因（2026-11-30 15:4x 查清）**：它去调
+  `/v1/projects/{ref}/database/connections` —— 这个端点在 Management API 里**根本不存在**
+  （拉官方 OpenAPI 的路径清单，database 段只有 `migrations` / `query` / `config/*` / `backups` 等）。
+  所以 11-30 两次 run 都停在第一步「Management API 没给出连接串」，**不是 token 权限不足**。
+- **已改为走 `/v1/projects/{ref}/database/migrations`**（官方有 `POST` = 应用一条迁移）：
+  新脚本 `udone/scripts/db/apply-migrations.mjs`，只应用「本地有线上无」的增量，
+  逐条 `POST {name, query}` + `Idempotency-Key=<版本号>`，完了重新拉列表复核；
+  `--dry-run` 只列不写。实测该端点对无效 token 返回 `401 JWT could not be decoded`
+  ⇒ 路径存在（旧路径返回 404 才是「拿不到东西」的原因）。
+- **用户要做的（只剩一步）**：确认 GitHub secret `SUPABASE_ACCESS_TOKEN` 是有效的账号
+  Access Token（`sbp_` 开头，不需要数据库密码、不需要 `supabase link`），
+  然后 Actions →「Apply database migrations」→ 先 `mode=dry-run` 核对待应用清单
+  → 再 `mode=apply`。生产库缺的 60 条会按版本号顺序补上。
+- 若 token 报 401/403：去 Supabase 账号设置重新生成一个 Access Token 覆盖该 secret，其它不用动。
+- 该 workflow **只提交本地迁移文件的原文**，不含 reset / seed / drop。
+  迁移里 71 处 `CREATE TABLE` 是裸写，必须靠 `supabase_migrations.schema_migrations`
+  记录增量应用，不能手工重复跑已应用的 —— 脚本按这个表做差集，重跑不会重复执行。
+- 受红线约束（禁止重置/灌注/重建库、禁止编辑生产库），自动化**不代为执行 DDL**：
+  本轮只做到「跑起来不会第一步就红」，按下 apply 的那一下仍是用户的动作。
