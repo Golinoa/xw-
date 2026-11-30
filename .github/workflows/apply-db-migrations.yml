@@ -3,14 +3,10 @@ name: Apply database migrations
 # 把本地 61 个迁移增量应用到线上 Supabase（线上目前只应用了第 1 个）。
 # 只运行 supabase db push（增量 DDL），不做 reset / seed / truncate / drop。
 #
-# 前置 secret：SUPABASE_DB_URL
-#   获取：Supabase 控制台 → Project Settings → Database → Connection string → URI
-#   形如：postgresql://postgres:[PASSWORD]@db.uxshseqgleiqyopnmomt.supabase.co:5432/postgres
-#   用 --db-url 直连，绕开 access token 的 api_gateway_keys_read 权限要求。
+# 凭据：优先用 SUPABASE_ACCESS_TOKEN 通过 Management API 自动拿数据库连接串；
+# 若权限不足，则回退要求手动填 SUPABASE_DB_URL。
 #
-# 用法：
-#   1) Run workflow，input mode=dry-run —— 只读预览将应用哪些迁移
-#   2) 看日志确认无误后，Run workflow，input mode=apply —— 正式增量建表
+# 用法：Run workflow，mode=dry-run 预览 → 确认后 mode=apply 正式执行。
 
 on:
   workflow_dispatch:
@@ -31,6 +27,9 @@ concurrency:
   group: apply-db-migrations
   cancel-in-progress: false
 
+env:
+  PROJECT_REF: uxshseqgleiqyopnmomt
+
 jobs:
   migrate:
     name: Apply migrations (${{ inputs.mode }})
@@ -45,26 +44,48 @@ jobs:
         with:
           version: v2.122.1
 
-      - name: Verify DB URL present
+      # 自动从 Management API 拿连接池连接串（含密码），省去手动填 URL。
+      # 若 token 无权限则留空，下一步回退到 SUPABASE_DB_URL。
+      - name: Resolve DB URL from access token
+        id: resolve
         env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          AT: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          MANUAL_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          if [ -z "$DB_URL" ]; then
-            echo "::error::缺少 SUPABASE_DB_URL secret。请到 Supabase 控制台 → Project Settings → Database → Connection string (URI) 复制后填入 GitHub Secrets"
+          RESOLVED=""
+          if [ -n "$AT" ]; then
+            echo "Trying Management API for database connections..."
+            RESP=$(curl -sS --max-time 20 -H "Authorization: Bearer $AT" \
+              "https://api.supabase.com/v1/projects/$PROJECT_REF/database/connections")
+            # 取 transaction pooler 的 IPv4 连接串（避免 IPv6 在 runner 上不通）
+            RESOLVED=$(printf '%s' "$RESP" | jq -r \
+              '[.[] | select(.prefer_pooler == true) | .connection_string] | .[0] // empty' 2>/dev/null || echo "")
+            if [ -z "$RESOLVED" ]; then
+              RESOLVED=$(printf '%s' "$RESP" | jq -r \
+                '.[0].connection_string // empty' 2>/dev/null || echo "")
+            fi
+          fi
+          if [ -z "$RESOLVED" ]; then
+            echo "Management API did not yield a connection string; falling back to SUPABASE_DB_URL secret."
+            RESOLVED="$MANUAL_URL"
+          fi
+          if [ -z "$RESOLVED" ]; then
+            echo "::error::无法获取数据库连接串。请在 Supabase 控制台 → Project Settings → Database → Connection string 复制 URI，填入 GitHub secret SUPABASE_DB_URL"
             exit 1
           fi
-          echo "DB URL present."
+          echo "Got a database connection string (value hidden)."
+          echo "url=$RESOLVED" >> "$GITHUB_OUTPUT"
 
       - name: Dry-run (preview only)
         if: inputs.mode == 'dry-run'
         working-directory: udone
         env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_URL: ${{ steps.resolve.outputs.url }}
         run: supabase db push --db-url "$SUPABASE_DB_URL" --dry-run
 
       - name: Apply migrations (incremental)
         if: inputs.mode == 'apply'
         working-directory: udone
         env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_URL: ${{ steps.resolve.outputs.url }}
         run: supabase db push --db-url "$SUPABASE_DB_URL"
