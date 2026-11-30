@@ -108,6 +108,11 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: udone
           command: deploy --env production
+          # 不指定时 action 看到 pnpm-lock.yaml 就用 pnpm add wrangler，
+          # 被 pnpm 的 workspace-root 保护挡住（ERR_PNPM_ADDING_TO_ROOT）。
+          # 用 npm 安装绕开；版本与本地 dry-run 验证过的 4.145.0 一致。
+          packageManager: npm
+          wranglerVersion: "4.145.0"
 
       - name: Deployment summary
         if: success()
