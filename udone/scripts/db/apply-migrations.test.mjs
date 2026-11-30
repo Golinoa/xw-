@@ -201,7 +201,7 @@ describe('applyMigrations', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('403 缺权限时把要勾的权限名打出来，而不是只说权限不足', async () => {
+  it('403 缺权限时给出 API 名 + Dashboard 里的真实标签', async () => {
     const dir = makeMigrations(files);
     const { impl } = fakeFetch([
       {
@@ -221,6 +221,24 @@ describe('applyMigrations', () => {
         fetchImpl: impl,
         log: () => {},
       }),
-    ).rejects.toThrow(/database_migrations_read.*Access Tokens/);
+      // 只报 API 名没用：Dashboard 里那一行叫 Migrations，不是 database_migrations_read。
+    ).rejects.toThrow(/database_migrations_read.*Migrations，选 Read only/);
+  });
+
+  it('遇到没登记的权限名时退化成通用提示，不崩', async () => {
+    const dir = makeMigrations(files);
+    const { impl } = fakeFetch([
+      { status: 403, body: { error: { missing_permissions: ['some_new_scope'] } } },
+    ]);
+    await expect(
+      applyMigrations({
+        mode: 'dry-run',
+        token: 't',
+        projectRef: 'p',
+        migrationsDir: dir,
+        fetchImpl: impl,
+        log: () => {},
+      }),
+    ).rejects.toThrow(/some_new_scope.*Access Tokens/);
   });
 });

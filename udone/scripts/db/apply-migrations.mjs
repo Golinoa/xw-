@@ -88,13 +88,24 @@ function describe(body) {
 
 // 403 的实际含义几乎都是「token 有效但没勾这项权限」，直接把该勾的名字打出来，
 // 否则用户只看到一句权限不足，不知道要改什么。
+// 注意：API 里的权限名（database_migrations_read）和 Dashboard 里显示的标签不一样，
+// 只说 API 名会让人在界面上找不到 —— 两套名字都给。
+const PERMISSION_UI_LABELS = {
+  database_migrations_read: 'Dashboard → Database 分组里的 Migrations，选 Read only',
+  database_migrations_write: 'Dashboard → Database 分组里的 Migrations，选 Read and write',
+};
+
 function permissionHint(body) {
   const missing = body?.error?.missing_permissions;
   if (!Array.isArray(missing) || missing.length === 0) return '';
+  const labels = missing.map((name) => PERMISSION_UI_LABELS[name]).filter(Boolean);
+  const suffix =
+    labels.length > 0
+      ? `界面上的位置：${labels.join('；')}。`
+      : '去 Supabase 账号设置 → Access Tokens 勾上该权限。';
   return (
-    ` token 缺少权限：${missing.join(', ')}。` +
-    '去 Supabase 账号设置 → Access Tokens 新建一个勾上该权限的 token，' +
-    '覆盖 GitHub secret SUPABASE_ACCESS_TOKEN 后重跑。'
+    ` token 缺少权限：${missing.join(', ')}。${suffix}` +
+    '新建 token 后覆盖 GitHub secret SUPABASE_ACCESS_TOKEN 再重跑。'
   );
 }
 

@@ -668,9 +668,18 @@ gitignore 的 `.env.local` 取值），不是待修缺陷。
   `403 Missing required permission(s): database_migrations_read`
   ⇒ **token 有效但没勾权限**。该 API 的权限名只有四个：`database_read` / `database_write` /
   `database_migrations_read` / `database_migrations_write`；读列表要第一个，应用要第二个。
-- **需要用户本人做（两步，账号不在我手上）**：Supabase 账号设置 → Access Tokens → 新建一个
-  勾上 `database_migrations_read` + `database_migrations_write` 的 token → 覆盖 GitHub secret
-  `SUPABASE_ACCESS_TOKEN`（**不要贴进对话**）。覆盖完触发 workflow 即可，其余已就绪。
+- **需要用户本人做（两步，账号不在我手上）**：新建 token → 覆盖 GitHub secret
+  `SUPABASE_ACCESS_TOKEN`（**不要贴进对话**）。
+- 🔴 **界面上的名字不是 `database_migrations_read`**（2026-11-30 23:2x 查官方 PAT 权限表确认）：
+  `database_migrations_*` 是 Management API 的 scope 名，**Dashboard 里那一行叫 `Migrations`**，
+  位于 **Database** 分组下，只有「Read only / Read and write」两档：
+  - 要 list 迁移历史 = `Migrations` → Read only；
+  - 要 apply 迁移 = `Migrations` → **Read and write**（含读，勾这一档就够，不用勾两项）。
+  操作路径：Supabase 右上角头像 → **Account** → **Access Tokens** → Generate new token
+  → 选目标 organization / project（`uxshseqgleiqyopnmomt`）→ 在 **Database** 分组勾 `Migrations`
+  的 Read and write。新建出来的 token 前缀是 `sbp_fc...`；带 `Legacy` 徽章的是全权限 token，不用它。
+  找不到 `Migrations` 这一行，说明该账号在这个项目上没有对应角色，或误进了项目级 API keys 页面
+  —— 那就走 §9.1.1 的 CLI 路径（要数据库密码，跟 token 权限无关）。
 - 🔴 **「有没有旁路」已问死（run `46393034526`，2026-11-30 17:4x）**：新增 `mode=probe`
   （`udone/scripts/db/probe-token.mjs`，对三个端点各发一次只读请求，唯一的 POST 是 `select 1`），实测：
 
