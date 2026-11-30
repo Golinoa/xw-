@@ -1,0 +1,59 @@
+name: Bootstrap ops admin
+
+# 一次性开通运营后台（/ops/）：暴露 ops schema → 落权限目录 → 建超管角色 → 绑定运营账号。
+# 幂等：重复执行只会补缺的，不会改已有数据、不会删任何东西。
+#
+# 为什么需要它：线上项目只暴露了 public / graphql_public，而 Worker 读 ops 表要发
+# Accept-Profile: ops ⇒ 运营登录一直 503（The operator directory is unavailable）。
+# 而 ops 的写权限没授予客户端，第一个运营超管必须先有权限才能调 RPC —— 只能这样开通一次。
+#
+# 用法：Run workflow，mode=dry-run 先看现状 → mode=apply 执行。
+#
+# 注意：本文件在仓库根，`format:check` 用 prettier【默认配置】（根目录没有 .prettierrc.json），
+# 引号必须是双引号。
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run (show only) / apply (execute)"
+        required: true
+        default: "dry-run"
+        type: choice
+        options:
+          - dry-run
+          - apply
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bootstrap-ops-admin
+  cancel-in-progress: false
+
+env:
+  PROJECT_REF: uxshseqgleiqyopnmomt
+  OPS_ADMIN_EMAIL: admin@udone.app
+  OPS_ADMIN_NAME: 系统超管
+
+jobs:
+  bootstrap:
+    name: Bootstrap ops admin (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Bootstrap ops admin
+        working-directory: udone
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ "${{ inputs.mode }}" = "apply" ]; then
+            node scripts/db/ops-bootstrap.mjs --apply
+          else
+            node scripts/db/ops-bootstrap.mjs
+          fi
