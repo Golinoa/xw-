@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run / apply / probe / history / history-apply"
+        description: "dry-run / apply / probe / history / history-apply / verify"
         required: true
         default: "dry-run"
         type: choice
@@ -31,6 +31,7 @@ on:
           - probe
           - history
           - history-apply
+          - verify
 
 permissions:
   contents: read
@@ -63,5 +64,6 @@ jobs:
             probe) node scripts/db/probe-token.mjs ;;
             history) node scripts/db/sync-history.mjs ;;
             history-apply) node scripts/db/sync-history.mjs --write ;;
+            verify) node scripts/db/verify-schema.mjs ;;
             *) node scripts/db/apply-migrations.mjs --dry-run ;;
           esac
