@@ -1,15 +1,18 @@
 name: Apply database migrations
 
-# 把本地 61 个迁移增量应用到线上 Supabase（线上目前只应用了第 1 个）。
+# 把本地迁移增量应用到线上 Supabase。
 #
 # 凭据：只需要 SUPABASE_ACCESS_TOKEN（Supabase 账号 Access Token，sbp_ 开头）。
 # 不用 `supabase db push`：它要一条含数据库密码的连接串，而密码只在 Supabase 控制台
 # 可见；Management API 的 migrations 端点能用 token 直接应用一条迁移并写入迁移历史。
 # 只应用「本地有、线上没有」的迁移，不做 reset / seed / truncate / drop。
 #
-# 用法：Run workflow，mode=dry-run 预览 → 确认后 mode=apply 正式执行。
-# 权限报错（403 missing_permissions）时用 mode=probe：对每个候选端点发只读请求，
-# 判断该「换个 token」还是「换传输方式」，不用靠猜。
+# 用法：
+#   dry-run        预览待应用清单（不写库）
+#   apply          正式应用
+#   probe          token 能调哪些端点（只读）
+#   history        核对线上迁移历史的版本号 / 本地版本号（只读）
+#   history-apply  把历史里的「执行时间戳版本号」改写成本地版本号（仅改历史表，不跑 DDL）
 #
 # 注意：本文件在仓库根，`format:check` 会用 prettier【默认配置】校验它（根目录没有
 # .prettierrc.json），所以这里的引号必须是双引号 —— 用单引号会让整条 CI 红。
@@ -18,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run (preview) / apply (execute) / probe (diagnose token)"
+        description: "dry-run / apply / probe / history / history-apply"
         required: true
         default: "dry-run"
         type: choice
@@ -26,6 +29,8 @@ on:
           - dry-run
           - apply
           - probe
+          - history
+          - history-apply
 
 permissions:
   contents: read
@@ -56,5 +61,7 @@ jobs:
           case "${{ inputs.mode }}" in
             apply) node scripts/db/apply-migrations.mjs --apply ;;
             probe) node scripts/db/probe-token.mjs ;;
+            history) node scripts/db/sync-history.mjs ;;
+            history-apply) node scripts/db/sync-history.mjs --write ;;
             *) node scripts/db/apply-migrations.mjs --dry-run ;;
           esac
