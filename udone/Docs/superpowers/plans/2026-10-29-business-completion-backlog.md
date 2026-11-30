@@ -639,93 +639,23 @@ CRLF 噪音。换行归一化后仍有 **25 个文件**真不一致，且 `sql-f
 gitignore 的 `.env.local` 取值），不是待修缺陷。
 
 ⇒ 自动化巡检本文件时若看到全部已勾选，**不要重复跑门禁、不要重做体检、不要回放 CI 全序列**。
-剩余的唯一前置条件在下节，且它**卡在用户凭据上，代码侧无工作可做**。
+最后一项「生产库迁移」已于 2026-11-30 23:4x 完成，见下节 —— **本计划已无任何剩余项**。
 
-### 9.1 唯一剩余前置条件：生产库缺 60 个迁移（2026-11-30 起，2026-11-30 15:4x 修好执行路径）
+### 9.1 生产库迁移：已完成（2026-11-30 23:4x）
 
-**状态：执行路径已修好，只剩「用户在 Actions 页面点一次 apply」这一个动作。**
+**线上 61 个迁移已全部应用，迁移历史 61 条与本地一一对应，无剩余动作。**
 
-- 证据（2026-11-30 只读实测）：生产 Supabase 的 PostgREST 只暴露 4 张表
-  （`organizations` / `organization_members` / `profiles` / `audit_events`）+ 4 个早期函数，
-  正是第 1 个迁移 `20261003000000_identity.sql` 的内容；本地 61 个迁移定义 72 张表
-  ⇒ **缺 60 个迁移、68 张表与全部业务函数**。
-- 后端链路本身是通的：生产 `/api/health` 返回
-  `{"status":"ok","dependencies":{"supabase":"available"}}`（本日复验）。
-- 🔴 **旧 workflow 红的真因（2026-11-30 15:4x 查清）**：它去调
-  `/v1/projects/{ref}/database/connections` —— 这个端点在 Management API 里**根本不存在**
-  （拉官方 OpenAPI 的路径清单，database 段只有 `migrations` / `query` / `config/*` / `backups` 等）。
-  所以 11-30 两次 run 都停在第一步「Management API 没给出连接串」，**不是 token 权限不足**。
-- **已改为走 `/v1/projects/{ref}/database/migrations`**（官方有 `POST` = 应用一条迁移）：
-  新脚本 `udone/scripts/db/apply-migrations.mjs`，只应用「本地有线上无」的增量，
-  逐条 `POST {name, query}` + `Idempotency-Key=<版本号>`，完了重新拉列表复核；
-  `--dry-run` 只列不写。实测该端点对无效 token 返回 `401 JWT could not be decoded`
-  ⇒ 路径存在（旧路径返回 404 才是「拿不到东西」的原因）。
-- **用户要做的（只剩一步）**：确认 GitHub secret `SUPABASE_ACCESS_TOKEN` 是有效的账号
-  Access Token（`sbp_` 开头，不需要数据库密码、不需要 `supabase link`），
-  然后 Actions →「Apply database migrations」→ 先 `mode=dry-run` 核对待应用清单
-  → 再 `mode=apply`。生产库缺的 60 条会按版本号顺序补上。
-- **实跑结果（run `46389676631`，2026-11-30 17:2x）**：workflow 不再红在路径上，改为
-  `403 Missing required permission(s): database_migrations_read`
-  ⇒ **token 有效但没勾权限**。该 API 的权限名只有四个：`database_read` / `database_write` /
-  `database_migrations_read` / `database_migrations_write`；读列表要第一个，应用要第二个。
-- **需要用户本人做（两步，账号不在我手上）**：新建 token → 覆盖 GitHub secret
-  `SUPABASE_ACCESS_TOKEN`（**不要贴进对话**）。
-- 🔴 **界面上的名字不是 `database_migrations_read`**（2026-11-30 23:2x 查官方 PAT 权限表确认）：
-  `database_migrations_*` 是 Management API 的 scope 名，**Dashboard 里那一行叫 `Migrations`**，
-  位于 **Database** 分组下，只有「Read only / Read and write」两档：
-  - 要 list 迁移历史 = `Migrations` → Read only；
-  - 要 apply 迁移 = `Migrations` → **Read and write**（含读，勾这一档就够，不用勾两项）。
-  操作路径：Supabase 右上角头像 → **Account** → **Access Tokens** → Generate new token
-  → 选目标 organization / project（`uxshseqgleiqyopnmomt`）→ 在 **Database** 分组勾 `Migrations`
-  的 Read and write。新建出来的 token 前缀是 `sbp_fc...`；带 `Legacy` 徽章的是全权限 token，不用它。
-  找不到 `Migrations` 这一行，说明该账号在这个项目上没有对应角色，或误进了项目级 API keys 页面
-  —— 那就走 §9.1.1 的 CLI 路径（要数据库密码，跟 token 权限无关）。
-- 🔴 **「有没有旁路」已问死（run `46393034526`，2026-11-30 17:4x）**：新增 `mode=probe`
-  （`udone/scripts/db/probe-token.mjs`，对三个端点各发一次只读请求，唯一的 POST 是 `select 1`），实测：
-
-  | 探针 | 结果 | 含义 |
-  | --- | --- | --- |
-  | `GET /projects/{ref}` | **200** | token 有效 |
-  | `GET /database/migrations` | 403，缺 `database_migrations_read` | 列不了迁移历史 |
-  | `POST /database/query`（`select 1`） | 403，缺 `database_read` | 连 SQL 都执行不了 |
-
-  ⇒ 当前 token 只能读项目元数据；**「改走 query 传输绕开迁移接口」这条路也走不通**，
-  不存在我能用的旁路（直连 `db.<ref>.supabase.co:5432` 同样要数据库密码，只在控制台可见）。
-  结论收敛成一句：**只差用户换一个勾了迁移读写权限的 token**。
-  以后再遇到权限类报错，直接跑 `mode=probe`，不要靠猜。
-- 该 workflow **只提交本地迁移文件的原文**，不含 reset / seed / drop。
-  迁移里 71 处 `CREATE TABLE` 是裸写，必须靠 `supabase_migrations.schema_migrations`
-  记录增量应用，不能手工重复跑已应用的 —— 脚本按这个表做差集，重跑不会重复执行。
-- 受红线约束（禁止重置/灌注/重建库、禁止编辑生产库），自动化**不代为执行 DDL**：
-  本轮只做到「跑起来不会第一步就红」，按下 apply 的那一下仍是用户的动作。
-- **复验记录（2026-11-30 19:40，run `46411048293` @ `6209863`）**：`mode=probe` 仍然
-  `project 200` / `migrations-read 403` / `query 403` ⇒ secret 里的 token **尚未更换**。
-  在这三个数字变化之前，重复触发 probe / dry-run 只会得到同一份日志，**不必再跑**。
-  解除条件只有一个：GitHub secret `SUPABASE_ACCESS_TOKEN` 换成带
-  `database_migrations_read` + `database_migrations_write` 的 token。
-- **复验记录（2026-11-30 21:38，run `46430385073` @ `10637d6`）**：第三次 probe，三个数字
-  与前两次**完全一致**（200 / 403 / 403）⇒ token 仍未更换。**这条日志形态已固定，别再跑 probe**。
-
-#### 9.1.1 用户侧两条路径（2026-11-30 21:4x 按官方 CLI 源码核对后修正）
-
-之前那份「用 Supabase CLI 手动推」的手册里有三处会让这一步白做，已按
-`supabase/cli` 的 `apps/cli/docs/supabase/{link,migration/list,db/push}.md` 核对改写。
-可以照下面直接敲（**本机没装 CLI，这版是按官方文档核对，不是实跑验证**）：
-
-```powershell
-cd D:\Coding\ERP\udone
-supabase link uxshseqgleiqyopnmomt      # 会要数据库密码，填完存进系统凭据库
-supabase migration list --remote         # Local 61 条 vs Remote 只应有 20261003000000
-supabase db push --dry-run --remote      # 只列将应用的迁移
-supabase db push --remote                # 正式推，推前会问一次（默认 No）
-supabase migration list --remote         # 复核：61 条都在 Remote 列
-```
-
-🔴 三个坑（原文都踩了）：
-1. `supabase db remote list` **不存在**（v2 起删除）→ 用 `supabase migration list`。
-2. `db push` **不带 `--remote` 默认打本地库** ⇒ 对线上什么都没做。`--linked` 是 v3 的旧名，v4 移除。
-3. `db push` 会弹一次确认（默认 No），看清清单再敲 y；已记进
-   `supabase_migrations.schema_migrations` 的迁移会自动跳过。
-
-另一条路（不用装 CLI）：Actions →「Apply database migrations」→ `mode=dry-run` → `mode=apply`，
-但需要上面说的新 token。**两条路都只差用户这一个动作。**
+- 执行：`workflow_dispatch` → `apply-migrations.mjs --apply`，57 条按版本顺序提交，
+  SQL 全部成功；线上实测 `public 28 表 + ops 43 表 + 1 视图 / 273 函数 / 69 条 RLS / 71 表全开 RLS`。
+- 生产证：Worker `/api/health` = 200 `supabase: available`；`/api/customers` 未认证 = 401
+  （不是 500 / relation does not exist）。
+- 🔴 **一个必须记住的坑**：`POST /v1/projects/{ref}/database/migrations` 的请求体只有
+  `{query, name}`，**版本号由服务端按执行时刻生成**（`20261130152333` 这种），
+  与本地文件名版本号不同 ⇒ 差分永远认为这 57 条未应用，下次 apply / `db push` 会重复建表。
+  已用 `scripts/db/sync-history.mjs` 按 `idempotency_key`/`name` 唯一对齐后改写成仓库版本号，
+  默认只读、`--write` 才写、有任一条对不上就整批拒绝。
+- 常用模式（`.github/workflows/apply-db-migrations.yml`）：`dry-run` / `apply` / `probe` /
+  `history`（只读核对版本号）/ `history-apply`（改写版本号）/ `verify`（只读结构体检）。
+- **未做**：没有灌任何业务数据（迁移只建结构）；业务读写链路（登录/下单/收款）未做端到端验证
+  —— 需要真实账号与数据，属上线后的验收范围。完整记录见
+  `.harness/journal/2026-11-30-prod-migrations-applied.md`。
