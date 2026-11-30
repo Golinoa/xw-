@@ -36,6 +36,10 @@ export namespace AuthApi {
  *
  * `__skipAuthRefresh`：登录 401 是"凭据错误"，不是"会话过期"，
  * 不能触发刷新/登出链路，否则错误提示会变成"登录已过期"。
+ *
+ * 字段名在这一层对齐：登录页那一格叫「账号」(username)，接口契约里叫 `email`。
+ * 直接把表单值原样发出去会一律 400 `VALIDATION_ERROR`（issues: email invalid_type），
+ * 页面只会显示"登录失败，请稍后重试。" —— 这个错曾经真实存在过。
  */
 export async function loginApi(
   data: AuthApi.LoginParams,
@@ -46,7 +50,7 @@ export async function loginApi(
   }
   return requestClient.post<AuthApi.LoginResult>(
     OPS_ENDPOINTS.login,
-    data,
+    { email: data.username.trim(), password: data.password },
     withRequestMeta({}, { skipAuthRefresh: true }),
   );
 }

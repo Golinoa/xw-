@@ -26,7 +26,7 @@ import {
   Tag,
 } from 'ant-design-vue';
 
-import { ApiClientError } from '#/lib/api-client';
+import { ApiClientError, ContractViolationError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
@@ -153,14 +153,51 @@ async function convertToOrder(lead: Lead) {
   }
 }
 
+/**
+ * 契约里这些字段是必填的。不先自己拦，空值会在发请求之前被 zod 拒掉，
+ * 抛出的 ContractViolationError 不是 ApiClientError ⇒ 页面只剩一句「创建失败，请重试」，
+ * 用户不知道是哪一格没填。
+ */
+const REQUIRED_CREATE_FIELDS = [
+  ['name', 'shell.leads.formName'],
+  ['phone', 'shell.leads.formPhone'],
+  ['source', 'shell.leads.formSource'],
+  ['destination', 'shell.leads.formDestination'],
+  ['departureCity', 'shell.leads.formDepartureCity'],
+  ['expectedDate', 'shell.leads.formExpectedDate'],
+] as const;
+
+function missingCreateLabels(): string[] {
+  return REQUIRED_CREATE_FIELDS.filter(
+    ([key]) => String(createForm[key] ?? '').trim() === '',
+  ).map(([, labelKey]) => $t(labelKey));
+}
+
 async function createLead() {
+  const missing = missingCreateLabels();
+  if (missing.length > 0) {
+    errorText.value = $t('shell.leads.createRequired', {
+      fields: missing.join('、'),
+    });
+    return;
+  }
   saving.value = true;
   try {
     await authStore.api.call('createLead', { body: createForm });
     createOpen.value = false;
+    errorText.value = '';
     await load();
   } catch (error_) {
-    errorText.value = error_ instanceof ApiClientError ? error_.message : $t('shell.leads.createFailed');
+    if (error_ instanceof ApiClientError) {
+      errorText.value = error_.message;
+    } else if (error_ instanceof ContractViolationError) {
+      // 契约漂移时把字段名露出来，别让下一个人再靠猜。
+      errorText.value = `${$t('shell.leads.createFailed')}（${error_.issues
+        .map((issue) => `${issue.path}:${issue.code}`)
+        .join('、')}）`;
+    } else {
+      errorText.value = $t('shell.leads.createFailed');
+    }
   } finally {
     saving.value = false;
   }

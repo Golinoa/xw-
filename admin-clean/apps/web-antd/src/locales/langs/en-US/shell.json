@@ -889,6 +889,7 @@
     "convertOrder": "To order",
     "create": "New lead",
     "createFailed": "Create failed, please retry",
+    "createRequired": "Please fill in: {fields}",
     "createTitle": "New lead",
     "description": "Follow-ups and stage changes are appended to the timeline; leads with no follow-up for 7 days return to the pool. Converting to a customer is idempotent.",
     "empty": "No leads yet",

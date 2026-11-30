@@ -889,6 +889,7 @@
     "convertOrder": "转订单",
     "create": "新建线索",
     "createFailed": "创建失败，请重试",
+    "createRequired": "请先填写：{fields}",
     "createTitle": "新建线索",
     "description": "跟进与阶段变更会追加到时间线；无跟进满 7 天自动回公海。转客户是幂等的，重复操作不会建第二个客户。",
     "empty": "暂无线索",

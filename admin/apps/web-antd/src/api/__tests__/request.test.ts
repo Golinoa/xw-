@@ -422,4 +422,21 @@ describe('401 刷新与重放', () => {
     expect(refreshHandler).not.toHaveBeenCalled();
     expect(notices).toEqual([]);
   });
+
+  it('登录请求体用契约字段名 email（表单那一格叫 username）', async () => {
+    const { loginApi } = await import('../core/auth');
+    let sentBody: unknown;
+    requestModule.requestClient.instance.defaults.adapter = adapterFrom(
+      (config) => {
+        sentBody = JSON.parse(String(config.data));
+        return { data: { accessToken: 'token' }, status: 200 };
+      },
+    );
+
+    await loginApi({ password: 'secret', username: '  admin@udone.app  ' });
+
+    // 曾经把 username 原样发出去 ⇒ 接口 400 VALIDATION_ERROR（email invalid_type），
+    // 登录页只显示"登录失败，请稍后重试。"，看不出是字段名的问题。
+    expect(sentBody).toEqual({ email: 'admin@udone.app', password: 'secret' });
+  });
 });
