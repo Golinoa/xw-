@@ -671,6 +671,19 @@ gitignore 的 `.env.local` 取值），不是待修缺陷。
 - **需要用户本人做（两步，账号不在我手上）**：Supabase 账号设置 → Access Tokens → 新建一个
   勾上 `database_migrations_read` + `database_migrations_write` 的 token → 覆盖 GitHub secret
   `SUPABASE_ACCESS_TOKEN`（**不要贴进对话**）。覆盖完触发 workflow 即可，其余已就绪。
+- 🔴 **「有没有旁路」已问死（run `46393034526`，2026-11-30 17:4x）**：新增 `mode=probe`
+  （`udone/scripts/db/probe-token.mjs`，对三个端点各发一次只读请求，唯一的 POST 是 `select 1`），实测：
+
+  | 探针 | 结果 | 含义 |
+  | --- | --- | --- |
+  | `GET /projects/{ref}` | **200** | token 有效 |
+  | `GET /database/migrations` | 403，缺 `database_migrations_read` | 列不了迁移历史 |
+  | `POST /database/query`（`select 1`） | 403，缺 `database_read` | 连 SQL 都执行不了 |
+
+  ⇒ 当前 token 只能读项目元数据；**「改走 query 传输绕开迁移接口」这条路也走不通**，
+  不存在我能用的旁路（直连 `db.<ref>.supabase.co:5432` 同样要数据库密码，只在控制台可见）。
+  结论收敛成一句：**只差用户换一个勾了迁移读写权限的 token**。
+  以后再遇到权限类报错，直接跑 `mode=probe`，不要靠猜。
 - 该 workflow **只提交本地迁移文件的原文**，不含 reset / seed / drop。
   迁移里 71 处 `CREATE TABLE` 是裸写，必须靠 `supabase_migrations.schema_migrations`
   记录增量应用，不能手工重复跑已应用的 —— 脚本按这个表做差集，重跑不会重复执行。
