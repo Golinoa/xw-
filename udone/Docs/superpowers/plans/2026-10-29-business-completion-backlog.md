@@ -694,3 +694,29 @@ gitignore 的 `.env.local` 取值），不是待修缺陷。
   在这三个数字变化之前，重复触发 probe / dry-run 只会得到同一份日志，**不必再跑**。
   解除条件只有一个：GitHub secret `SUPABASE_ACCESS_TOKEN` 换成带
   `database_migrations_read` + `database_migrations_write` 的 token。
+- **复验记录（2026-11-30 21:38，run `46430385073` @ `10637d6`）**：第三次 probe，三个数字
+  与前两次**完全一致**（200 / 403 / 403）⇒ token 仍未更换。**这条日志形态已固定，别再跑 probe**。
+
+#### 9.1.1 用户侧两条路径（2026-11-30 21:4x 按官方 CLI 源码核对后修正）
+
+之前那份「用 Supabase CLI 手动推」的手册里有三处会让这一步白做，已按
+`supabase/cli` 的 `apps/cli/docs/supabase/{link,migration/list,db/push}.md` 核对改写。
+可以照下面直接敲（**本机没装 CLI，这版是按官方文档核对，不是实跑验证**）：
+
+```powershell
+cd D:\Coding\ERP\udone
+supabase link uxshseqgleiqyopnmomt      # 会要数据库密码，填完存进系统凭据库
+supabase migration list --remote         # Local 61 条 vs Remote 只应有 20261003000000
+supabase db push --dry-run --remote      # 只列将应用的迁移
+supabase db push --remote                # 正式推，推前会问一次（默认 No）
+supabase migration list --remote         # 复核：61 条都在 Remote 列
+```
+
+🔴 三个坑（原文都踩了）：
+1. `supabase db remote list` **不存在**（v2 起删除）→ 用 `supabase migration list`。
+2. `db push` **不带 `--remote` 默认打本地库** ⇒ 对线上什么都没做。`--linked` 是 v3 的旧名，v4 移除。
+3. `db push` 会弹一次确认（默认 No），看清清单再敲 y；已记进
+   `supabase_migrations.schema_migrations` 的迁移会自动跳过。
+
+另一条路（不用装 CLI）：Actions →「Apply database migrations」→ `mode=dry-run` → `mode=apply`，
+但需要上面说的新 token。**两条路都只差用户这一个动作。**
