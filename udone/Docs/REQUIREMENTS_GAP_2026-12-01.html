@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ERP 功能调整需求 · 现状缺口对照（2026-12-01）</title>
+    <style>
+      :root {
+        --ink: #1b1f24;
+        --ink-2: #4a5360;
+        --ink-3: #7a8593;
+        --line: #e3e7ec;
+        --bg: #ffffff;
+        --bg-2: #f7f8fa;
+        --ok: #0d7a4a;
+        --ok-bg: #e8f6ef;
+        --part: #9a6206;
+        --part-bg: #fdf3e0;
+        --gap: #b42318;
+        --gap-bg: #fdecea;
+        --new: #4b3f8f;
+        --new-bg: #eeebfa;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 40px 28px 64px;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          15px/1.65 -apple-system,
+          'Segoe UI',
+          'Microsoft YaHei',
+          system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 26px;
+        letter-spacing: -0.2px;
+      }
+      .sub {
+        color: var(--ink-3);
+        font-size: 13px;
+        margin-bottom: 28px;
+      }
+      h2 {
+        margin: 40px 0 12px;
+        font-size: 18px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid var(--ink);
+      }
+      h3 {
+        margin: 26px 0 10px;
+        font-size: 15px;
+        color: var(--ink-2);
+      }
+      p {
+        margin: 10px 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+        margin: 12px 0 6px;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 9px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        background: var(--bg-2);
+        font-weight: 600;
+        font-size: 12.5px;
+        color: var(--ink-2);
+        white-space: nowrap;
+      }
+      code {
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 12px;
+        background: var(--bg-2);
+        padding: 1px 5px;
+        border-radius: 4px;
+        color: #33404f;
+      }
+      .chip {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .ok {
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .part {
+        background: var(--part-bg);
+        color: var(--part);
+      }
+      .gap {
+        background: var(--gap-bg);
+        color: var(--gap);
+      }
+      .new {
+        background: var(--new-bg);
+        color: var(--new);
+      }
+      .verdict {
+        border-left: 4px solid var(--ink);
+        background: var(--bg-2);
+        padding: 14px 18px;
+        margin: 18px 0 6px;
+        font-size: 14.5px;
+      }
+      .verdict b {
+        font-size: 15.5px;
+      }
+      .ladder {
+        display: grid;
+        gap: 12px;
+        margin-top: 8px;
+      }
+      .step {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px 16px;
+      }
+      .step h4 {
+        margin: 0 0 6px;
+        font-size: 14px;
+      }
+      .step ul {
+        margin: 6px 0 0;
+        padding-left: 20px;
+      }
+      .step li {
+        margin: 4px 0;
+      }
+      .why {
+        color: var(--ink-2);
+        font-size: 13.5px;
+      }
+      .muted {
+        color: var(--ink-3);
+        font-size: 12.5px;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      @media (max-width: 860px) {
+        .two {
+          grid-template-columns: 1fr;
+        }
+      }
+      footer {
+        margin-top: 44px;
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+        color: var(--ink-3);
+        font-size: 12.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>ERP 功能调整需求 · 现状缺口对照</h1>
+      <div class="sub">
+        需求文档：《ERP 系统功能调整需求文档》（2026-12，13 项验收 / 7 个待确认）&nbsp;·&nbsp; 对照基线：线上 61 个迁移、
+        public 28 表 / ops 43 表、17 个页面、69 个端点 &nbsp;·&nbsp; 生成于 2026-12-01
+      </div>
+
+      <div class="verdict">
+        <b>结论：13 项验收里，2 项已经具备、5 项部分具备、6 项是确定缺口。</b><br />
+        最要紧的不是"少几个页面"，而是 <b>租户端根本没有文件上传能力</b> —— 凭证、发票、行程图片、供应商车辆照、收款二维码
+        这五项验收全部卡在同一个底座上。建议先把上传做出来，再谈其余。
+      </div>
+
+      <h2>一、13 项验收逐条对照</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>验收项</th>
+            <th>状态</th>
+            <th>现状证据</th>
+            <th>缺什么</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>AC-01 四岗位分级分权</td>
+            <td><span class="chip part">部分</span></td>
+            <td>
+              只有 3 个角色：<code>admin / operator / finance</code>（<code>identity.sql:14</code> 的 CHECK 约束）；
+              权限矩阵 16 / 10 / 8 条
+            </td>
+            <td>
+              <b>销售岗与计调岗没有分开</b>：<code>operator</code> 同时能写客户、订单、供应商，正是文档指的"职责边界模糊"。
+              拆分要动角色枚举、权限矩阵、RLS、菜单与按钮
+            </td>
+          </tr>
+          <tr>
+            <td>AC-01 权限配置仅管理岗</td>
+            <td><span class="chip ok">已有</span></td>
+            <td><code>member.manage</code>、<code>settings.manage</code> 只授给 admin</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td>AC-02 累计收款不超总额</td>
+            <td><span class="chip ok">已有</span></td>
+            <td>
+              应收行带容量约束：<code>confirmed_amount + pending_amount &lt;= amount</code>
+              （<code>order_domain.sql:116</code>），前端申请框 <code>:max</code> 同步拦截
+            </td>
+            <td>比文档还严（把"在途/待审"也算进占用），这点是加分项</td>
+          </tr>
+          <tr>
+            <td>AC-02 一键填充至总额</td>
+            <td><span class="chip part">部分</span></td>
+            <td>金额上限已带出、可超额拦截；但金额要手输</td>
+            <td>缺一个"填满剩余"按钮（成本很低）</td>
+          </tr>
+          <tr>
+            <td>AC-02b 团费下拉（总团款/车费/门票/其他）</td>
+            <td><span class="chip gap">缺失</span></td>
+            <td>
+              应收/应付行的名称是<b>自由文本</b>输入框（<code>order-form-modal.vue:436</code>），
+              可以随便填"团款A"
+            </td>
+            <td>费用类型枚举 + 下拉；历史自由文本要不要映射，需要一次性决定</td>
+          </tr>
+          <tr>
+            <td>AC-03 收款凭证图片（可预览）</td>
+            <td><span class="chip part">部分</span></td>
+            <td><code>finance_applications.voucher_url</code> 一个字符串字段（500 字以内）</td>
+            <td>没有上传、没有存储、没有多图、没有预览 —— 见"二、横切缺口"</td>
+          </tr>
+          <tr>
+            <td>AC-04 发票上传</td>
+            <td><span class="chip gap">缺失</span></td>
+            <td>库里没有发票字段/表，页面上没有入口</td>
+            <td>字段 + 上传 + 与订单一对一 + 财务核验可见</td>
+          </tr>
+          <tr>
+            <td>AC-05 收款方式明细（账号/二维码/开户行）</td>
+            <td><span class="chip gap">缺失</span></td>
+            <td>
+              <code>company_settings.data</code> 只有公司信息、字典、审批规则、订单规则；<code>fund_accounts</code> 是资金账户，不是"给销售看的收款方式"
+            </td>
+            <td>收款方式主数据（4 类 + 自定义明细）+ 只读展示给销售 + 二维码图片</td>
+          </tr>
+          <tr>
+            <td>AC-06 下单后资源安排（司机/门票/酒店）</td>
+            <td><span class="chip part">部分</span></td>
+            <td><code>order_payables</code> 已能挂供应商 + 名称 + 金额（当作"应付行"）</td>
+            <td>缺"资源安排项"语义：安排状态、对接情况；供应商类型里没有"司导"</td>
+          </tr>
+          <tr>
+            <td>AC-06b 订单详细行程（文字+图片，随单流转）</td>
+            <td><span class="chip gap">缺失</span></td>
+            <td><code>orders</code> 只有单行 <code>remark</code>，没有逐日行程、没有图片</td>
+            <td>
+              独立行程块（多段文字 + 多图）；文档说它是"计调安排资源的唯一依据"，还问要不要设为必填 ——
+              这其实是<b>业务流能不能跑起来的前提</b>
+            </td>
+          </tr>
+          <tr>
+            <td>AC-06c 供应商图片（车辆实拍，销售可下载）</td>
+            <td><span class="chip gap">缺失</span></td>
+            <td><code>suppliers</code> 只有名称/类型/联系人/电话/结算方式/状态，没有图片</td>
+            <td>供应商图片（多张）+ 销售侧查看与下载</td>
+          </tr>
+          <tr>
+            <td>AC-07 供应商 + 付款对象/金额/凭证</td>
+            <td><span class="chip ok">基本具备</span></td>
+            <td>
+              付款申请 <code>kind=payment</code> 带 <code>payable_id</code>（付给谁）、<code>amount</code>（必填）、
+              <code>voucher_url</code>；两级审批（<code>current_step 1..2</code>）
+            </td>
+            <td>凭证仍是 URL 文本、且没强制必传；批量结算已有（<code>settlement_batches</code>）</td>
+          </tr>
+          <tr>
+            <td>AC-08 散拼团权限分离</td>
+            <td><span class="chip new">全新模块</span></td>
+            <td>库里没有团/团期/报名相关表，端点与页面都没有</td>
+            <td>产品、团期、报名、游客绑定；权限按"计调录入 / 销售报名"切</td>
+          </tr>
+          <tr>
+            <td>AC-09 成团提示</td>
+            <td><span class="chip new">全新模块</span></td>
+            <td>同上，无最低人数/截止时间的概念</td>
+            <td>成团条件 + 状态（未成团/已成团/满员）+ 销售侧提示</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>二、横切缺口：租户端没有文件上传</h2>
+      <p>
+        全仓只有 <b>运营端</b>有附件能力（<code>/api/v1/ops/contracts/:id/attachments</code>）。
+        租户端（销售/计调用的那套）<b>没有任何上传端点，也没有 bucket</b>，所有"图片"只能靠
+        <code>voucher_url</code> 这种字符串字段——而销售手里没有地方把图传上去。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>依赖上传的验收</th>
+            <th>没有上传会怎样</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>AC-03 收款凭证、AC-04 发票</td>
+            <td>只能让销售手贴外链，实际没人会这么做 → 凭证形同虚设</td>
+          </tr>
+          <tr>
+            <td>AC-06b 行程图片</td>
+            <td>行程只剩文字，客人发的行程单截图无处安放</td>
+          </tr>
+          <tr>
+            <td>AC-06c 供应商车辆照</td>
+            <td>整个"销售一眼看到给客人安排的是哪辆车"的场景不成立</td>
+          </tr>
+          <tr>
+            <td>AC-05 收款二维码</td>
+            <td>二维码本质是图片，同样卡住</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="muted">
+        一句话：这一项不做，上面 5 项验收最多只能做到"字段占位"，验收时会当场露馅。
+      </p>
+
+      <h2>三、7 个待业务确认问题：我的建议默认值</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>编号</th>
+            <th>问题</th>
+            <th>建议（按最小惊讶，可直接采纳）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Q-01</td>
+            <td>部分收款后是否自动展示未收余额</td>
+            <td><b>要</b>。库里已有 <code>available_amount</code> 生成列，前端已在用"可收"列，零成本</td>
+          </tr>
+          <tr>
+            <td>Q-02</td>
+            <td>成团条件（最低人数、截止时间）与提示形式</td>
+            <td>团期上配"最低成团人数 + 报名截止"；状态用颜色标签 + 表格列，不做弹窗打扰</td>
+          </tr>
+          <tr>
+            <td>Q-03</td>
+            <td>收款方式明细维护权限</td>
+            <td><b>管理岗 + 财务岗</b>可维护，销售只读。财务本来就管账户信息</td>
+          </tr>
+          <tr>
+            <td>Q-04</td>
+            <td>财务审核是"通过/驳回"还是只查看</td>
+            <td>沿用现有两级审批（已实现 pending/approved/rejected/withdrawn），不要退回"仅查看"</td>
+          </tr>
+          <tr>
+            <td>Q-05</td>
+            <td>付款是否按金额分级审批</td>
+            <td><b>要，但阈值可配</b>；现有 <code>organization_approval_flows</code> 已支持 minApprovalSteps</td>
+          </tr>
+          <tr>
+            <td>Q-06</td>
+            <td>附件容量与格式限制</td>
+            <td>单文件 10MB、仅 jpg/png/pdf/webp；每单凭证上限 10 张（够用且防滥用）</td>
+          </tr>
+          <tr>
+            <td>Q-07</td>
+            <td>详细行程是否必填</td>
+            <td><b>必填</b>，但只拦"订单转后端（流转给计调）"这一步，不拦保存草稿 —— 否则销售会在外面凑字数</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>四、建议动手顺序</h2>
+      <div class="ladder">
+        <div class="step">
+          <h4>第一批 · 底座（做完才能验收任何"图片"）</h4>
+          <ul>
+            <li>租户端文件上传：bucket + 上传/删除端点 + 权限（按组织隔离）+ 前端上传组件</li>
+            <li>订单详细行程：多段文字 + 多图，转后端时校验必填</li>
+            <li>团费下拉枚举（总团款/车费/门票/其他）+ 一键填满剩余</li>
+          </ul>
+          <div class="why">
+            理由：这三项解锁 AC-02b / AC-03 / AC-04 / AC-06b，也是后面所有"凭证类"需求的地基；
+            都不涉及改角色模型，风险最低。
+          </div>
+        </div>
+        <div class="step">
+          <h4>第二批 · 权限与资金口径</h4>
+          <ul>
+            <li>销售 / 计调 岗位拆分（角色枚举 + 权限矩阵 + RLS + 菜单 + 数据范围）</li>
+            <li>收款方式主数据（4 类 + 自定义明细 + 二维码）与只读展示</li>
+            <li>发票附件挂订单</li>
+          </ul>
+          <div class="why">
+            理由：岗位拆分是唯一会横穿数据库、接口、前端三层的大改，单独一批做便于回归；
+            放在上传之后，是因为拆分时正好给新角色配附件权限。
+          </div>
+        </div>
+        <div class="step">
+          <h4>第三批 · 新模块</h4>
+          <ul>
+            <li>供应商图片（依赖第一批的上传）</li>
+            <li>散拼团：产品 / 团期 / 报名 / 游客 / 成团判定</li>
+            <li>资源安排项的状态与对接记录（把"应付行"升级成"资源安排项"）</li>
+          </ul>
+          <div class="why">
+            理由：散拼团是唯一从零开始的功能域（表、接口、页面全套），
+            它自己就能排一个迭代，不该和前两批混在一起推。
+          </div>
+        </div>
+      </div>
+
+      <h2>五、我明确不建议现在做的</h2>
+      <div class="two">
+        <div class="step">
+          <h4>不要为了"对齐文档"改已实现的口径</h4>
+          <ul>
+            <li>文档说"收款累计不超总额"，我们已用数据库约束保证，别退回到只在前端拦</li>
+            <li>两处能算余额的地方（<code>available_amount</code> 与前端减法）要收敛成一处</li>
+          </ul>
+        </div>
+        <div class="step">
+          <h4>不要顺手加"审批流"</h4>
+          <ul>
+            <li>现有两级审批够用；文档的 Q-04/Q-05 是澄清而不是新增需求</li>
+            <li>再加一层只会让销售多等一天，收益不明</li>
+          </ul>
+        </div>
+      </div>
+
+      <footer>
+        证据来源：<code>udone/supabase/migrations/*</code>（角色枚举、应收容量约束、凭证字段、审批步骤）、
+        <code>udone/packages/contracts/src/routes.ts</code>（端点清单）、
+        <code>admin-clean/apps/web-antd/src/views/</code>（页面实现）、
+        <code>udone/Docs/REPLICATION_SPEC.md</code>（此前对标的目标系统记录）。<br />
+        口径说明：本文只判定"有没有、缺什么"，不对工作量给数字估计，也不使用"完成度百分之几"这类无分母的说法。
+      </footer>
+    </main>
+  </body>
+</html>
