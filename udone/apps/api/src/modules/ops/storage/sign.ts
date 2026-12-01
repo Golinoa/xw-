@@ -31,7 +31,11 @@ export const STORAGE_BUCKETS = {
   exports: 'ops-exports',
 } as const;
 
-export type StorageBucket = (typeof STORAGE_BUCKETS)[keyof typeof STORAGE_BUCKETS];
+/** 租户侧私有桶；与运营桶分开，生命周期与权限都独立。 */
+export const TENANT_STORAGE_BUCKET = 'tenant-files';
+
+export type StorageBucket =
+  (typeof STORAGE_BUCKETS)[keyof typeof STORAGE_BUCKETS] | typeof TENANT_STORAGE_BUCKET;
 
 /** 存储侧不可用（连不上、非 2xx、回包缺字段）。路由层翻成 503。 */
 export class StorageSignError extends Error {

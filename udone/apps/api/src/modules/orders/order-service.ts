@@ -52,6 +52,7 @@ type OrderRow = {
 type ReceivableRow = {
   id: string;
   name: string;
+  fee_category?: string | null;
   amount: number;
   confirmed_amount: number;
   pending_amount: number;
@@ -63,6 +64,7 @@ type PayableRow = ReceivableRow & { supplier_id: string };
 export interface OrderReceivableRecord {
   id: string;
   name: string;
+  feeCategory: 'total' | 'vehicle' | 'ticket' | 'other' | null;
   amount: number;
   confirmedAmount: number;
   pendingAmount: number;
@@ -124,6 +126,7 @@ export interface OrderLineInput {
    */
   id?: string;
   name: string;
+  feeCategory?: 'total' | 'vehicle' | 'ticket' | 'other' | null;
   amount: number;
 }
 
@@ -156,7 +159,9 @@ export type OrderMutationError =
   /** 行上已有确认/在途金额，不能删除。 */
   | 'LINE_HAS_PAYMENTS'
   /** 新金额低于已确认 + 在途。 */
-  | 'LINE_AMOUNT_CONFLICT';
+  | 'LINE_AMOUNT_CONFLICT'
+  /** 转后端/锁团时缺详细行程（逐日文字或已上传图片）。 */
+  | 'ITINERARY_REQUIRED';
 
 export type OrderMutationResult =
   { ok: true; order: OrderRecord } | { ok: false; errorCode: OrderMutationError };
@@ -176,6 +181,8 @@ export interface OrderRepository {
     version: number,
     input: OrderWriteInput,
   ): Promise<OrderMutationResult>;
+  /** confirm/lock 前置校验：行程文字与已上传图片都齐才返回 true。 */
+  itineraryReady(orderId: string): Promise<boolean>;
   transition(
     organizationId: string,
     orderId: string,
@@ -194,9 +201,17 @@ export class OrderCustomerInvalidError extends Error {
 }
 
 function toReceivable(row: ReceivableRow): OrderReceivableRecord {
+  const category = row.fee_category;
   return {
     id: row.id,
     name: row.name,
+    feeCategory:
+      category === 'total' ||
+      category === 'vehicle' ||
+      category === 'ticket' ||
+      category === 'other'
+        ? category
+        : null,
     amount: row.amount,
     confirmedAmount: row.confirmed_amount,
     pendingAmount: row.pending_amount,
@@ -227,6 +242,27 @@ export function createSupabaseOrderRepository(
     return new Map(rows.map((row) => [row.id, row.name]));
   }
 
+  /** 订单写入 RPC 不认识 fee_category，回读行 id 后再逐行设置。 */
+  async function applyFeeCategories(
+    organizationId: string,
+    order: OrderRecord,
+    inputs: Array<{ name: string; feeCategory?: 'total' | 'vehicle' | 'ticket' | 'other' | null }>,
+  ): Promise<void> {
+    for (const input of inputs) {
+      const category = input.feeCategory ?? null;
+      const line = order.receivables.find((item) => item.name === input.name);
+      if (!line || line.feeCategory === category) continue;
+      const accepted = await client.rest<boolean[]>('rpc/set_order_receivable_fee_category', {
+        method: 'POST',
+        organizationId,
+        body: { requested_line_id: line.id, requested_category: category },
+      });
+      if (accepted[0] !== true) {
+        throw new Error('Setting the tour fee category was rejected');
+      }
+    }
+  }
+
   async function loadLines(
     organizationId: string,
     orderIds: string[],
@@ -240,7 +276,7 @@ export function createSupabaseOrderRepository(
 
     const [receivableRows, payableRows] = await Promise.all([
       client.rest<Array<ReceivableRow & { order_id: string }>>(
-        `order_receivables?organization_id=eq.${encodeURIComponent(organizationId)}&order_id=${inList(orderIds)}&select=id,order_id,name,amount,confirmed_amount,pending_amount,available_amount&order=created_at.asc`,
+        `order_receivables?organization_id=eq.${encodeURIComponent(organizationId)}&order_id=${inList(orderIds)}&select=id,order_id,name,fee_category,amount,confirmed_amount,pending_amount,available_amount&order=created_at.asc`,
         { organizationId },
       ),
       client.rest<Array<PayableRow & { order_id: string }>>(
@@ -338,6 +374,7 @@ export function createSupabaseOrderRepository(
         ...(line.id ? { id: line.id } : {}),
         name: line.name,
         amount: line.amount,
+        feeCategory: line.feeCategory ?? null,
       })),
       requested_payables: input.payables.map((line) => ({
         ...(line.id ? { id: line.id } : {}),
@@ -364,12 +401,21 @@ export function createSupabaseOrderRepository(
       'LINE_DUPLICATE',
       'LINE_HAS_PAYMENTS',
       'LINE_AMOUNT_CONFLICT',
+      'ITINERARY_REQUIRED',
     ];
     const matched = known.find((code) => code === errorCode);
     return { ok: false, errorCode: matched ?? 'NOT_FOUND' };
   }
 
   return {
+    async itineraryReady(orderId) {
+      const rows = await client.rest<boolean[]>('rpc/order_itinerary_ready', {
+        method: 'POST',
+        body: { requested_order_id: orderId },
+      });
+      return rows[0] === true;
+    },
+
     async list(filter) {
       const query = new URLSearchParams();
       query.set('organization_id', `eq.${filter.organizationId}`);
@@ -428,6 +474,7 @@ export function createSupabaseOrderRepository(
       if (!newId) throw new Error('Order creation returned no identifier');
       const created = await findById(organizationId, newId);
       if (!created) throw new Error('Created order could not be read back');
+      await applyFeeCategories(organizationId, created, input.receivables);
       return created;
     },
 
@@ -445,6 +492,7 @@ export function createSupabaseOrderRepository(
       if (!outcome?.result_order_id) return mutationFailure(outcome?.error_code ?? null);
       const order = await findById(organizationId, orderId);
       if (!order) return mutationFailure('NOT_FOUND');
+      await applyFeeCategories(organizationId, order, input.receivables);
       return { ok: true, order };
     },
 

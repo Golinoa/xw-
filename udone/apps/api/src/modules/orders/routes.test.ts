@@ -45,6 +45,7 @@ function order(overrides: Partial<OrderRecord> = {}): OrderRecord {
       {
         id: 'rec-1',
         name: '团费',
+        feeCategory: 'total',
         amount: 12000,
         confirmedAmount: 0,
         pendingAmount: 0,
@@ -55,6 +56,7 @@ function order(overrides: Partial<OrderRecord> = {}): OrderRecord {
       {
         id: 'pay-1',
         name: '地接',
+        feeCategory: null,
         amount: 9000,
         confirmedAmount: 0,
         pendingAmount: 0,
@@ -77,6 +79,7 @@ function repositoryStub(overrides: Partial<OrderRepository> = {}): OrderReposito
     findById: vi.fn().mockResolvedValue(null),
     create: vi.fn(),
     update: vi.fn(),
+    itineraryReady: vi.fn().mockResolvedValue(true),
     transition: vi.fn(),
     ...overrides,
   };
@@ -422,5 +425,46 @@ describe('order routes', () => {
     );
 
     expect(response.status).toBe(403);
+  });
+
+  it('blocks confirm when the itinerary is not ready', async () => {
+    const repository = repositoryStub({
+      itineraryReady: vi.fn().mockResolvedValue(false),
+      transition: vi.fn(),
+    });
+    const { testApp, env } = setup(repository);
+
+    const response = await testApp.request(
+      '/api/orders/order-1/transition',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'confirm', version: 1 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(repository.transition).not.toHaveBeenCalled();
+  });
+
+  it('does not require an itinerary for unrelated actions', async () => {
+    const repository = repositoryStub({
+      itineraryReady: vi.fn().mockResolvedValue(false),
+      transition: vi.fn().mockResolvedValue({ ok: false, errorCode: 'ORDER_STATE_CONFLICT' }),
+    });
+    const { testApp, env } = setup(repository);
+
+    await testApp.request(
+      '/api/orders/order-1/transition',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel', version: 1, reason: 'test' }),
+      },
+      env,
+    );
+
+    expect(repository.itineraryReady).not.toHaveBeenCalled();
   });
 });

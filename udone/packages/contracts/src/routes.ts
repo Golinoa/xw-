@@ -26,6 +26,22 @@ import {
 } from './balances';
 import { companySettingsSchema, updateCompanySettingsRequestSchema } from './company-settings';
 import {
+  accessTenantAttachmentResponseSchema,
+  completeTenantAttachmentRequestSchema,
+  completeTenantAttachmentResponseSchema,
+  createTenantAttachmentRequestSchema,
+  createTenantAttachmentResponseSchema,
+  deleteTenantAttachmentRequestSchema,
+  deleteTenantAttachmentResponseSchema,
+  listTenantAttachmentsQuerySchema,
+  listTenantAttachmentsResponseSchema,
+} from './tenant-attachments';
+import {
+  listOrderItineraryResponseSchema,
+  replaceOrderItineraryRequestSchema,
+  replaceOrderItineraryResponseSchema,
+} from './order-itinerary';
+import {
   markNotificationsReadRequestSchema,
   markNotificationsReadResponseSchema,
   notificationListQuerySchema,
@@ -902,6 +918,50 @@ export const ROUTES = {
     path: '/api/finance-applications/:applicationId/undo',
     request: financeApplicationReasonRequestSchema,
     response: financeApplicationResponseSchema,
+  }),
+
+  /** 订单详细行程：逐日文字整单覆盖；图片走 /api/attachments。 */
+  listOrderItinerary: defineRoute({
+    method: 'GET',
+    path: '/api/orders/:orderId/itinerary',
+    response: listOrderItineraryResponseSchema,
+  }),
+  replaceOrderItinerary: defineRoute({
+    method: 'PUT',
+    path: '/api/orders/:orderId/itinerary',
+    request: replaceOrderItineraryRequestSchema,
+    response: replaceOrderItineraryResponseSchema,
+  }),
+
+  /** 租户附件：建 pending → 签名直传 → complete；路径前缀独立，避免与业务单据抢占子资源。 */
+  listTenantAttachments: defineRoute({
+    method: 'GET',
+    path: '/api/attachments',
+    request: listTenantAttachmentsQuerySchema,
+    response: listTenantAttachmentsResponseSchema,
+  }),
+  createTenantAttachment: defineRoute({
+    method: 'POST',
+    path: '/api/attachments',
+    request: createTenantAttachmentRequestSchema,
+    response: createTenantAttachmentResponseSchema,
+  }),
+  completeTenantAttachment: defineRoute({
+    method: 'POST',
+    path: '/api/attachments/:attachmentId/complete',
+    request: completeTenantAttachmentRequestSchema,
+    response: completeTenantAttachmentResponseSchema,
+  }),
+  accessTenantAttachment: defineRoute({
+    method: 'GET',
+    path: '/api/attachments/:attachmentId/access',
+    response: accessTenantAttachmentResponseSchema,
+  }),
+  deleteTenantAttachment: defineRoute({
+    method: 'DELETE',
+    path: '/api/attachments/:attachmentId',
+    request: deleteTenantAttachmentRequestSchema,
+    response: deleteTenantAttachmentResponseSchema,
   }),
 } as const;
 

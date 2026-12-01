@@ -76,6 +76,14 @@ function mutationError(errorCode: OrderMutationError) {
       'The order status does not allow this action',
     );
   }
+  if (errorCode === 'ITINERARY_REQUIRED') {
+    return new ApiHttpError(
+      409,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Add at least one itinerary day and upload a travel document before confirming or locking the order',
+      { reason: 'ITINERARY_REQUIRED' },
+    );
+  }
   if (errorCode === 'VERSION_CONFLICT') {
     return new ApiHttpError(409, ERROR_CODES.CONFLICT, 'The order was modified by another user');
   }
@@ -224,6 +232,10 @@ orderRoutes.post(
   async (context) => {
     const { orderId } = parseParams(context, orderParamsSchema);
     const body = await parseJson(context, transitionOrderRequestSchema);
+    if (['confirm', 'lock'].includes(body.action)) {
+      const ready = await repository(context).itineraryReady(orderId);
+      if (!ready) throw mutationError('ITINERARY_REQUIRED');
+    }
     const result = await repository(context).transition(
       context.get('auth').organizationId,
       orderId,

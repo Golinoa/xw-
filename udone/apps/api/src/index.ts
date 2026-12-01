@@ -21,6 +21,8 @@ import { supplierRoutes } from './modules/suppliers/routes';
 import { routeRoutes } from './modules/routes/routes';
 import { settlementRoutes } from './modules/settlements/routes';
 import { touristRoutes } from './modules/tourists/routes';
+import { tenantAttachmentRoutes } from './modules/tenant-attachments/routes';
+import { orderItineraryRoutes } from './modules/order-itinerary/routes';
 import { financeRoutes } from './modules/finance/routes';
 import { financeApplicationRoutes } from './modules/finance-applications/routes';
 import { opsAccountRoutes } from './modules/ops/accounts/routes';
@@ -72,6 +74,9 @@ app.route('/', routeRoutes);
 // 游客接在订单之后：它的路径全部挂在 `/api/orders/:orderId/` 下，
 // 放在订单路由之后读起来才是「订单 → 订单下的名单」。
 app.route('/', touristRoutes);
+// 附件路径独立前缀 /api/attachments，挂在订单之后仅表示它服务订单子资源。
+app.route('/', tenantAttachmentRoutes);
+app.route('/', orderItineraryRoutes);
 app.route('/', financeRoutes);
 app.route('/', financeApplicationRoutes);
 // 结算接在付款申请之后：结算批次是付款申请的上游（先结算，再申请付款）。

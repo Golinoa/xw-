@@ -37,6 +37,7 @@ import {
   ORDER_TYPE_LABEL_KEYS,
   requiresReason,
 } from './order-display';
+import OrderItinerarySection from './order-itinerary-section.vue';
 import TouristRosterSection from './tourist-roster-section.vue';
 
 const props = defineProps<{
@@ -436,6 +437,10 @@ function actionLabel(action: OrderAction): string {
         </template>
       </Table>
       <p class="mt-2 text-xs text-muted-foreground">{{ $t('shell.orders.availableNote') }}</p>
+
+      <div class="mt-6">
+        <OrderItinerarySection :can-write="canWrite" :order-id="detail.id" @changed="() => emit('changed', detail!)" />
+      </div>
 
       <div class="mt-6">
         <TouristRosterSection

@@ -58,6 +58,7 @@ function acceptanceOrder(): OrderRecord {
       {
         id: 'rec-1',
         name: '团费',
+        feeCategory: 'total',
         amount: 7500,
         confirmedAmount: 3000,
         pendingAmount: 0,
@@ -68,6 +69,7 @@ function acceptanceOrder(): OrderRecord {
       {
         id: 'pay-1',
         name: '地接',
+        feeCategory: null,
         amount: 4800,
         confirmedAmount: 4800,
         pendingAmount: 0,
@@ -116,6 +118,7 @@ function orderRepositoryStub(overrides: Partial<OrderRepository> = {}): OrderRep
     findById: vi.fn().mockResolvedValue(null),
     create: vi.fn(),
     update: vi.fn(),
+    itineraryReady: vi.fn().mockResolvedValue(true),
     transition: vi.fn(),
     ...overrides,
   };

@@ -46,10 +46,15 @@ export const isoDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be an ISO date (YYYY-MM-DD)');
 
-/** 应收行：只有名称与金额。 */
+/** 团费类型：总团款 / 车费 / 门票 / 其他费用。空值留给历史行（未分类）。 */
+export const TOUR_FEE_CATEGORIES = ['other', 'ticket', 'total', 'vehicle'] as const;
+export const tourFeeCategorySchema = z.enum(TOUR_FEE_CATEGORIES);
+
+/** 应收行：名称、金额与可选团费类型。 */
 export const receivableLineInputSchema = z.object({
   name: z.string().trim().min(1).max(100),
   amount: moneySchema,
+  feeCategory: tourFeeCategorySchema.nullable().optional(),
 });
 export type ReceivableLineInput = z.infer<typeof receivableLineInputSchema>;
 
@@ -177,6 +182,8 @@ export const orderParamsSchema = z.object({
 export const orderReceivableSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
+  /** 历史行可能为 null，界面显示「未分类」，不要把它当作某个具体类型。 */
+  feeCategory: tourFeeCategorySchema.nullable().default(null),
   amount: z.number(),
   confirmedAmount: z.number(),
   pendingAmount: z.number(),

@@ -20,8 +20,8 @@ import { createServer } from 'node:http';
 import { mkdirSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-/** 默认两个 bucket，与线上要建的两个同名：附件跟合同走，导出跟保留期走。 */
-const DEFAULT_BUCKETS = ['ops-contracts', 'ops-exports'];
+/** 与线上要建的同名：合同附件、导出、租户侧附件各一个私有桶。 */
+const DEFAULT_BUCKETS = ['ops-contracts', 'ops-exports', 'tenant-files'];
 
 /** Supabase 的默认上限是 50MB；本地同值，避免「本地能传、线上 413」。 */
 const MAX_BYTES = 50 * 1024 * 1024;

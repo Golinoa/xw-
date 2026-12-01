@@ -45,6 +45,7 @@ const emit = defineEmits<{
 
 interface ReceivableRow {
   amount: number | undefined;
+  feeCategory?: 'other' | 'ticket' | 'total' | 'vehicle' | null;
   id?: string;
   key: number;
   name: string;
@@ -133,8 +134,15 @@ const typeOptions = computed(() =>
 );
 
 let rowSeq = 0;
+const feeCategoryOptions = [
+  { label: $t('shell.orders.feeCategoryTotal'), value: 'total' },
+  { label: $t('shell.orders.feeCategoryVehicle'), value: 'vehicle' },
+  { label: $t('shell.orders.feeCategoryTicket'), value: 'ticket' },
+  { label: $t('shell.orders.feeCategoryOther'), value: 'other' },
+];
+
 function newReceivableRow(): ReceivableRow {
-  return { amount: undefined, key: ++rowSeq, name: '' };
+  return { amount: undefined, feeCategory: null, key: ++rowSeq, name: '' };
 }
 function newPayableRow(): PayableRow {
   return { amount: undefined, key: ++rowSeq, name: '', supplierId: undefined };
@@ -172,6 +180,7 @@ watch(
       id: line.id,
       key: ++rowSeq,
       name: line.name,
+      feeCategory: line.feeCategory ?? null,
       amount: line.amount,
       paidAmount: line.confirmedAmount + line.pendingAmount || undefined,
     }));
@@ -223,7 +232,12 @@ function buildReceivables(): null | UpdateReceivableLineInput[] {
         });
         return null;
       }
-      lines.push({ ...(row.id ? { id: row.id } : {}), amount, name });
+      lines.push({
+        ...(row.id ? { id: row.id } : {}),
+        amount,
+        name,
+        feeCategory: row.feeCategory ?? null,
+      });
     }
   }
   return lines;
@@ -434,6 +448,13 @@ v-for="group in [
         </div>
         <div v-for="(row, index) in group.rows" :key="row.key" class="mb-2 flex items-center gap-2">
           <Input v-model:value="row.name" class="flex-1" :maxlength="100" :placeholder="$t('shell.orders.lineNamePlaceholder')" />
+          <Select
+            :value="row.feeCategory ?? undefined"
+            class="w-32"
+            :options="feeCategoryOptions"
+            @update:value="(value) => { row.feeCategory = (value ?? null) as ReceivableRow['feeCategory']; }"
+            :placeholder="$t('shell.orders.feeCategoryPlaceholder')"
+          />
           <InputNumber v-model:value="row.amount" class="w-36" :max="999999999999.99" :min="0" :precision="2" :placeholder="$t('shell.orders.lineAmountPlaceholder')" />
           <Button
             danger

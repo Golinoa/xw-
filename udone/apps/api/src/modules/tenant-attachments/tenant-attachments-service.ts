@@ -1,0 +1,125 @@
+import type { ApiEnvironment } from '../../middleware/auth';
+import { createRestClient } from '../../lib/rest-client';
+
+export interface TenantAttachmentRow {
+  attachmentId: string;
+  fileName: string;
+  contentType: string;
+  byteSize: number;
+  status: 'pending' | 'stored';
+  createdAt: string;
+  storagePath?: string;
+}
+
+type CreateResult =
+  | { status: 'created'; attachment_id: string; storage_path: string }
+  | {
+      status:
+        | 'organization_required'
+        | 'permission_denied'
+        | 'entity_not_found'
+        | 'invalid_file_name'
+        | 'attachment_too_large'
+        | 'attachment_type_rejected';
+    }
+  | undefined;
+
+type SimpleResult =
+  | {
+      status:
+        | 'stored'
+        | 'deleted'
+        | 'attachment_not_found'
+        | 'organization_required'
+        | 'permission_denied';
+      attachment_id?: string;
+      storage_path?: string;
+    }
+  | undefined;
+
+type DetailResult = {
+  attachment_id: string;
+  storage_path: string;
+  file_name: string;
+  content_type: string;
+  byte_size: number;
+  status: 'pending' | 'stored';
+} | null;
+
+export interface TenantAttachmentsRepository {
+  list(entityType: string, entityId: string): Promise<TenantAttachmentRow[]>;
+  create(input: {
+    entityType: string;
+    entityId: string;
+    fileName: string;
+    contentType: string;
+    byteSize: number;
+  }): Promise<CreateResult>;
+  complete(attachmentId: string): Promise<SimpleResult>;
+  get(attachmentId: string): Promise<DetailResult>;
+  delete(attachmentId: string): Promise<SimpleResult>;
+}
+
+export function createTenantAttachmentsRepository(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+): TenantAttachmentsRepository {
+  const client = createRestClient(environment, token);
+
+  return {
+    async list(entityType, entityId) {
+      const rows = await client.rest<Array<Record<string, unknown>>>(
+        `tenant_attachments?entity_type=eq.${encodeURIComponent(entityType)}&entity_id=eq.${encodeURIComponent(entityId)}&select=id,file_name,content_type,byte_size,status,created_at&order=created_at.desc`,
+      );
+      return rows.map((row) => ({
+        attachmentId: String(row.id),
+        fileName: String(row.file_name),
+        contentType: String(row.content_type),
+        byteSize: Number(row.byte_size),
+        status: row.status === 'stored' ? 'stored' : 'pending',
+        createdAt: String(row.created_at),
+      }));
+    },
+
+    async create(input) {
+      const rows = await client.rest<CreateResult[]>('rpc/create_tenant_attachment', {
+        method: 'POST',
+        body: {
+          p_entity_type: input.entityType,
+          p_entity_id: input.entityId,
+          p_file_name: input.fileName,
+          p_content_type: input.contentType,
+          p_byte_size: input.byteSize,
+        },
+      });
+      return rows[0];
+    },
+
+    async complete(attachmentId) {
+      const rows = await client.rest<SimpleResult[]>('rpc/complete_tenant_attachment', {
+        method: 'POST',
+        body: { p_attachment_id: attachmentId },
+      });
+      return rows[0];
+    },
+
+    async get(attachmentId) {
+      const payload = await client.rest<DetailResult | DetailResult[]>(
+        'rpc/get_tenant_attachment',
+        {
+          method: 'POST',
+          body: { p_attachment_id: attachmentId },
+        },
+      );
+      return Array.isArray(payload) ? (payload[0] ?? null) : payload;
+    },
+
+    async delete(attachmentId) {
+      const rows = await client.rest<SimpleResult[]>('rpc/delete_tenant_attachment', {
+        method: 'POST',
+        body: { p_attachment_id: attachmentId },
+      });
+      return rows[0];
+    },
+  };
+}

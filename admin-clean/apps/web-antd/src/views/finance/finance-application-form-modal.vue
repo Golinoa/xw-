@@ -7,7 +7,7 @@ import type {
 
 import { computed, reactive, ref, watch } from 'vue';
 
-import { Alert, DatePicker, Form, FormItem, Input, InputNumber, Modal, Select, Textarea } from 'ant-design-vue';
+import { Alert, Button, DatePicker, Form, FormItem, Input, InputNumber, Modal, Select, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
@@ -171,6 +171,7 @@ async function submit() {
           :step="100"
           :placeholder="$t('shell.applications.amountPlaceholder')"
         />
+        <Button size="small" type="link" :disabled="maxAmount <= 0" @click="form.amount = maxAmount">{{ $t('shell.applications.fillRemaining') }}</Button>
       </FormItem>
       <FormItem html-for="app-method" :label="$t('shell.applications.formMethod')" required>
         <Select id="app-method" v-model:value="form.method" :options="methodOptions" />
