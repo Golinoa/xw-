@@ -29,3 +29,12 @@
 - 复核中我自己引入又当场修掉的 bug：手动清理模板时把 `</Drawer>` 删了，vue-tsc 重跑发现并恢复。
 - 门禁：pgTAP 53 文件全过（新增 `order_ownership.sql` 8 断言）、定向单测 102 条过、
   两侧 typecheck 与 eslint 全过、schema 清单重生成（67 迁移）。
+
+## 🔴 B2 调查中发现：E2E 一直测的不是线上前端
+- `playwright.config.ts` 的 webServer 启动 `udone/apps/web`，而 `web-antd-deploy.yml`
+  生产部署的是 `admin-clean/apps/web-antd/dist`。两套独立前端，后者才有本轮所有新功能。
+- 证据：新写的 E2E 用例里「填满剩余」按钮在页面上不存在；grep 确认按钮只在
+  `admin-clean/.../finance-application-form-modal.vue:174` 有，`udone/apps/web/src` 没有。
+- 这解释了为什么第一批上线后第一次真点就暴露登录字段与空日期问题：E2E 绿的是另一套 UI。
+- 已撤销失败的用例与临时配置，未留下垃圾。B2 需要先决定是统一两套前端、还是给 admin-clean
+  单独建一套 E2E；未获决策前不强行在错误前端上堆用例。
