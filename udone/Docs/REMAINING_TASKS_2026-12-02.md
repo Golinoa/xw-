@@ -27,7 +27,7 @@
 | B3 | HTTP 集成测试补跑 | 附件签发→PUT→HEAD→complete→下载的完整链路没跑过 | 本机 PostgREST `Heap exhausted`，512MB/1GB/4GB 堆都失败 |
 | B4 | 余额单一真源收敛 | `available_amount` 与前端减法两处算余额，容易漂移 | 缺口报告第五节明确列为「不要顺手做错」的一条 |
 | B5 | 附件容量/格式口径对齐 | 当前实现 25MiB + 图片/pdf 白名单；需求 Q-06 建议 10MB + jpg/png/pdf/webp + 每单 10 张 | 口径未确认，不能自己改 |
-| B6 | **附件端点补权限校验** | `tenant-attachments/routes.ts` 只有 `requireAuth()`，没有任何 `requirePermission`——同组织任何角色都能读/删收款凭证与行程图。岗位拆分后计调将能看销售凭证 | 真缺口，D1 之前必须修 |
+| B6 ✅ | **附件端点补权限校验** | `tenant-attachments/routes.ts` 只有 `requireAuth()`，没有任何 `requirePermission`——同组织任何角色都能读/删收款凭证与行程图。岗位拆分后计调将能看销售凭证 | 真缺口，D1 之前必须修 |
 
 B3 是环境阻塞，不是代码问题；放到能跑集成测试的机器或容器上执行。
 B5 需要你选口径后才能改。

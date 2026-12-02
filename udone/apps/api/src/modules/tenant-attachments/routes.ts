@@ -12,13 +12,19 @@ import {
 } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
 import type { ApiEnvironment } from '../../middleware/auth';
-import { requireAuth } from '../../middleware/auth';
+import { PERMISSIONS } from '@erp/contracts';
+import { requireAuth, requirePermission } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
 import { StorageSignError } from '../ops/storage/sign';
 import { createStorageAdapter } from '../storage/adapter';
 import { createTenantAttachmentsRepository } from './tenant-attachments-service';
 
 export const tenantAttachmentRoutes = new Hono<ApiEnvironment>();
+
+// 当前只有 order_itinerary 一种实体，按订单权限分级：读附件要 order.read，传/删要 order.write。
+// 将来加收款凭证 / 发票实体时，必须按 entityType 细化这张映射，不能图省事继续沿用订单权限。
+const attachmentReadPermission = PERMISSIONS.ORDER_READ;
+const attachmentWritePermission = PERMISSIONS.ORDER_WRITE;
 
 type ApiContext = Context<ApiEnvironment>;
 
@@ -90,38 +96,49 @@ function rejected(status: string): ApiHttpError {
 
 const attachmentIdSchema = z.object({ attachmentId: z.uuid() });
 
-tenantAttachmentRoutes.get(ROUTES.listTenantAttachments.path, requireAuth(), async (context) => {
-  const query = parseQuery(context, listTenantAttachmentsQuerySchema);
-  const items = await repository(context).list(query.entityType, query.entityId);
-  return respond(context, 'listTenantAttachments', { items });
-});
+tenantAttachmentRoutes.get(
+  ROUTES.listTenantAttachments.path,
+  requireAuth(),
+  requirePermission(attachmentReadPermission),
+  async (context) => {
+    const query = parseQuery(context, listTenantAttachmentsQuerySchema);
+    const items = await repository(context).list(query.entityType, query.entityId);
+    return respond(context, 'listTenantAttachments', { items });
+  },
+);
 
-tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), async (context) => {
-  const body = await parseJson(context, createTenantAttachmentRequestSchema);
-  const result = await repository(context).create(body);
-  if (!result || result.status !== 'created') throw rejected(result?.status ?? 'unknown');
+tenantAttachmentRoutes.post(
+  ROUTES.createTenantAttachment.path,
+  requireAuth(),
+  requirePermission(attachmentWritePermission),
+  async (context) => {
+    const body = await parseJson(context, createTenantAttachmentRequestSchema);
+    const result = await repository(context).create(body);
+    if (!result || result.status !== 'created') throw rejected(result?.status ?? 'unknown');
 
-  const signed = await adapter(context)
-    .signUpload(result.storage_path)
-    .catch((cause: unknown) => {
-      throw storageUnavailable(cause);
-    });
+    const signed = await adapter(context)
+      .signUpload(result.storage_path)
+      .catch((cause: unknown) => {
+        throw storageUnavailable(cause);
+      });
 
-  return respond(
-    context,
-    'createTenantAttachment',
-    {
-      attachmentId: result.attachment_id,
-      storagePath: result.storage_path,
-      ...signed,
-    },
-    201,
-  );
-});
+    return respond(
+      context,
+      'createTenantAttachment',
+      {
+        attachmentId: result.attachment_id,
+        storagePath: result.storage_path,
+        ...signed,
+      },
+      201,
+    );
+  },
+);
 
 tenantAttachmentRoutes.post(
   ROUTES.completeTenantAttachment.path,
   requireAuth(),
+  requirePermission(attachmentWritePermission),
   async (context) => {
     const params = parseParams(context, attachmentIdSchema);
     const body = await parseJson(context, completeTenantAttachmentRequestSchema);
@@ -158,28 +175,34 @@ tenantAttachmentRoutes.post(
   },
 );
 
-tenantAttachmentRoutes.get(ROUTES.accessTenantAttachment.path, requireAuth(), async (context) => {
-  const params = parseParams(context, attachmentIdSchema);
-  const detail = await repository(context).get(params.attachmentId);
-  if (!detail) throw rejected('attachment_not_found');
+tenantAttachmentRoutes.get(
+  ROUTES.accessTenantAttachment.path,
+  requireAuth(),
+  requirePermission(attachmentReadPermission),
+  async (context) => {
+    const params = parseParams(context, attachmentIdSchema);
+    const detail = await repository(context).get(params.attachmentId);
+    if (!detail) throw rejected('attachment_not_found');
 
-  const signed = await adapter(context)
-    .signDownload(detail.storage_path)
-    .catch((cause: unknown) => {
-      throw storageUnavailable(cause);
+    const signed = await adapter(context)
+      .signDownload(detail.storage_path)
+      .catch((cause: unknown) => {
+        throw storageUnavailable(cause);
+      });
+    return respond(context, 'accessTenantAttachment', {
+      ...signed,
+      fileName: detail.file_name,
+      contentType: detail.content_type,
+      byteSize: detail.byte_size,
+      status: detail.status,
     });
-  return respond(context, 'accessTenantAttachment', {
-    ...signed,
-    fileName: detail.file_name,
-    contentType: detail.content_type,
-    byteSize: detail.byte_size,
-    status: detail.status,
-  });
-});
+  },
+);
 
 tenantAttachmentRoutes.delete(
   ROUTES.deleteTenantAttachment.path,
   requireAuth(),
+  requirePermission(attachmentWritePermission),
   async (context) => {
     const params = parseParams(
       context,

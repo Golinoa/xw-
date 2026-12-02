@@ -62,13 +62,17 @@ function adapterStub() {
   };
 }
 
-function setup(repository: TenantAttachmentsRepository, adapter = adapterStub()) {
+function setup(
+  repository: TenantAttachmentsRepository,
+  adapter = adapterStub(),
+  actor: AuthContext = identity,
+) {
   const testApp = new Hono<ApiEnvironment>();
   testApp.route('/', app);
   setTenantAttachmentDeps({ repository, adapter });
   const env: ApiEnvironment['Bindings'] = {
     AUTH_VERIFIER: {
-      verify: vi.fn().mockResolvedValue(identity),
+      verify: vi.fn().mockResolvedValue(actor),
       hasPermission: vi.fn(async (context, permission) => context.permissions.includes(permission)),
     },
   };
@@ -153,5 +157,32 @@ describe('tenant attachment routes', () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
     expect(body).toMatchObject({ url: 'http://storage/sign/download', status: 'stored' });
+  });
+
+  it('refuses upload to a member without order.write', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), {
+      ...identity,
+      permissions: ['order.read'],
+    });
+
+    const response = await testApp.request(
+      '/api/attachments',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          entityType: 'order_itinerary',
+          entityId: ORDER,
+          fileName: 'file.png',
+          contentType: 'image/png',
+          byteSize: 5,
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(repository.create).not.toHaveBeenCalled();
   });
 });
