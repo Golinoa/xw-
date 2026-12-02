@@ -65,8 +65,13 @@ console.log("");
 console.log("接下来按顺序执行：");
 console.log(`  git add .release/manifest.json`);
 console.log(`  git commit -m "chore(release): ${component} ${nextVersion}"`);
+console.log(`  git push github HEAD:main && git push origin HEAD:main`);
+console.log(
+  `  # 等 GitHub Actions 的 udone-ci 全绿，再打 tag（发版会复用这套门禁）`,
+);
 console.log(`  git tag ${tag}`);
-console.log(`  git push origin HEAD:main`);
-console.log(`  git push origin ${tag}`);
+console.log(`  git push github ${tag} && git push origin ${tag}`);
 console.log("");
-console.log("推送 tag 后流水线自动触发，产物版本即 " + nextVersion + "。");
+console.log(
+  "tag 推到 GitHub 后 release.yml 自动接管：门禁 → 构建 → 部署 → 线上验版 → 建 Release。",
+);

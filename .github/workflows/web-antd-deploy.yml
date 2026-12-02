@@ -1,6 +1,8 @@
 name: Web-antd deploy
 
-# 全自动 CI/CD：main 分支上 admin-clean/ 或契约包一改动，就构建新后台并部署到 Cloudflare。
+# 生产部署的执行器：构建前后台 → 合并 /ops/ → 扫密钥 → 部署到 Cloudflare。
+# 不再由 main push 直接触发。唯一入口是 release.yml（带组件前缀的 v tag），
+# 手动触发仅用于救火。这样「上线」永远是显式动作，且前面必过 ci.yml 的门禁。
 # 前置条件（一次性，在 GitHub 仓库 Settings → Secrets and variables → Actions 里配）：
 #   CLOUDFLARE_API_TOKEN          Cloudflare 的 API Token（权限见下方说明）
 #   CLOUDFLARE_ACCOUNT_ID         Cloudflare Account ID
@@ -9,16 +11,25 @@ name: Web-antd deploy
 # 缺任意一个，deploy job 会在开头直接失败并打印缺哪个，不会静默部署坏产物。
 
 on:
-  # 只监听 main 的 push（不监听 pull_request），避免外部 PR 触发生产部署。
-  push:
-    branches: [main]
-    paths:
-      - "admin-clean/**"
-      - "admin/**"
-      - "udone/packages/contracts/**"
-      - "udone/wrangler.toml"
-      - "udone/scripts/check-deploy-config.ts"
-      - ".github/workflows/web-antd-deploy.yml"
+  # 由 release.yml 调用；tag 信息传进来写进产物，线上可直接查当前版本。
+  workflow_call:
+    inputs:
+      releaseTag:
+        description: "发布 tag，例如 udone-v1.2.3"
+        required: false
+        default: ""
+        type: string
+      releaseVersion:
+        description: "语义化版本号"
+        required: false
+        default: ""
+        type: string
+      releaseComponent:
+        description: "组件名"
+        required: false
+        default: ""
+        type: string
+  # 救火用：CI 全绿但部署步骤偶发失败时，可手动重跑，不必再打一个 tag。
   workflow_dispatch:
 
 permissions:
@@ -128,6 +139,19 @@ jobs:
           grep -q 'src="/ops/' "$MAIN_DIST/ops/index.html"
           echo "Ops admin merged into dist/ops/"
 
+      # 把版本盖在产物上：线上打开 /release.json 就能确认「现在跑的是哪个 tag」。
+      # 手动 dispatch 时 inputs 为空，不写文件，避免造出一个假的 0.0.0。
+      - name: Stamp release metadata
+        if: github.ref_type == 'tag' && inputs.releaseTag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.releaseTag }}
+          RELEASE_VERSION: ${{ inputs.releaseVersion }}
+          RELEASE_COMPONENT: ${{ inputs.releaseComponent }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          node -e 'const fs=require("node:fs");fs.writeFileSync("admin-clean/apps/web-antd/dist/release.json",JSON.stringify({component:process.env.RELEASE_COMPONENT,version:process.env.RELEASE_VERSION,tag:process.env.RELEASE_TAG,commit:process.env.RELEASE_COMMIT,releasedAt:new Date().toISOString()},null,2)+"\n")'
+          cat admin-clean/apps/web-antd/dist/release.json
+
       # 只在这里扫前端产物里的服务端密钥：这是唯一「产物刚构建完、马上要发出去」的时刻。
       # REQUIRE_FRONTEND_DIST=1 让产物缺失直接失败 —— 本 job 若连 dist 都没有，
       # 说明前面构建步骤出了问题，不该靠「目录不存在所以扫不到」蒙过去。
@@ -157,3 +181,8 @@ jobs:
           echo "- 提交: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
           echo "- 环境: production" >> $GITHUB_STEP_SUMMARY
           echo "- 产物: admin-clean/apps/web-antd/dist" >> $GITHUB_STEP_SUMMARY
+          if [ -n "${{ inputs.releaseTag }}" ]; then
+            echo "- 版本: ${{ inputs.releaseComponent }} ${{ inputs.releaseVersion }}（${{ inputs.releaseTag }}）" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- 版本: 手动触发，未盖章" >> $GITHUB_STEP_SUMMARY
+          fi

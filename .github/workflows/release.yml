@@ -1,0 +1,144 @@
+name: Release
+
+# 发版本入口：推带组件前缀的 v tag（udone-v1.2.3 / admin-v1.2.3）触发。
+# 顺序：校验 tag 与清单版本 → 复用 ci.yml 全部门禁 → 复用部署 → 验证线上版本 → 建 Release。
+# 任一环失败，后面的都不跑，也不会留下「已发布但没门禁」的产物。
+
+on:
+  push:
+    tags:
+      - "udone-v*"
+      - "admin-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  info:
+    name: 校验版本与提交位置
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      component: ${{ steps.info.outputs.component }}
+      version: ${{ steps.info.outputs.version }}
+      tag: ${{ steps.info.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      # 防止从临时分支打 tag 绕过 main 的评审：tag 指向的提交必须是 main 的祖先。
+      - name: 校验 tag 落在 main 上
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::tag $GITHUB_REF_NAME 指向的提交不在 main 上，禁止发版"
+            exit 1
+          fi
+
+      # verify.mjs 是版本唯一裁判：tag 版本与 .release/manifest.json 不一致就直接红。
+      # 它把 key=value 打到 stdout，错误打到 stderr，这里逐行收进 step output。
+      - name: 校验 tag 与清单版本
+        id: info
+        run: |
+          node scripts/release/verify.mjs "$GITHUB_REF_NAME" | tee release-info.txt
+          while IFS='=' read -r key value; do
+            case "$key" in
+              component|version|tag) echo "$key=$value" >> "$GITHUB_OUTPUT" ;;
+            esac
+          done < release-info.txt
+
+  gates:
+    name: 质量门禁（复用 ci.yml）
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: 发布到生产
+    needs: [info, gates]
+    uses: ./.github/workflows/web-antd-deploy.yml
+    with:
+      releaseTag: ${{ github.ref_name }}
+      releaseVersion: ${{ needs.info.outputs.version }}
+      releaseComponent: ${{ needs.info.outputs.component }}
+    secrets: inherit
+
+  record:
+    name: 验证线上版本并记录发布
+    needs: [info, gates, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      # 闭环的最后一环：不只看部署命令退出 0，还要确认线上真的换成这个版本。
+      # 生产域名只有这一处，换域名时同步改这里。
+      - name: 验证线上版本已生效
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.info.outputs.version }}
+          COMPONENT: ${{ needs.info.outputs.component }}
+        run: |
+          ok=0
+          for i in $(seq 1 12); do
+            body=$(curl -fsSL "https://udone-oms-production.qq151536422.workers.dev/release.json" 2>/dev/null || true)
+            # 用 JSON 解析而不是字符串匹配：产物里的 JSON 带缩进，冒号后有空格。
+            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);process.exit(j.tag===process.env.TAG&&j.version===process.env.VERSION?0:1)}catch{process.exit(1)}})'; then
+              echo "线上版本已生效: $body"
+              ok=1
+              break
+            fi
+            echo "等待 Cloudflare 传播 ($i/12)..."
+            sleep 15
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::线上 /release.json 未显示 $COMPONENT $VERSION，拒绝生成 Release"
+            exit 1
+          fi
+
+      - name: 生成 changelog 并创建 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          COMPONENT: ${{ needs.info.outputs.component }}
+          VERSION: ${{ needs.info.outputs.version }}
+        run: |
+          PREV=$(git tag --list "${COMPONENT}-v*" --sort=-v:refname | grep -v "^${TAG}$" | head -n 1)
+          {
+            echo "## ${COMPONENT} ${VERSION}"
+            echo ""
+            echo "- 提交：\`${GITHUB_SHA}\`"
+            echo "- 流水线：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo ""
+            echo "### 变更"
+            if [ -n "$PREV" ]; then
+              git log --no-merges --pretty=format:'- %s (%h)' "${PREV}..${TAG}"
+              echo ""
+              echo "上一个版本：${PREV}"
+            else
+              git log --no-merges --pretty=format:'- %s (%h)' "${TAG}" | head -n 30
+              echo ""
+              echo "首个版本，没有上一个 tag 可比。"
+            fi
+            echo ""
+            echo "### 数据库迁移"
+            echo "发版流水线不自动应用迁移。若本次含新迁移，需另跑 Apply database migrations（mode=apply）。"
+          } > release-notes.md
+          gh release create "$TAG" \
+            --title "${COMPONENT} ${VERSION}" \
+            --notes-file release-notes.md \
+            --target "$GITHUB_SHA" \
+            --verify-tag
+          echo "### 发布完成：${COMPONENT} ${VERSION}" >> $GITHUB_STEP_SUMMARY
+          echo "- Release: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}" >> $GITHUB_STEP_SUMMARY

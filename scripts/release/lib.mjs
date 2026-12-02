@@ -80,8 +80,10 @@ export function assertVersionMatch(tag, manifest) {
         `\n先提升清单版本，再打 tag：` +
         `\n  node scripts/release/bump.mjs ${parsed.component} <patch|minor|major>` +
         `\n  git add .release/manifest.json && git commit -m "chore(release): ${parsed.component} ${parsed.version}"` +
+        `\n  git push github HEAD:main && git push origin HEAD:main` +
+        `\n  # 等 udone-ci 全绿后打 tag` +
         `\n  git tag ${tag}` +
-        `\n  git push origin HEAD:main && git push origin ${tag}`,
+        `\n  git push github ${tag} && git push origin ${tag}`,
     );
   }
 
