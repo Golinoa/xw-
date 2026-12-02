@@ -171,11 +171,15 @@ function withAvailability(order: OrderDetail): OrderDetail {
     ...order,
     receivables: order.receivables.map((line) => ({
       ...line,
-      availableAmount: summarizeAmountLines([line]).applicable,
+      // 桩模拟数据库生成列：必须从 amount/confirmed/pending 显式算，
+      // 不能调 summarizeAmountLines——它会优先读 availableAmount，变成自己算自己。
+      availableAmount: roundMoney(line.amount - line.confirmedAmount - line.pendingAmount),
     })),
     payables: order.payables.map((line) => ({
       ...line,
-      availableAmount: summarizeAmountLines([line]).applicable,
+      // 桩模拟数据库生成列：必须从 amount/confirmed/pending 显式算，
+      // 不能调 summarizeAmountLines——它会优先读 availableAmount，变成自己算自己。
+      availableAmount: roundMoney(line.amount - line.confirmedAmount - line.pendingAmount),
     })),
   };
 }
@@ -308,6 +312,8 @@ export function seedPendingApplication(
     version: 1,
   };
   line.pendingAmount = roundMoney(line.pendingAmount + options.amount);
+  // 数据库里 available_amount 是生成列，pending 一变它就跟着变；桩必须同步。
+  line.availableAmount = roundMoney(line.availableAmount - options.amount);
   state.applications.push(application);
   state.order = normalizeOrder(state.order);
   return application;
@@ -539,6 +545,7 @@ export async function installApiStub(
         version: 1,
       };
       line.pendingAmount = roundMoney(line.pendingAmount + payload.amount);
+      line.availableAmount = roundMoney(line.availableAmount - payload.amount);
       stub.state.applications.push(application);
       stub.state.order = normalizeOrder(stub.state.order);
       await reply(
@@ -626,12 +633,14 @@ export async function installApiStub(
       if (payload.action === 'reject') {
         application.status = 'rejected';
         line.pendingAmount = roundMoney(line.pendingAmount - application.amount);
+        line.availableAmount = roundMoney(line.availableAmount + application.amount);
       } else if (application.currentStep < FINANCE_APPLICATION_FINAL_STEP) {
         // 一级通过只推进级次：钱还在途，没入账。
         application.currentStep += 1;
       } else {
         application.status = 'approved';
         line.pendingAmount = roundMoney(line.pendingAmount - application.amount);
+        line.availableAmount = roundMoney(line.availableAmount + application.amount);
         line.confirmedAmount = roundMoney(line.confirmedAmount + application.amount);
       }
       application.updatedAt = new Date().toISOString();
