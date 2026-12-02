@@ -10,17 +10,26 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('Supabase organization repository request context', () => {
   it('sends the verified organization and caller token when listing its members', async () => {
-    const fetcher = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify([{ user_id: 'user-one', role: 'admin', status: 'active' }]), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
+    // 成员列表现在是两次请求：先取成员行，再取显示名。每次都要新的 Response body。
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ user_id: 'user-one', role: 'admin', status: 'active' }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ user_id: 'user-one', display_name: '张三' }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
     vi.stubGlobal('fetch', fetcher);
 
     const repository = createSupabaseOrganizationRepository(environment, 'caller-token');
     await expect(repository.listMembers('org-one')).resolves.toEqual([
-      { userId: 'user-one', role: 'admin', status: 'active' },
+      { userId: 'user-one', role: 'admin', status: 'active', displayName: '张三' },
     ]);
 
     const headers = new Headers(fetcher.mock.calls[0][1]?.headers);
