@@ -3,11 +3,11 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 61
-- Tables discovered: 71
-- Functions discovered: 285
-- Indexes discovered: 102
-- RLS policies discovered: 85
+- Migration sources scanned: 64
+- Tables discovered: 73
+- Functions discovered: 293
+- Indexes discovered: 104
+- RLS policies discovered: 90
 - Triggers discovered: 16
 
 | Migration | Tables | Functions | Indexes | Policies | Triggers |
@@ -73,3 +73,6 @@
 | `20261119000007_crm_lead_pool.sql` | — | `public.claim_lead`, `public.assign_lead`, `public.recycle_stale_leads`, `public.convert_lead_to_customer` | — | — | — |
 | `20261119000008_crm_lead_order.sql` | — | `public.convert_lead_to_order`, `public.lead_funnel` | — | — | — |
 | `20261119000009_finance_application_line_name.sql` | — | `public.snapshot_finance_application_line_name` | — | — | `finance_applications_line_name_snapshot` |
+| `20261201000001_tenant_attachments.sql` | `public.tenant_attachments` | `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment`, `public.complete_tenant_attachment`, `public.get_tenant_attachment`, `public.delete_tenant_attachment` | `tenant_attachments_entity_idx` | `tenant_attachments_select_member` | — |
+| `20261201000002_order_itinerary.sql` | `public.order_itinerary_days` | `public.replace_order_itinerary`, `public.order_itinerary_ready` | `order_itinerary_days_order_idx` | `order_itinerary_days_select_reader`, `order_itinerary_days_insert_writer`, `order_itinerary_days_update_writer`, `order_itinerary_days_delete_writer` | — |
+| `20261201000003_tour_fee_categories.sql` | — | `public.set_order_receivable_fee_category` | — | — | — |
