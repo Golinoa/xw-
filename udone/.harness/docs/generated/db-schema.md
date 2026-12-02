@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 67
+- Migration sources scanned: 68
 - Tables discovered: 73
-- Functions discovered: 297
+- Functions discovered: 298
 - Indexes discovered: 106
 - RLS policies discovered: 90
 - Triggers discovered: 16
@@ -79,3 +79,4 @@
 | `20261202000001_role_split.sql` | — | `public.create_organization_invitation`, `public.update_organization_member` | — | — | — |
 | `20261203000001_order_ownership.sql` | — | `public.assign_order_owners` | `orders_sales_owner_idx`, `orders_departure_owner_idx` | — | — |
 | `20261203000002_member_display_names.sql` | — | `public.list_member_display_names` | — | — | — |
+| `20261203000003_itinerary_atomic_replace.sql` | — | `public.replace_order_itinerary` | — | — | — |

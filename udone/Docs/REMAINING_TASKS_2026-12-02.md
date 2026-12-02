@@ -22,7 +22,7 @@
 
 | 编号 | 任务 | 为什么必须做 | 现状证据 |
 | --- | --- | --- | --- |
-| B1 | 订单行程 pgTAP | 新表没有任何数据库层测试；跨租户越权、整单覆盖、重复保存都无断言 | `supabase/tests/` 无 `order_itinerary.sql` |
+| B1 ✅ | 订单行程 pgTAP | 新表没有任何数据库层测试；跨租户越权、整单覆盖、重复保存都无断言 | `supabase/tests/` 无 `order_itinerary.sql` |
 | B2 | E2E 覆盖新功能 | 上传四步、行程区块、团费下拉、一键填满全靠手工验过一次，无回归网 | `tests/e2e/` 7 个 spec 均不覆盖 |
 | B3 | HTTP 集成测试补跑 | 附件签发→PUT→HEAD→complete→下载的完整链路没跑过 | 本机 PostgREST `Heap exhausted`，512MB/1GB/4GB 堆都失败 |
 | B4 | 余额单一真源收敛 | `available_amount` 与前端减法两处算余额，容易漂移 | 缺口报告第五节明确列为「不要顺手做错」的一条 |
