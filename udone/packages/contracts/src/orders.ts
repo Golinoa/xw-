@@ -152,6 +152,13 @@ export const updateOrderRequestSchema = z
     path: ['payables'],
   });
 
+export const assignOrderOwnersRequestSchema = z.object({
+  salesOwnerId: z.string().nullable(),
+  departureOwnerId: z.string().nullable(),
+  version: z.number().int().min(1),
+});
+export type AssignOrderOwnersRequest = z.infer<typeof assignOrderOwnersRequestSchema>;
+
 export const transitionOrderRequestSchema = z
   .object({
     action: orderActionSchema,
@@ -205,6 +212,9 @@ export const orderListItemSchema = z.object({
   customerName: z.string(),
   orderType: orderTypeSchema,
   status: orderStatusSchema,
+  /** 归属与指派只存 user_id；姓名由前端从成员列表映射，避免跨用户读 profiles。 */
+  salesOwnerId: z.string().optional(),
+  departureOwnerId: z.string().optional(),
   routeName: z.string().optional(),
   departureDate: z.string().optional(),
   returnDate: z.string().optional(),

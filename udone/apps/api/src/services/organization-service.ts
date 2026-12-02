@@ -9,6 +9,7 @@ export interface OrganizationMembership {
 }
 
 export interface OrganizationMember {
+  displayName?: string;
   userId: string;
   role: AuthRole;
   status: 'active' | 'disabled';
@@ -105,7 +106,19 @@ export function createSupabaseOrganizationRepository(
         `organization_members?organization_id=eq.${encodeURIComponent(organizationId)}&select=user_id,role,status`,
         { organizationId },
       );
-      return rows.map((row) => ({ userId: row.user_id, role: row.role, status: row.status }));
+      const names = await client.rest<Array<{ user_id: string; display_name: string | null }>>(
+        'rpc/list_member_display_names',
+        { organizationId },
+      );
+      const displayNames = new Map(names.map((row) => [row.user_id, row.display_name]));
+      return rows.map((row) => ({
+        userId: row.user_id,
+        role: row.role,
+        status: row.status,
+        ...(displayNames.get(row.user_id)
+          ? { displayName: displayNames.get(row.user_id) ?? '' }
+          : {}),
+      }));
     },
   };
 }

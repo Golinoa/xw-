@@ -119,6 +119,7 @@ function orderRepositoryStub(overrides: Partial<OrderRepository> = {}): OrderRep
     create: vi.fn(),
     update: vi.fn(),
     itineraryReady: vi.fn().mockResolvedValue(true),
+    assignOwners: vi.fn(),
     transition: vi.fn(),
     ...overrides,
   };

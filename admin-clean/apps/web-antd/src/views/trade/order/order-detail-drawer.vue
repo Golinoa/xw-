@@ -38,6 +38,7 @@ import {
   requiresReason,
 } from './order-display';
 import OrderItinerarySection from './order-itinerary-section.vue';
+import OrderOwnershipModal from './order-ownership-modal.vue';
 import TouristRosterSection from './tourist-roster-section.vue';
 
 const props = defineProps<{
@@ -58,6 +59,7 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+const ownershipOpen = ref(false);
 const detail = ref<null | OrderDetail>(null);
 /** 财务摘要由服务端算，前端只展示，不自己再除一遍。 */
 const finance = ref<null | OrderFinanceSummary>(null);
@@ -252,6 +254,7 @@ function actionLabel(action: OrderAction): string {
     <template #extra>
       <Space v-if="detail && canWrite" wrap>
         <Button :disabled="!editable" @click="startEdit">{{ $t('shell.orders.edit') }}</Button>
+        <Button @click="ownershipOpen = true">{{ $t('shell.orders.assignTitle') }}</Button>
         <Button
           v-for="action in actions"
           :key="action"
@@ -451,6 +454,13 @@ function actionLabel(action: OrderAction): string {
       </div>
     </template>
   </Drawer>
+
+  <OrderOwnershipModal
+      :open="ownershipOpen"
+      :order="detail"
+      @changed="emit('changed', $event)"
+      @update:open="ownershipOpen = $event"
+    />
 
   <Modal
     :cancel-text="$t('shell.common.cancel')"

@@ -311,6 +311,7 @@ import {
   receivableListResponseSchema,
 } from './finance';
 import {
+  assignOrderOwnersRequestSchema,
   createOrderRequestSchema,
   orderListQuerySchema,
   orderListResponseSchema,
@@ -715,6 +716,12 @@ export const ROUTES = {
     method: 'POST',
     path: '/api/orders/:orderId/transition',
     request: transitionOrderRequestSchema,
+    response: orderResponseSchema,
+  }),
+  assignOrderOwners: defineRoute({
+    method: 'POST',
+    path: '/api/orders/:orderId/owners',
+    request: assignOrderOwnersRequestSchema,
     response: orderResponseSchema,
   }),
   /**

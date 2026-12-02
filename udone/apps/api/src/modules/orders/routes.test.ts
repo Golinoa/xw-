@@ -80,6 +80,7 @@ function repositoryStub(overrides: Partial<OrderRepository> = {}): OrderReposito
     create: vi.fn(),
     update: vi.fn(),
     itineraryReady: vi.fn().mockResolvedValue(true),
+    assignOwners: vi.fn(),
     transition: vi.fn(),
     ...overrides,
   };
@@ -466,5 +467,66 @@ describe('order routes', () => {
     );
 
     expect(repository.itineraryReady).not.toHaveBeenCalled();
+  });
+
+  it('assigns owners and returns the updated order', async () => {
+    const assigned = order({
+      salesOwnerId: 'sales-1',
+      departureOwnerId: 'departure-1',
+      version: 3,
+    });
+    const repository = repositoryStub({
+      assignOwners: vi.fn().mockResolvedValue({ ok: true, order: assigned }),
+    });
+    const { testApp, env } = setup(repository);
+
+    const response = await testApp.request(
+      '/api/orders/order-1/owners',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          salesOwnerId: 'sales-1',
+          departureOwnerId: 'departure-1',
+          version: 2,
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      order?: { salesOwnerId?: string; departureOwnerId?: string };
+    };
+    expect(body.order?.salesOwnerId).toBe('sales-1');
+    expect(body.order?.departureOwnerId).toBe('departure-1');
+    expect(repository.assignOwners).toHaveBeenCalledWith(
+      'org-alpha',
+      'order-1',
+      'sales-1',
+      'departure-1',
+      2,
+    );
+  });
+
+  it('translates an invalid owner into a validation error', async () => {
+    const repository = repositoryStub({
+      assignOwners: vi.fn().mockResolvedValue({ ok: false, errorCode: 'SALES_OWNER_INVALID' }),
+    });
+    const { testApp, env } = setup(repository);
+
+    const response = await testApp.request(
+      '/api/orders/order-1/owners',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ salesOwnerId: 'finance-1', departureOwnerId: null, version: 2 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect((body as { details?: { reason?: string } }).details?.reason).toBe('SALES_OWNER_INVALID');
   });
 });

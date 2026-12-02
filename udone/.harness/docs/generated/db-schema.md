@@ -3,10 +3,10 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 65
+- Migration sources scanned: 67
 - Tables discovered: 73
-- Functions discovered: 295
-- Indexes discovered: 104
+- Functions discovered: 297
+- Indexes discovered: 106
 - RLS policies discovered: 90
 - Triggers discovered: 16
 
@@ -77,3 +77,5 @@
 | `20261201000002_order_itinerary.sql` | `public.order_itinerary_days` | `public.replace_order_itinerary`, `public.order_itinerary_ready` | `order_itinerary_days_order_idx` | `order_itinerary_days_select_reader`, `order_itinerary_days_insert_writer`, `order_itinerary_days_update_writer`, `order_itinerary_days_delete_writer` | — |
 | `20261201000003_tour_fee_categories.sql` | — | `public.set_order_receivable_fee_category` | — | — | — |
 | `20261202000001_role_split.sql` | — | `public.create_organization_invitation`, `public.update_organization_member` | — | — | — |
+| `20261203000001_order_ownership.sql` | — | `public.assign_order_owners` | `orders_sales_owner_idx`, `orders_departure_owner_idx` | — | — |
+| `20261203000002_member_display_names.sql` | — | `public.list_member_display_names` | — | — | — |

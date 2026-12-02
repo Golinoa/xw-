@@ -18,3 +18,14 @@
   线上验版的 JSON 判定做了通过/版本不符双向测试。
 - 门禁：脚本单测 14/14；按 CI 的 LF 口径 prettier 全过；YAML 语法解析全过。
 - 未验证：GitHub Actions 上的真实端到端（需要推 tag，属不可逆外部动作，未做）。
+
+## 第二批 C2/C3：订单归属与指派（12-03 00:4x）
+- 新迁移 `20261203000001_order_ownership.sql`：orders 加 `sales_owner_id` / `departure_owner_id`
+  + `assign_order_owners` RPC（乐观锁 + 角色校验：销售只能给 sales/operator/admin，
+  计调只能给 departure/operator/admin，跨组织一律拒，成功写审计）。
+- 新迁移 `20261203000002_member_display_names.sql`：只读 SECURITY DEFINER 函数从 profiles 取名。
+  不放宽 profiles 的 RLS（它只允许本人读），指派框因此能显示成员姓名而不是 userId 前 8 位。
+- 契约加 `assignOrderOwners` 端点与归属字段；前端订单详情加指派弹窗，成员列表按角色过滤。
+- 复核中我自己引入又当场修掉的 bug：手动清理模板时把 `</Drawer>` 删了，vue-tsc 重跑发现并恢复。
+- 门禁：pgTAP 53 文件全过（新增 `order_ownership.sql` 8 断言）、定向单测 102 条过、
+  两侧 typecheck 与 eslint 全过、schema 清单重生成（67 迁移）。

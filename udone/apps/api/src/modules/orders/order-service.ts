@@ -15,9 +15,9 @@ import { inList, sanitizeKeyword } from '../../lib/postgrest';
  */
 
 const LIST_COLUMNS =
-  'id,order_number,order_type,status,customer_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,created_at,updated_at';
+  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,created_at,updated_at';
 const DETAIL_COLUMNS =
-  'id,order_number,order_type,status,previous_status,customer_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,status_reason,remark,version,created_by,created_at,updated_at';
+  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,status_reason,remark,version,created_by,created_at,updated_at';
 
 const SORT_COLUMNS: Record<string, string> = {
   createdAt: 'created_at',
@@ -32,6 +32,8 @@ type OrderRow = {
   status: OrderStatus;
   previous_status: OrderStatus | null;
   customer_id: string;
+  sales_owner_id: string | null;
+  departure_owner_id: string | null;
   route_name: string | null;
   departure_date: string | null;
   return_date: string | null;
@@ -84,6 +86,8 @@ export interface OrderRecord {
   previousStatus?: OrderStatus;
   customerId: string;
   customerName: string;
+  salesOwnerId?: string;
+  departureOwnerId?: string;
   routeName?: string;
   departureDate?: string;
   returnDate?: string;
@@ -161,7 +165,10 @@ export type OrderMutationError =
   /** 新金额低于已确认 + 在途。 */
   | 'LINE_AMOUNT_CONFLICT'
   /** 转后端/锁团时缺详细行程（逐日文字或已上传图片）。 */
-  | 'ITINERARY_REQUIRED';
+  | 'ITINERARY_REQUIRED'
+  /** 指派对象不是当前组织的对应岗位成员。 */
+  | 'SALES_OWNER_INVALID'
+  | 'DEPARTURE_OWNER_INVALID';
 
 export type OrderMutationResult =
   { ok: true; order: OrderRecord } | { ok: false; errorCode: OrderMutationError };
@@ -183,6 +190,14 @@ export interface OrderRepository {
   ): Promise<OrderMutationResult>;
   /** confirm/lock 前置校验：行程文字与已上传图片都齐才返回 true。 */
   itineraryReady(orderId: string): Promise<boolean>;
+  /** 指派销售归属与计调负责人；乐观锁冲突与角色不符都返回稳定错误码。 */
+  assignOwners(
+    organizationId: string,
+    orderId: string,
+    salesOwnerId: string | null,
+    departureOwnerId: string | null,
+    version: number,
+  ): Promise<OrderMutationResult>;
   transition(
     organizationId: string,
     orderId: string,
@@ -334,6 +349,8 @@ export function createSupabaseOrderRepository(
       previousStatus: row.previous_status ?? undefined,
       customerId: row.customer_id,
       customerName: customerNames.get(row.customer_id) ?? '（客户已删除）',
+      salesOwnerId: toOptional(row.sales_owner_id),
+      departureOwnerId: toOptional(row.departure_owner_id),
       routeName: toOptional(row.route_name),
       departureDate: toOptional(row.departure_date),
       returnDate: toOptional(row.return_date),
@@ -402,6 +419,8 @@ export function createSupabaseOrderRepository(
       'LINE_HAS_PAYMENTS',
       'LINE_AMOUNT_CONFLICT',
       'ITINERARY_REQUIRED',
+      'SALES_OWNER_INVALID',
+      'DEPARTURE_OWNER_INVALID',
     ];
     const matched = known.find((code) => code === errorCode);
     return { ok: false, errorCode: matched ?? 'NOT_FOUND' };
@@ -493,6 +512,27 @@ export function createSupabaseOrderRepository(
       const order = await findById(organizationId, orderId);
       if (!order) return mutationFailure('NOT_FOUND');
       await applyFeeCategories(organizationId, order, input.receivables);
+      return { ok: true, order };
+    },
+
+    async assignOwners(organizationId, orderId, salesOwnerId, departureOwnerId, version) {
+      const rows = await client.rest<Array<{ error_code: string | null }>>(
+        'rpc/assign_order_owners',
+        {
+          method: 'POST',
+          organizationId,
+          body: {
+            requested_order_id: orderId,
+            requested_sales_owner_id: salesOwnerId,
+            requested_departure_owner_id: departureOwnerId,
+            requested_version: version,
+          },
+        },
+      );
+      const errorCode = rows[0]?.error_code ?? null;
+      if (errorCode) return mutationFailure(errorCode);
+      const order = await findById(organizationId, orderId);
+      if (!order) return mutationFailure('NOT_FOUND');
       return { ok: true, order };
     },
 

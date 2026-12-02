@@ -4,6 +4,7 @@ import {
   ERROR_CODES,
   PERMISSIONS,
   ROUTES,
+  assignOrderOwnersRequestSchema,
   createOrderRequestSchema,
   orderListQuerySchema,
   orderParamsSchema,
@@ -39,6 +40,8 @@ function toListItem(record: OrderRecord): OrderListItem {
     customerName: record.customerName,
     orderType: record.orderType,
     status: record.status,
+    ...(record.salesOwnerId ? { salesOwnerId: record.salesOwnerId } : {}),
+    ...(record.departureOwnerId ? { departureOwnerId: record.departureOwnerId } : {}),
     ...(record.routeName ? { routeName: record.routeName } : {}),
     ...(record.departureDate ? { departureDate: record.departureDate } : {}),
     ...(record.returnDate ? { returnDate: record.returnDate } : {}),
@@ -82,6 +85,16 @@ function mutationError(errorCode: OrderMutationError) {
       ERROR_CODES.VALIDATION_ERROR,
       'Add at least one itinerary day and upload a travel document before confirming or locking the order',
       { reason: 'ITINERARY_REQUIRED' },
+    );
+  }
+  if (errorCode === 'SALES_OWNER_INVALID' || errorCode === 'DEPARTURE_OWNER_INVALID') {
+    return new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      errorCode === 'SALES_OWNER_INVALID'
+        ? 'The sales owner must be an active member with a sales role'
+        : 'The tour operator must be an active member with a tour operations role',
+      { reason: errorCode },
     );
   }
   if (errorCode === 'VERSION_CONFLICT') {
@@ -141,6 +154,25 @@ orderRoutes.get(
       page: query.page,
       pageSize: query.pageSize,
     });
+  },
+);
+
+orderRoutes.post(
+  ROUTES.assignOrderOwners.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_WRITE),
+  async (context) => {
+    const { orderId } = parseParams(context, orderParamsSchema);
+    const body = await parseJson(context, assignOrderOwnersRequestSchema);
+    const result = await repository(context).assignOwners(
+      context.get('auth').organizationId,
+      orderId,
+      body.salesOwnerId,
+      body.departureOwnerId,
+      body.version,
+    );
+    if (!result.ok) throw mutationError(result.errorCode);
+    return respond(context, 'assignOrderOwners', { order: toDetail(result.order) });
   },
 );
 

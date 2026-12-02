@@ -19,6 +19,8 @@ export const updateOrganizationMemberRequestSchema = z.object({
 
 /** 单条成员记录。列表与更新响应共用同一结构。 */
 export const organizationMemberSchema = z.object({
+  /** profiles 的显示名；未填资料的老成员没有这一项。 */
+  displayName: z.string().optional(),
   userId: z.string().min(1),
   role: memberRoleSchema,
   status: memberStatusSchema,
