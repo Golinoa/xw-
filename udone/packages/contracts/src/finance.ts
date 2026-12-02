@@ -35,6 +35,12 @@ export interface AmountLines {
   amount: number;
   confirmedAmount: number;
   pendingAmount: number;
+  /**
+   * 数据库生成列 `amount - confirmed_amount - pending_amount`。
+   * 有它时 `applicable` 直接取各行之和——公式只有数据库一份；
+   * 没有它时（老调用、合成数据）才用减法回退。
+   */
+  availableAmount?: number;
 }
 
 export interface AmountSummary {
@@ -56,17 +62,21 @@ export function summarizeAmountLines(lines: readonly AmountLines[]): AmountSumma
   let total = 0;
   let confirmed = 0;
   let pending = 0;
+  let available = 0;
+  let hasAvailable = true;
   for (const line of lines) {
     total += line.amount;
     confirmed += line.confirmedAmount;
     pending += line.pendingAmount;
+    if (typeof line.availableAmount === 'number') available += line.availableAmount;
+    else hasAvailable = false;
   }
   return {
     total: roundMoney(total),
     confirmed: roundMoney(confirmed),
     pending: roundMoney(pending),
     outstanding: roundMoney(total - confirmed),
-    applicable: roundMoney(total - confirmed - pending),
+    applicable: roundMoney(hasAvailable ? available : total - confirmed - pending),
   };
 }
 

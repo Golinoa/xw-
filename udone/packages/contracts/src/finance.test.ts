@@ -26,6 +26,16 @@ describe('summarizeAmountLines', () => {
     });
   });
 
+  it('uses the database generated column as the single source for applicable', () => {
+    // 故意让减法口径与生成列不同，用来证明汇总真的取自生成列。
+    const summary = summarizeAmountLines([
+      { amount: 100, confirmedAmount: 20, pendingAmount: 30, availableAmount: 45 },
+      { amount: 200, confirmedAmount: 10, pendingAmount: 20, availableAmount: 155 },
+    ]);
+
+    expect(summary.applicable).toBe(200);
+  });
+
   it('returns zeros for an order without lines', () => {
     expect(summarizeAmountLines([])).toEqual({
       total: 0,
