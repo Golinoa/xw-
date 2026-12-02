@@ -20,6 +20,8 @@ describe('AuthContext', () => {
       permissions: ['organization.read', 'member.manage', 'settings.manage', 'audit.read'],
       dataScope: 'all',
     });
-    expectTypeOf<AuthContext['role']>().toEqualTypeOf<'admin' | 'operator' | 'finance'>();
+    expectTypeOf<AuthContext['role']>().toEqualTypeOf<
+      'admin' | 'departure' | 'finance' | 'operator' | 'sales'
+    >();
   });
 });

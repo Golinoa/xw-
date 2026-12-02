@@ -15,7 +15,7 @@ import { useAuthStore } from '#/store';
 
 defineOptions({ name: 'MemberManagementPanel' });
 
-type MemberRole = 'admin' | 'finance' | 'operator';
+type MemberRole = 'admin' | 'departure' | 'finance' | 'operator' | 'sales';
 
 const authStore = useAuthStore();
 
@@ -31,6 +31,8 @@ const actionError = ref('');
 const roleOptions = computed(() => [
   { label: $t('shell.role.admin'), value: 'admin' },
   { label: $t('shell.role.operator'), value: 'operator' },
+  { label: $t('shell.role.sales'), value: 'sales' },
+  { label: $t('shell.role.departure'), value: 'departure' },
   { label: $t('shell.role.finance'), value: 'finance' },
 ]);
 
@@ -56,10 +58,11 @@ async function saveMember() {
   const saved = await authStore.updateMember(
     memberId.value.trim(),
     memberRole.value,
-    memberStatus.value,
+    memberStatus.value
   );
   if (!saved) {
-    actionError.value = authStore.lastSessionError?.message ?? $t('shell.workbench.memberUpdateFailed');
+    actionError.value =
+      authStore.lastSessionError?.message ?? $t('shell.workbench.memberUpdateFailed');
     return;
   }
   message.success($t('shell.workbench.memberUpdated'));

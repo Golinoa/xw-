@@ -95,6 +95,35 @@ export const ROLE_AUTHORIZATION = {
     ],
     dataScope: 'all',
   },
+  /** 销售岗：客人与收款归销售，不碰供应商与资源安排。 */
+  sales: {
+    permissions: [
+      PERMISSIONS.ORGANIZATION_READ,
+      PERMISSIONS.CUSTOMER_READ,
+      PERMISSIONS.CUSTOMER_WRITE,
+      PERMISSIONS.CUSTOMER_SENSITIVE_READ,
+      PERMISSIONS.ORDER_READ,
+      PERMISSIONS.ORDER_WRITE,
+      PERMISSIONS.ROUTE_READ,
+      PERMISSIONS.FINANCE_WRITE,
+    ],
+    dataScope: 'own',
+  },
+  /** 计调岗：供应商与资源安排归计调，不改客人资料、不审批资金。 */
+  departure: {
+    permissions: [
+      PERMISSIONS.ORGANIZATION_READ,
+      PERMISSIONS.CUSTOMER_READ,
+      PERMISSIONS.ORDER_READ,
+      PERMISSIONS.ORDER_WRITE,
+      PERMISSIONS.SUPPLIER_READ,
+      PERMISSIONS.SUPPLIER_WRITE,
+      PERMISSIONS.ROUTE_READ,
+      PERMISSIONS.ROUTE_WRITE,
+      PERMISSIONS.FINANCE_WRITE,
+    ],
+    dataScope: 'own',
+  },
 } as const satisfies Record<string, { permissions: readonly Permission[]; dataScope: DataScope }>;
 
 export type AuthRole = keyof typeof ROLE_AUTHORIZATION;

@@ -13,7 +13,9 @@ describe('contracts package entrypoint', () => {
   it('re-exports runtime constants and public types', () => {
     expect(ERROR_CODES.AUTH_REQUIRED).toBe('AUTH_REQUIRED');
     expect(PERMISSIONS.ORGANIZATION_READ).toBe('organization.read');
-    expectTypeOf<AuthContext['role']>().toEqualTypeOf<'admin' | 'operator' | 'finance'>();
+    expectTypeOf<AuthContext['role']>().toEqualTypeOf<
+      'admin' | 'departure' | 'finance' | 'operator' | 'sales'
+    >();
     expectTypeOf<Permission>().toEqualTypeOf<
       'organization.read' | 'member.manage' | 'settings.manage' | 'audit.read'
     >();
@@ -25,7 +27,7 @@ describe('contracts package entrypoint', () => {
       memberships: {
         organizationId: string;
         organizationName: string;
-        role: 'admin' | 'operator' | 'finance';
+        role: 'admin' | 'departure' | 'finance' | 'operator' | 'sales';
       }[];
     }>();
     expect(ROUTES.me.method).toBe('GET');

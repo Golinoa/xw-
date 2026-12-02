@@ -33,7 +33,9 @@
   "role": {
     "admin": "管理员",
     "operator": "业务操作员",
-    "finance": "财务"
+    "finance": "财务",
+    "sales": "销售",
+    "departure": "计调"
   },
   "login": {
     "pageTitle": "有单·旅游管理系统",

@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 64
+- Migration sources scanned: 65
 - Tables discovered: 73
-- Functions discovered: 293
+- Functions discovered: 295
 - Indexes discovered: 104
 - RLS policies discovered: 90
 - Triggers discovered: 16
@@ -76,3 +76,4 @@
 | `20261201000001_tenant_attachments.sql` | `public.tenant_attachments` | `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment`, `public.complete_tenant_attachment`, `public.get_tenant_attachment`, `public.delete_tenant_attachment` | `tenant_attachments_entity_idx` | `tenant_attachments_select_member` | — |
 | `20261201000002_order_itinerary.sql` | `public.order_itinerary_days` | `public.replace_order_itinerary`, `public.order_itinerary_ready` | `order_itinerary_days_order_idx` | `order_itinerary_days_select_reader`, `order_itinerary_days_insert_writer`, `order_itinerary_days_update_writer`, `order_itinerary_days_delete_writer` | — |
 | `20261201000003_tour_fee_categories.sql` | — | `public.set_order_receivable_fee_category` | — | — | — |
+| `20261202000001_role_split.sql` | — | `public.create_organization_invitation`, `public.update_organization_member` | — | — | — |
