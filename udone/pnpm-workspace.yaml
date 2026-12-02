@@ -10,7 +10,8 @@ minimumReleaseAgeExclude:
 
 # 传递依赖的安全下限（a-deps-biz）。
 #
-# 这三条都藏在工具链深处（wrangler > miniflare > undici / sharp，ajv > fast-uri），
+# 这些包都藏在工具链深处（wrangler > miniflare > undici / sharp / ws，
+# eslint > cross-spawn，ajv > fast-uri），
 # 不写在这里就只能等上游发布新版本把修复带上来；而它们恰好全部属于「有修复版」
 # 那一类，没有理由等。
 #
@@ -21,3 +22,5 @@ overrides:
   undici: '>=7.30.1'
   sharp: '>=0.35.5'
   fast-uri: '>=3.1.9'
+  cross-spawn: '>=7.1.0'
+  ws: '>=8.23.0'
