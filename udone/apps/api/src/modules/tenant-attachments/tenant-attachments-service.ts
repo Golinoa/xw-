@@ -95,7 +95,8 @@ export function createTenantAttachmentsRepository(
           p_byte_size: input.byteSize,
         },
       });
-      return rows[0];
+      // 返回 jsonb 的 RPC 经 PostgREST 给的是对象，不是 SETOF 那样的数组。
+      return Array.isArray(rows) ? rows[0] : rows;
     },
 
     async complete(attachmentId) {
@@ -104,7 +105,7 @@ export function createTenantAttachmentsRepository(
         organizationId,
         body: { p_attachment_id: attachmentId },
       });
-      return rows[0];
+      return Array.isArray(rows) ? rows[0] : rows;
     },
 
     async get(attachmentId) {
@@ -125,7 +126,7 @@ export function createTenantAttachmentsRepository(
         organizationId,
         body: { p_attachment_id: attachmentId },
       });
-      return rows[0];
+      return Array.isArray(rows) ? rows[0] : rows;
     },
   };
 }

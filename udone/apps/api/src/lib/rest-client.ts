@@ -108,9 +108,9 @@ function isMissingResource(payload: unknown): boolean {
 function isUniqueViolation(payload: unknown): boolean {
   if (typeof payload !== 'object' || payload === null) return false;
   const code = (payload as { code?: unknown }).code;
-  // 23505 = 唯一约束；23503 = 外键约束。PostgREST 新版把后者按 400 回，
-  // 只认 409/23505 会让「删仍被客户引用的标签」变成 500 而不是 409 OBJECT_REFERENCED。
-  return code === '23505' || code === '23503';
+  // 23505 = 唯一约束；23503 = 外键；23001 = RESTRICT 外键（PostgREST 按 400 回）。
+  // 不认后两者会让「删仍被客户引用的标签」变成 500 而不是 409 OBJECT_REFERENCED。
+  return code === '23505' || code === '23503' || code === '23001';
 }
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
