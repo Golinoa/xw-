@@ -95,7 +95,14 @@ function rejected(status: string): ApiHttpError {
     case 'invalid_file_name':
       return new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Attachment file is invalid');
     default:
-      return new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Attachment request was rejected');
+      return new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        `Attachment request was rejected: ${status}`,
+        {
+          reason: status,
+        },
+      );
   }
 }
 
