@@ -7,7 +7,7 @@ import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
-type EntityType = 'finance_voucher' | 'order_invoice';
+type EntityType = 'finance_voucher' | 'order_invoice' | 'order_itinerary' | 'supplier_image';
 
 interface AttachmentItem {
   attachmentId: string;

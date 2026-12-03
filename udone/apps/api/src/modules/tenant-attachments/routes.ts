@@ -4,7 +4,7 @@ import { z } from '@erp/contracts';
 import {
   ERROR_CODES,
   ROUTES,
-  TENANT_ATTACHMENT_MAX_BYTES,
+  attachmentPolicyOf,
   completeTenantAttachmentRequestSchema,
   createTenantAttachmentRequestSchema,
   deleteTenantAttachmentRequestSchema,
@@ -17,6 +17,7 @@ import { authVerifier, requireAuth } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
 import { StorageSignError } from '../ops/storage/sign';
 import { createStorageAdapter } from '../storage/adapter';
+import { companySettingsRepository } from '../company-settings/company-settings-service';
 import { createTenantAttachmentsRepository } from './tenant-attachments-service';
 
 export const tenantAttachmentRoutes = new Hono<ApiEnvironment>();
@@ -30,6 +31,8 @@ const permissionByEntityType = {
   },
   order_invoice: { read: PERMISSIONS.FINANCE_WRITE, write: PERMISSIONS.FINANCE_WRITE },
   order_itinerary: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
+  // 车辆实拍由计调上传，销售只看：计调有 order.write，销售有 order.read。
+  supplier_image: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
 } as const;
 
 type ApiContext = Context<ApiEnvironment>;
@@ -95,7 +98,7 @@ function rejected(status: string): ApiHttpError {
       return new ApiHttpError(
         400,
         ERROR_CODES.VALIDATION_ERROR,
-        `Attachment exceeds ${TENANT_ATTACHMENT_MAX_BYTES} bytes`,
+        'Attachment exceeds the configured size limit',
       );
     case 'attachment_type_rejected':
     case 'invalid_file_name':
@@ -147,6 +150,37 @@ tenantAttachmentRoutes.get(ROUTES.listTenantAttachments.path, requireAuth(), asy
 tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), async (context) => {
   const body = await parseJson(context, createTenantAttachmentRequestSchema);
   await checkAttachmentPermission(context, body.entityType, 'write');
+
+  // 容量/格式/张数按租户配置判定；缺省值由契约层的 attachmentPolicyOf 给出。
+  const organizationId = context.get('auth').organizationId;
+  const settings = await (
+    context.env.COMPANY_SETTINGS_REPOSITORY ??
+    companySettingsRepository(context.env, context.get('authToken'))
+  ).get(organizationId);
+  const policy = attachmentPolicyOf(settings.data);
+  if (body.byteSize > policy.maxBytes) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      `Attachment exceeds ${policy.maxBytes} bytes`,
+    );
+  }
+  if (!policy.allowedTypes.includes(body.contentType)) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Attachment file type is not allowed',
+    );
+  }
+  const existing = await repository(context).list(body.entityType, body.entityId);
+  if (existing.length >= policy.maxPerEntity) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `At most ${policy.maxPerEntity} attachments are allowed`,
+    );
+  }
+
   const result = await repository(context).create(body);
   if (!result || result.status !== 'created') throw rejected(result?.status ?? 'unknown');
 

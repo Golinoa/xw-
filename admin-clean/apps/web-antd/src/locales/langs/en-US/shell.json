@@ -193,7 +193,18 @@
     "saveFlow": "Save approval flow",
     "permissionFinanceApprove": "Finance approver",
     "permissionFinanceWrite": "Finance operator",
-    "permissionSettingsManage": "Administrator sign-off"
+    "permissionSettingsManage": "Administrator sign-off",
+    "attachmentPolicyTitle": "Attachment policy",
+    "maxBytes": "Max bytes per file",
+    "maxPerEntity": "Max files per entity",
+    "allowedTypes": "Allowed types",
+    "supplierTypesTitle": "Supplier resource types",
+    "addSupplierType": "Add resource type",
+    "paymentMethodsTitle": "Payment methods and custom fields",
+    "addCustomField": "Add custom field",
+    "fieldValue": "Value",
+    "addPaymentMethod": "Add payment method",
+    "savePaymentMethods": "Save payment methods"
   },
   "balances": {
     "description": "Fund accounts and balances. Balances are computed server-side only.",
@@ -324,7 +335,10 @@
     "typeTicket": "Ticket",
     "typeOther": "Other",
     "settlementMonthly": "Monthly",
-    "settlementPerTrip": "Per trip"
+    "settlementPerTrip": "Per trip",
+    "colImages": "Images",
+    "viewImages": "View images",
+    "imagesTitle": "Supplier images"
   },
   "tourRoutes": {
     "description": "Route master data. Orders keep a name snapshot only — renaming, disabling or deleting a route never touches history.",

@@ -10,6 +10,7 @@ export const TENANT_ATTACHMENT_ENTITY_TYPES = [
   'finance_voucher',
   'order_invoice',
   'order_itinerary',
+  'supplier_image',
 ] as const;
 
 export const tenantAttachmentEntityTypeSchema = z.enum(TENANT_ATTACHMENT_ENTITY_TYPES);
@@ -30,6 +31,7 @@ export const createTenantAttachmentRequestSchema = z.object({
   entityId: z.uuid(),
   fileName: z.string().trim().min(1).max(200),
   contentType: z.enum(TENANT_ATTACHMENT_CONTENT_TYPES),
+  // 契约只挡硬上限；租户实际容量/格式/张数由公司配置在运行时判定。
   byteSize: z.number().int().positive().max(TENANT_ATTACHMENT_MAX_BYTES),
 });
 

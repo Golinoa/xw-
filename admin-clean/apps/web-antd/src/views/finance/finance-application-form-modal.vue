@@ -51,6 +51,8 @@ function todayIso(): string {
   return local.toISOString().slice(0, 10);
 }
 
+const paymentDetails = ref<Array<{ key: string; label: string; value: string }>>([]);
+
 const form = reactive({
   amount: undefined as number | undefined,
   method: 'bank' as PaymentMethod,
@@ -68,8 +70,10 @@ watch(
     form.occurredOn = todayIso();
     form.referenceNo = '';
     form.remark = '';
+    paymentDetails.value = [];
     error.value = '';
     submitting.value = false;
+    void loadPaymentDetails();
   },
   { immediate: true },
 );
@@ -88,6 +92,18 @@ const methodOptions = computed(() =>
 function close() {
   if (submitting.value) return;
   emit('update:open', false);
+}
+
+async function loadPaymentDetails() {
+  try {
+    const settings = await authStore.api.call('getCompanySettings');
+    const method = (settings.data.paymentMethods ?? []).find(
+      (item) => item.key === form.method,
+    );
+    paymentDetails.value = method?.customFields ?? [];
+  } catch {
+    paymentDetails.value = [];
+  }
 }
 
 async function submit() {

@@ -67,6 +67,7 @@ function setup(
   repository: TenantAttachmentsRepository,
   adapter = adapterStub(),
   actor: AuthContext = identity,
+  settingsData: Record<string, unknown> = {},
 ) {
   const testApp = new Hono<ApiEnvironment>();
   testApp.route('/', app);
@@ -75,6 +76,16 @@ function setup(
     AUTH_VERIFIER: {
       verify: vi.fn().mockResolvedValue(actor),
       hasPermission: vi.fn(async (context, permission) => context.permissions.includes(permission)),
+    },
+    COMPANY_SETTINGS_REPOSITORY: {
+      get: vi.fn().mockResolvedValue({
+        organizationId: ORG,
+        data: settingsData,
+        version: 1,
+        updatedAt: null,
+        updatedBy: null,
+      }),
+      update: vi.fn(),
     },
   };
   return { testApp, env, adapter };
@@ -184,6 +195,32 @@ describe('tenant attachment routes', () => {
     );
 
     expect(response.status).toBe(403);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('honours an edited attachment policy from company settings', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), identity, {
+      attachmentPolicy: { maxBytes: 2, allowedTypes: ['image/png'], maxPerEntity: 10 },
+    });
+
+    const response = await testApp.request(
+      '/api/attachments',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          entityType: 'order_itinerary',
+          entityId: ORDER,
+          fileName: 'file.png',
+          contentType: 'image/png',
+          byteSize: 5,
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
     expect(repository.create).not.toHaveBeenCalled();
   });
 });

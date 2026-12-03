@@ -47,6 +47,19 @@ const formError = ref('');
 
 const isEdit = computed(() => Boolean(props.supplier));
 
+const supplierTypes = ref<string[]>([...SUPPLIER_TYPE_ORDER]);
+
+async function loadSupplierTypes() {
+  try {
+    const settings = await authStore.api.call('getCompanySettings');
+    const configured = settings.data.supplierTypes;
+    if (configured?.length) supplierTypes.value = configured.map((item) => item.key);
+  } catch {
+    supplierTypes.value = [...SUPPLIER_TYPE_ORDER];
+  }
+}
+void loadSupplierTypes();
+
 const form = reactive({
   contactName: '',
   name: '',
@@ -161,8 +174,8 @@ function close() {
             v-model:value="form.type"
             :placeholder="$t('shell.suppliers.formTypePlaceholder')"
           >
-            <SelectOption v-for="type in SUPPLIER_TYPE_ORDER" :key="type" :value="type">
-              {{ $t(SUPPLIER_TYPE_LABEL_KEYS[type]) }}
+            <SelectOption v-for="type in supplierTypes" :key="type" :value="type">
+              {{ SUPPLIER_TYPE_LABEL_KEYS[type] ? $t(SUPPLIER_TYPE_LABEL_KEYS[type]!) : type }}
             </SelectOption>
           </Select>
         </FormItem>

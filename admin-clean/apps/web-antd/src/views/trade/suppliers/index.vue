@@ -28,6 +28,7 @@ import { formatDateTime } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import AttachmentPanel from '../../finance/attachment-panel.vue';
 import {
   displayText,
   SUPPLIER_SETTLEMENT_LABEL_KEYS,
@@ -52,6 +53,9 @@ const formOpen = ref(false);
 const editing = ref<null | Supplier>(null);
 const busyId = ref<null | string>(null);
 
+const imageOpen = ref(false);
+const imageFor = ref<null | string>(null);
+
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
@@ -73,6 +77,7 @@ const columns = [
   },
   { dataIndex: 'isActive', key: 'isActive', title: $t('shell.suppliers.colStatus'), width: 90 },
   { dataIndex: 'createdAt', key: 'createdAt', title: $t('shell.suppliers.colCreatedAt'), width: 170 },
+  { key: 'images', title: $t('shell.suppliers.colImages'), width: 100 },
   { key: 'action', title: $t('shell.suppliers.colAction'), width: 210 },
 ];
 
@@ -237,7 +242,7 @@ onMounted(load);
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'type'">
-            {{ $t(SUPPLIER_TYPE_LABEL_KEYS[(record as Supplier).type]) }}
+            {{ $t(SUPPLIER_TYPE_LABEL_KEYS[(record as Supplier).type] ?? '') || (record as Supplier).type }}
           </template>
           <template v-else-if="column.key === 'contactName'">
             {{ displayText((record as Supplier).contactName) }}
@@ -259,6 +264,15 @@ onMounted(load);
           </template>
           <template v-else-if="column.key === 'createdAt'">
             {{ formatDateTime((record as Supplier).createdAt) }}
+          </template>
+          <template v-if="column.key === 'images'">
+            <Button
+              size="small"
+              type="link"
+              @click="imageFor = (record as Supplier).id; imageOpen = true"
+            >
+              {{ $t('shell.suppliers.viewImages') }}
+            </Button>
           </template>
           <template v-else-if="column.key === 'action'">
             <div v-if="canWrite" class="flex gap-2">
@@ -306,6 +320,14 @@ onMounted(load);
           @change="changePage"
         />
       </div>
+
+  <Modal :open="imageOpen" :title="$t('shell.suppliers.imagesTitle')" :footer="null" @update:open="imageOpen = $event">
+    <AttachmentPanel
+      :can-write="canWrite"
+      :entity-id="imageFor"
+      entity-type="supplier_image"
+    />
+  </Modal>
     </Card>
 
     <SupplierFormModal v-model:open="formOpen" :supplier="editing" @saved="onSaved" />

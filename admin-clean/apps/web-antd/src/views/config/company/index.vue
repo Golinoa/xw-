@@ -39,12 +39,23 @@ defineOptions({ name: 'ConfigCompany' });
 /** 表单自己的形状：契约里每个字段都是可选的，界面上一律按「已填」处理，避免到处判空。 */
 interface SettingsForm {
   address: string;
+  attachmentPolicy: {
+    allowedTypes: ('application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp')[];
+    maxBytes: number;
+    maxPerEntity: number;
+  };
   approvalRules: { minApprovalSteps: number; selfApproval: boolean };
   businessDictionary: { key: string; label: string }[];
   companyName: string;
   contactPhone: string;
   fontSize: 'large' | 'medium' | 'small';
   orderRules: { defaultOrderType: 'active' | 'booking'; requireDeposit: boolean };
+  paymentMethods: {
+    customFields: { key: string; label: string; value: string }[];
+    key: string;
+    label: string;
+  }[];
+  supplierTypes: { key: string; label: string }[];
   theme: 'dark' | 'light' | 'system';
 }
 
@@ -55,6 +66,9 @@ const permissions = computed<readonly Permission[]>(() => {
   return role ? authorizationForRole(role).permissions : [];
 });
 const canManage = computed(() => permissions.value.includes(PERMISSIONS.SETTINGS_MANAGE));
+const canManagePayments = computed(
+  () => canManage.value || permissions.value.includes(PERMISSIONS.FINANCE_WRITE),
+);
 
 const loading = ref(true);
 const errorText = ref('');
@@ -65,12 +79,19 @@ const pendingSensitiveKey = ref('');
 
 const form = reactive<SettingsForm>({
   address: '',
+  attachmentPolicy: {
+    allowedTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+    maxBytes: 10 * 1024 * 1024,
+    maxPerEntity: 10,
+  },
   approvalRules: { minApprovalSteps: 2, selfApproval: false },
   businessDictionary: [],
   companyName: '',
   contactPhone: '',
   fontSize: 'medium',
   orderRules: { defaultOrderType: 'active', requireDeposit: false },
+  paymentMethods: [],
+  supplierTypes: [],
   theme: 'light',
 });
 
@@ -83,6 +104,27 @@ function fill(settings: CompanySettings) {
   form.theme = data.theme ?? 'light';
   form.fontSize = data.fontSize ?? 'medium';
   form.businessDictionary = data.businessDictionary ? [...data.businessDictionary] : [];
+  form.attachmentPolicy = {
+    allowedTypes: data.attachmentPolicy?.allowedTypes
+      ? [...data.attachmentPolicy.allowedTypes]
+      : ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+    maxBytes: data.attachmentPolicy?.maxBytes ?? 10 * 1024 * 1024,
+    maxPerEntity: data.attachmentPolicy?.maxPerEntity ?? 10,
+  };
+  form.supplierTypes = data.supplierTypes
+    ? data.supplierTypes.map((item) => ({ ...item }))
+    : [
+        { key: 'driver', label: '司导' },
+        { key: 'hotel', label: '酒店' },
+        { key: 'ticket', label: '门票' },
+        { key: 'other', label: '其他' },
+      ];
+  form.paymentMethods = data.paymentMethods
+    ? data.paymentMethods.map((item) => ({
+        ...item,
+        customFields: item.customFields.map((field) => ({ ...field })),
+      }))
+    : [];
   form.approvalRules = {
     minApprovalSteps: data.approvalRules?.minApprovalSteps ?? 2,
     selfApproval: data.approvalRules?.selfApproval ?? false,
@@ -114,13 +156,37 @@ function payload(): CompanySettingsData {
   return {
     address: form.address.trim() || undefined,
     approvalRules: form.approvalRules,
+    attachmentPolicy: form.attachmentPolicy,
     businessDictionary: dictionary.length > 0 ? dictionary : undefined,
     companyName: form.companyName.trim() || undefined,
     contactPhone: form.contactPhone.trim() || undefined,
     fontSize: form.fontSize,
     orderRules: form.orderRules,
+    paymentMethods: form.paymentMethods.filter((item) => item.key && item.label),
+    supplierTypes: form.supplierTypes.filter((item) => item.key && item.label),
     theme: form.theme,
   };
+}
+
+async function savePaymentMethods() {
+  saving.value = true;
+  errorText.value = '';
+  try {
+    fill(
+      await authStore.api.call('updatePaymentMethods', {
+        body: {
+          expectedVersion: version.value,
+          paymentMethods: form.paymentMethods.filter((item) => item.key && item.label),
+        },
+      }),
+    );
+    message.success($t('shell.companySettings.saved'));
+  } catch (error) {
+    errorText.value =
+      error instanceof ApiClientError ? error.message : $t('shell.companySettings.saveFailed');
+  } finally {
+    saving.value = false;
+  }
 }
 
 async function save(confirmed = false) {
@@ -317,6 +383,53 @@ onMounted(async () => {
               {{ $t('shell.companySettings.addDictionary') }}
             </Button>
 
+            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.attachmentPolicyTitle') }}</h3>
+            <FormItem :label="$t('shell.companySettings.maxBytes')">
+              <InputNumber v-model:value="form.attachmentPolicy.maxBytes" :min="1024" :max="26214400" :step="1048576" :disabled="!canManage" class="w-full" />
+            </FormItem>
+            <FormItem :label="$t('shell.companySettings.maxPerEntity')">
+              <InputNumber v-model:value="form.attachmentPolicy.maxPerEntity" :min="1" :max="50" :disabled="!canManage" class="w-full" />
+            </FormItem>
+            <FormItem :label="$t('shell.companySettings.allowedTypes')">
+              <Select v-model:value="form.attachmentPolicy.allowedTypes" mode="multiple" :disabled="!canManage" class="w-full">
+                <SelectOption value="image/png">PNG</SelectOption>
+                <SelectOption value="image/jpeg">JPEG</SelectOption>
+                <SelectOption value="image/webp">WebP</SelectOption>
+                <SelectOption value="application/pdf">PDF</SelectOption>
+              </Select>
+            </FormItem>
+
+            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.supplierTypesTitle') }}</h3>
+            <div v-for="(item, index) in form.supplierTypes" :key="index" class="mb-2 flex gap-2">
+              <Input v-model:value="item.key" :disabled="!canManage" :placeholder="$t('shell.companySettings.dictKey')" />
+              <Input v-model:value="item.label" :disabled="!canManage" :placeholder="$t('shell.companySettings.dictLabel')" />
+              <Button v-if="canManage" danger @click="form.supplierTypes.splice(index, 1)">{{ $t('shell.companySettings.remove') }}</Button>
+            </div>
+            <Button v-if="canManage" class="mb-4" @click="form.supplierTypes.push({ key: '', label: '' })">
+              {{ $t('shell.companySettings.addSupplierType') }}
+            </Button>
+
+            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.paymentMethodsTitle') }}</h3>
+            <div v-for="(method, methodIndex) in form.paymentMethods" :key="methodIndex" class="mb-3 rounded border p-3">
+              <div class="mb-2 flex gap-2">
+                <Input v-model:value="method.key" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.dictKey')" />
+                <Input v-model:value="method.label" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.dictLabel')" />
+                <Button v-if="canManagePayments" danger @click="form.paymentMethods.splice(methodIndex, 1)">{{ $t('shell.companySettings.remove') }}</Button>
+              </div>
+              <div v-for="(field, fieldIndex) in method.customFields" :key="fieldIndex" class="mb-2 flex gap-2">
+                <Input v-model:value="field.key" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.dictKey')" />
+                <Input v-model:value="field.label" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.dictLabel')" />
+                <Input v-model:value="field.value" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.fieldValue')" />
+                <Button v-if="canManagePayments" danger @click="method.customFields.splice(fieldIndex, 1)">{{ $t('shell.companySettings.remove') }}</Button>
+              </div>
+              <Button v-if="canManagePayments" @click="method.customFields.push({ key: '', label: '', value: '' })">
+                {{ $t('shell.companySettings.addCustomField') }}
+              </Button>
+            </div>
+            <Button v-if="canManagePayments" class="mb-4" @click="form.paymentMethods.push({ key: '', label: '', customFields: [] })">
+              {{ $t('shell.companySettings.addPaymentMethod') }}
+            </Button>
+
             <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.approvalRulesTitle') }}</h3>
             <FormItem>
               <Checkbox v-model:checked="form.approvalRules.selfApproval" :disabled="!canManage">
@@ -344,6 +457,9 @@ onMounted(async () => {
               </Checkbox>
             </FormItem>
 
+            <Button v-if="canManagePayments" class="mr-2" :loading="saving" @click="savePaymentMethods()">
+              {{ $t('shell.companySettings.savePaymentMethods') }}
+            </Button>
             <Button v-if="canManage" type="primary" :loading="saving" @click="save()">
               {{ $t('shell.companySettings.save') }}
             </Button>

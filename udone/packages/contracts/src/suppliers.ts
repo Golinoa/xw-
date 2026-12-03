@@ -11,7 +11,8 @@ import { listQuerySchema } from './pagination';
 export const SUPPLIER_SORT_FIELDS = ['createdAt', 'name'] as const;
 
 /** 供应商类型由公司维护，这里只固化最常见的几类，其余归入 `other`。 */
-export const supplierTypeSchema = z.enum(['hotel', 'transport', 'restaurant', 'ticket', 'other']);
+// 资源类型由公司配置可编辑；这里只限制形状，不再写死枚举。
+export const supplierTypeSchema = z.string().trim().min(1).max(40);
 export type SupplierType = z.infer<typeof supplierTypeSchema>;
 
 /** 月结与非月结参与结算筛选（R-SUPPLIER-01）。 */

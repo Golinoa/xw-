@@ -24,7 +24,11 @@ import {
   createFundAccountRequestSchema,
   createFundAccountResponseSchema,
 } from './balances';
-import { companySettingsSchema, updateCompanySettingsRequestSchema } from './company-settings';
+import {
+  companySettingsSchema,
+  updateCompanySettingsRequestSchema,
+  updatePaymentMethodsRequestSchema,
+} from './company-settings';
 import {
   accessTenantAttachmentResponseSchema,
   completeTenantAttachmentRequestSchema,
@@ -535,6 +539,12 @@ export const ROUTES = {
   getCompanySettings: defineRoute({
     method: 'GET',
     path: '/api/company-settings',
+    response: companySettingsSchema,
+  }),
+  updatePaymentMethods: defineRoute({
+    method: 'PATCH',
+    path: '/api/company-settings/payment-methods',
+    request: updatePaymentMethodsRequestSchema,
     response: companySettingsSchema,
   }),
   updateCompanySettings: defineRoute({

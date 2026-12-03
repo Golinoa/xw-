@@ -44,3 +44,46 @@ SET
     else false
   end;
 $$;
+
+
+-- D3：供应商车辆实拍也走同一条附件链路。
+ALTER TABLE public.tenant_attachments
+  DROP CONSTRAINT IF EXISTS tenant_attachments_entity_type_check;
+
+
+ALTER TABLE public.tenant_attachments
+  ADD CONSTRAINT tenant_attachments_entity_type_check
+  CHECK (entity_type IN ('finance_voucher', 'order_invoice', 'order_itinerary', 'supplier_image'));
+
+
+CREATE OR REPLACE FUNCTION public.tenant_attachment_entity_exists (
+  requested_entity_type text,
+  requested_entity_id uuid
+) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET
+  search_path = '' AS $$
+  select case
+    when requested_entity_type = 'order_itinerary'
+      or requested_entity_type = 'order_invoice' then exists (
+        select 1
+        from public.orders as orders
+        where orders.id = requested_entity_id
+          and orders.organization_id = public.current_organization_id ()
+          and orders.deleted_at is null
+      )
+    when requested_entity_type = 'finance_voucher' then exists (
+      select 1
+      from public.finance_applications as application
+      where application.id = requested_entity_id
+        and application.organization_id = public.current_organization_id ()
+    )
+    when requested_entity_type = 'supplier_image' then exists (
+      select 1
+      from public.suppliers as supplier
+      where supplier.id = requested_entity_id
+        and supplier.organization_id = public.current_organization_id ()
+        and supplier.is_active
+    )
+    else false
+  end;
+$$;

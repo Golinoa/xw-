@@ -193,7 +193,18 @@
     "saveFlow": "保存审批流",
     "permissionFinanceApprove": "财务审批",
     "permissionFinanceWrite": "财务经办",
-    "permissionSettingsManage": "管理员终审"
+    "permissionSettingsManage": "管理员终审",
+    "attachmentPolicyTitle": "附件策略",
+    "maxBytes": "单文件上限（字节）",
+    "maxPerEntity": "每单最多张数",
+    "allowedTypes": "允许的格式",
+    "supplierTypesTitle": "供应商资源类型",
+    "addSupplierType": "添加资源类型",
+    "paymentMethodsTitle": "收款方式与自定义明细",
+    "addCustomField": "添加明细字段",
+    "fieldValue": "值",
+    "addPaymentMethod": "添加收款方式",
+    "savePaymentMethods": "保存收款方式"
   },
   "balances": {
     "description": "资金账户与余额。余额只由服务端算，页面不做任何加减。",
@@ -324,7 +335,10 @@
     "typeTicket": "门票",
     "typeOther": "其他",
     "settlementMonthly": "月结",
-    "settlementPerTrip": "单团结算"
+    "settlementPerTrip": "单团结算",
+    "colImages": "图片",
+    "viewImages": "查看图片",
+    "imagesTitle": "供应商图片"
   },
   "tourRoutes": {
     "description": "线路主数据。订单只保存线路名称快照，改名、停用、删除都不影响历史订单。",
