@@ -42,6 +42,12 @@ const routes: RouteRecordRaw[] = [
         path: '/trade/suppliers',
       },
       {
+        component: () => import('#/views/trade/group-tours/index.vue'),
+        meta: { icon: 'lucide:users-round', order: 5, title: $t('shell.menu.groupTours') },
+        name: 'TradeGroupTours',
+        path: '/trade/group-tours',
+      },
+      {
         component: () => import('#/views/trade/routes/index.vue'),
         meta: { icon: 'lucide:map', order: 4, title: $t('shell.menu.tourRoutes') },
         name: 'TradeRoutes',

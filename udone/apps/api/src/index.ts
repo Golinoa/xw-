@@ -21,6 +21,7 @@ import { supplierRoutes } from './modules/suppliers/routes';
 import { routeRoutes } from './modules/routes/routes';
 import { settlementRoutes } from './modules/settlements/routes';
 import { touristRoutes } from './modules/tourists/routes';
+import { groupTourRoutes } from './modules/group-tours/routes';
 import { tenantAttachmentRoutes } from './modules/tenant-attachments/routes';
 import { orderItineraryRoutes } from './modules/order-itinerary/routes';
 import { financeRoutes } from './modules/finance/routes';
@@ -76,6 +77,7 @@ app.route('/', routeRoutes);
 app.route('/', touristRoutes);
 // 附件路径独立前缀 /api/attachments，挂在订单之后仅表示它服务订单子资源。
 app.route('/', tenantAttachmentRoutes);
+app.route('/', groupTourRoutes);
 app.route('/', orderItineraryRoutes);
 app.route('/', financeRoutes);
 app.route('/', financeApplicationRoutes);

@@ -3,11 +3,11 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 71
-- Tables discovered: 74
-- Functions discovered: 301
-- Indexes discovered: 107
-- RLS policies discovered: 91
+- Migration sources scanned: 72
+- Tables discovered: 77
+- Functions discovered: 304
+- Indexes discovered: 110
+- RLS policies discovered: 94
 - Triggers discovered: 16
 
 | Migration | Tables | Functions | Indexes | Policies | Triggers |
@@ -83,3 +83,4 @@
 | `20261203000004_resource_arrangements.sql` | `public.order_resource_arrangements` | `public.upsert_resource_arrangement` | `order_resource_arrangements_order_idx` | `order_resource_arrangements_select_reader` | — |
 | `20261203000005_attachment_entities.sql` | — | `public.tenant_attachment_entity_exists`, `public.tenant_attachment_entity_exists` | — | — | — |
 | `20261203000006_supplier_types_editable.sql` | — | — | — | — | — |
+| `20261203000007_group_tours.sql` | `public.group_tour_products`, `public.group_tour_departures`, `public.group_tour_bookings` | `public.upsert_group_tour_product`, `public.upsert_group_tour_departure`, `public.create_group_tour_booking` | `group_tour_products_org_idx`, `group_tour_departures_product_idx`, `group_tour_bookings_departure_idx` | `group_tour_products_reader`, `group_tour_departures_reader`, `group_tour_bookings_reader` | — |

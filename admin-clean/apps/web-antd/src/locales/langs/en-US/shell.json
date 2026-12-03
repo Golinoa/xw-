@@ -28,7 +28,8 @@
     "reports": "Reports",
     "audit": "Audit Log",
     "notifications": "Notifications",
-    "companySettings": "Company Settings"
+    "companySettings": "Company Settings",
+    "groupTours": "Group tours"
   },
   "role": {
     "admin": "Administrator",
@@ -1068,5 +1069,34 @@
   "attachments": {
     "empty": "No attachments",
     "failed": "Attachment operation failed"
+  },
+  "groupTours": {
+    "title": "Group tours",
+    "productsTitle": "Group tour products",
+    "departuresTitle": "Departures and bookings",
+    "addProduct": "Add product",
+    "addDeparture": "Add departure",
+    "book": "Book",
+    "name": "Product name",
+    "route": "Route summary",
+    "price": "Price",
+    "product": "Product",
+    "date": "Departure date",
+    "minPeople": "Minimum participants",
+    "maxPeople": "Maximum participants",
+    "deadline": "Registration deadline",
+    "status": "Status",
+    "statusOpen": "Open",
+    "statusConfirmed": "Confirmed",
+    "statusFull": "Full",
+    "statusCancelled": "Cancelled",
+    "customerName": "Customer name",
+    "phone": "Phone",
+    "people": "Participants",
+    "note": "Note",
+    "saved": "Saved",
+    "booked": "Booked",
+    "loadFailed": "Load failed",
+    "saveFailed": "Save failed"
   }
 }

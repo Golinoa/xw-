@@ -315,6 +315,12 @@ import {
   receivableListResponseSchema,
 } from './finance';
 import {
+  createGroupTourBookingRequestSchema,
+  groupTourListResponseSchema,
+  upsertGroupTourDepartureRequestSchema,
+  upsertGroupTourProductRequestSchema,
+} from './group-tours';
+import {
   assignOrderOwnersRequestSchema,
   createOrderRequestSchema,
   orderListQuerySchema,
@@ -698,6 +704,29 @@ export const ROUTES = {
     path: '/api/customer-sources/:sourceId',
     request: customerSourceParamsSchema,
     response: customerSourceDeletedResponseSchema,
+  }),
+  listGroupTours: defineRoute({
+    method: 'GET',
+    path: '/api/group-tours',
+    response: groupTourListResponseSchema,
+  }),
+  upsertGroupTourProduct: defineRoute({
+    method: 'POST',
+    path: '/api/group-tours/products',
+    request: upsertGroupTourProductRequestSchema,
+    response: groupTourListResponseSchema,
+  }),
+  upsertGroupTourDeparture: defineRoute({
+    method: 'POST',
+    path: '/api/group-tours/departures',
+    request: upsertGroupTourDepartureRequestSchema,
+    response: groupTourListResponseSchema,
+  }),
+  createGroupTourBooking: defineRoute({
+    method: 'POST',
+    path: '/api/group-tours/bookings',
+    request: createGroupTourBookingRequestSchema,
+    response: groupTourListResponseSchema,
   }),
   listOrders: defineRoute({
     method: 'GET',

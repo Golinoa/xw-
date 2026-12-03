@@ -28,7 +28,8 @@
     "reports": "报表",
     "audit": "审计",
     "notifications": "通知",
-    "companySettings": "公司配置"
+    "companySettings": "公司配置",
+    "groupTours": "散拼团"
   },
   "role": {
     "admin": "管理员",
@@ -1068,5 +1069,34 @@
   "attachments": {
     "empty": "暂无附件",
     "failed": "附件操作失败"
+  },
+  "groupTours": {
+    "title": "散拼团",
+    "productsTitle": "散拼团产品",
+    "departuresTitle": "团期与报名",
+    "addProduct": "新增产品",
+    "addDeparture": "新增团期",
+    "book": "报名",
+    "name": "产品名称",
+    "route": "线路说明",
+    "price": "单价",
+    "product": "产品",
+    "date": "出团日期",
+    "minPeople": "最低成团人数",
+    "maxPeople": "最多人数",
+    "deadline": "报名截止",
+    "status": "状态",
+    "statusOpen": "报名中",
+    "statusConfirmed": "已成团",
+    "statusFull": "已满员",
+    "statusCancelled": "已取消",
+    "customerName": "客人姓名",
+    "phone": "联系电话",
+    "people": "报名人数",
+    "note": "备注",
+    "saved": "已保存",
+    "booked": "报名成功",
+    "loadFailed": "加载失败",
+    "saveFailed": "保存失败"
   }
 }
