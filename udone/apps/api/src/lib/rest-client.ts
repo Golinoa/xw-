@@ -189,13 +189,6 @@ export function createRestClient(
         // path 里已经带了 `rpc/xxx` 或表名，正是排查时最需要的那一条信息。
         throw new RestMissingResourceError(path.split('?')[0] ?? path);
       }
-      const upstreamCode =
-        typeof payload === 'object' && payload !== null ? (payload as { code?: unknown }).code : '';
-      console.error('[rest-client] upstream error', {
-        path,
-        status: response.status,
-        code: upstreamCode,
-      });
       throw new RestRequestError(response.status, `Supabase request failed (${response.status})`);
     }
 
