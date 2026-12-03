@@ -38,6 +38,7 @@ type SimpleResult =
   | undefined;
 
 type DetailResult = {
+  entity_type: string;
   attachment_id: string;
   storage_path: string;
   file_name: string;

@@ -6,7 +6,11 @@ import { z } from 'zod';
  * 上传是四步：建 pending → 拿签名地址 → 浏览器直传 → complete。
  * 契约里必须把 pending 暴露出来，否则前端会在直传前就把附件当成功。
  */
-export const TENANT_ATTACHMENT_ENTITY_TYPES = ['order_itinerary'] as const;
+export const TENANT_ATTACHMENT_ENTITY_TYPES = [
+  'finance_voucher',
+  'order_invoice',
+  'order_itinerary',
+] as const;
 
 export const tenantAttachmentEntityTypeSchema = z.enum(TENANT_ATTACHMENT_ENTITY_TYPES);
 

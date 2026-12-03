@@ -741,7 +741,8 @@
     "total": "{total} orders",
     "typeActive": "Confirmed",
     "typeBooking": "Booking",
-    "typePlaceholder": "Filter by type"
+    "typePlaceholder": "Filter by type",
+    "invoicesSection": "Invoice attachments"
   },
   "tourists": {
     "add": "Add tourist",
@@ -921,7 +922,10 @@
     "statusAll": "All statuses",
     "stepAdmin": "Pending admin final",
     "stepFinance": "Pending finance review",
-    "total": "{total} total"
+    "total": "{total} total",
+    "colVoucher": "Voucher",
+    "viewVoucher": "Voucher",
+    "voucherTitle": "Payment voucher"
   },
   "leads": {
     "actionFailed": "Action failed, please retry",
@@ -1046,5 +1050,9 @@
     "statusPlaceholder": "Filter by status",
     "supplierPlaceholder": "Filter by supplier",
     "total": "{total} total"
+  },
+  "attachments": {
+    "empty": "No attachments",
+    "failed": "Attachment operation failed"
   }
 }

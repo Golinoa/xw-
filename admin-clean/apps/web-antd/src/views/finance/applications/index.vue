@@ -30,6 +30,7 @@ import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import AttachmentPanel from '../attachment-panel.vue';
 import {
   applicantLabelKey,
   APPLICATION_STATUS_FILTERS,
@@ -68,6 +69,8 @@ const permissions = computed<readonly import('@erp/contracts').Permission[]>(() 
   return role ? authorizationForRole(role).permissions : [];
 });
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
+const voucherOpen = ref(false);
+const voucherFor = ref<null | string>(null);
 const currentUserId = computed(() => authStore.session?.user.id ?? null);
 
 const rows = ref<FinanceApplicationItem[]>([]);
@@ -352,6 +355,7 @@ const columns = computed(() => [
   { dataIndex: 'createdBy', key: 'applicant', title: $t('shell.applications.colApplicant'), width: 100 },
   { dataIndex: 'occurredOn', key: 'occurredOn', sorter: true, sortOrder: rowSortOrder('occurredOn'), title: $t('shell.applications.colOccurredOn'), width: 120 },
   { key: 'action', title: $t('shell.applications.colAction'), width: 200 },
+  { key: 'voucher', title: $t('shell.applications.colVoucher'), width: 100 },
 ]);
 const statusOptions = computed(() =>
   APPLICATION_STATUS_FILTERS.map((value) => ({
@@ -427,6 +431,15 @@ const kindOptions = [
             {{ $t(applicantLabelKey(record as FinanceApplicationItem, currentUserId)) }}
           </template>
           <template v-else-if="column.key === 'occurredOn'">{{ record.occurredOn }}</template>
+          <template v-if="column.key === 'voucher'">
+            <Button
+              size="small"
+              type="link"
+              @click="voucherFor = (record as FinanceApplicationItem).id; voucherOpen = true"
+            >
+              {{ $t('shell.applications.viewVoucher') }}
+            </Button>
+          </template>
           <template v-else-if="column.key === 'action'">
             <div class="flex flex-wrap gap-1">
               <Button
@@ -477,6 +490,20 @@ const kindOptions = [
         />
       </div>
     </Card>
+
+    <Modal
+      :footer="null"
+      :open="voucherOpen"
+      :title="$t('shell.applications.voucherTitle')"
+      @update:open="voucherOpen = $event"
+    >
+      <AttachmentPanel
+        :can-write="true"
+        :entity-id="voucherFor"
+        entity-type="finance_voucher"
+        @changed="load"
+      />
+    </Modal>
 
     <Modal
       :cancel-text="$t('shell.common.cancel')"

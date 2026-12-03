@@ -35,6 +35,7 @@ function repositoryStub(
     }),
     complete: vi.fn().mockResolvedValue({ status: 'stored', attachment_id: ATTACHMENT }),
     get: vi.fn().mockResolvedValue({
+      entity_type: 'order_itinerary',
       attachment_id: ATTACHMENT,
       storage_path: `org/${ORG}/order_itinerary/${ORDER}/x-file.png`,
       file_name: 'file.png',

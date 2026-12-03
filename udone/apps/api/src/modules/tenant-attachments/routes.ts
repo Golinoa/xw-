@@ -13,7 +13,7 @@ import {
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { PERMISSIONS } from '@erp/contracts';
-import { requireAuth, requirePermission } from '../../middleware/auth';
+import { authVerifier, requireAuth } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
 import { StorageSignError } from '../ops/storage/sign';
 import { createStorageAdapter } from '../storage/adapter';
@@ -21,10 +21,16 @@ import { createTenantAttachmentsRepository } from './tenant-attachments-service'
 
 export const tenantAttachmentRoutes = new Hono<ApiEnvironment>();
 
-// 当前只有 order_itinerary 一种实体，按订单权限分级：读附件要 order.read，传/删要 order.write。
-// 将来加收款凭证 / 发票实体时，必须按 entityType 细化这张映射，不能图省事继续沿用订单权限。
-const attachmentReadPermission = PERMISSIONS.ORDER_READ;
-const attachmentWritePermission = PERMISSIONS.ORDER_WRITE;
+// 按实体类型分级：行程归属订单，凭证/发票归属资金模块。
+// 财务只读凭证与发票、不改行程；销售传凭证、不改供应商类资源。
+const permissionByEntityType = {
+  finance_voucher: {
+    read: PERMISSIONS.FINANCE_WRITE,
+    write: PERMISSIONS.FINANCE_WRITE,
+  },
+  order_invoice: { read: PERMISSIONS.FINANCE_WRITE, write: PERMISSIONS.FINANCE_WRITE },
+  order_itinerary: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
+} as const;
 
 type ApiContext = Context<ApiEnvironment>;
 
@@ -98,7 +104,7 @@ function rejected(status: string): ApiHttpError {
       return new ApiHttpError(
         400,
         ERROR_CODES.VALIDATION_ERROR,
-        `Attachment request was rejected: ${status}`,
+        'Attachment request was rejected',
         {
           reason: status,
         },
@@ -108,52 +114,69 @@ function rejected(status: string): ApiHttpError {
 
 const attachmentIdSchema = z.object({ attachmentId: z.uuid() });
 
-tenantAttachmentRoutes.get(
-  ROUTES.listTenantAttachments.path,
-  requireAuth(),
-  requirePermission(attachmentReadPermission),
-  async (context) => {
-    const query = parseQuery(context, listTenantAttachmentsQuerySchema);
-    const items = await repository(context).list(query.entityType, query.entityId);
-    return respond(context, 'listTenantAttachments', { items });
-  },
-);
+type AttachmentEntityType = keyof typeof permissionByEntityType;
 
-tenantAttachmentRoutes.post(
-  ROUTES.createTenantAttachment.path,
-  requireAuth(),
-  requirePermission(attachmentWritePermission),
-  async (context) => {
-    const body = await parseJson(context, createTenantAttachmentRequestSchema);
-    const result = await repository(context).create(body);
-    if (!result || result.status !== 'created') throw rejected(result?.status ?? 'unknown');
-
-    const signed = await adapter(context)
-      .signUpload(result.storage_path)
-      .catch((cause: unknown) => {
-        throw storageUnavailable(cause);
-      });
-
-    return respond(
-      context,
-      'createTenantAttachment',
-      {
-        attachmentId: result.attachment_id,
-        storagePath: result.storage_path,
-        ...signed,
-      },
-      201,
+/** 按实体类型检查权限。静态中间件拿不到 body/query 里的 entityType，只能在 handler 内查。 */
+async function checkAttachmentPermission(
+  context: Context<ApiEnvironment>,
+  entityType: string,
+  operation: 'read' | 'write',
+) {
+  const identity = context.get('auth');
+  if (!identity) {
+    throw new ApiHttpError(401, ERROR_CODES.AUTH_REQUIRED, 'Authentication is required');
+  }
+  const rule = permissionByEntityType[entityType as AttachmentEntityType];
+  const permission = rule?.[operation];
+  if (!permission || !(await authVerifier(context.env).hasPermission(identity, permission))) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      'You do not have permission to access this attachment',
     );
-  },
-);
+  }
+}
+
+tenantAttachmentRoutes.get(ROUTES.listTenantAttachments.path, requireAuth(), async (context) => {
+  const query = parseQuery(context, listTenantAttachmentsQuerySchema);
+  await checkAttachmentPermission(context, query.entityType, 'read');
+  const items = await repository(context).list(query.entityType, query.entityId);
+  return respond(context, 'listTenantAttachments', { items });
+});
+
+tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), async (context) => {
+  const body = await parseJson(context, createTenantAttachmentRequestSchema);
+  await checkAttachmentPermission(context, body.entityType, 'write');
+  const result = await repository(context).create(body);
+  if (!result || result.status !== 'created') throw rejected(result?.status ?? 'unknown');
+
+  const signed = await adapter(context)
+    .signUpload(result.storage_path)
+    .catch((cause: unknown) => {
+      throw storageUnavailable(cause);
+    });
+
+  return respond(
+    context,
+    'createTenantAttachment',
+    {
+      attachmentId: result.attachment_id,
+      storagePath: result.storage_path,
+      ...signed,
+    },
+    201,
+  );
+});
 
 tenantAttachmentRoutes.post(
   ROUTES.completeTenantAttachment.path,
   requireAuth(),
-  requirePermission(attachmentWritePermission),
   async (context) => {
     const params = parseParams(context, attachmentIdSchema);
     const body = await parseJson(context, completeTenantAttachmentRequestSchema);
+    const current = await repository(context).get(params.attachmentId);
+    if (!current) throw rejected('attachment_not_found');
+    await checkAttachmentPermission(context, current.entity_type, 'write');
     if (params.attachmentId !== body.attachmentId) {
       throw new ApiHttpError(
         400,
@@ -187,39 +210,37 @@ tenantAttachmentRoutes.post(
   },
 );
 
-tenantAttachmentRoutes.get(
-  ROUTES.accessTenantAttachment.path,
-  requireAuth(),
-  requirePermission(attachmentReadPermission),
-  async (context) => {
-    const params = parseParams(context, attachmentIdSchema);
-    const detail = await repository(context).get(params.attachmentId);
-    if (!detail) throw rejected('attachment_not_found');
+tenantAttachmentRoutes.get(ROUTES.accessTenantAttachment.path, requireAuth(), async (context) => {
+  const params = parseParams(context, attachmentIdSchema);
+  const detail = await repository(context).get(params.attachmentId);
+  if (!detail) throw rejected('attachment_not_found');
+  await checkAttachmentPermission(context, detail.entity_type, 'read');
 
-    const signed = await adapter(context)
-      .signDownload(detail.storage_path)
-      .catch((cause: unknown) => {
-        throw storageUnavailable(cause);
-      });
-    return respond(context, 'accessTenantAttachment', {
-      ...signed,
-      fileName: detail.file_name,
-      contentType: detail.content_type,
-      byteSize: detail.byte_size,
-      status: detail.status,
+  const signed = await adapter(context)
+    .signDownload(detail.storage_path)
+    .catch((cause: unknown) => {
+      throw storageUnavailable(cause);
     });
-  },
-);
+  return respond(context, 'accessTenantAttachment', {
+    ...signed,
+    fileName: detail.file_name,
+    contentType: detail.content_type,
+    byteSize: detail.byte_size,
+    status: detail.status,
+  });
+});
 
 tenantAttachmentRoutes.delete(
   ROUTES.deleteTenantAttachment.path,
   requireAuth(),
-  requirePermission(attachmentWritePermission),
   async (context) => {
     const params = parseParams(
       context,
       deleteTenantAttachmentRequestSchema.pick({ attachmentId: true }),
     );
+    const current = await repository(context).get(params.attachmentId);
+    if (!current) throw rejected('attachment_not_found');
+    await checkAttachmentPermission(context, current.entity_type, 'write');
     // 先删数据库行再删对象：反过来会在 RPC 失败时留下「行还在、文件已没」的死链。
     // 顺序颠倒的代价只是多留一个孤儿对象，比用户点开附件 404 好排查。
     const result = await repository(context).delete(params.attachmentId);

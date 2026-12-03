@@ -26,6 +26,7 @@ import { formatDateTime, formatMoney, formatRatio } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import AttachmentPanel from '../../finance/attachment-panel.vue';
 import FinanceApplicationFormModal from '../../finance/finance-application-form-modal.vue';
 import {
   availableOrderActions,
@@ -419,6 +420,15 @@ function actionLabel(action: OrderAction): string {
           </template>
         </template>
       </Table>
+
+      <div class="mt-6">
+        <h4 class="mb-3 text-base font-semibold">{{ $t('shell.orders.invoicesSection') }}</h4>
+        <AttachmentPanel
+          :can-write="canApply"
+          :entity-id="detail.id"
+          entity-type="order_invoice"
+        />
+      </div>
 
       <h4 class="mb-3 mt-6 text-base font-semibold">{{ $t('shell.orders.payablesSection') }}</h4>
       <Table

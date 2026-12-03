@@ -741,7 +741,8 @@
     "total": "共 {total} 个订单",
     "typeActive": "正式订单",
     "typeBooking": "预订单",
-    "typePlaceholder": "按类型筛选"
+    "typePlaceholder": "按类型筛选",
+    "invoicesSection": "发票附件"
   },
   "tourists": {
     "add": "添加游客",
@@ -921,7 +922,10 @@
     "statusAll": "全部状态",
     "stepAdmin": "待管理员终审",
     "stepFinance": "待财务审批",
-    "total": "共 {total} 条"
+    "total": "共 {total} 条",
+    "colVoucher": "凭证",
+    "viewVoucher": "凭证",
+    "voucherTitle": "收款凭证"
   },
   "leads": {
     "actionFailed": "操作失败，请重试",
@@ -1046,5 +1050,9 @@
     "statusPlaceholder": "按状态筛选",
     "supplierPlaceholder": "按供应商筛选",
     "total": "共 {total} 条"
+  },
+  "attachments": {
+    "empty": "暂无附件",
+    "failed": "附件操作失败"
   }
 }

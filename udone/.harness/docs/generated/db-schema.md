@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 69
+- Migration sources scanned: 70
 - Tables discovered: 74
-- Functions discovered: 299
+- Functions discovered: 300
 - Indexes discovered: 107
 - RLS policies discovered: 91
 - Triggers discovered: 16
@@ -81,3 +81,4 @@
 | `20261203000002_member_display_names.sql` | — | `public.list_member_display_names` | — | — | — |
 | `20261203000003_itinerary_atomic_replace.sql` | — | `public.replace_order_itinerary` | — | — | — |
 | `20261203000004_resource_arrangements.sql` | `public.order_resource_arrangements` | `public.upsert_resource_arrangement` | `order_resource_arrangements_order_idx` | `order_resource_arrangements_select_reader` | — |
+| `20261203000005_attachment_entities.sql` | — | `public.tenant_attachment_entity_exists` | — | — | — |
