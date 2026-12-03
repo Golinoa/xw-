@@ -216,10 +216,18 @@ jobs:
         working-directory: udone
         run: node scripts/db/local-db.mjs http
 
-      - name: 上传 PostgREST 日志
+      - name: 打印本地数据库日志
+        if: failure()
+        run: |
+          echo '--- postgres.log ---'
+          cat "$UDONE_LOCAL_PG_HOME/postgres.log" 2>/dev/null || true
+          echo '--- postgrest.log ---'
+          cat "$UDONE_LOCAL_PG_HOME/postgrest.log" 2>/dev/null || true
+
+      - name: 上传本地数据库日志
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: postgrest-log
-          path: ${{ runner.temp }}/udone-local-pg/postgrest.log
+          name: local-db-logs
+          path: ${{ runner.temp }}/udone-local-pg/*.log
           retention-days: 7
