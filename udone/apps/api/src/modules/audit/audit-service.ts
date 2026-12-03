@@ -118,18 +118,18 @@ async function loadActorNames(
 ): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   if (!actorIds.length) return names;
-  const profiles = await client
-    .rest<Array<{ id: string; display_name: string | null }>>(
-      `profiles?organization_id=eq.${organizationId}&id=${inList(actorIds)}&select=id,display_name`,
+  // profiles 没有 organization_id 列，旧查询恒 42703 被 catch 吞掉，审计里永远显示 id。
+  // 只读 RPC 按当前组织返回成员名，不放宽 profiles 表本身。
+  const ids = new Set(actorIds);
+  const members = await client
+    .rest<Array<{ user_id: string; display_name: string | null }>>(
+      'rpc/list_member_display_names',
       { organizationId },
     )
     .catch(() => []);
-  for (const profile of profiles) {
-    names.set(profile.id, profile.display_name ?? profile.id.slice(0, 8));
+  for (const member of members) {
+    if (!ids.has(member.user_id)) continue;
+    names.set(member.user_id, member.display_name ?? member.user_id.slice(0, 8));
   }
   return names;
-}
-
-function inList(values: string[]): string {
-  return `in.(${values.join(',')})`;
 }

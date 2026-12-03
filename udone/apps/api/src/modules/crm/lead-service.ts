@@ -105,16 +105,23 @@ export function leadRepository(
 ): LeadRepository {
   const client = createRestClient(environment, token);
 
+  // profiles 表只有本人 RLS，且没有 organization_id 列——以前那条
+  // `profiles?organization_id=...` 恒报 42703 又被 catch 吞掉，负责人名永远显示 id。
+  // 改走只读 RPC：按当前组织返回成员名，不放宽 profiles 表本身。
   async function ownerNames(rows: LeadRow[], organizationId: string): Promise<Map<string, string>> {
-    const ids = [...new Set(rows.map((row) => row.owner_id).filter(Boolean))] as string[];
-    if (!ids.length) return new Map();
-    const profiles = await client
-      .rest<Array<{ id: string; display_name: string | null }>>(
-        `profiles?organization_id=eq.${organizationId}&id=in.(${ids.join(',')})&select=id,display_name`,
+    const ids = new Set(rows.map((row) => row.owner_id).filter(Boolean));
+    if (ids.size === 0) return new Map();
+    const members = await client
+      .rest<Array<{ user_id: string; display_name: string | null }>>(
+        'rpc/list_member_display_names',
         { organizationId },
       )
       .catch(() => []);
-    return new Map(profiles.map((p) => [p.id, p.display_name ?? p.id.slice(0, 8)]));
+    return new Map(
+      members
+        .filter((member) => ids.has(member.user_id))
+        .map((member) => [member.user_id, member.display_name ?? member.user_id.slice(0, 8)]),
+    );
   }
 
   return {
