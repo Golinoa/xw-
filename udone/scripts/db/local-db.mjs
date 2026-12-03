@@ -307,6 +307,10 @@ async function start() {
       PORT,
       '-c',
       'listen_addresses=127.0.0.1',
+      // Linux 上默认往 /var/run/postgresql 写 lock file，CI runner 用户没权限。
+      // 把 socket 放进自己的工作目录，Windows 上这个参数被忽略，不影响本机。
+      '-c',
+      `unix_socket_directories=${WORK_DIR}`,
       '-c',
       'fsync=off',
       '-c',
