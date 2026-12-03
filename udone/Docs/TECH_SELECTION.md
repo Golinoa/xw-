@@ -18,7 +18,7 @@
        └─ Cloudflare Workers（Hono API）
             ├─ Supabase Auth
             ├─ Supabase PostgreSQL + RLS + RPC/事务函数
-            └─ 七牛云对象存储（目标选型；集成暂缓）
+            └─ 对象存储：当前 Supabase Storage，七牛云为可切换后端
 ```
 
 前端和后端在代码目录、接口契约和职责上分离，但第一阶段不拆成多个微服务。Cloudflare Worker 可以同时承载静态前端资源和 Hono API，减少部署、域名和运维复杂度。
@@ -29,7 +29,7 @@
 - API 后端：TypeScript + Hono；
 - 数据库迁移、策略和事务函数：SQL / PL/pgSQL；
 - 部署运行时：Cloudflare Workers；
-- 对象存储目标：七牛云；当前没有已确认的前端持久化上传/下载流程，因此暂不开发存储集成。
+- 对象存储：当前使用 Supabase Storage 私有桶；七牛云已实现为可切换后端，由 `STORAGE_BACKEND` 环境变量选择，详见 `Docs/STORAGE_BACKEND_SWITCH.md`。
 
 ## 2. 选型依据
 
@@ -39,7 +39,7 @@
 - 公司多人通过公网 HTTPS 使用；
 - 使用 Cloudflare + Supabase 的免费试运行方案；
 - Supabase 负责 PostgreSQL、Auth 和 RLS；
-- 七牛云是对象存储目标；接入时机由明确的产品上传/下载流程触发；
+- 对象存储已落地：三个 Supabase 私有桶（tenant-files / ops-contracts / ops-exports）；七牛云为可切换的备选后端；
 - 既有服务器只承担每日健康检查和加密备份任务；
 - 方案必须保留以后迁移到独立服务器或国内云的可能性。
 
@@ -164,7 +164,7 @@ Go 可以编译为 Wasm 在 Workers 上运行，也可以放入 Cloudflare Conta
 - 执行接口级权限和状态机校验；
 - 处理订单、审批、收付款、结算等业务命令；
 - 调用数据库事务/RPC；
-- 在对象存储集成任务获批后，通过服务端适配层处理上传/下载授权；当前不实现文件 API 或签名 URL；
+- 通过服务端适配层签发上传/下载 URL，凭据只在服务端使用；后端由 `STORAGE_BACKEND` 选择，前端按签名结果上传；
 - 统一错误码、请求 ID、幂等键和审计事件；
 - 对外部系统和 AI 能力提供受控适配层。
 
@@ -202,9 +202,9 @@ Supabase RLS 必须在所有暴露表上启用，并与 grants 一起维护。AP
 
 ## 8. 文件和异步任务
 
-- 对象存储目标为七牛云，大文件不存入 PostgreSQL；
-- 当前没有经确认的前端上传/下载流程，暂不实现对象存储 SDK、文件 UI/API 或授权 URL；
-- 流程确认并另立任务后，再确定对象元数据、访问授权和 URL 生命周期；
+- 大文件走对象存储，不存入 PostgreSQL；
+- 当前为 Supabase 私有桶 + 服务端签发 URL（5 分钟有效），覆盖附件、凭证、发票、合同与导出；
+- 元数据、访问授权与 URL 生命周期由 `tenant_attachments` 表与服务端签名层统一管理；
 - 文件病毒扫描、批量导入、导出和大报表采用异步任务接口；
 - 第一阶段不引入微服务队列，先使用 Worker 调度能力和数据库任务表；
 - 任务需要重试次数、状态、错误信息和审计记录。
@@ -226,7 +226,7 @@ Supabase RLS 必须在所有暴露表上启用，并与 grants 一起维护。AP
 
 - Cloudflare Workers：静态前端 + Hono API；
 - Supabase Free：数据库、Auth、RLS；
-- 七牛云：对象存储目标，当前暂不接入；
+- 对象存储：Supabase 三个私有桶；七牛云已实现、按需切换；
 - `workers.dev` 默认域名即可开始试运行；
 - 既有服务器每天执行健康查询和加密备份脚本。
 
@@ -240,17 +240,17 @@ Supabase RLS 必须在所有暴露表上启用，并与 grants 一起维护。AP
 - 需要持续运行的 Go/Python 批处理服务；
 - 需要企业域名、SLA、集中监控或合规审计。
 
-迁移目标保持 PostgreSQL、SQL migration 和 API 契约兼容；对象存储适配细节在七牛云集成任务中确定，避免绑定业务模型。
+迁移目标保持 PostgreSQL、SQL migration 和 API 契约兼容；对象存储已抽成统一后端接口，切换不改业务模型或数据库。
 
 ## 11. 测试和交付要求
 
 - TypeScript 类型检查和 ESLint；
 - Vitest：领域规则、错误码、权限和 API 单元测试；
 - Supabase 数据库策略测试：RLS、约束、事务函数；
-- Playwright：登录、订单、游客、收付款、审批、结算主流程；文件上传/下载测试待 `R-FILE-01` 触发并完成流程设计后纳入；
+- Playwright：登录、订单、游客、收付款、审批、结算主流程；线上前端另有一套 36 条 E2E 覆盖上传链路；
 - API 契约测试：前端共享类型与实际响应一致；
 - 每个 P0 功能必须有可复现的 UAT 数据和验收记录；
-- 部署前验证真实 Worker、真实 Supabase Auth 和真实数据库请求链路。七牛云链路仅在对应集成纳入范围后验证。
+- 部署前验证真实 Worker、真实 Supabase Auth 和真实数据库请求链路。对象存储链路在 CI 的 HTTP 集成里真跑，切换后端时须重新验证。
 
 ## 12. 不变的架构原则
 
