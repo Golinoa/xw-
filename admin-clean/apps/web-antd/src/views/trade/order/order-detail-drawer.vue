@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { OrderAction, OrderDetail, OrderFinanceSummary } from '@erp/contracts';
+import type { OrderAction, OrderDetail, OrderFinanceSummary, OrderPayable } from '@erp/contracts';
 
 import type { ApplicationTarget } from '../../finance/finance-application-form-modal.vue';
 
@@ -39,6 +39,7 @@ import {
 } from './order-display';
 import OrderItinerarySection from './order-itinerary-section.vue';
 import OrderOwnershipModal from './order-ownership-modal.vue';
+import ResourceArrangementModal from './resource-arrangement-modal.vue';
 import TouristRosterSection from './tourist-roster-section.vue';
 
 const props = defineProps<{
@@ -60,6 +61,8 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore();
 const ownershipOpen = ref(false);
+const arrangementOpen = ref(false);
+const arrangementPayable = ref<null | OrderPayable>(null);
 const detail = ref<null | OrderDetail>(null);
 /** 财务摘要由服务端算，前端只展示，不自己再除一遍。 */
 const finance = ref<null | OrderFinanceSummary>(null);
@@ -148,6 +151,7 @@ const payableColumns = computed(() => [
   { align: 'right' as const, dataIndex: 'amount', key: 'amount', title: $t('shell.orders.colAmount'), width: 140 },
   { align: 'right' as const, dataIndex: 'availableAmount', key: 'availableAmount', title: $t('shell.orders.colApplicable'), width: 140 },
   { key: 'apply', title: $t('shell.orders.colAction'), width: 110 },
+  { key: 'arrangement', title: $t('shell.orders.colArrangement'), width: 130 },
 ]);
 
 /** 已取消不再产生资金流动；已锁团仍可收款（尾款出团后结是常态），锁团约束的是改价。 */
@@ -155,6 +159,11 @@ const canApplyHere = computed(() => props.canApply && detail.value?.status !== '
 
 const applicationTarget = ref<ApplicationTarget | null>(null);
 const applicationOpen = ref(false);
+
+function startArrangement(record: OrderPayable) {
+  arrangementPayable.value = record;
+  arrangementOpen.value = true;
+}
 
 function startApplication(
   kind: 'payment' | 'receipt',
@@ -424,6 +433,11 @@ function actionLabel(action: OrderAction): string {
           <template v-if="['amount', 'availableAmount'].includes(String(column.key))">
             {{ formatMoney(record[column.dataIndex as keyof typeof record]) }}
           </template>
+          <template v-else-if="column.key === 'arrangement'">
+            <Button size="small" type="link" @click="startArrangement(record as OrderPayable)">
+              {{ record.arrangement ? $t(`shell.orders.arrange${record.arrangement.status.charAt(0).toUpperCase()}${record.arrangement.status.slice(1)}`) : $t('shell.orders.editArrangement') }}
+            </Button>
+          </template>
           <template v-else-if="column.key === 'apply'">
             <Button
               v-if="canApplyHere && record.availableAmount > 0"
@@ -460,6 +474,14 @@ function actionLabel(action: OrderAction): string {
       :order="detail"
       @changed="emit('changed', $event)"
       @update:open="ownershipOpen = $event"
+    />
+
+  <ResourceArrangementModal
+      :open="arrangementOpen"
+      :order="detail"
+      :payable="arrangementPayable"
+      @changed="emit('changed', $event)"
+      @update:open="arrangementOpen = $event"
     />
 
   <Modal

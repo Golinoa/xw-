@@ -74,6 +74,12 @@ export interface OrderReceivableRecord {
 }
 
 export interface OrderPayableRecord extends OrderReceivableRecord {
+  arrangement: {
+    contactAt?: string;
+    contactNote?: string;
+    status: 'pending' | 'contacting' | 'arranged' | 'cancelled';
+    type: 'driver' | 'hotel' | 'other' | 'ticket';
+  } | null;
   supplierId: string;
   supplierName: string;
 }
@@ -166,6 +172,10 @@ export type OrderMutationError =
   | 'LINE_AMOUNT_CONFLICT'
   /** 转后端/锁团时缺详细行程（逐日文字或已上传图片）。 */
   | 'ITINERARY_REQUIRED'
+  /** 资源安排写到了别的组织的应付行，或状态/类型非法。 */
+  | 'PAYABLE_NOT_FOUND'
+  | 'INVALID_RESOURCE_TYPE'
+  | 'INVALID_STATUS'
   /** 指派对象不是当前组织的对应岗位成员。 */
   | 'SALES_OWNER_INVALID'
   | 'DEPARTURE_OWNER_INVALID';
@@ -190,6 +200,17 @@ export interface OrderRepository {
   ): Promise<OrderMutationResult>;
   /** confirm/lock 前置校验：行程文字与已上传图片都齐才返回 true。 */
   itineraryReady(orderId: string): Promise<boolean>;
+  /** 保存一条应付行的资源安排状态与对接记录。 */
+  upsertArrangement(
+    organizationId: string,
+    orderId: string,
+    input: {
+      contactNote?: string | null;
+      payableId: string;
+      status: 'pending' | 'contacting' | 'arranged' | 'cancelled';
+      type: 'driver' | 'hotel' | 'other' | 'ticket';
+    },
+  ): Promise<OrderMutationResult>;
   /** 指派销售归属与计调负责人；乐观锁冲突与角色不符都返回稳定错误码。 */
   assignOwners(
     organizationId: string,
@@ -289,13 +310,25 @@ export function createSupabaseOrderRepository(
     const payables = new Map<string, OrderPayableRecord[]>();
     if (orderIds.length === 0) return { receivables, payables };
 
-    const [receivableRows, payableRows] = await Promise.all([
+    const [receivableRows, payableRows, arrangementRows] = await Promise.all([
       client.rest<Array<ReceivableRow & { order_id: string }>>(
         `order_receivables?organization_id=eq.${encodeURIComponent(organizationId)}&order_id=${inList(orderIds)}&select=id,order_id,name,fee_category,amount,confirmed_amount,pending_amount,available_amount&order=created_at.asc`,
         { organizationId },
       ),
       client.rest<Array<PayableRow & { order_id: string }>>(
         `order_payables?organization_id=eq.${encodeURIComponent(organizationId)}&order_id=${inList(orderIds)}&select=id,order_id,supplier_id,name,amount,confirmed_amount,pending_amount,available_amount&order=created_at.asc`,
+        { organizationId },
+      ),
+      client.rest<
+        Array<{
+          payable_id: string;
+          contact_at: string | null;
+          contact_note: string | null;
+          status: string;
+          resource_type: string;
+        }>
+      >(
+        `order_resource_arrangements?organization_id=eq.${encodeURIComponent(organizationId)}&order_id=${inList(orderIds)}&select=payable_id,contact_at,contact_note,status,resource_type`,
         { organizationId },
       ),
     ]);
@@ -318,10 +351,22 @@ export function createSupabaseOrderRepository(
       bucket.push(toReceivable(row));
       receivables.set(row.order_id, bucket);
     }
+    const arrangements = new Map(arrangementRows.map((row) => [row.payable_id, row]));
     for (const row of payableRows) {
       const bucket = payables.get(row.order_id) ?? [];
+      const arrangement = arrangements.get(row.id);
       bucket.push({
         ...toReceivable(row),
+        ...(arrangement
+          ? {
+              arrangement: {
+                type: arrangement.resource_type as 'driver' | 'hotel' | 'other' | 'ticket',
+                status: arrangement.status as 'pending' | 'contacting' | 'arranged' | 'cancelled',
+                ...(arrangement.contact_at ? { contactAt: arrangement.contact_at } : {}),
+                ...(arrangement.contact_note ? { contactNote: arrangement.contact_note } : {}),
+              },
+            }
+          : { arrangement: null }),
         supplierId: row.supplier_id,
         supplierName: supplierNames.get(row.supplier_id) ?? '（供应商已删除）',
       });
@@ -419,6 +464,9 @@ export function createSupabaseOrderRepository(
       'LINE_HAS_PAYMENTS',
       'LINE_AMOUNT_CONFLICT',
       'ITINERARY_REQUIRED',
+      'PAYABLE_NOT_FOUND',
+      'INVALID_RESOURCE_TYPE',
+      'INVALID_STATUS',
       'SALES_OWNER_INVALID',
       'DEPARTURE_OWNER_INVALID',
     ];
@@ -512,6 +560,29 @@ export function createSupabaseOrderRepository(
       const order = await findById(organizationId, orderId);
       if (!order) return mutationFailure('NOT_FOUND');
       await applyFeeCategories(organizationId, order, input.receivables);
+      return { ok: true, order };
+    },
+
+    async upsertArrangement(organizationId, orderId, input) {
+      const result = await client.rest<Array<{ order_id: string | null; status: string | null }>>(
+        'rpc/upsert_resource_arrangement',
+        {
+          method: 'POST',
+          organizationId,
+          body: {
+            requested_payable_id: input.payableId,
+            requested_resource_type: input.type,
+            requested_status: input.status,
+            requested_contact_note: input.contactNote ?? null,
+          },
+        },
+      );
+      const outcome = result[0];
+      if (!outcome?.order_id) return { ok: false, errorCode: 'NOT_FOUND' };
+      // RPC 只保证 payable 属于当前组织；URL 里的订单必须与之相符，防止跨订单提交。
+      if (outcome.order_id !== orderId) return { ok: false, errorCode: 'NOT_FOUND' };
+      const order = await findById(organizationId, outcome.order_id);
+      if (!order) return { ok: false, errorCode: 'NOT_FOUND' };
       return { ok: true, order };
     },
 

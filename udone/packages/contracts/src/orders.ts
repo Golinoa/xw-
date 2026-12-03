@@ -199,11 +199,42 @@ export const orderReceivableSchema = z.object({
 });
 export type OrderReceivable = z.infer<typeof orderReceivableSchema>;
 
+export const RESOURCE_ARRANGEMENT_TYPES = ['driver', 'hotel', 'other', 'ticket'] as const;
+export const resourceArrangementTypeSchema = z.enum(RESOURCE_ARRANGEMENT_TYPES);
+
+export const RESOURCE_ARRANGEMENT_STATUSES = [
+  'arranged',
+  'cancelled',
+  'contacting',
+  'pending',
+] as const;
+export const resourceArrangementStatusSchema = z.enum(RESOURCE_ARRANGEMENT_STATUSES);
+
+/** 安排记录挂在应付行上；没有安排时前端按 pending 显示，不额外造一条空记录。 */
+export const resourceArrangementSchema = z.object({
+  contactAt: z.string().optional(),
+  contactNote: z.string().optional(),
+  status: resourceArrangementStatusSchema,
+  type: resourceArrangementTypeSchema,
+});
+export type ResourceArrangement = z.infer<typeof resourceArrangementSchema>;
+
 export const orderPayableSchema = orderReceivableSchema.extend({
+  arrangement: resourceArrangementSchema.nullable().default(null),
   supplierId: z.string().min(1),
   supplierName: z.string(),
 });
 export type OrderPayable = z.infer<typeof orderPayableSchema>;
+
+export const upsertResourceArrangementRequestSchema = z.object({
+  contactNote: z.string().trim().max(1000).nullable().optional(),
+  payableId: z.string().min(1),
+  status: resourceArrangementStatusSchema,
+  type: resourceArrangementTypeSchema,
+});
+export type UpsertResourceArrangementRequest = z.infer<
+  typeof upsertResourceArrangementRequestSchema
+>;
 
 export const orderListItemSchema = z.object({
   id: z.string().min(1),

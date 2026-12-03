@@ -319,6 +319,7 @@ import {
   orderResponseSchema,
   transitionOrderRequestSchema,
   updateOrderRequestSchema,
+  upsertResourceArrangementRequestSchema,
 } from './orders';
 import {
   createSupplierRequestSchema,
@@ -716,6 +717,12 @@ export const ROUTES = {
     method: 'POST',
     path: '/api/orders/:orderId/transition',
     request: transitionOrderRequestSchema,
+    response: orderResponseSchema,
+  }),
+  upsertResourceArrangement: defineRoute({
+    method: 'POST',
+    path: '/api/orders/:orderId/arrangements',
+    request: upsertResourceArrangementRequestSchema,
     response: orderResponseSchema,
   }),
   assignOrderOwners: defineRoute({

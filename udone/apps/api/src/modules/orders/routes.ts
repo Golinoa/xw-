@@ -5,6 +5,7 @@ import {
   PERMISSIONS,
   ROUTES,
   assignOrderOwnersRequestSchema,
+  upsertResourceArrangementRequestSchema,
   createOrderRequestSchema,
   orderListQuerySchema,
   orderParamsSchema,
@@ -87,6 +88,15 @@ function mutationError(errorCode: OrderMutationError) {
       { reason: 'ITINERARY_REQUIRED' },
     );
   }
+  if (
+    errorCode === 'PAYABLE_NOT_FOUND' ||
+    errorCode === 'INVALID_RESOURCE_TYPE' ||
+    errorCode === 'INVALID_STATUS'
+  ) {
+    return new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid resource arrangement', {
+      reason: errorCode,
+    });
+  }
   if (errorCode === 'SALES_OWNER_INVALID' || errorCode === 'DEPARTURE_OWNER_INVALID') {
     return new ApiHttpError(
       400,
@@ -154,6 +164,23 @@ orderRoutes.get(
       page: query.page,
       pageSize: query.pageSize,
     });
+  },
+);
+
+orderRoutes.post(
+  ROUTES.upsertResourceArrangement.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_WRITE),
+  async (context) => {
+    const { orderId } = parseParams(context, orderParamsSchema);
+    const body = await parseJson(context, upsertResourceArrangementRequestSchema);
+    const result = await repository(context).upsertArrangement(
+      context.get('auth').organizationId,
+      orderId,
+      body,
+    );
+    if (!result.ok) throw mutationError(result.errorCode);
+    return respond(context, 'upsertResourceArrangement', { order: toDetail(result.order) });
   },
 );
 

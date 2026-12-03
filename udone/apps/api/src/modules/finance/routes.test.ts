@@ -74,6 +74,7 @@ function acceptanceOrder(): OrderRecord {
         confirmedAmount: 4800,
         pendingAmount: 0,
         availableAmount: 0,
+        arrangement: null,
         supplierId: 'sup-1',
         supplierName: '某地接社',
       },
@@ -120,6 +121,7 @@ function orderRepositoryStub(overrides: Partial<OrderRepository> = {}): OrderRep
     update: vi.fn(),
     itineraryReady: vi.fn().mockResolvedValue(true),
     assignOwners: vi.fn(),
+    upsertArrangement: vi.fn(),
     transition: vi.fn(),
     ...overrides,
   };

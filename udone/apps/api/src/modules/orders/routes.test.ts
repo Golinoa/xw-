@@ -61,6 +61,7 @@ function order(overrides: Partial<OrderRecord> = {}): OrderRecord {
         confirmedAmount: 0,
         pendingAmount: 0,
         availableAmount: 9000,
+        arrangement: null,
         supplierId: 'sup-1',
         supplierName: '某地接社',
       },
@@ -81,6 +82,7 @@ function repositoryStub(overrides: Partial<OrderRepository> = {}): OrderReposito
     update: vi.fn(),
     itineraryReady: vi.fn().mockResolvedValue(true),
     assignOwners: vi.fn(),
+    upsertArrangement: vi.fn(),
     transition: vi.fn(),
     ...overrides,
   };
@@ -528,5 +530,55 @@ describe('order routes', () => {
     expect(response.status).toBe(400);
     const body = (await response.json()) as Record<string, unknown>;
     expect((body as { details?: { reason?: string } }).details?.reason).toBe('SALES_OWNER_INVALID');
+  });
+
+  it('saves a resource arrangement and returns the updated payable', async () => {
+    const arranged = order({
+      payables: [
+        {
+          id: 'pay-1',
+          name: '地接',
+          feeCategory: null,
+          amount: 9000,
+          confirmedAmount: 0,
+          pendingAmount: 0,
+          availableAmount: 9000,
+          supplierId: 'sup-1',
+          supplierName: '某地接社',
+          arrangement: { type: 'driver', status: 'contacting', contactNote: '已联系' },
+        },
+      ],
+    });
+    const repository = repositoryStub({
+      upsertArrangement: vi.fn().mockResolvedValue({ ok: true, order: arranged }),
+    });
+    const { testApp, env } = setup(repository);
+
+    const response = await testApp.request(
+      '/api/orders/order-1/arrangements',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payableId: 'pay-1',
+          type: 'driver',
+          status: 'contacting',
+          contactNote: '已联系',
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      order?: { payables?: Array<{ arrangement?: { status?: string } }> };
+    };
+    expect(body.order?.payables?.[0]?.arrangement?.status).toBe('contacting');
+    expect(repository.upsertArrangement).toHaveBeenCalledWith('org-alpha', 'order-1', {
+      payableId: 'pay-1',
+      type: 'driver',
+      status: 'contacting',
+      contactNote: '已联系',
+    });
   });
 });
