@@ -106,11 +106,11 @@ function isMissingResource(payload: unknown): boolean {
 }
 
 function isUniqueViolation(payload: unknown): boolean {
-  return (
-    typeof payload === 'object' &&
-    payload !== null &&
-    (payload as { code?: unknown }).code === '23505'
-  );
+  if (typeof payload !== 'object' || payload === null) return false;
+  const code = (payload as { code?: unknown }).code;
+  // 23505 = 唯一约束；23503 = 外键约束。PostgREST 新版把后者按 400 回，
+  // 只认 409/23505 会让「删仍被客户引用的标签」变成 500 而不是 409 OBJECT_REFERENCED。
+  return code === '23505' || code === '23503';
 }
 
 const READ_METHODS = new Set(['GET', 'HEAD']);

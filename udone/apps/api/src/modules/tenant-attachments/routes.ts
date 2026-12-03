@@ -42,7 +42,12 @@ export function setTenantAttachmentDeps(next: TenantAttachmentRouteDeps): void {
 
 function repository(context: ApiContext) {
   return (
-    deps.repository ?? createTenantAttachmentsRepository(context.env, context.get('authToken'))
+    deps.repository ??
+    createTenantAttachmentsRepository(
+      context.env,
+      context.get('authToken'),
+      context.get('auth').organizationId,
+    )
   );
 }
 

@@ -63,6 +63,7 @@ export interface TenantAttachmentsRepository {
 export function createTenantAttachmentsRepository(
   environment: ApiEnvironment['Bindings'],
   token: string,
+  organizationId: string,
 ): TenantAttachmentsRepository {
   const client = createRestClient(environment, token);
 
@@ -70,6 +71,7 @@ export function createTenantAttachmentsRepository(
     async list(entityType, entityId) {
       const rows = await client.rest<Array<Record<string, unknown>>>(
         `tenant_attachments?entity_type=eq.${encodeURIComponent(entityType)}&entity_id=eq.${encodeURIComponent(entityId)}&select=id,file_name,content_type,byte_size,status,created_at&order=created_at.desc`,
+        { organizationId },
       );
       return rows.map((row) => ({
         attachmentId: String(row.id),
@@ -84,6 +86,7 @@ export function createTenantAttachmentsRepository(
     async create(input) {
       const rows = await client.rest<CreateResult[]>('rpc/create_tenant_attachment', {
         method: 'POST',
+        organizationId,
         body: {
           p_entity_type: input.entityType,
           p_entity_id: input.entityId,
@@ -98,6 +101,7 @@ export function createTenantAttachmentsRepository(
     async complete(attachmentId) {
       const rows = await client.rest<SimpleResult[]>('rpc/complete_tenant_attachment', {
         method: 'POST',
+        organizationId,
         body: { p_attachment_id: attachmentId },
       });
       return rows[0];
@@ -108,6 +112,7 @@ export function createTenantAttachmentsRepository(
         'rpc/get_tenant_attachment',
         {
           method: 'POST',
+          organizationId,
           body: { p_attachment_id: attachmentId },
         },
       );
@@ -117,6 +122,7 @@ export function createTenantAttachmentsRepository(
     async delete(attachmentId) {
       const rows = await client.rest<SimpleResult[]>('rpc/delete_tenant_attachment', {
         method: 'POST',
+        organizationId,
         body: { p_attachment_id: attachmentId },
       });
       return rows[0];
