@@ -4,6 +4,7 @@ import { onMounted, ref, watch } from 'vue';
 import { Alert, Tag } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
+import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
@@ -61,11 +62,7 @@ async function upload(file: File) {
         fileName: file.name,
       },
     });
-    const response = await fetch(created.uploadUrl, {
-      body: file,
-      headers: { 'Content-Type': file.type },
-      method: 'PUT',
-    });
+    const response = await uploadToSignedUrl(created, file);
     if (!response.ok) throw new Error('upload rejected');
     await authStore.api.call('completeTenantAttachment', {
       body: { attachmentId: created.attachmentId },

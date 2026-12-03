@@ -9,6 +9,7 @@ import {
   createSignedUpload,
   encodeStorageKey,
   joinStorageUrl,
+  selectBackend,
   storageBaseOf,
 } from './sign';
 
@@ -206,5 +207,27 @@ describe('failure surface', () => {
       detail: { bucket: 'ops-contracts', key: 'k' },
     });
     expect('status' in (error as StorageSignError).detail).toBe(false);
+  });
+
+  describe('backend selection', () => {
+    it('defaults to supabase so existing deployments see no change', () => {
+      expect(selectBackend(env()).name).toBe('supabase');
+    });
+
+    it('switches to qiniu on the explicit flag', () => {
+      expect(selectBackend(env({ STORAGE_BACKEND: 'qiniu' })).name).toBe('qiniu');
+    });
+
+    it('refuses an unknown backend instead of silently falling back', () => {
+      const error = (() => {
+        try {
+          selectBackend(env({ STORAGE_BACKEND: 'minio' }));
+        } catch (cause) {
+          return cause;
+        }
+      })();
+      expect(error).toBeInstanceOf(StorageSignError);
+      expect((error as StorageSignError).message).toContain('minio');
+    });
   });
 });

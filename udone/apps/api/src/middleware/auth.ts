@@ -87,6 +87,20 @@ export interface ApiEnvironment {
      * 而不是一个报错，所以它必须是一个显式配置项而不是推断出来的值。
      */
     OPS_STORAGE_PUBLIC_URL?: string;
+    /**
+     * 对象存储后端开关：`supabase`（缺省，保持既有行为）或 `qiniu`。
+     * 部署期配置，不在请求间切换；未知值会显式报错，不静默回落。
+     */
+    STORAGE_BACKEND?: string;
+    /** 七牛 AK/SK，仅 STORAGE_BACKEND=qiniu 时要求。 */
+    QINIU_ACCESS_KEY?: string;
+    QINIU_SECRET_KEY?: string;
+    /** 逻辑桶 → 七牛空间名的 JSON 映射。 */
+    QINIU_BUCKET_MAP?: string;
+    /** 七牛私有空间下载域名（带协议头，不带尾斜杠）。 */
+    QINIU_DOWNLOAD_BASE?: string;
+    /** 七牛上传域名，缺省 https://up.qiniup.com。 */
+    QINIU_UPLOAD_BASE?: string;
     ALLOWED_ORIGINS?: string;
     RATE_LIMIT_PER_MINUTE?: string;
     CF_VERSION_METADATA?: WorkerVersionMetadata;

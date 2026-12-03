@@ -657,6 +657,9 @@ export const opsContractAttachmentCreateResponseSchema = z.object({
   attachment: opsContractAttachmentSchema,
   uploadUrl: z.string().min(1),
   uploadExpiresAt: z.string().min(1),
+  /** 缺省 = PUT（Supabase）；七牛返回 POST + form 字段。 */
+  uploadMethod: z.enum(['POST', 'PUT']).optional(),
+  uploadFields: z.record(z.string(), z.string()).optional(),
 });
 export type OpsContractAttachmentCreateResponse = z.infer<
   typeof opsContractAttachmentCreateResponseSchema

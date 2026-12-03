@@ -2,18 +2,17 @@ import type { ApiEnvironment } from '../../middleware/auth';
 import {
   createSignedDownload,
   createSignedUpload,
+  deleteStorageObject,
   headStorageObject,
-  StorageSignError,
   TENANT_STORAGE_BUCKET,
   type StorageBucket,
 } from '../ops/storage/sign';
 
 /**
- * 租户侧对象存储的唯一替换点。
+ * 租户侧对象存储适配器。
  *
- * 现在走 Supabase Storage；将来换七牛云时只换这个文件的实现，
- * 调用方（附件路由）不认 bucket 名以外的细节。
- * 不在这里做「多后端配置」——那是过度设计，当前只有一个后端。
+ * 后端由 `STORAGE_BACKEND` 在 `ops/storage/sign.ts` 统一分派；这里只固定
+ * 逻辑桶名并把四个动作绑定好，调用方（附件路由）不认后端细节。
  */
 export const TENANT_ATTACHMENT_BUCKET: StorageBucket = TENANT_STORAGE_BUCKET;
 
@@ -31,28 +30,7 @@ export function createStorageAdapter(environment: ApiEnvironment['Bindings']): S
     signDownload: (key) => createSignedDownload(environment, key, bucket),
     headObject: (key) => headStorageObject(environment, key, bucket),
     async deleteObject(key) {
-      // 签名工具只暴露签发与 HEAD；删除直接与存储 REST 对话，
-      // 凭据同样只在服务端使用，绝不把 service_role 交给浏览器。
-      const base = (environment.OPS_STORAGE_PUBLIC_URL ?? 'http://127.0.0.1:54321').replace(
-        /\/+$/,
-        '',
-      );
-      const serviceKey = environment.SUPABASE_SERVICE_ROLE_KEY;
-      if (typeof serviceKey !== 'string' || serviceKey === '') {
-        throw new StorageSignError('storage credentials are not configured', { bucket, key });
-      }
-      const encoded = key.split('/').map(encodeURIComponent).join('/');
-      const response = await fetch(`${base}/storage/v1/object/${bucket}/${encoded}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
-      });
-      if (!response.ok && response.status !== 404) {
-        throw new StorageSignError(`storage answered ${response.status}`, {
-          status: response.status,
-          bucket,
-          key,
-        });
-      }
+      return deleteStorageObject(environment, key, bucket);
     },
   };
 }

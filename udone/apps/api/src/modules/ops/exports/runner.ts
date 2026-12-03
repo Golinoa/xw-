@@ -163,13 +163,18 @@ async function executeOne(context: Context<ApiEnvironment>, claimed: Claimed): P
 
   // 空文件也要落盘：一份「0 行」的 CSV 是一个有用的答案（说明这个筛选下确实
   // 没有数据），而一个 failed 的任务会让人以为是筛选写错了。
-  const { uploadUrl } = await createSignedUpload(context.env, key, STORAGE_BUCKETS.exports);
+  const { uploadUrl, uploadFields } = await createSignedUpload(
+    context.env,
+    key,
+    STORAGE_BUCKETS.exports,
+  );
   // 直接传字符串而不是 `TextEncoder().encode()`：Workers 的 `BodyInit` 不接受
   // `Uint8Array`（它的联合类型里没有 ArrayBufferView），而字符串 body 会按
   // UTF-8 编码——CSV 里那个 BOM 也已经在字符串开头了。
-  await putStorageObject(uploadUrl, csv, 'text/csv; charset=utf-8', {
+  await putStorageObject(context.env, uploadUrl, csv, 'text/csv; charset=utf-8', {
     bucket: STORAGE_BUCKETS.exports,
     key,
+    uploadFields,
   });
 
   const finished = await callOpsExportRpc(

@@ -42,6 +42,9 @@ export const createTenantAttachmentResponseSchema = z.object({
   storagePath: z.string().min(1),
   uploadUrl: z.string().min(1),
   uploadExpiresAt: z.string().datetime(),
+  /** 缺省 = PUT（Supabase）；七牛返回 POST + form 字段。 */
+  uploadMethod: z.enum(['POST', 'PUT']).optional(),
+  uploadFields: z.record(z.string(), z.string()).optional(),
 });
 
 export const listTenantAttachmentsQuerySchema = z.object({
