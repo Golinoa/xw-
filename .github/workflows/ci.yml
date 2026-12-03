@@ -160,3 +160,64 @@ jobs:
           name: playwright-results
           path: udone/test-results/
           retention-days: 7
+
+  # HTTP 集成：本机 Windows 的 PostgREST 会在加载 schema cache 后 Heap exhausted，
+  # 512MB/1GB/4GB 都试过。Linux runner 上跑同一套脚本，用官方静态二进制，
+  # 验证的是真 PostgREST 的参数名/返回列/SQLSTATE 映射，不是桩。
+  integration:
+    name: HTTP 集成（PostgREST）
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      UDONE_LOCAL_PG_HOME: ${{ runner.temp }}/udone-local-pg
+      UDONE_PG_REST_BIN: ${{ runner.temp }}/postgrest/postgrest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: pnpm/action-setup@7088e561eb65bb68695d245aa206f005ef30921d # v4.1.0
+        with:
+          version: 11.24.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: udone/pnpm-lock.yaml
+      - name: 安装依赖
+        working-directory: udone
+        run: pnpm install --frozen-lockfile
+
+      # 版本与 scripts/db/local-db.mjs 下载的 Windows 包保持一致，避免两套环境跑不同 schema cache。
+      - name: 准备 PostgREST 静态二进制
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$UDONE_PG_REST_BIN")"
+          API="https://api.github.com/repos/PostgREST/postgrest/releases/latest"
+          ASSET=$(curl -fsSL "$API" | python3 -c \
+            'import json,sys; print(next(a["browser_download_url"] for a in json.load(sys.stdin)["assets"] if "linux-static-x86-64.tar.xz" in a["name"]))')
+          curl -fsSL "$ASSET" -o "${RUNNER_TEMP}/postgrest.tar.xz"
+          tar -xJf "${RUNNER_TEMP}/postgrest.tar.xz" -C "$(dirname "$UDONE_PG_REST_BIN")"
+          test -x "$UDONE_PG_REST_BIN"
+          "$UDONE_PG_REST_BIN" --version
+
+      # runner 镜像的 PG 次版本会变（16/17 都见过），不写死路径：取已安装的最高版本。
+      - name: 探测 PostgreSQL 二进制目录
+        run: |
+          set -euo pipefail
+          PG_BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1)
+          test -x "$PG_BIN/initdb"
+          echo "UDONE_PG_BIN=$PG_BIN" >> "$GITHUB_ENV"
+
+      - name: 初始化本地数据库
+        working-directory: udone
+        run: node scripts/db/local-db.mjs setup
+
+      - name: 运行 HTTP 集成测试
+        working-directory: udone
+        run: node scripts/db/local-db.mjs http
+
+      - name: 上传 PostgREST 日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgrest-log
+          path: ${{ runner.temp }}/udone-local-pg/postgrest.log
+          retention-days: 7

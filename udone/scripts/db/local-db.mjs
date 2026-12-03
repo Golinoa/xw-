@@ -51,7 +51,11 @@ const REST_PORT = process.env.UDONE_LOCAL_REST_PORT ?? '55433';
 const STORAGE_DIR = join(WORK_DIR, 'storage');
 const JWT_SECRET = process.env.UDONE_LOCAL_JWT_SECRET ?? 'udone-local-integration-jwt-secret';
 const POSTGREST_DIR = join(WORK_DIR, 'postgrest');
-const POSTGREST_BIN = join(POSTGREST_DIR, 'postgrest.exe');
+// CI 的 Linux runner 用系统下载好的静态二进制；本地 Windows 继续用脚本下载的 exe。
+// 之前报错信息里提了 UDONE_PG_REST_BIN，但代码从没读过它——这里真正接上。
+const POSTGREST_BIN =
+  process.env.UDONE_PG_REST_BIN ??
+  join(POSTGREST_DIR, process.platform === 'win32' ? 'postgrest.exe' : 'postgrest');
 const POSTGREST_CONFIG = join(WORK_DIR, 'postgrest.conf');
 const POSTGREST_LOG = join(WORK_DIR, 'postgrest.log');
 const FIXTURE_SQL = join(WORK_DIR, 'integration-fixture.sql');
@@ -361,9 +365,12 @@ async function downloadPostgrest(archive) {
 
 async function ensurePostgrest() {
   if (existsSync(POSTGREST_BIN)) return;
+  if (process.env.UDONE_PG_REST_BIN) {
+    throw new Error(`UDONE_PG_REST_BIN 指向的文件不存在：${POSTGREST_BIN}`);
+  }
   mkdirSync(DOWNLOAD_DIR, { recursive: true });
   if (process.platform !== 'win32') {
-    throw new Error('本地 HTTP 集成目前只准备了 Windows 二进制，其它平台请设置 UDONE_PG_REST_BIN');
+    throw new Error('本地 HTTP 集成只自动下载 Windows 二进制；Linux 请设置 UDONE_PG_REST_BIN');
   }
   const archive = join(DOWNLOAD_DIR, 'postgrest.zip');
   await downloadPostgrest(archive);
