@@ -1,12 +1,16 @@
 <script lang="ts" setup>
-import type { AccountBalance, FundMethod, Permission } from '@erp/contracts';
-
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 
 import { Page } from '@vben/common-ui';
 
-import { authorizationForRole, FUND_METHODS, PERMISSIONS } from '@erp/contracts';
 import {
+  type AccountBalance,
+  authorizationForRole,
+  type FundMethod,
+  PERMISSIONS,
+} from '@erp/contracts';
+import {
+  Alert,
   Button,
   Card,
   Form,
@@ -16,8 +20,10 @@ import {
   message,
   Modal,
   Select,
-  SelectOption,
   Table,
+  TableSummaryCell,
+  TableSummaryRow,
+  Tag,
 } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -25,255 +31,458 @@ import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import {
+  type AdjustConfirmModel,
+  BALANCE_METHOD_LABEL_KEYS,
+  type BalanceTableRow,
+  buildAdjustConfirm,
+  checkAdjust,
+  checkCreateAccount,
+  FUND_METHODS_ORDER,
+  sumAccountBalances,
+  toBalanceTableRow,
+  toCreateAccountPayload,
+} from './balance-display';
+
 defineOptions({ name: 'FinanceBalances' });
 
+/** 表格槽位给的 record 是宽类型，只在模板边界收窄一次，业务函数不收 any。 */
+function asBalanceRow(record: unknown): AccountBalance {
+  return record as AccountBalance;
+}
+
+/**
+ * 余额页只展示服务端算好的四个金额列：期初 / 已确认收款 / 已付款 / 期末。
+ * 调整余额必须先写原因、再过一层确认弹窗——它改的是资金口径，
+ * 一次误点就会让账实不符，而历史流水只追加、不涂改。
+ */
 const authStore = useAuthStore();
 
-const loading = ref(true);
-const errorText = ref('');
-const rows = ref<AccountBalance[]>([]);
-const createOpen = ref(false);
-const adjustOpen = ref(false);
-const adjusting = ref<AccountBalance | null>(null);
-const saving = ref(false);
-
-const METHOD_LABELS: Record<FundMethod, string> = {
-  alipay: $t('shell.balances.methodAlipay'),
-  bank: $t('shell.balances.methodBank'),
-  cash: $t('shell.balances.methodCash'),
-  other: $t('shell.balances.methodOther'),
-  wechat: $t('shell.balances.methodWechat'),
-};
-
-const permissions = computed<readonly Permission[]>(() => {
+const permissions = computed(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
 });
-// 建账户与调余额是两个不同权限，别合并：财务能调余额但不能改公司配置。
+const canRead = computed(() => permissions.value.includes(PERMISSIONS.FINANCE_WRITE));
 const canManage = computed(() => permissions.value.includes(PERMISSIONS.SETTINGS_MANAGE));
 const canAdjust = computed(() => permissions.value.includes(PERMISSIONS.FINANCE_APPROVE));
 
-const createForm = reactive({
-  method: 'bank' as FundMethod,
-  name: '',
-  openingBalance: 0,
-  remark: '',
-});
-const adjustForm = reactive({ amount: 0, reason: '' });
+const rows = ref<BalanceTableRow[]>([]);
+const viewState = ref<'error' | 'forbidden' | 'loading' | 'ready'>('loading');
+const errorText = ref('');
+const totals = computed(() => sumAccountBalances(rows.value));
+
+const methodOptions = computed(() =>
+  FUND_METHODS_ORDER.map((method) => ({
+    label: $t(BALANCE_METHOD_LABEL_KEYS[method]),
+    value: method,
+  })),
+);
 
 const columns = computed(() => [
-  { dataIndex: 'accountName', key: 'accountName', title: $t('shell.balances.colAccount') },
-  { dataIndex: 'method', key: 'method', title: $t('shell.balances.colMethod'), width: 90 },
+  { dataIndex: 'accountName', key: 'accountName', title: $t('finance-pages.balances.colAccount') },
+  { dataIndex: 'method', key: 'method', title: $t('finance-pages.balances.colMethod'), width: 110 },
   {
     align: 'right' as const,
     dataIndex: 'openingBalance',
     key: 'openingBalance',
-    title: $t('shell.balances.colOpening'),
+    title: $t('finance-pages.balances.colOpening'),
+    width: 130,
   },
   {
     align: 'right' as const,
     dataIndex: 'confirmedIn',
     key: 'confirmedIn',
-    title: $t('shell.balances.colConfirmedIn'),
+    title: $t('finance-pages.balances.colConfirmedIn'),
+    width: 130,
   },
   {
     align: 'right' as const,
     dataIndex: 'confirmedOut',
     key: 'confirmedOut',
-    title: $t('shell.balances.colConfirmedOut'),
+    title: $t('finance-pages.balances.colConfirmedOut'),
+    width: 130,
   },
   {
     align: 'right' as const,
     dataIndex: 'adjustments',
     key: 'adjustments',
-    title: $t('shell.balances.colAdjustments'),
+    title: $t('finance-pages.balances.colAdjustments'),
+    width: 120,
   },
   {
     align: 'right' as const,
     dataIndex: 'balance',
     key: 'balance',
-    title: $t('shell.balances.colBalance'),
+    title: $t('finance-pages.balances.colBalance'),
+    width: 140,
   },
-  { key: 'action', title: $t('shell.balances.colAction'), width: 100 },
+  { dataIndex: 'action', key: 'action', title: $t('finance-pages.balances.colAction'), width: 90 },
 ]);
 
-const MONEY_KEYS = new Set(['adjustments', 'balance', 'confirmedIn', 'confirmedOut', 'openingBalance']);
-
-async function load() {
-  loading.value = true;
+async function load(): Promise<void> {
+  if (!canRead.value) {
+    rows.value = [];
+    viewState.value = 'forbidden';
+    return;
+  }
+  viewState.value = 'loading';
   errorText.value = '';
   try {
     const result = await authStore.api.call('listAccountBalances');
-    rows.value = result.items;
-  } catch (error) {
+    rows.value = result.items.map((item: AccountBalance) => toBalanceTableRow(item));
+    viewState.value = 'ready';
+  } catch (error_) {
     rows.value = [];
+    viewState.value = 'error';
     errorText.value =
-      error instanceof ApiClientError ? error.message : $t('shell.balances.loadFailed');
-  } finally {
-    loading.value = false;
+      error_ instanceof ApiClientError ? error_.message : $t('finance-pages.balances.loadFailed');
   }
 }
 
-async function createAccount() {
-  saving.value = true;
+/* ---------------- 新建账户 ---------------- */
+const createOpen = ref(false);
+const creating = ref(false);
+const createError = ref('');
+const createForm = ref<{
+  method: FundMethod;
+  name: string;
+  openingBalance: number | undefined;
+  remark: string;
+}>({ method: 'bank', name: '', openingBalance: 0, remark: '' });
+
+function openCreate(): void {
+  createForm.value = { method: 'bank', name: '', openingBalance: 0, remark: '' };
+  createError.value = '';
+  createOpen.value = true;
+}
+
+async function submitCreate(): Promise<void> {
+  if (creating.value) return;
+  const problem = checkCreateAccount(createForm.value);
+  if (problem === 'name-required') {
+    createError.value = $t('finance-pages.balances.nameRequired');
+    return;
+  }
+  if (problem === 'opening-invalid') {
+    createError.value = $t('finance-pages.balances.openingInvalid');
+    return;
+  }
+  if (problem !== 'none') {
+    createError.value = $t('finance-pages.balances.createFailed');
+    return;
+  }
+  creating.value = true;
+  createError.value = '';
   try {
     await authStore.api.call('createFundAccount', {
-      body: {
-        method: createForm.method,
-        name: createForm.name.trim(),
-        openingBalance: createForm.openingBalance,
-        ...(createForm.remark.trim() ? { remark: createForm.remark.trim() } : {}),
-      },
+      body: toCreateAccountPayload({
+        method: createForm.value.method,
+        name: createForm.value.name,
+        openingBalance: createForm.value.openingBalance ?? 0,
+        remark: createForm.value.remark,
+      }),
     });
-    message.success($t('shell.balances.created'));
+    message.success($t('finance-pages.balances.created'));
     createOpen.value = false;
-    createForm.name = '';
-    createForm.remark = '';
-    createForm.method = 'bank';
-    createForm.openingBalance = 0;
     await load();
-  } catch (error) {
-    errorText.value =
-      error instanceof ApiClientError ? error.message : $t('shell.balances.createFailed');
+  } catch (error_) {
+    createError.value =
+      error_ instanceof ApiClientError ? error_.message : $t('finance-pages.balances.createFailed');
   } finally {
-    saving.value = false;
+    creating.value = false;
   }
 }
 
-function openAdjust(row: AccountBalance) {
-  adjusting.value = row;
-  adjustForm.amount = 0;
-  adjustForm.reason = '';
+/* ---------------- 调整余额：填表 → 确认 → 提交 ---------------- */
+const adjustTarget = ref<AccountBalance | null>(null);
+const adjustOpen = ref(false);
+const adjustForm = ref<{ amount: number | undefined; reason: string }>({ amount: undefined, reason: '' });
+const adjustError = ref('');
+const confirmModel = ref<AdjustConfirmModel | null>(null);
+const adjustConfirmOpen = ref(false);
+const adjusting = ref(false);
+
+function openAdjust(row: AccountBalance): void {
+  adjustTarget.value = row;
+  adjustForm.value = { amount: undefined, reason: '' };
+  adjustError.value = '';
   adjustOpen.value = true;
 }
 
-async function submitAdjust() {
-  if (!adjusting.value) return;
-  saving.value = true;
+/** 第一层：本地校验通过才弹确认框，不让用户先确认再被打回。 */
+function askAdjustConfirm(): void {
+  const target = adjustTarget.value;
+  if (!target) return;
+  const check = checkAdjust({
+    accountId: target.accountId,
+    amount: adjustForm.value.amount,
+    reason: adjustForm.value.reason,
+  });
+  if (check.problem === 'amount-invalid' || check.problem === 'amount-zero') {
+    adjustError.value = $t('finance-pages.balances.adjustZero');
+    return;
+  }
+  if (check.problem === 'reason-required') {
+    adjustError.value = $t('finance-pages.balances.adjustReasonRequired');
+    return;
+  }
+  if (check.problem !== 'none') {
+    adjustError.value = $t('finance-pages.balances.adjustFailed');
+    return;
+  }
+  adjustError.value = '';
+  confirmModel.value = buildAdjustConfirm({
+    accountId: target.accountId,
+    accountName: target.accountName,
+    amount: check.amount,
+    reason: adjustForm.value.reason,
+  });
+  adjustConfirmOpen.value = true;
+}
+
+async function submitAdjust(): Promise<void> {
+  const model = confirmModel.value;
+  if (!model || adjusting.value) return;
+  adjusting.value = true;
+  adjustError.value = '';
   try {
     await authStore.api.call('adjustAccountBalance', {
-      body: {
-        accountId: adjusting.value.accountId,
-        amount: adjustForm.amount,
-        reason: adjustForm.reason.trim(),
-      },
+      body: { accountId: model.accountId, amount: model.amount, reason: model.reason },
     });
-    message.success($t('shell.balances.adjusted'));
+    message.success($t('finance-pages.balances.adjusted'));
+    adjustConfirmOpen.value = false;
     adjustOpen.value = false;
+    adjustTarget.value = null;
+    confirmModel.value = null;
     await load();
-  } catch (error) {
-    errorText.value =
-      error instanceof ApiClientError ? error.message : $t('shell.balances.adjustFailed');
+  } catch (error_) {
+    adjustConfirmOpen.value = false;
+    adjustError.value =
+      error_ instanceof ApiClientError ? error_.message : $t('finance-pages.balances.adjustFailed');
   } finally {
-    saving.value = false;
+    adjusting.value = false;
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+});
 </script>
 
 <template>
-  <Page :description="$t('shell.balances.description')" :title="$t('shell.menu.balances')">
-    <Card>
-      <p class="mb-4 text-sm text-muted-foreground">{{ $t('shell.balances.formulaNote') }}</p>
-      <p v-if="errorText" class="mb-4 text-sm text-red-600" role="alert">{{ errorText }}</p>
+  <Page
+    :description="$t('finance-pages.balances.description')"
+    :title="$t('finance-pages.menu.accountBalances')"
+  >
+    <Alert
+      v-if="!canRead || viewState === 'forbidden'"
+      :message="$t('finance-pages.balances.forbidden')"
+      show-icon
+      type="warning"
+    />
 
-      <div class="mb-4 flex items-center gap-3">
-        <span class="mr-auto text-sm text-muted-foreground">
-          {{ $t('shell.balances.total', { total: rows.length }) }}
+    <Card v-else>
+      <Alert
+        v-if="viewState === 'error'"
+        :message="errorText || $t('finance-pages.balances.loadFailed')"
+        closable
+        show-icon
+        type="error"
+        @close="load"
+      >
+        <template #action>
+          <Button size="small" @click="load">{{ $t('finance-pages.common.retry') }}</Button>
+        </template>
+      </Alert>
+
+      <p class="mb-3 text-sm text-muted-foreground">
+        {{ $t('finance-pages.balances.formulaNote') }}
+      </p>
+
+      <div class="mb-4 flex flex-wrap items-center gap-3">
+        <span class="text-sm text-muted-foreground">
+          {{ $t('finance-pages.balances.count', { total: totals.count }) }}
         </span>
-        <Button v-if="canManage" type="primary" @click="createOpen = true">
-          {{ $t('shell.balances.create') }}
+        <Button v-if="canManage" size="small" type="primary" @click="openCreate">
+          {{ $t('finance-pages.balances.create') }}
         </Button>
       </div>
 
       <Table
         :columns="columns"
         :data-source="rows"
-        :loading="loading"
+        :loading="viewState === 'loading'"
         :pagination="false"
         row-key="accountId"
         size="small"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'method'">
-            {{ METHOD_LABELS[(record as AccountBalance).method] ?? (record as AccountBalance).method }}
+            <Tag>{{ $t(record.methodLabelKey) }}</Tag>
           </template>
-          <template v-else-if="MONEY_KEYS.has(String(column.key))">
-            <span :class="column.key === 'balance' ? 'font-semibold' : ''">
-              {{
-                formatMoney(
-                  (record as unknown as Record<string, number>)[String(column.key)],
-                )
-              }}
+          <template v-else-if="column.key === 'openingBalance'">
+            {{ formatMoney(record.openingBalance) }}
+          </template>
+          <template v-else-if="column.key === 'confirmedIn'">
+            {{ formatMoney(record.confirmedIn) }}
+          </template>
+          <template v-else-if="column.key === 'confirmedOut'">
+            {{ formatMoney(record.confirmedOut) }}
+          </template>
+          <template v-else-if="column.key === 'adjustments'">
+            <span :class="record.hasAdjustment ? '' : 'text-muted-foreground'">
+              {{ formatMoney(record.adjustments) }}
             </span>
           </template>
+          <template v-else-if="column.key === 'balance'">
+            <span class="font-medium">{{ formatMoney(record.balance) }}</span>
+          </template>
           <template v-else-if="column.key === 'action'">
-            <Button v-if="canAdjust" type="link" @click="openAdjust(record as AccountBalance)">
-              {{ $t('shell.balances.adjust') }}
+            <Button v-if="canAdjust" size="small" type="link" @click="openAdjust(asBalanceRow(record))">
+              {{ $t('finance-pages.balances.adjust') }}
             </Button>
+            <span v-else class="text-xs text-muted-foreground">
+              {{ $t('finance-pages.common.none') }}
+            </span>
           </template>
         </template>
+
         <template #emptyText>
-          <div class="py-8 text-center text-muted-foreground">{{ $t('shell.balances.empty') }}</div>
+          <div class="py-6 text-center text-sm text-muted-foreground">
+            <p>{{ $t('finance-pages.balances.empty') }}</p>
+            <p class="mt-1 text-xs">{{ $t('finance-pages.balances.emptyActionHint') }}</p>
+            <Button v-if="canManage" class="mt-3" size="small" type="primary" @click="openCreate">
+              {{ $t('finance-pages.balances.create') }}
+            </Button>
+          </div>
+        </template>
+
+        <template #summary>
+          <TableSummaryRow v-if="totals.count > 0">
+            <TableSummaryCell :col-span="2">
+              <span class="font-medium">
+                {{ $t('finance-pages.balances.totalRow', { count: totals.count }) }}
+              </span>
+            </TableSummaryCell>
+            <TableSummaryCell align="right">
+              {{ formatMoney(totals.openingTotal) }}
+            </TableSummaryCell>
+            <TableSummaryCell align="right">
+              {{ formatMoney(totals.confirmedInTotal) }}
+            </TableSummaryCell>
+            <TableSummaryCell align="right">
+              {{ formatMoney(totals.confirmedOutTotal) }}
+            </TableSummaryCell>
+            <TableSummaryCell align="right">
+              {{ formatMoney(totals.adjustmentTotal) }}
+            </TableSummaryCell>
+            <TableSummaryCell align="right">
+              <span class="font-medium">{{ formatMoney(totals.balanceTotal) }}</span>
+            </TableSummaryCell>
+            <TableSummaryCell />
+          </TableSummaryRow>
         </template>
       </Table>
+
+      <p class="mt-3 text-xs text-muted-foreground">
+        {{ $t('finance-pages.balances.serverComputedHint') }}
+      </p>
     </Card>
 
     <Modal
-      v-model:open="createOpen"
-      :confirm-loading="saving"
-      :ok-text="$t('shell.balances.createOk')"
-      :title="$t('shell.balances.createTitle')"
-      @ok="createAccount"
+      :cancel-text="$t('finance-pages.common.cancel')"
+      :confirm-loading="creating"
+      :mask-closable="!creating"
+      :ok-text="$t('finance-pages.balances.createOk')"
+      :open="createOpen"
+      :title="$t('finance-pages.balances.createTitle')"
+      destroy-on-close
+      @cancel="createOpen = false"
+      @ok="submitCreate"
     >
       <Form layout="vertical">
-        <FormItem :label="$t('shell.balances.accountName')">
-          <Input v-model:value="createForm.name" :maxlength="60" />
+        <FormItem html-for="bal-name" :label="$t('finance-pages.balances.accountName')" required>
+          <Input id="bal-name" v-model:value="createForm.name" :maxlength="60" />
         </FormItem>
-        <FormItem :label="$t('shell.balances.method')">
-          <Select v-model:value="createForm.method">
-            <SelectOption v-for="method in FUND_METHODS" :key="method" :value="method">
-              {{ METHOD_LABELS[method] }}
-            </SelectOption>
-          </Select>
+        <FormItem html-for="bal-method" :label="$t('finance-pages.balances.method')" required>
+          <Select id="bal-method" v-model:value="createForm.method" :options="methodOptions" />
         </FormItem>
-        <FormItem :label="$t('shell.balances.openingBalance')">
+        <FormItem html-for="bal-opening" :label="$t('finance-pages.balances.openingBalance')" required>
           <InputNumber
+            id="bal-opening"
             v-model:value="createForm.openingBalance"
             class="w-full"
             :min="0"
             :precision="2"
+            :step="100"
           />
         </FormItem>
-        <FormItem :label="$t('shell.balances.remark')">
-          <Input v-model:value="createForm.remark" :maxlength="200" />
+        <FormItem html-for="bal-remark" :label="$t('finance-pages.balances.remark')">
+          <Input id="bal-remark" v-model:value="createForm.remark" :maxlength="200" />
         </FormItem>
       </Form>
+      <Alert v-if="createError" show-icon type="error" :message="createError" role="alert" />
     </Modal>
 
     <Modal
-      v-model:open="adjustOpen"
-      :confirm-loading="saving"
-      :ok-text="$t('shell.balances.adjustOk')"
-      :title="$t('shell.balances.adjustTitle')"
-      @ok="submitAdjust"
+      :cancel-text="$t('finance-pages.common.cancel')"
+      :mask-closable="!adjusting"
+      :ok-text="$t('finance-pages.balances.adjustOk')"
+      :open="adjustOpen"
+      :title="$t('finance-pages.balances.adjustTitle', { name: adjustTarget?.accountName ?? '' })"
+      destroy-on-close
+      @cancel="adjustOpen = false"
+      @ok="askAdjustConfirm"
     >
-      <p v-if="adjusting" class="mb-3 text-sm text-muted-foreground">
-        {{ $t('shell.balances.adjustTarget', { name: adjusting.accountName }) }}
-      </p>
+      <Alert
+        v-if="adjustTarget"
+        class="mb-3"
+        show-icon
+        type="info"
+        :message="formatMoney(adjustTarget.balance)"
+        :description="$t('finance-pages.balances.formulaNote')"
+      />
       <Form layout="vertical">
-        <FormItem :label="$t('shell.balances.adjustAmount')">
-          <InputNumber v-model:value="adjustForm.amount" class="w-full" :precision="2" />
+        <FormItem html-for="adj-amount" :label="$t('finance-pages.balances.adjustAmount')" required>
+          <InputNumber
+            id="adj-amount"
+            v-model:value="adjustForm.amount"
+            class="w-full"
+            :precision="2"
+            :step="100"
+          />
         </FormItem>
-        <FormItem :label="$t('shell.balances.adjustReason')">
+        <FormItem html-for="adj-reason" :label="$t('finance-pages.balances.adjustReason')" required>
           <Input
+            id="adj-reason"
             v-model:value="adjustForm.reason"
             :maxlength="200"
-            :placeholder="$t('shell.balances.adjustReasonPlaceholder')"
+            :placeholder="$t('finance-pages.balances.adjustReasonPlaceholder')"
           />
         </FormItem>
       </Form>
+      <Alert v-if="adjustError" show-icon type="error" :message="adjustError" role="alert" />
+    </Modal>
+
+    <Modal
+      :cancel-text="$t('finance-pages.common.cancel')"
+      :confirm-loading="adjusting"
+      :mask-closable="!adjusting"
+      :ok-text="$t('finance-pages.common.confirm')"
+      :open="adjustConfirmOpen"
+      :title="$t('finance-pages.balances.adjustConfirmTitle')"
+      @cancel="adjustConfirmOpen = false"
+      @ok="submitAdjust"
+    >
+      <p v-if="confirmModel" class="text-sm">
+        {{
+          $t('finance-pages.balances.adjustConfirmContent', {
+            amount: formatMoney(confirmModel.amount),
+            name: confirmModel.accountName,
+            reason: confirmModel.reason,
+          })
+        }}
+      </p>
     </Modal>
   </Page>
 </template>

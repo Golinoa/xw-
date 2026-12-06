@@ -2,12 +2,22 @@ import { financeApplicationItemSchema, PERMISSIONS } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  APPLICATION_ACTION_LABEL_KEYS,
+  actionNeedsReason,
   applicantLabelKey,
+  applicationActions,
   applicationStageLabelKey,
   canDecide,
   canUndo,
   canWithdraw,
+  hasRowActions,
+  isArchivedStatus,
+  isApplicationTab,
   isStatusFilter,
+  stepChainOf,
+  sumPendingAmount,
+  tabRows,
+  tabStatus,
 } from '../finance-application-display';
 
 const APPROVER = '00000000-0000-4000-8000-000000000001';
@@ -81,24 +91,100 @@ describe('撤回与撤销终审', () => {
   });
 });
 
-describe('展示文案键', () => {
-  it('申请人只区分你/其他成员，不暴露姓名', () => {
-    expect(applicantLabelKey(item(), APPLICANT)).toBe('shell.applications.applicantYou');
-    expect(applicantLabelKey(item(), APPROVER)).toBe('shell.applications.applicantOther');
-    expect(applicantLabelKey(item({ createdBy: null }), APPROVER)).toBe(
-      'shell.applications.applicantNone',
+describe('动作矩阵：角色 × 状态 × 是否本人', () => {
+  it('审批人看别人的待审：通过+驳回，没有撤回', () => {
+    expect(applicationActions(item(), approve, APPROVER)).toEqual(['approve', 'reject']);
+  });
+
+  it('创建人看自己的待审：只有撤回，没有通过/驳回', () => {
+    expect(applicationActions(item(), approve, APPLICANT)).toEqual(['withdraw']);
+  });
+
+  it('无审批权限的旁观者：待审也没有任何动作', () => {
+    expect(applicationActions(item(), noApprove, APPROVER)).toEqual([]);
+    expect(hasRowActions(item(), noApprove, APPROVER)).toBe(false);
+  });
+
+  it('审计员看已通过：只有撤销终审，与审批动作互斥', () => {
+    expect(applicationActions(item({ status: 'approved' }), approve, APPROVER)).toEqual([
+      'undo',
+    ]);
+    expect(applicationActions(item({ status: 'approved' }), noApprove, APPROVER)).toEqual(
+      [],
     );
   });
 
-  it('级次只对暂审申请有意义，终审后不显示', () => {
+  it('已驳回/已撤回没有任何后续动作', () => {
+    expect(applicationActions(item({ status: 'rejected' }), approve, APPROVER)).toEqual([]);
+    expect(applicationActions(item({ status: 'withdrawn' }), approve, APPROVER)).toEqual([]);
+  });
+
+  it('只有通过可以留空原因，驳回/撤回/撤销终审都必须写', () => {
+    expect(actionNeedsReason('approve')).toBe(false);
+    expect(actionNeedsReason('reject')).toBe(true);
+    expect(actionNeedsReason('withdraw')).toBe(true);
+    expect(actionNeedsReason('undo')).toBe(true);
+  });
+
+  it('动作文案键全部落在 finance-pages 命名空间', () => {
+    for (const key of Object.values(APPLICATION_ACTION_LABEL_KEYS)) {
+      expect(key.startsWith('finance-pages.applications.')).toBe(true);
+    }
+  });
+});
+
+describe('两级审批链', () => {
+  it('待审第 1 级显示财务初审，第 2 级显示管理员终审', () => {
     expect(applicationStageLabelKey(item({ currentStep: 1 }))).toBe(
-      'shell.applications.stepFinance',
+      'finance-pages.applications.stepFinance',
     );
     expect(applicationStageLabelKey(item({ currentStep: 2 }))).toBe(
-      'shell.applications.stepAdmin',
+      'finance-pages.applications.stepAdmin',
     );
-    expect(applicationStageLabelKey(item({ status: 'approved', currentStep: 2 }))).toBe('');
-    expect(applicationStageLabelKey(item({ status: 'rejected', currentStep: 2 }))).toBe('');
+  });
+
+  it('终态不显示级次：最后停在哪一级不等于还在等谁', () => {
+    expect(applicationStageLabelKey(item({ currentStep: 2, status: 'approved' }))).toBe('');
+    expect(applicationStageLabelKey(item({ currentStep: 2, status: 'rejected' }))).toBe('');
+    expect(stepChainOf(item({ status: 'withdrawn' }))).toBeNull();
+  });
+
+  it('审批链给出当前级与总级数，总级数取契约终级常量 2', () => {
+    expect(stepChainOf(item({ currentStep: 1 }))).toEqual({
+      current: 1,
+      labelKey: 'finance-pages.applications.stepFinance',
+      total: 2,
+    });
+    expect(stepChainOf(item({ currentStep: 2, status: 'pending' }))?.current).toBe(2);
+  });
+});
+
+describe('页签语义', () => {
+  it('待审两页都只查 pending，已完成页按状态筛选查', () => {
+    expect(tabStatus('todo', 'approved')).toBe('pending');
+    expect(tabStatus('mine', 'approved')).toBe('pending');
+    expect(tabStatus('done', 'rejected')).toBe('rejected');
+  });
+
+  it('「我提交的」只从当前页挑自己提交的行，其余页签原样返回', () => {
+    const mine = item({ id: 'app-mine' });
+    const other = item({ createdBy: APPROVER, id: 'app-other' });
+    expect(tabRows('mine', [mine, other], APPLICANT).map((row) => row.id)).toEqual(['app-mine']);
+    expect(tabRows('todo', [mine, other], APPLICANT)).toHaveLength(2);
+    // 未登录拿不到身份时不能把别人的申请伪装成自己的
+    expect(tabRows('mine', [mine, other], null)).toHaveLength(2);
+  });
+
+  it('页签值只认三个枚举，其他回落到待审', () => {
+    expect(isApplicationTab('todo')).toBe(true);
+    expect(isApplicationTab('done')).toBe(true);
+    expect(isApplicationTab('archive')).toBe(false);
+  });
+
+  it('已完成页只认三个终态，pending 不属于已完成', () => {
+    expect(isArchivedStatus('approved')).toBe(true);
+    expect(isArchivedStatus('withdrawn')).toBe(true);
+    expect(isArchivedStatus('pending')).toBe(false);
   });
 
   it('状态筛选：all 只在界面存在，契约四态都要认', () => {
@@ -107,5 +193,32 @@ describe('展示文案键', () => {
       expect(isStatusFilter(status)).toBe(true);
     }
     expect(isStatusFilter('unknown')).toBe(false);
+  });
+});
+
+describe('待审占用额度', () => {
+  it('只累加待审金额，已通过/已驳回不占额度', () => {
+    const rows = [
+      item({ amount: 1000 }),
+      item({ amount: 250.5, id: 'app-2' }),
+      item({ amount: 9999, id: 'app-3', status: 'approved' }),
+      item({ amount: 8888, id: 'app-4', status: 'rejected' }),
+    ];
+    expect(sumPendingAmount(rows)).toBe(1250.5);
+  });
+
+  it('浮点相加不产生尾差，空页为 0', () => {
+    expect(sumPendingAmount([item({ amount: 0.1 }), item({ amount: 0.2, id: 'app-2' })])).toBe(0.3);
+    expect(sumPendingAmount([])).toBe(0);
+  });
+});
+
+describe('展示文案键', () => {
+  it('申请人只区分你/其他成员，不暴露姓名', () => {
+    expect(applicantLabelKey(item(), APPLICANT)).toBe('finance-pages.applications.applicantYou');
+    expect(applicantLabelKey(item(), APPROVER)).toBe('finance-pages.applications.applicantOther');
+    expect(applicantLabelKey(item({ createdBy: null }), APPROVER)).toBe(
+      'finance-pages.applications.applicantNone',
+    );
   });
 });

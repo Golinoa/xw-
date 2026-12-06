@@ -1,5 +1,9 @@
 <script lang="ts" setup>
-import type { FinanceApplicationItem, SortOrder } from '@erp/contracts';
+import {
+  type FinanceApplicationItem,
+  type FinanceApplicationStatus,
+  type SortOrder,
+} from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -20,7 +24,7 @@ import {
   Modal,
   Pagination,
   Select,
-  Table,
+  Tabs,
   Tag,
   Textarea,
 } from 'ant-design-vue';
@@ -32,27 +36,42 @@ import { useAuthStore } from '#/store';
 
 import AttachmentPanel from '../attachment-panel.vue';
 import {
-  applicantLabelKey,
-  APPLICATION_STATUS_FILTERS,
+  APPLICATION_ACTION_HINT_KEYS,
+  APPLICATION_ACTION_LABEL_KEYS,
   APPLICATION_STATUS_LABEL_KEYS,
   APPLICATION_STATUS_TAG_COLORS,
+  APPLICATION_TAB_EMPTY_KEYS,
+  APPLICATION_TAB_HINT_KEYS,
+  APPLICATION_TAB_LABEL_KEYS,
+  applicationActions,
+  applicantLabelKey,
   applicationStageLabelKey,
+  ARCHIVED_STATUS_FILTERS,
+  type ApplicationAction,
   type ApplicationStatusFilter,
-  canDecide,
-  canUndo,
-  canWithdraw,
+  type ApplicationTab,
+  FINANCE_APPLICATION_TABS,
   isApplicationKind,
-  isStatusFilter,
+  isApplicationTab,
+  isArchivedStatus,
   PAYMENT_METHOD_LABEL_KEYS,
+  stepChainOf,
+  sumPendingAmount,
+  tabRows,
+  tabStatus,
 } from '../finance-application-display';
 
 defineOptions({ name: 'FinanceApplications' });
 
-type DecisionMode = 'approve' | 'reject' | 'undo' | 'withdraw';
+/**
+ * 三个页签回答三种不同的「我现在要做什么」：待我审 / 我提交的 / 已完成。
+ * 两级审批（财务初审 → 公司管理员终审）由服务端 currentStep 给，页面只负责把它摆出来；
+ * 按钮可见性不是权限，只是少给点错机会，真正的判定在服务端与库函数里。
+ */
 
 interface DictationState {
+  action: ApplicationAction | null;
   error: string;
-  mode: DecisionMode | null;
   submitting: boolean;
   target: FinanceApplicationItem | null;
   text: string;
@@ -64,34 +83,35 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 
-const permissions = computed<readonly import('@erp/contracts').Permission[]>(() => {
+const permissions = computed(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
 });
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
-const voucherOpen = ref(false);
-const voucherFor = ref<null | string>(null);
 const currentUserId = computed(() => authStore.session?.user.id ?? null);
 
 const rows = ref<FinanceApplicationItem[]>([]);
 const total = ref(0);
-const status = ref<'error' | 'forbidden' | 'loading' | 'ready'>('loading');
-const error = ref('');
+const viewState = ref<'error' | 'forbidden' | 'loading' | 'ready'>('loading');
+const errorText = ref('');
 
-const filters = reactive({
+const state = reactive({
+  doneStatus: 'approved' as FinanceApplicationStatus,
   kind: 'all' as 'all' | 'payment' | 'receipt',
   keyword: '',
   order: 'desc' as SortOrder,
   page: 1,
-  pageSize: DEFAULT_PAGE_SIZE,
-  status: 'pending' as ApplicationStatusFilter,
+  pageSize: DEFAULT_PAGE_SIZE as number,
+  sort: SORT_FIELD as string,
+  tab: 'todo' as ApplicationTab,
 });
 const keywordInput = ref('');
-const sorter = reactive<{ field: string; order: SortOrder }>({ field: SORT_FIELD, order: 'desc' });
+const voucherOpen = ref(false);
+const voucherFor = ref<null | string>(null);
 
 const dictation = reactive<DictationState>({
+  action: null,
   error: '',
-  mode: null,
   submitting: false,
   target: null,
   text: '',
@@ -117,63 +137,68 @@ function toPageSize(value: string | undefined): number {
 }
 
 /** URL 是筛选状态唯一来源：刷新、返回、分享链接都回到同一屏。 */
-function readFilters() {
-  const statusValue = firstQuery(route.query.status);
+function readState(): void {
+  const tabValue = firstQuery(route.query.tab);
+  state.tab = tabValue && isApplicationTab(tabValue) ? tabValue : 'todo';
+  const doneValue = firstQuery(route.query.doneStatus);
+  state.doneStatus = doneValue && isArchivedStatus(doneValue) ? doneValue : 'approved';
   const kindValue = firstQuery(route.query.kind);
-  filters.status = statusValue && isStatusFilter(statusValue) ? statusValue : 'pending';
-  filters.kind = kindValue && isApplicationKind(kindValue) ? kindValue : 'all';
-  filters.keyword = (firstQuery(route.query.keyword) ?? '').slice(0, 100);
-  filters.page = toPage(firstQuery(route.query.page));
-  filters.pageSize = toPageSize(firstQuery(route.query.pageSize));
-  filters.order = firstQuery(route.query.order) === 'asc' ? 'asc' : 'desc';
+  state.kind = kindValue && isApplicationKind(kindValue) ? kindValue : 'all';
+  state.keyword = (firstQuery(route.query.keyword) ?? '').slice(0, 100);
+  state.page = toPage(firstQuery(route.query.page));
+  state.pageSize = toPageSize(firstQuery(route.query.pageSize));
+  state.order = firstQuery(route.query.order) === 'asc' ? 'asc' : 'desc';
   const sortValue = firstQuery(route.query.sort);
-  sorter.field =
+  state.sort =
     sortValue === 'amount' || sortValue === 'occurredOn' || sortValue === SORT_FIELD
       ? sortValue
       : SORT_FIELD;
-  keywordInput.value = filters.keyword;
+  keywordInput.value = state.keyword;
 }
 
 function stateQuery(): Record<string, string> {
   const query: Record<string, string> = {
-    page: String(filters.page),
-    pageSize: String(filters.pageSize),
-    status: filters.status,
+    tab: state.tab,
+    page: String(state.page),
+    pageSize: String(state.pageSize),
   };
-  if (filters.kind !== 'all') query.kind = filters.kind;
-  if (filters.keyword) query.keyword = filters.keyword;
-  if (sorter.field !== SORT_FIELD || filters.order !== 'desc') {
-    query.order = filters.order;
-    query.sort = sorter.field;
+  if (state.tab === 'done' && state.doneStatus !== 'approved') {
+    query.doneStatus = state.doneStatus;
+  }
+  if (state.kind !== 'all') query.kind = state.kind;
+  if (state.keyword) query.keyword = state.keyword;
+  if (state.sort !== SORT_FIELD || state.order !== 'desc') {
+    query.order = state.order;
+    query.sort = state.sort;
   }
   return query;
 }
 
-async function load() {
+async function load(): Promise<void> {
   const seq = ++requestSeq;
   if (!canRead.value) {
     rows.value = [];
     total.value = 0;
-    status.value = 'forbidden';
+    viewState.value = 'forbidden';
     return;
   }
-  status.value = 'loading';
-  error.value = '';
+  viewState.value = 'loading';
+  errorText.value = '';
   const body = {
-    order: filters.order,
-    page: filters.page,
-    pageSize: filters.pageSize,
-    sort: sorter.field === 'amount' || sorter.field === 'occurredOn' ? sorter.field : SORT_FIELD,
-    ...(filters.status === 'all' ? {} : { status: filters.status }),
-    ...(filters.kind === 'all' ? {} : { kind: filters.kind }),
-    ...(filters.keyword ? { keyword: filters.keyword } : {}),
+    order: state.order,
+    page: state.page,
+    pageSize: state.pageSize,
+    sort: state.sort === 'amount' || state.sort === 'occurredOn' ? state.sort : SORT_FIELD,
+    status: tabStatus(state.tab, state.doneStatus),
+    ...(state.kind === 'all' ? {} : { kind: state.kind }),
+    ...(state.keyword ? { keyword: state.keyword } : {}),
   };
   try {
     const page = await authStore.api.call('listFinanceApplications', { body });
     if (seq !== requestSeq) return;
     rows.value = page.items;
     total.value = page.total;
-    status.value = 'ready';
+    viewState.value = 'ready';
   } catch (error_) {
     if (seq !== requestSeq) return;
     rows.value = [];
@@ -182,19 +207,22 @@ async function load() {
       error_ instanceof ApiClientError &&
       ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)
     ) {
-      status.value = 'forbidden';
-      error.value = error_.message;
+      viewState.value = 'forbidden';
+      errorText.value = error_.message;
       return;
     }
     // 失败与空列表是两种事实：不能让「请求失败」看起来像「没有待审申请」。
-    status.value = 'error';
-    error.value = error_ instanceof ApiClientError ? error_.message : $t('shell.applications.loadFailed');
+    viewState.value = 'error';
+    errorText.value =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('finance-pages.applications.loadFailed');
   }
 }
 
-async function applyFilters(patch: Partial<typeof filters>) {
-  Object.assign(filters, patch);
-  if (filters.page < 1) filters.page = 1;
+async function applyState(patch: Partial<typeof state>): Promise<void> {
+  Object.assign(state, patch);
+  if (state.page < 1) state.page = 1;
   await router.replace({ query: stateQuery() });
   await load();
 }
@@ -204,7 +232,8 @@ function queryMatchesState(query: Record<string, unknown>): boolean {
   const keys = new Set([...Object.keys(expected), ...Object.keys(query)]);
   for (const key of keys) {
     const left = expected[key] ?? '';
-    const right = typeof query[key] === 'string' ? (query[key] as string) : (firstQuery(query[key]) ?? '');
+    const right =
+      typeof query[key] === 'string' ? (query[key] as string) : (firstQuery(query[key]) ?? '');
     if (left !== right) return false;
   }
   return true;
@@ -213,12 +242,13 @@ function queryMatchesState(query: Record<string, unknown>): boolean {
 watch(
   () => route.query,
   () => {
-    // 自家 applyFilters 引起的路由变化已经发过请求，这里只处理浏览器前进后退与外部链接。
+    // 自家 applyState 引起的路由变化已经发过请求，这里只处理浏览器前进后退与外部链接。
     if (queryMatchesState(route.query)) return;
-    readFilters();
+    readState();
     void load();
   },
 );
+
 watch(
   () => authStore.currentOrganization?.organizationId,
   () => {
@@ -230,87 +260,165 @@ watch(
 );
 
 onMounted(() => {
-  readFilters();
+  readState();
   void load();
 });
 
-function submitKeyword() {
-  void applyFilters({ keyword: keywordInput.value.trim().slice(0, 100), page: 1 });
-}
-function onStatusChange(value: unknown) {
-  void applyFilters({ page: 1, status: typeof value === 'string' && isStatusFilter(value) ? value : 'all' });
-}
-function onKindChange(value: unknown) {
-  void applyFilters({ kind: typeof value === 'string' && isApplicationKind(value) ? value : 'all', page: 1 });
-}
-function onPageChange(page: number, pageSize: number) {
-  void applyFilters({ page: pageSize === filters.pageSize ? page : 1, pageSize });
-}
-function onTableChange(
-  _p: unknown,
-  _f: unknown,
-  sort: { columnKey?: number | string; order?: 'ascend' | 'descend' | null } | { columnKey?: number | string; order?: 'ascend' | 'descend' | null }[],
-) {
-  const active = Array.isArray(sort) ? sort[0] : sort;
-  if ((active?.columnKey !== 'amount' && active?.columnKey !== 'occurredOn') || !active?.order) {
-    sorter.field = SORT_FIELD;
-    sorter.order = 'desc';
-    void applyFilters({ order: 'desc', page: 1 });
-    return;
-  }
-  sorter.field = active.columnKey;
-  sorter.order = active.order === 'ascend' ? 'asc' : 'desc';
-  void applyFilters({ order: sorter.order, page: 1 });
-}
-function rowSortOrder(key: string): 'ascend' | 'descend' | null {
-  if (sorter.field !== key) return null;
-  return sorter.order === 'asc' ? 'ascend' : 'descend';
+/** 页签切换是筛选条件的一部分，所以同样的写回 URL。 */
+function onTabChange(key: number | string): void {
+  const tab = typeof key === 'string' && isApplicationTab(key) ? key : 'todo';
+  void applyState({ page: 1, tab });
 }
 
-function openDictation(mode: DecisionMode, target: FinanceApplicationItem) {
-  dictation.mode = mode;
+function submitKeyword(): void {
+  void applyState({ keyword: keywordInput.value.trim().slice(0, 100), page: 1 });
+}
+
+function onKindChange(value: unknown): void {
+  void applyState({
+    kind: typeof value === 'string' && isApplicationKind(value) ? value : 'all',
+    page: 1,
+  });
+}
+
+function onDoneStatusChange(value: unknown): void {
+  void applyState({
+    doneStatus: typeof value === 'string' && isArchivedStatus(value) ? value : 'approved',
+    page: 1,
+  });
+}
+
+function onPageChange(page: number, pageSize: number): void {
+  void applyState({ page: pageSize === state.pageSize ? page : 1, pageSize });
+}
+
+const statusFilter = computed<ApplicationStatusFilter>(() => state.doneStatus);
+
+function onTableChange(
+  _pagination: unknown,
+  _filters: unknown,
+  sorter:
+    | { columnKey?: number | string; order?: 'ascend' | 'descend' | null }
+    | { columnKey?: number | string; order?: 'ascend' | 'descend' | null }[],
+): void {
+  const active = Array.isArray(sorter) ? sorter[0] : sorter;
+  const key = typeof active?.columnKey === 'string' ? active.columnKey : '';
+  if ((key !== 'amount' && key !== 'occurredOn') || !active?.order) {
+    void applyState({ order: 'desc', page: 1, sort: SORT_FIELD });
+    return;
+  }
+  void applyState({ order: active.order === 'ascend' ? 'asc' : 'desc', page: 1, sort: key });
+}
+
+function rowSortOrder(key: string): 'ascend' | 'descend' | null {
+  if (state.sort !== key) return null;
+  return state.order === 'asc' ? 'ascend' : 'descend';
+}
+
+/** 表格 bodyCell 的 record 是 antd 的宽类型，收窄一次再用。 */
+function asApplicationRow(record: unknown): FinanceApplicationItem {
+  return record as FinanceApplicationItem;
+}
+
+const visibleRows = computed(() => tabRows(state.tab, rows.value, currentUserId.value));
+const occupancyTotal = computed(() =>
+  state.tab === 'todo' ? sumPendingAmount(visibleRows.value) : 0,
+);
+
+const tabItems = computed(() =>
+  FINANCE_APPLICATION_TABS.map((tab) => ({
+    key: tab,
+    label: $t(APPLICATION_TAB_LABEL_KEYS[tab]),
+  })),
+);
+
+const tabHint = computed(() => $t(APPLICATION_TAB_HINT_KEYS[state.tab]));
+const emptyText = computed(() => $t(APPLICATION_TAB_EMPTY_KEYS[state.tab]));
+
+const doneStatusOptions = computed(() =>
+  ARCHIVED_STATUS_FILTERS.map((value) => ({
+    label: $t(APPLICATION_STATUS_LABEL_KEYS[value]),
+    value,
+  })),
+);
+
+const kindOptions = computed(() => [
+  { label: $t('finance-pages.applications.kindAll'), value: 'all' },
+  { label: $t('finance-pages.applications.kindReceipt'), value: 'receipt' },
+  { label: $t('finance-pages.applications.kindPayment'), value: 'payment' },
+]);
+
+const columns = computed(() => [
+  { dataIndex: 'orderNumber', key: 'orderNumber', title: $t('finance-pages.applications.colOrderNumber'), width: 160 },
+  { dataIndex: 'customerName', key: 'customerName', title: $t('finance-pages.applications.colCustomer'), width: 130 },
+  { dataIndex: 'kind', key: 'kind', title: $t('finance-pages.applications.colKind'), width: 90 },
+  { dataIndex: 'lineName', key: 'lineName', title: $t('finance-pages.applications.colLine') },
+  {
+    align: 'right' as const,
+    dataIndex: 'amount',
+    key: 'amount',
+    sorter: true,
+    sortOrder: rowSortOrder('amount'),
+    title: $t('finance-pages.applications.colAmount'),
+    width: 130,
+  },
+  { dataIndex: 'method', key: 'method', title: $t('finance-pages.applications.colMethod'), width: 110 },
+  { dataIndex: 'status', key: 'status', title: $t('finance-pages.applications.colStatus'), width: 100 },
+  { dataIndex: 'currentStep', key: 'step', title: $t('finance-pages.applications.colStep'), width: 180 },
+  { dataIndex: 'createdBy', key: 'applicant', title: $t('finance-pages.applications.colApplicant'), width: 100 },
+  {
+    dataIndex: 'occurredOn',
+    key: 'occurredOn',
+    sorter: true,
+    sortOrder: rowSortOrder('occurredOn'),
+    title: $t('finance-pages.applications.colOccurredOn'),
+    width: 120,
+  },
+  { key: 'voucher', title: $t('finance-pages.applications.colVoucher'), width: 90 },
+  { key: 'action', title: $t('finance-pages.applications.colAction'), width: 220 },
+]);
+
+function openDictation(action: ApplicationAction, target: FinanceApplicationItem): void {
+  dictation.action = action;
   dictation.target = target;
   dictation.text = '';
   dictation.error = '';
 }
-function closeDictation() {
+
+function closeDictation(): void {
   if (dictation.submitting) return;
-  dictation.mode = null;
+  dictation.action = null;
   dictation.target = null;
 }
 
-const textRequired = computed(() =>
-  ['reject', 'undo', 'withdraw'].includes(dictation.mode ?? ''),
-);
 const dictationTitle = computed(() =>
-  dictation.mode
-    ? $t(`shell.applications.decide${dictation.mode.charAt(0).toUpperCase()}${dictation.mode.slice(1)}`)
-    : '',
+  dictation.action ? $t(APPLICATION_ACTION_LABEL_KEYS[dictation.action]) : '',
 );
 const dictationHint = computed(() =>
-  dictation.mode ? $t(`shell.applications.hint${dictation.mode.charAt(0).toUpperCase()}${dictation.mode.slice(1)}`) : '',
+  dictation.action ? $t(APPLICATION_ACTION_HINT_KEYS[dictation.action]) : '',
 );
+const textRequired = computed(() => dictation.action !== null && dictation.action !== 'approve');
 
-async function submitDictation() {
+async function submitDictation(): Promise<void> {
   const target = dictation.target;
-  const mode = dictation.mode;
-  if (!target || !mode || dictation.submitting) return;
+  const action = dictation.action;
+  if (!target || !action || dictation.submitting) return;
 
   const text = dictation.text.trim();
   if (textRequired.value && !text) {
-    dictation.error = $t('shell.applications.reasonRequired');
+    dictation.error = $t('finance-pages.applications.reasonRequired');
     return;
   }
 
   dictation.submitting = true;
   dictation.error = '';
   try {
-    if (mode === 'approve' || mode === 'reject') {
+    if (action === 'approve' || action === 'reject') {
       await authStore.api.call('decideFinanceApplication', {
-        body: { action: mode, version: target.version, ...(text ? { opinion: text } : {}) },
+        body: { action, version: target.version, ...(text ? { opinion: text } : {}) },
         params: { applicationId: target.id },
       });
-    } else if (mode === 'withdraw') {
+    } else if (action === 'withdraw') {
       await authStore.api.call('withdrawFinanceApplication', {
         body: { reason: text, version: target.version },
         params: { applicationId: target.id },
@@ -321,7 +429,7 @@ async function submitDictation() {
         params: { applicationId: target.id },
       });
     }
-    dictation.mode = null;
+    dictation.action = null;
     dictation.target = null;
     await load();
   } catch (error_) {
@@ -332,50 +440,50 @@ async function submitDictation() {
       )
     ) {
       // 版本冲突/状态已变：这条记录已经不是你看到的样子，先刷新再让人决定。
-      dictation.mode = null;
+      dictation.action = null;
       dictation.target = null;
       await load();
       return;
     }
-    dictation.error = error_ instanceof ApiClientError ? error_.message : $t('shell.applications.actionFailed');
+    dictation.error =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('finance-pages.applications.actionFailed');
   } finally {
     dictation.submitting = false;
   }
 }
 
-const columns = computed(() => [
-  { dataIndex: 'orderNumber', key: 'orderNumber', title: $t('shell.applications.colOrderNumber'), width: 160 },
-  { dataIndex: 'customerName', key: 'customerName', title: $t('shell.applications.colCustomer'), width: 130 },
-  { dataIndex: 'kind', key: 'kind', title: $t('shell.applications.colKind'), width: 90 },
-  { dataIndex: 'lineName', key: 'lineName', title: $t('shell.applications.colLine') },
-  { align: 'right' as const, dataIndex: 'amount', key: 'amount', sorter: true, sortOrder: rowSortOrder('amount'), title: $t('shell.applications.colAmount'), width: 130 },
-  { dataIndex: 'method', key: 'method', title: $t('shell.applications.colMethod'), width: 110 },
-  { dataIndex: 'status', key: 'status', title: $t('shell.applications.colStatus'), width: 100 },
-  { dataIndex: 'currentStep', key: 'step', title: $t('shell.applications.colStep'), width: 110 },
-  { dataIndex: 'createdBy', key: 'applicant', title: $t('shell.applications.colApplicant'), width: 100 },
-  { dataIndex: 'occurredOn', key: 'occurredOn', sorter: true, sortOrder: rowSortOrder('occurredOn'), title: $t('shell.applications.colOccurredOn'), width: 120 },
-  { key: 'action', title: $t('shell.applications.colAction'), width: 200 },
-  { key: 'voucher', title: $t('shell.applications.colVoucher'), width: 100 },
-]);
-const statusOptions = computed(() =>
-  APPLICATION_STATUS_FILTERS.map((value) => ({
-    label: value === 'all' ? $t('shell.applications.statusAll') : $t(APPLICATION_STATUS_LABEL_KEYS[value]),
-    value,
-  })),
-);
-const kindOptions = [
-  { label: $t('shell.applications.kindAll'), value: 'all' },
-  { label: $t('shell.applications.kindReceipt'), value: 'receipt' },
-  { label: $t('shell.applications.kindPayment'), value: 'payment' },
-];
+function openVoucher(id: string): void {
+  voucherFor.value = id;
+  voucherOpen.value = true;
+}
 </script>
 
 <template>
-  <Page :description="$t('shell.applications.description')" :title="$t('shell.menu.financeApplications')">
-    <Alert v-if="!canRead || status === 'forbidden'" :message="$t('shell.applications.forbidden')" show-icon type="warning" />
+  <Page
+    :description="$t('finance-pages.applications.description')"
+    :title="$t('finance-pages.menu.review')"
+  >
+    <Alert
+      v-if="!canRead || viewState === 'forbidden'"
+      :message="$t('finance-pages.applications.forbidden')"
+      show-icon
+      type="warning"
+    />
 
     <Card v-else>
-      <p v-if="status === 'error'" class="mb-4 text-sm text-red-600" role="alert">{{ error }}</p>
+      <Alert
+        v-if="viewState === 'error'"
+        :message="errorText || $t('finance-pages.applications.loadFailed')"
+        class="mb-4"
+        show-icon
+        type="error"
+      />
+
+      <Tabs :active-key="state.tab" :items="tabItems" @change="onTabChange" />
+
+      <p class="mb-3 text-xs text-muted-foreground">{{ tabHint }}</p>
 
       <div class="mb-4 flex flex-wrap items-center gap-3">
         <InputSearch
@@ -383,29 +491,46 @@ const kindOptions = [
           allow-clear
           class="w-56"
           :maxlength="100"
-          :placeholder="$t('shell.applications.keywordPlaceholder')"
+          :placeholder="$t('finance-pages.applications.keywordPlaceholder')"
           @search="submitKeyword"
         />
         <Select
-          :options="statusOptions"
-          :value="filters.status"
-          class="w-36"
-          @change="onStatusChange"
-        />
-        <Select
           :options="kindOptions"
-          :value="filters.kind"
+          :value="state.kind"
           class="w-32"
           @change="onKindChange"
         />
-        <span class="text-sm text-muted-foreground">{{ $t('shell.applications.total', { total }) }}</span>
+        <Select
+          v-if="state.tab === 'done'"
+          :options="doneStatusOptions"
+          :value="statusFilter"
+          class="w-32"
+          @change="onDoneStatusChange"
+        />
+        <span class="text-sm text-muted-foreground">
+          {{ $t('finance-pages.applications.total', { total }) }}
+        </span>
       </div>
+
+      <Alert
+        v-if="state.tab === 'todo'"
+        class="mb-4"
+        show-icon
+        type="info"
+        :message="
+          $t('finance-pages.applications.occupancyLabel') + '：' + formatMoney(occupancyTotal)
+        "
+        :description="$t('finance-pages.applications.occupancyHint')"
+      />
+      <p v-else class="mb-4 text-xs text-muted-foreground">
+        {{ $t('finance-pages.applications.stepChainHint') }}
+      </p>
 
       <Table
         :columns="columns"
-        :data-source="rows"
-        :loading="status === 'loading'"
-        :locale="{ emptyText: $t('shell.applications.empty') }"
+        :data-source="visibleRows"
+        :loading="viewState === 'loading'"
+        :locale="{ emptyText }"
         :pagination="false"
         row-key="id"
         size="small"
@@ -413,88 +538,86 @@ const kindOptions = [
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'kind'">
-            {{ $t(record.kind === 'receipt' ? 'shell.applications.kindReceipt' : 'shell.applications.kindPayment') }}
+            {{ $t(record.kind === 'receipt' ? 'finance-pages.applications.kindReceipt' : 'finance-pages.applications.kindPayment') }}
           </template>
-          <template v-else-if="column.key === 'amount'">{{ formatMoney(record.amount) }}</template>
+          <template v-else-if="column.key === 'amount'">
+            {{ formatMoney(asApplicationRow(record).amount) }}
+          </template>
           <template v-else-if="column.key === 'method'">
-            {{ $t(PAYMENT_METHOD_LABEL_KEYS[record.method as keyof typeof PAYMENT_METHOD_LABEL_KEYS]) }}
+            {{ $t(PAYMENT_METHOD_LABEL_KEYS[asApplicationRow(record).method]) }}
           </template>
           <template v-else-if="column.key === 'status'">
-            <Tag :color="APPLICATION_STATUS_TAG_COLORS[record.status as keyof typeof APPLICATION_STATUS_TAG_COLORS]">
-              {{ $t(APPLICATION_STATUS_LABEL_KEYS[record.status as keyof typeof APPLICATION_STATUS_LABEL_KEYS]) }}
+            <Tag :color="APPLICATION_STATUS_TAG_COLORS[asApplicationRow(record).status]">
+              {{ $t(APPLICATION_STATUS_LABEL_KEYS[asApplicationRow(record).status]) }}
             </Tag>
           </template>
           <template v-else-if="column.key === 'step'">
-            {{ $t(applicationStageLabelKey(record as FinanceApplicationItem)) }}
+            <template v-if="applicationStageLabelKey(asApplicationRow(record))">
+              <div>{{ $t(applicationStageLabelKey(asApplicationRow(record))) }}</div>
+              <div class="text-xs text-muted-foreground">
+                {{
+                  $t('finance-pages.applications.stepChain', {
+                    current: asApplicationRow(record).currentStep,
+                    total: stepChainOf(asApplicationRow(record))?.total ?? 0,
+                  })
+                }}
+              </div>
+            </template>
+            <span v-else>{{ $t('finance-pages.common.none') }}</span>
           </template>
           <template v-else-if="column.key === 'applicant'">
-            {{ $t(applicantLabelKey(record as FinanceApplicationItem, currentUserId)) }}
+            {{ $t(applicantLabelKey(asApplicationRow(record), currentUserId)) }}
           </template>
-          <template v-else-if="column.key === 'occurredOn'">{{ record.occurredOn }}</template>
-          <template v-if="column.key === 'voucher'">
-            <Button
-              size="small"
-              type="link"
-              @click="voucherFor = (record as FinanceApplicationItem).id; voucherOpen = true"
-            >
-              {{ $t('shell.applications.viewVoucher') }}
+          <template v-else-if="column.key === 'occurredOn'">
+            {{ asApplicationRow(record).occurredOn }}
+          </template>
+          <template v-else-if="column.key === 'voucher'">
+            <Button size="small" type="link" @click="openVoucher(asApplicationRow(record).id)">
+              {{ $t('finance-pages.applications.viewVoucher') }}
             </Button>
           </template>
           <template v-else-if="column.key === 'action'">
             <div class="flex flex-wrap gap-1">
               <Button
-                v-if="canDecide(record as FinanceApplicationItem, permissions, currentUserId)"
+                v-for="action in applicationActions(asApplicationRow(record), permissions, currentUserId)"
+                :key="action"
+                :danger="action === 'reject' || action === 'undo'"
                 size="small"
                 type="link"
-                @click="openDictation('approve', record as FinanceApplicationItem)"
+                @click="openDictation(action, asApplicationRow(record))"
               >
-                {{ $t('shell.applications.decideApprove') }}
+                {{ $t(APPLICATION_ACTION_LABEL_KEYS[action]) }}
               </Button>
-              <Button
-                v-if="canDecide(record as FinanceApplicationItem, permissions, currentUserId)"
-                danger
-                size="small"
-                type="link"
-                @click="openDictation('reject', record as FinanceApplicationItem)"
+              <span
+                v-if="applicationActions(asApplicationRow(record), permissions, currentUserId).length === 0"
+                class="text-xs text-muted-foreground"
               >
-                {{ $t('shell.applications.decideReject') }}
-              </Button>
-              <Button
-                v-if="canWithdraw(record as FinanceApplicationItem, currentUserId)"
-                size="small"
-                type="link"
-                @click="openDictation('withdraw', record as FinanceApplicationItem)"
-              >
-                {{ $t('shell.applications.decideWithdraw') }}
-              </Button>
-              <Button
-                v-if="canUndo(record as FinanceApplicationItem, permissions)"
-                size="small"
-                type="link"
-                @click="openDictation('undo', record as FinanceApplicationItem)"
-              >
-                {{ $t('shell.applications.decideUndo') }}
-              </Button>
+                {{ $t('finance-pages.common.none') }}
+              </span>
             </div>
           </template>
         </template>
       </Table>
 
-      <div v-if="total > filters.pageSize" class="mt-4 flex justify-end">
+      <div v-if="total > state.pageSize" class="mt-4 flex justify-end">
         <Pagination
-          :current="filters.page"
-          :page-size="filters.pageSize"
+          :current="state.page"
+          :page-size="state.pageSize"
           :page-size-options="PAGE_SIZE_OPTIONS.map(String)"
           :total="total"
           @change="onPageChange"
         />
       </div>
+
+      <p class="mt-3 text-xs text-muted-foreground">
+        {{ $t('finance-pages.applications.stepChainHint') }}
+      </p>
     </Card>
 
     <Modal
       :footer="null"
       :open="voucherOpen"
-      :title="$t('shell.applications.voucherTitle')"
+      :title="$t('finance-pages.applications.voucherTitle')"
       @update:open="voucherOpen = $event"
     >
       <AttachmentPanel
@@ -506,10 +629,10 @@ const kindOptions = [
     </Modal>
 
     <Modal
-      :cancel-text="$t('shell.common.cancel')"
+      :cancel-text="$t('finance-pages.common.cancel')"
       :confirm-loading="dictation.submitting"
       :ok-text="dictationTitle"
-      :open="dictation.mode !== null"
+      :open="dictation.action !== null"
       :title="dictationTitle"
       @cancel="closeDictation"
       @ok="submitDictation"
@@ -518,7 +641,11 @@ const kindOptions = [
       <Textarea
         v-model:value="dictation.text"
         :maxlength="500"
-        :placeholder="textRequired ? $t('shell.applications.reasonPlaceholder') : $t('shell.applications.reasonOptionalPlaceholder')"
+        :placeholder="
+          textRequired
+            ? $t('finance-pages.applications.reasonPlaceholder')
+            : $t('finance-pages.applications.reasonOptionalPlaceholder')
+        "
         :rows="3"
         show-count
       />

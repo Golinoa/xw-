@@ -1,364 +1,469 @@
 <script lang="ts" setup>
-import type { OutstandingFilter, SortOrder } from '@erp/contracts';
-
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 
 import {
   authorizationForRole,
-  DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
+  type OutstandingFilter,
   PERMISSIONS,
+  type SortOrder,
 } from '@erp/contracts';
-import { Alert, Card, InputSearch, Pagination, Select, Table } from 'ant-design-vue';
+import { Alert, Button, Card, InputSearch, Pagination, Select, Table, Tag } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
-import { formatDateTime, formatMoney } from '#/lib/format';
+import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import {
-  FINANCE_KINDS,
+  batchSettleQuery,
+  FINANCE_ROW_STATUS_TAG_COLORS,
   type FinanceKind,
+  financeDescriptionKey,
+  type FinanceQueryState,
   type FinanceRow,
   type FinanceSortField,
-  isFinanceKind,
-  isFinanceSortField,
-  isOutstandingChoice,
+  financeRowStatusLabelKey,
+  financeRowStatusOf,
+  financeSummaryLabels,
+  financeTitleKey,
   OUTSTANDING_CHOICES,
+  type OutstandingChoice,
+  outstandingLabelKey,
+  readFinanceQuery,
+  readFinanceSort,
+  rowOutstanding,
   sortOrderFor,
+  sumFinanceRows,
+  toFinanceQuery,
   toFinanceRow,
   toOutstandingFilter,
-} from '../receipts/finance-display';
+} from './finance-display';
 
 defineOptions({ name: 'FinanceReceipts' });
 
-interface TabState {
-  keyword: string;
-  order: SortOrder;
-  outstanding: OutstandingFilter | undefined;
-  page: number;
-  pageSize: number;
-  sort: FinanceSortField;
+/** 表格槽位的 record 是宽类型，只在模板边界收窄一次；业务函数签名保持严格。 */
+function asFinanceRow(record: unknown): FinanceRow {
+  return record as FinanceRow;
 }
-interface TabResult {
-  error: string;
-  items: FinanceRow[];
-  status: 'error' | 'forbidden' | 'loading' | 'ready';
-  total: number;
-}
+
+/**
+ * 应收与应付共用一套视图，靠路由 props 的 kind 决定列与文案。
+ * 页签由路由决定，页面内部不再切换，也不把 tab 写进地址栏——一份状态只有一个真源。
+ */
+const props = defineProps<{ kind: FinanceKind }>();
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 
-const canRead = (() => {
+const permissions = computed(() => {
   const role = authStore.currentOrganization?.role;
-  return role ? authorizationForRole(role).permissions.includes(PERMISSIONS.ORDER_READ) : false;
-})();
-
-function firstQuery(value: unknown): string | undefined {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) {
-    const first: unknown = value[0];
-    return typeof first === 'string' ? first : undefined;
-  }
-  return undefined;
-}
-function toPage(value: string | undefined): number {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
-}
-function toPageSize(value: string | undefined): number {
-  const parsed = Number(value);
-  return (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed)
-    ? parsed
-    : DEFAULT_PAGE_SIZE;
-}
-function createTabState(): TabState {
-  return {
-    keyword: '',
-    order: 'desc',
-    outstanding: undefined,
-    page: 1,
-    pageSize: DEFAULT_PAGE_SIZE,
-    sort: 'createdAt',
-  };
-}
-function readKind(): FinanceKind {
-  const value = firstQuery(route.query.tab);
-  return value && isFinanceKind(value) ? value : 'receivable';
-}
-function readTabState(): TabState {
-  const sortValue = firstQuery(route.query.sort);
-  const outstandingValue = firstQuery(route.query.outstanding);
-  return {
-    keyword: (firstQuery(route.query.keyword) ?? '').slice(0, 100),
-    order: firstQuery(route.query.order) === 'asc' ? 'asc' : 'desc',
-    outstanding:
-      outstandingValue && isOutstandingChoice(outstandingValue)
-        ? toOutstandingFilter(outstandingValue)
-        : undefined,
-    page: toPage(firstQuery(route.query.page)),
-    pageSize: toPageSize(firstQuery(route.query.pageSize)),
-    sort: sortValue && isFinanceSortField(sortValue) ? sortValue : 'createdAt',
-  };
-}
-function stateQuery(kind: FinanceKind, current: TabState): Record<string, string> {
-  const query: Record<string, string> = {
-    order: current.order,
-    page: String(current.page),
-    pageSize: String(current.pageSize),
-    sort: current.sort,
-    tab: kind,
-  };
-  if (current.keyword) query.keyword = current.keyword;
-  if (current.outstanding) query.outstanding = current.outstanding;
-  return query;
-}
-
-const activeKind = ref<FinanceKind>(readKind());
-// 两个页签各存一份状态与结果：切换只影响自己，切回来还是原来的页码与筛选。
-const tabStates = reactive<Record<FinanceKind, TabState>>({
-  payable: createTabState(),
-  receivable: createTabState(),
+  return role ? authorizationForRole(role).permissions : [];
 });
-const results = reactive<Record<FinanceKind, TabResult>>({
-  payable: { error: '', items: [], status: 'loading', total: 0 },
-  receivable: { error: '', items: [], status: 'loading', total: 0 },
-});
-Object.assign(tabStates[activeKind.value], readTabState());
+const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
 
-const requestSeq: Record<FinanceKind, number> = { payable: 0, receivable: 0 };
-const activeTab = computed(() => tabStates[activeKind.value]);
-const view = computed(() => results[activeKind.value]);
-const keywordInput = ref(activeTab.value.keyword);
+const state = ref<FinanceQueryState>(readFinanceQuery(route.query as Record<string, unknown>));
+const keywordInput = ref(state.value.keyword);
+const rows = ref<FinanceRow[]>([]);
+const total = ref(0);
+const viewState = ref<'error' | 'forbidden' | 'loading' | 'ready'>('loading');
+const errorText = ref('');
+let requestSeq = 0;
+
+const kind = computed<FinanceKind>(() => props.kind);
+const summary = computed(() => sumFinanceRows(rows.value));
+const summaryLabels = computed(() => financeSummaryLabels(kind.value));
+const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
+const outstandingOptions = computed(() =>
+  OUTSTANDING_CHOICES.map((value) => ({ label: $t(outstandingLabelKey(value)), value })),
+);
 const outstandingSelect = computed({
-  get: () => activeTab.value.outstanding ?? 'all',
-  set: (value: 'all' | OutstandingFilter) => {
-    activeTab.value.outstanding = toOutstandingFilter(value);
+  get: () => state.value.outstanding,
+  set: (value: OutstandingChoice) => {
+    state.value.outstanding = value;
   },
 });
 
-watch(
-  () => activeTab.value.keyword,
-  (keyword) => (keywordInput.value = keyword),
-);
-
-async function load(kind: FinanceKind) {
-  const result = results[kind];
-  // 先占号再判权限：权限变化时也让在途请求失效，旧公司的响应不写进新状态。
-  const seq = ++requestSeq[kind];
-  if (!canRead) {
-    result.items = [];
-    result.total = 0;
-    result.status = 'forbidden';
+async function load(): Promise<void> {
+  const seq = ++requestSeq;
+  if (!canRead.value) {
+    rows.value = [];
+    total.value = 0;
+    viewState.value = 'forbidden';
     return;
   }
-  const tab = tabStates[kind];
-  result.status = 'loading';
-  result.error = '';
+  viewState.value = 'loading';
+  errorText.value = '';
+  const current = state.value;
+  const outstanding: OutstandingFilter | undefined = toOutstandingFilter(current.outstanding);
   const body = {
-    order: tab.order,
-    page: tab.page,
-    pageSize: tab.pageSize,
-    sort: tab.sort,
-    ...(tab.keyword ? { keyword: tab.keyword } : {}),
-    ...(tab.outstanding ? { outstanding: tab.outstanding } : {}),
+    order: current.order,
+    page: current.page,
+    pageSize: current.pageSize,
+    sort: current.sort,
+    ...(current.keyword ? { keyword: current.keyword } : {}),
+    ...(outstanding ? { outstanding } : {}),
   };
   try {
     const page =
-      kind === 'receivable'
+      kind.value === 'receivable'
         ? await authStore.api.call('listReceivables', { body })
         : await authStore.api.call('listPayables', { body });
-    if (seq !== requestSeq[kind]) return;
-    result.items = page.items.map((item) => toFinanceRow(item));
-    result.total = page.total;
-    result.status = 'ready';
+    if (seq !== requestSeq) return;
+    rows.value = page.items.map((item) => toFinanceRow(item));
+    total.value = page.total;
+    viewState.value = 'ready';
   } catch (error_) {
-    if (seq !== requestSeq[kind]) return;
-    result.items = [];
-    result.total = 0;
-    result.status = 'error';
-    result.error = error_ instanceof ApiClientError ? error_.message : $t('shell.receipts.loadFailed');
+    if (seq !== requestSeq) return;
+    rows.value = [];
+    total.value = 0;
+    viewState.value = 'error';
+    errorText.value =
+      error_ instanceof ApiClientError ? error_.message : $t('finance-pages.receipts.loadFailed');
   }
 }
 
-async function applyState(patch: Partial<TabState>) {
-  Object.assign(tabStates[activeKind.value], patch);
-  if (tabStates[activeKind.value].page < 1) tabStates[activeKind.value].page = 1;
-  await router.replace({ query: stateQuery(activeKind.value, tabStates[activeKind.value]) });
-  await load(activeKind.value);
+async function applyState(patch: Partial<FinanceQueryState>): Promise<void> {
+  state.value = { ...state.value, ...patch };
+  if (state.value.page < 1) state.value.page = 1;
+  await router.replace({ query: toFinanceQuery(state.value) });
+  await load();
+}
+
+function submitKeyword(): void {
+  void applyState({ keyword: keywordInput.value.trim().slice(0, 100), page: 1 });
+}
+
+function onOutstandingChange(): void {
+  void applyState({ page: 1 });
+}
+
+function onPageChange(page: number, pageSize: number): void {
+  void applyState({ page: pageSize === state.value.pageSize ? page : 1, pageSize });
+}
+
+function onTableChange(
+  _pagination: unknown,
+  _filters: unknown,
+  sorter: { columnKey?: number | string; order?: null | string } | { columnKey?: number | string; order?: null | string }[],
+): void {
+  const next = readFinanceSort(sorter);
+  void applyState({ order: next.order, page: 1, sort: next.sort });
+}
+
+function openOrder(row: FinanceRow): void {
+  void router.push({ path: '/orders', query: { keyword: row.orderNumber } });
+}
+
+function openBatchSettle(row: FinanceRow): void {
+  const query = batchSettleQuery(row);
+  if (!query) return;
+  void router.push({ path: '/supplier-payments/batch-settle', query });
 }
 
 watch(
   () => route.query,
-  () => {
-    const nextKind = readKind();
-    const nextState = readTabState();
-    const current = tabStates[nextKind];
+  (next) => {
+    const parsed = readFinanceQuery(next as Record<string, unknown>);
     const same =
-      current.keyword === nextState.keyword &&
-      current.order === nextState.order &&
-      current.outstanding === nextState.outstanding &&
-      current.page === nextState.page &&
-      current.pageSize === nextState.pageSize &&
-      current.sort === nextState.sort;
-    activeKind.value = nextKind;
+      parsed.keyword === state.value.keyword &&
+      parsed.order === state.value.order &&
+      parsed.outstanding === state.value.outstanding &&
+      parsed.page === state.value.page &&
+      parsed.pageSize === state.value.pageSize &&
+      parsed.sort === state.value.sort;
     if (same) return;
-    Object.assign(current, nextState);
-    void load(nextKind);
+    state.value = parsed;
+    keywordInput.value = parsed.keyword;
+    void load();
+  },
+);
+
+watch(
+  () => state.value.keyword,
+  (keyword) => {
+    if (keyword !== keywordInput.value) keywordInput.value = keyword;
   },
 );
 
 onMounted(() => {
-  void load(activeKind.value);
+  void load();
 });
 
-function onTabChange(kind: FinanceKind) {
-  activeKind.value = kind;
-  void router.replace({ query: stateQuery(kind, tabStates[kind]) });
+interface ColumnSpec {
+  align?: 'left' | 'right';
+  dataIndex: string;
+  key: string;
+  sorter?: boolean;
+  sortOrder?: 'ascend' | 'descend' | null;
+  title: string;
+  width?: number;
 }
-function submitKeyword() {
-  void applyState({ keyword: keywordInput.value.trim().slice(0, 100), page: 1 });
-}
-function onOutstandingChange() {
-  void applyState({ page: 1 });
-}
-function onPageChange(page: number, pageSize: number) {
-  const tab = tabStates[activeKind.value];
-  void applyState({ page: pageSize === tab.pageSize ? page : 1, pageSize });
-}
-function onTableChange(_p: unknown, _f: unknown, sorter: { columnKey?: number | string; order?: null | string } | { columnKey?: number | string; order?: null | string }[]) {
-  const active = Array.isArray(sorter) ? sorter[0] : sorter;
-  const field = typeof active?.columnKey === 'string' && isFinanceSortField(active.columnKey)
-    ? active.columnKey
-    : 'createdAt';
-  void applyState({
-    order: active?.order === 'ascend' ? 'asc' : 'desc',
-    page: 1,
-    sort: field,
+
+const columns = computed<ColumnSpec[]>(() => {
+  const sortState = { order: state.value.order as SortOrder, sort: state.value.sort };
+  const amountSort = (field: FinanceSortField): Partial<ColumnSpec> => ({
+    sorter: true,
+    sortOrder: sortOrderFor(sortState, field),
   });
-}
-
-const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
-const outstandingOptions = computed(() =>
-  OUTSTANDING_CHOICES.map((value) => ({
-    label: $t(
-      value === 'all'
-        ? 'shell.receipts.outstandingAll'
-        : (value === 'true'
-          ? 'shell.receipts.outstandingUnsettled'
-          : 'shell.receipts.outstandingSettled'),
-    ),
-    value,
-  })),
-);
-
-const columns = computed(() => {
-  const base: { align?: 'right'; dataIndex: string; key: string; sorter?: boolean; sortOrder?: 'ascend' | 'descend' | null; title: string; width?: number }[] = [
-    { dataIndex: 'orderNumber', key: 'orderNumber', title: $t('shell.receipts.colOrderNumber'), width: 170 },
-    { dataIndex: 'customerName', key: 'customerName', title: $t('shell.receipts.colCustomer'), width: 140 },
-  ];
-  if (activeKind.value === 'payable') {
-    base.push({ dataIndex: 'supplierName', key: 'supplierName', title: $t('shell.receipts.colSupplier'), width: 160 });
+  const head: ColumnSpec = {
+    dataIndex: 'orderNumber',
+    key: 'orderNumber',
+    title: $t('finance-pages.receipts.colOrderNumber'),
+    width: 170,
+  };
+  const nameColumn: ColumnSpec = {
+    dataIndex: 'name',
+    key: 'name',
+    title: $t('finance-pages.receipts.colName'),
+  };
+  const statusColumn: ColumnSpec = {
+    dataIndex: 'status',
+    key: 'status',
+    title: $t('finance-pages.receipts.colStatus'),
+    width: 110,
+  };
+  const actionColumn: ColumnSpec = {
+    dataIndex: 'action',
+    key: 'action',
+    title: $t('finance-pages.receipts.colAction'),
+    width: kind.value === 'payable' ? 190 : 110,
+  };
+  if (kind.value === 'receivable') {
+    return [
+      head,
+      {
+        dataIndex: 'customerName',
+        key: 'customerName',
+        title: $t('finance-pages.receipts.colCustomer'),
+        width: 140,
+      },
+      nameColumn,
+      {
+        align: 'right',
+        dataIndex: 'amount',
+        key: 'amount',
+        title: $t('finance-pages.receipts.colReceivableAmount'),
+        width: 130,
+        ...amountSort('amount'),
+      },
+      {
+        align: 'right',
+        dataIndex: 'confirmedAmount',
+        key: 'confirmedAmount',
+        title: $t('finance-pages.receipts.colConfirmedIn'),
+        width: 130,
+      },
+      {
+        align: 'right',
+        dataIndex: 'pendingAmount',
+        key: 'pendingAmount',
+        title: $t('finance-pages.receipts.colPending'),
+        width: 120,
+      },
+      {
+        align: 'right',
+        dataIndex: 'availableAmount',
+        key: 'availableAmount',
+        title: $t('finance-pages.receipts.colAvailable'),
+        width: 130,
+        ...amountSort('availableAmount'),
+      },
+      statusColumn,
+      actionColumn,
+    ];
   }
-  base.push(
-    { dataIndex: 'name', key: 'name', title: $t('shell.receipts.colName') },
+  return [
+    head,
     {
-      align: 'right' as const,
+      dataIndex: 'supplierName',
+      key: 'supplierName',
+      title: $t('finance-pages.receipts.colSupplier'),
+      width: 160,
+    },
+    nameColumn,
+    {
+      align: 'right',
       dataIndex: 'amount',
       key: 'amount',
-      sorter: true,
-      sortOrder: sortOrderFor({ order: activeTab.value.order, sort: activeTab.value.sort }, 'amount'),
-      title: $t('shell.receipts.colAmount'),
+      title: $t('finance-pages.receipts.colPayableAmount'),
+      width: 130,
+      ...amountSort('amount'),
+    },
+    {
+      align: 'right',
+      dataIndex: 'confirmedAmount',
+      key: 'confirmedAmount',
+      title: $t('finance-pages.receipts.colConfirmedOut'),
       width: 130,
     },
-    { align: 'right' as const, dataIndex: 'confirmedAmount', key: 'confirmedAmount', title: $t('shell.receipts.colConfirmed'), width: 130 },
-    { align: 'right' as const, dataIndex: 'pendingAmount', key: 'pendingAmount', title: $t('shell.receipts.colPending'), width: 120 },
-    { align: 'right' as const, dataIndex: 'availableAmount', key: 'availableAmount', title: $t('shell.receipts.colAvailable'), width: 130 },
-    { dataIndex: 'createdAt', key: 'createdAt', sorter: true, sortOrder: sortOrderFor({ order: activeTab.value.order, sort: activeTab.value.sort }, 'createdAt'), title: $t('shell.receipts.colCreatedAt'), width: 170 },
-  );
-  return base;
+    {
+      align: 'right',
+      dataIndex: 'outstanding',
+      key: 'outstanding',
+      title: $t('finance-pages.receipts.colUnpaid'),
+      width: 130,
+    },
+    statusColumn,
+    actionColumn,
+  ];
 });
 </script>
 
 <template>
-  <Page :description="$t('shell.receipts.description')" :title="$t('shell.menu.finance')">
-    <Card>
-      <Alert v-if="!canRead || view.status === 'forbidden'" :message="$t('shell.receipts.forbidden')" show-icon type="warning" />
+  <Page :description="$t(financeDescriptionKey(kind))" :title="$t(financeTitleKey(kind))">
+    <Alert
+      v-if="!canRead || viewState === 'forbidden'"
+      :message="$t('finance-pages.receipts.forbidden')"
+      show-icon
+      type="warning"
+    />
 
-      <template v-else>
-        <div class="mb-4 flex gap-1 border-b">
-          <button
-            v-for="kind in FINANCE_KINDS"
-            :key="kind"
-            class="border-b-2 px-4 py-2 text-sm"
-            :class="activeKind === kind ? 'border-primary font-semibold' : 'border-transparent text-muted-foreground'"
-            type="button"
-            @click="onTabChange(kind)"
-          >
-            {{ $t(kind === 'receivable' ? 'shell.receipts.tabReceivable' : 'shell.receipts.tabPayable') }}
-          </button>
+    <Card v-else>
+      <Alert
+        v-if="viewState === 'error'"
+        :message="errorText || $t('finance-pages.receipts.loadFailed')"
+        closable
+        show-icon
+        type="error"
+        @close="load"
+      >
+        <template #action>
+          <Button size="small" @click="load">{{ $t('finance-pages.common.retry') }}</Button>
+        </template>
+      </Alert>
+
+      <div class="mb-4 flex flex-wrap items-center gap-3">
+        <InputSearch
+          v-model:value="keywordInput"
+          allow-clear
+          class="w-60"
+          :maxlength="100"
+          :placeholder="$t('finance-pages.receipts.keywordPlaceholder')"
+          @search="submitKeyword"
+        />
+        <Select
+          v-model:value="outstandingSelect"
+          class="w-40"
+          :options="outstandingOptions"
+          @change="onOutstandingChange"
+        />
+        <span class="text-sm text-muted-foreground">
+          {{ $t('finance-pages.receipts.totalLabel', { total }) }}
+        </span>
+      </div>
+
+      <div class="mb-4 grid gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <div class="text-xs text-muted-foreground">
+            {{ $t(summaryLabels.amount) }}（{{ $t('finance-pages.common.pageTotal') }}）
+          </div>
+          <div class="text-lg font-semibold">{{ formatMoney(summary.amountTotal) }}</div>
         </div>
-
-        <p v-if="view.status === 'error'" class="mb-4 text-sm text-red-600" role="alert">{{ view.error }}</p>
-
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <InputSearch
-            v-model:value="keywordInput"
-            allow-clear
-            class="w-60"
-            :maxlength="100"
-            :placeholder="$t('shell.receipts.keywordPlaceholder')"
-            @search="submitKeyword"
-          />
-          <Select
-            v-model:value="outstandingSelect"
-            class="w-36"
-            :options="outstandingOptions"
-            @change="onOutstandingChange"
-          />
-          <span class="text-sm text-muted-foreground">{{ $t('shell.receipts.total', { total: view.total }) }}</span>
+        <div>
+          <div class="text-xs text-muted-foreground">
+            {{ $t(summaryLabels.confirmed) }}（{{ $t('finance-pages.common.pageTotal') }}）
+          </div>
+          <div class="text-lg font-semibold">{{ formatMoney(summary.confirmedTotal) }}</div>
         </div>
+        <div>
+          <div class="text-xs text-muted-foreground">
+            {{ $t(summaryLabels.outstanding) }}（{{ $t('finance-pages.common.pageTotal') }}）
+          </div>
+          <div class="text-lg font-semibold">{{ formatMoney(summary.outstandingTotal) }}</div>
+        </div>
+        <div>
+          <div class="text-xs text-muted-foreground">
+            {{ $t('finance-pages.receipts.colPending') }}（{{ $t('finance-pages.common.pageTotal') }}）
+          </div>
+          <div class="text-lg font-semibold">{{ formatMoney(summary.pendingTotal) }}</div>
+        </div>
+      </div>
 
-        <Table
-          :columns="columns"
-          :data-source="view.items"
-          :loading="view.status === 'loading'"
-          :pagination="false"
-          :locale="{ emptyText: $t('shell.receipts.empty') }"
-          row-key="id"
-          size="small"
-          @change="onTableChange"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'supplierName' || column.key === 'customerName' || column.key === 'name'">
-              {{ record[column.key as keyof typeof record] ?? '—' }}
-            </template>
-            <template v-else-if="['amount', 'confirmedAmount', 'pendingAmount', 'availableAmount'].includes(String(column.key))">
-              {{ formatMoney(record[column.key as keyof typeof record]) }}
-            </template>
-            <template v-else-if="column.key === 'createdAt'">
-              {{ formatDateTime(record.createdAt) }}
-            </template>
+      <Table
+        :columns="columns"
+        :data-source="rows"
+        :loading="viewState === 'loading'"
+        :pagination="false"
+        row-key="id"
+        size="small"
+        @change="onTableChange"
+      >
+        <template #emptyText>
+          <div class="py-6 text-center text-sm text-muted-foreground">
+            <p>{{ $t('finance-pages.receipts.empty') }}</p>
+            <p class="mt-1 text-xs">{{ $t('finance-pages.receipts.emptyActionHint') }}</p>
+            <Button class="mt-3" size="small" type="primary" @click="router.push({ path: '/orders' })">
+              {{ $t('finance-pages.receipts.actionViewOrder') }}
+            </Button>
+          </div>
+        </template>
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'orderNumber'">
+            <a class="text-primary" @click="openOrder(asFinanceRow(record))">{{ record.orderNumber }}</a>
           </template>
-        </Table>
+          <template v-else-if="column.key === 'supplierName'">
+            {{ record.supplierName ?? $t('finance-pages.common.none') }}
+          </template>
+          <template v-else-if="column.key === 'customerName'">
+            {{ record.customerName || $t('finance-pages.common.none') }}
+          </template>
+          <template v-else-if="column.key === 'name'">
+            {{ record.name || $t('finance-pages.common.none') }}
+          </template>
+          <template v-else-if="column.key === 'outstanding'">
+            {{ formatMoney(rowOutstanding(asFinanceRow(record))) }}
+          </template>
+          <template
+            v-else-if="
+              column.key === 'amount' ||
+                column.key === 'confirmedAmount' ||
+                column.key === 'pendingAmount' ||
+                column.key === 'availableAmount'
+            "
+          >
+            {{ formatMoney(record[column.key as 'amount' | 'availableAmount' | 'confirmedAmount' | 'pendingAmount']) }}
+          </template>
+          <template v-else-if="column.key === 'status'">
+            <Tag :color="FINANCE_ROW_STATUS_TAG_COLORS[financeRowStatusOf(asFinanceRow(record))]">
+              {{ $t(financeRowStatusLabelKey(financeRowStatusOf(asFinanceRow(record)))) }}
+            </Tag>
+          </template>
+          <template v-else-if="column.key === 'action'">
+            <div class="flex gap-2">
+              <Button size="small" type="link" @click="openOrder(asFinanceRow(record))">
+                {{ $t('finance-pages.receipts.actionViewOrder') }}
+              </Button>
+              <Button
+                v-if="kind === 'payable' && batchSettleQuery(asFinanceRow(record))"
+                size="small"
+                type="link"
+                @click="openBatchSettle(asFinanceRow(record))"
+              >
+                {{ $t('finance-pages.receipts.actionBatchSettle') }}
+              </Button>
+            </div>
+          </template>
+        </template>
+      </Table>
 
-        <div v-if="view.total > 0" class="mt-4 flex justify-end">
-          <Pagination
-            :current="activeTab.page"
-            :page-size="activeTab.pageSize"
-            :page-size-options="pageSizeOptions"
-            :total="view.total"
-            show-size-changer
-            @change="onPageChange"
-          />
-        </div>
-        <p class="mt-3 text-xs text-muted-foreground">{{ $t('shell.receipts.serverComputedHint') }}</p>
-      </template>
+      <div v-if="total > 0" class="mt-4 flex justify-end">
+        <Pagination
+          :current="state.page"
+          :page-size="state.pageSize"
+          :page-size-options="pageSizeOptions"
+          :total="total"
+          show-size-changer
+          @change="onPageChange"
+        />
+      </div>
+      <p class="mt-3 text-xs text-muted-foreground">{{ $t('finance-pages.receipts.pageSummaryHint') }}</p>
+      <p class="mt-1 text-xs text-muted-foreground">{{ $t('finance-pages.receipts.fullTotalGap') }}</p>
+      <p class="mt-1 text-xs text-muted-foreground">{{ $t('finance-pages.receipts.serverComputedHint') }}</p>
     </Card>
   </Page>
 </template>

@@ -79,7 +79,7 @@ watch(
 );
 
 const kindLabel = computed(() =>
-  props.target ? $t(APPLICATION_KIND_LABEL_KEYS[props.target.kind]) : $t('shell.applications.kindGeneric'),
+  props.target ? $t(APPLICATION_KIND_LABEL_KEYS[props.target.kind]) : $t('finance-pages.applications.kindGeneric'),
 );
 const maxAmount = computed(() => props.target?.availableAmount ?? 0);
 const methodOptions = computed(() =>
@@ -112,20 +112,20 @@ async function submit() {
 
   const amount = form.amount ?? 0;
   if (!Number.isFinite(amount) || amount <= 0) {
-    error.value = $t('shell.applications.amountRequired');
+    error.value = $t('finance-pages.applications.amountRequired');
     return;
   }
   // 两位小数是契约硬约束，先拦住，避免看着「提交成功」再被 400 退回。
   if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) {
-    error.value = $t('shell.applications.amountPrecision');
+    error.value = $t('finance-pages.applications.amountPrecision');
     return;
   }
   if (amount > maxAmount.value) {
-    error.value = $t('shell.applications.amountExceeds', { max: formatMoney(maxAmount.value) });
+    error.value = $t('finance-pages.applications.amountExceeds', { max: formatMoney(maxAmount.value) });
     return;
   }
   if (!form.occurredOn) {
-    error.value = $t('shell.applications.occurredOnRequired');
+    error.value = $t('finance-pages.applications.occurredOnRequired');
     return;
   }
 
@@ -147,7 +147,7 @@ async function submit() {
     emit('created', result.application);
     emit('update:open', false);
   } catch (error_) {
-    error.value = error_ instanceof ApiClientError ? error_.message : $t('shell.applications.submitFailed');
+    error.value = error_ instanceof ApiClientError ? error_.message : $t('finance-pages.applications.actionFailed');
   } finally {
     submitting.value = false;
   }
@@ -158,10 +158,10 @@ async function submit() {
   <Modal
     :confirm-loading="submitting"
     :mask-closable="!submitting"
-    :ok-text="$t('shell.applications.submitApply')"
-    :cancel-text="$t('shell.applications.cancel')"
+    :ok-text="$t('finance-pages.applications.submitApply')"
+    :cancel-text="$t('finance-pages.common.cancel')"
     :open="open"
-    :title="$t('shell.applications.applyTitle', { kind: kindLabel })"
+    :title="$t('finance-pages.applications.applyTitle', { kind: kindLabel })"
     destroy-on-close
     @cancel="close"
     @ok="submit"
@@ -172,11 +172,11 @@ async function submit() {
       show-icon
       type="info"
       :message="`${target.orderNumber} · ${target.lineName}`"
-      :description="$t('shell.applications.availableHint', { amount: formatMoney(target.availableAmount) })"
+      :description="$t('finance-pages.applications.availableHint', { amount: formatMoney(target.availableAmount) })"
     />
 
     <Form layout="vertical">
-      <FormItem html-for="app-amount" :label="$t('shell.applications.formAmount')" required>
+      <FormItem html-for="app-amount" :label="$t('finance-pages.applications.formAmount')" required>
         <InputNumber
           id="app-amount"
           v-model:value="form.amount"
@@ -185,36 +185,36 @@ async function submit() {
           :min="0.01"
           :precision="2"
           :step="100"
-          :placeholder="$t('shell.applications.amountPlaceholder')"
+          :placeholder="$t('finance-pages.applications.amountPlaceholder')"
         />
-        <Button size="small" type="link" :disabled="maxAmount <= 0" @click="form.amount = maxAmount">{{ $t('shell.applications.fillRemaining') }}</Button>
+        <Button size="small" type="link" :disabled="maxAmount <= 0" @click="form.amount = maxAmount">{{ $t('finance-pages.applications.fillRemaining') }}</Button>
       </FormItem>
-      <FormItem html-for="app-method" :label="$t('shell.applications.formMethod')" required>
+      <FormItem html-for="app-method" :label="$t('finance-pages.applications.formMethod')" required>
         <Select id="app-method" v-model:value="form.method" :options="methodOptions" />
       </FormItem>
-      <FormItem html-for="app-date" :label="$t('shell.applications.formOccurredOn')" required>
+      <FormItem html-for="app-date" :label="$t('finance-pages.applications.formOccurredOn')" required>
         <DatePicker
           id="app-date"
           v-model:value="form.occurredOn"
           class="w-full"
           value-format="YYYY-MM-DD"
-          :placeholder="$t('shell.applications.datePlaceholder')"
+          :placeholder="$t('finance-pages.applications.datePlaceholder')"
         />
       </FormItem>
-      <FormItem html-for="app-ref" :label="$t('shell.applications.formReferenceNo')">
+      <FormItem html-for="app-ref" :label="$t('finance-pages.applications.formReferenceNo')">
         <Input
           id="app-ref"
           v-model:value="form.referenceNo"
           :maxlength="64"
-          :placeholder="$t('shell.applications.referencePlaceholder')"
+          :placeholder="$t('finance-pages.applications.referencePlaceholder')"
         />
       </FormItem>
-      <FormItem html-for="app-remark" :label="$t('shell.applications.formRemark')">
+      <FormItem html-for="app-remark" :label="$t('finance-pages.applications.formRemark')">
         <Textarea id="app-remark" v-model:value="form.remark" :maxlength="500" :rows="2" show-count />
       </FormItem>
     </Form>
 
     <Alert v-if="error" show-icon type="error" :message="error" role="alert" />
-    <p class="mt-3 text-xs text-muted-foreground">{{ $t('shell.applications.modalNote') }}</p>
+    <p class="mt-3 text-xs text-muted-foreground">{{ $t('finance-pages.applications.modalNote') }}</p>
   </Modal>
 </template>
