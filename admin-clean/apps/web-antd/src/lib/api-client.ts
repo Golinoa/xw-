@@ -9,6 +9,20 @@ import {
   ROUTES,
 } from '@erp/contracts';
 
+/** 服务端 5xx 时派发全局事件，由 App 根组件弹顶部 toast。 */
+export const SERVER_ERROR_EVENT = 'erp:server-error';
+
+export interface ServerErrorDetail {
+  code: string;
+  message: string;
+  requestId?: string;
+}
+
+function notifyServerError(detail: ServerErrorDetail): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<ServerErrorDetail>(SERVER_ERROR_EVENT, { detail }));
+}
+
 /** 服务端错误码 → 用户可读文案。前端不解析后端 message，只按稳定 code 映射。 */
 const ERROR_MESSAGES: Record<string, string> = {
   AUTH_REQUIRED: '登录状态已失效，请重新登录',
@@ -211,24 +225,21 @@ export function createApiClient(options: ApiClientOptions) {
     try {
       payload = await response.json();
     } catch {
-      throw new ApiClientError(
-        'INTERNAL_ERROR',
-        response.ok ? '服务返回了无法解析的内容' : ERROR_MESSAGES.INTERNAL_ERROR!,
-        response.status,
-      );
+      const message = response.ok ? '服务返回了无法解析的内容' : ERROR_MESSAGES.INTERNAL_ERROR!;
+      if (response.status >= 500) notifyServerError({ code: 'INTERNAL_ERROR', message });
+      throw new ApiClientError('INTERNAL_ERROR', message, response.status);
     }
 
     if (!response.ok) {
       const parsedError = apiErrorBodySchema.safeParse(payload);
       if (parsedError.success) {
         const { code, details, message, requestId } = parsedError.data;
-        throw new ApiClientError(
-          code,
-          ERROR_MESSAGES[code] ?? message,
-          response.status,
-          requestId,
-          details,
-        );
+        const userMessage = ERROR_MESSAGES[code] ?? message;
+        if (response.status >= 500) notifyServerError({ code, message: userMessage, requestId });
+        throw new ApiClientError(code, userMessage, response.status, requestId, details);
+      }
+      if (response.status >= 500) {
+        notifyServerError({ code: 'INTERNAL_ERROR', message: ERROR_MESSAGES.INTERNAL_ERROR! });
       }
       throw new ApiClientError('INTERNAL_ERROR', ERROR_MESSAGES.INTERNAL_ERROR!, response.status);
     }
