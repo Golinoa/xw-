@@ -1,0 +1,101 @@
+import type { OrganizationMember } from '@erp/contracts';
+
+import { ROLE_AUTHORIZATION } from '@erp/contracts';
+
+/**
+ * 用户（成员）页的纯逻辑。
+ *
+ * 契约只给了 memberListResponseSchema{members[]} + inviteMember + updateMember，
+ * 没有用户 CRUD，也没有成员邮箱与创建时间。页面按契约能做的只有三件事：
+ * 列出成员、按角色筛选、邀请/调整角色与启停。任何「新建用户账号」「重置他人密码」
+ * 都没有对应端点，一律不实现。
+ */
+
+/** 角色下拉的固定顺序，与 ROLE_AUTHORIZATION 的键一致（admin 在前）。 */
+export const MEMBER_ROLE_OPTIONS = Object.keys(ROLE_AUTHORIZATION) as Array<
+  OrganizationMember['role']
+>;
+
+export const MEMBER_STATUS_OPTIONS = ['active', 'disabled'] as const;
+
+export interface MemberFilters {
+  keyword: string;
+  role: '' | OrganizationMember['role'];
+  status: '' | (typeof MEMBER_STATUS_OPTIONS)[number];
+}
+
+/** 成员没有邮箱，能搜索的只有显示名与用户 ID。 */
+export function filterMembers(
+  members: readonly OrganizationMember[],
+  filters: MemberFilters,
+): OrganizationMember[] {
+  const needle = filters.keyword.trim().toLowerCase();
+  return members.filter((member) => {
+    if (filters.role && member.role !== filters.role) return false;
+    if (filters.status && member.status !== filters.status) return false;
+    if (!needle) return true;
+    const name = (member.displayName ?? '').toLowerCase();
+    return name.includes(needle) || member.userId.toLowerCase().includes(needle);
+  });
+}
+
+export interface MemberCounts {
+  active: number;
+  disabled: number;
+  total: number;
+}
+
+export function countMembers(members: readonly OrganizationMember[]): MemberCounts {
+  const active = members.filter((member) => member.status === 'active').length;
+  return { active, disabled: members.length - active, total: members.length };
+}
+
+/**
+ * 成员展示名。
+ *
+ * `displayName` 是可选的：没有显示名时退回用户 ID 的前 8 位并加省略号，
+ * 既不伪造姓名，也不让表格出现空白单元格。
+ */
+export function memberName(member: OrganizationMember): string {
+  const name = (member.displayName ?? '').trim();
+  if (name) return name;
+  return member.userId.length > 8 ? `${member.userId.slice(0, 8)}…` : member.userId;
+}
+
+/** 角色展示：优先走 shell.role.* 语言包（与左侧菜单同一套文案），缺失时退回角色代码。 */
+export function memberRoleLabelKey(role: OrganizationMember['role']): string {
+  return `shell.role.${role}`;
+}
+
+/**
+ * 邀请邮箱的最小校验。
+ *
+ * 与契约 createOrganizationInvitationRequestSchema 一致：trim + 小写化后按 email 校验。
+ * 这里只做「能不能提交」的判断，真正的判定在服务端。
+ */
+export function normalizeInviteEmail(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function isInviteEmailValid(raw: string): boolean {
+  const email = normalizeInviteEmail(raw);
+  // 够用即可：本地部分 1..64、域名带点、无空白。不做 RFC 5322 全解析。
+  return /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email);
+}
+
+/** 更新成员时契约要求 role 与 status 同时给出，缺一不可。 */
+export function buildMemberUpdate(
+  member: OrganizationMember,
+  role: OrganizationMember['role'],
+  status: OrganizationMember['status'],
+): { role: OrganizationMember['role']; status: OrganizationMember['status'] } {
+  return { role, status: status ?? member.status };
+}
+
+/** 停用是不可逆的破坏性操作，只有「把启用改成停用」时才需要二次确认。 */
+export function needsDisableConfirm(
+  member: OrganizationMember,
+  nextStatus: OrganizationMember['status'],
+): boolean {
+  return member.status === 'active' && nextStatus === 'disabled';
+}

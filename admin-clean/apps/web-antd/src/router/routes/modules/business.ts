@@ -3,7 +3,7 @@ import type { RouteRecordRaw } from 'vue-router';
 import { $t } from '#/locales';
 
 /**
- * 业务导航组：与目标站左侧第一组同序。
+ * 业务组：与目标站左侧第一组同序（仪表盘之后的全部业务导航）。
  *
  * 父路径 `/business` 只用来分组，子路由一律写绝对路径——地址栏显示的是
  * `/orders`、`/customer-payments` 这类目标站真实 URL，不带分组前缀。
@@ -30,33 +30,100 @@ const routes: RouteRecordRaw[] = [
         path: '/orders',
       },
       {
+        component: () => import('#/views/orders/create/index.vue'),
+        meta: {
+          hideInTab: true,
+          icon: 'lucide:file-plus',
+          order: 2,
+          title: $t('shell.menu.createOrder'),
+        },
+        name: 'CreateOrder',
+        path: '/orders/create',
+      },
+      {
+        component: () => import('#/views/local-tours/index.vue'),
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:bus',
+          order: 3,
+          title: $t('shell.menu.localTours'),
+        },
+        name: 'LocalTours',
+        path: '/local-tours',
+      },
+      {
+        component: () => import('#/views/local-tours/registrations/index.vue'),
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:user-check',
+          order: 4,
+          title: $t('shell.menu.registrations'),
+        },
+        name: 'LocalTourRegistrations',
+        path: '/local-tours/registrations',
+      },
+      {
+        component: () => import('#/views/travel-resources/index.vue'),
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:package-search',
+          order: 5,
+          title: $t('shell.menu.travelResources'),
+        },
+        name: 'TravelResources',
+        path: '/travel-resources',
+      },
+      {
+        component: () => import('#/views/guide-schedule/index.vue'),
+        meta: {
+          icon: 'lucide:calendar-clock',
+          order: 6,
+          title: $t('shell.menu.guideSchedule'),
+        },
+        name: 'GuideSchedule',
+        path: '/guide-schedule',
+      },
+      {
+        component: () => import('#/views/guide-fund-records/index.vue'),
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:wallet-cards',
+          order: 7,
+          title: $t('shell.menu.guideFundRecords'),
+        },
+        name: 'GuideFundRecords',
+        path: '/guide-fund-records',
+      },
+      {
         component: () => import('#/views/finance/receipts/index.vue'),
         meta: {
           fullPathKey: false,
           icon: 'lucide:hand-coins',
-          order: 2,
+          order: 8,
           title: $t('shell.menu.customerPayments'),
         },
         name: 'CustomerPayments',
         path: '/customer-payments',
+        props: { kind: 'receivable' },
       },
       {
         component: () => import('#/views/finance/receipts/index.vue'),
         meta: {
           fullPathKey: false,
           icon: 'lucide:receipt',
-          order: 3,
+          order: 9,
           title: $t('shell.menu.supplierPayments'),
         },
         name: 'SupplierPayments',
         path: '/supplier-payments',
+        props: { kind: 'payable' },
       },
       {
         component: () => import('#/views/finance/settlements/index.vue'),
         meta: {
           fullPathKey: false,
           icon: 'lucide:scale',
-          order: 4,
+          order: 10,
           title: $t('shell.menu.batchSettle'),
         },
         name: 'BatchSettle',
@@ -66,7 +133,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('#/views/finance/balances/index.vue'),
         meta: {
           icon: 'lucide:banknote',
-          order: 5,
+          order: 11,
           title: $t('shell.menu.accountBalances'),
         },
         name: 'AccountBalances',
@@ -77,7 +144,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:clipboard-check',
-          order: 6,
+          order: 12,
           title: $t('shell.menu.review'),
         },
         name: 'Review',
@@ -87,22 +154,22 @@ const routes: RouteRecordRaw[] = [
         component: () => import('#/views/operations/reports/index.vue'),
         meta: {
           icon: 'lucide:bar-chart-3',
-          order: 7,
+          order: 13,
           title: $t('shell.menu.reports'),
         },
         name: 'Reports',
         path: '/reports',
       },
       {
-        component: () => import('#/views/crm/leads/index.vue'),
+        component: () => import('#/views/statistics/index.vue'),
         meta: {
           fullPathKey: false,
-          icon: 'lucide:funnel',
-          order: 8,
-          title: $t('shell.menu.leads'),
+          icon: 'lucide:trophy',
+          order: 14,
+          title: $t('shell.menu.statistics'),
         },
-        name: 'Leads',
-        path: '/leads',
+        name: 'Statistics',
+        path: '/statistics',
       },
     ],
   },

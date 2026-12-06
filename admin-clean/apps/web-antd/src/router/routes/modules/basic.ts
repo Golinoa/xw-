@@ -14,14 +14,25 @@ const routes: RouteRecordRaw[] = [
     path: '/basic',
     children: [
       {
+        component: () => import('#/views/regions/index.vue'),
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:map-pinned',
+          order: 1,
+          title: $t('shell.menu.regions'),
+        },
+        name: 'Regions',
+        path: '/regions',
+      },
+      {
         component: () => import('#/views/trade/suppliers/index.vue'),
-        meta: { icon: 'lucide:truck', order: 1, title: $t('shell.menu.suppliers') },
+        meta: { icon: 'lucide:truck', order: 2, title: $t('shell.menu.suppliers') },
         name: 'Suppliers',
         path: '/suppliers',
       },
       {
         component: () => import('#/views/trade/routes/index.vue'),
-        meta: { icon: 'lucide:map', order: 2, title: $t('shell.menu.tourRoutes') },
+        meta: { icon: 'lucide:map', order: 3, title: $t('shell.menu.tourRoutes') },
         name: 'TourRoutes',
         path: '/routes',
       },
@@ -32,7 +43,7 @@ const routes: RouteRecordRaw[] = [
           // 页签按 path 去重，否则每翻一页都会多开一个页签。
           fullPathKey: false,
           icon: 'lucide:users-round',
-          order: 3,
+          order: 4,
           title: $t('shell.menu.customers'),
         },
         name: 'Customers',
@@ -40,7 +51,12 @@ const routes: RouteRecordRaw[] = [
       },
       {
         component: () => import('#/views/operations/audit/index.vue'),
-        meta: { icon: 'lucide:scroll-text', order: 4, title: $t('shell.menu.auditLogs') },
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:scroll-text',
+          order: 5,
+          title: $t('shell.menu.auditLogs'),
+        },
         name: 'AuditLogs',
         path: '/audit-logs',
       },
