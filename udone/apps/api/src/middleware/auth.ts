@@ -104,6 +104,8 @@ export interface ApiEnvironment {
     ALLOWED_ORIGINS?: string;
     RATE_LIMIT_PER_MINUTE?: string;
     CF_VERSION_METADATA?: WorkerVersionMetadata;
+    /** 静态资源 binding，只用于 health 读部署时盖上的 release.json。 */
+    ASSETS?: Fetcher;
   };
   Variables: {
     auth: AuthContext;
