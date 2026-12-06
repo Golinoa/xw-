@@ -21,7 +21,7 @@ export const overridesPreferences = defineOverridesPreferences({
     // 权限模式：前端路由表 + 前端按动作码过滤（见 src/router/access.ts）
     accessMode: 'frontend',
     // 登录后的默认首页；Root redirect 与路由守卫共用此值
-    defaultHomePath: '/workbench',
+    defaultHomePath: '/',
     name: import.meta.env.VITE_APP_TITLE,
   },
   widget: {

@@ -2,22 +2,22 @@ import type { RouteRecordRaw } from 'vue-router';
 
 import { $t } from '#/locales';
 
-/** 配置域：公司信息与审批流配置。 */
+/** 系统组：公司设置、用户、角色权限。 */
 const routes: RouteRecordRaw[] = [
   {
     meta: {
       icon: 'lucide:settings',
-      order: 6,
-      title: $t('shell.nav.config'),
+      order: 4,
+      title: $t('shell.nav.system'),
     },
-    name: 'Config',
-    path: '/config',
+    name: 'System',
+    path: '/system',
     children: [
       {
         component: () => import('#/views/config/company/index.vue'),
         meta: { icon: 'lucide:building-2', order: 1, title: $t('shell.menu.companySettings') },
-        name: 'ConfigCompany',
-        path: '/config/company',
+        name: 'CompanySettings',
+        path: '/settings/company',
       },
     ],
   },
