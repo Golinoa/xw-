@@ -50,6 +50,20 @@ const routes: RouteRecordRaw[] = [
         path: '/customers',
       },
       {
+        // 回收站与来源管理是客户页的附属工具页：目标站把它们放在客户页内，
+        // 本系统给它们独立地址（可收藏、可被旧链接跳转到），但不进左侧菜单。
+        component: () => import('#/views/customer/recycle/index.vue'),
+        meta: { hideInMenu: true, icon: 'lucide:trash-2', order: 40, title: $t('shell.menu.customerRecycle') },
+        name: 'CustomerRecycle',
+        path: '/customers/recycle',
+      },
+      {
+        component: () => import('#/views/customer/sources/index.vue'),
+        meta: { hideInMenu: true, icon: 'lucide:git-branch', order: 41, title: $t('shell.menu.customerSources') },
+        name: 'CustomerSources',
+        path: '/customers/sources',
+      },
+      {
         component: () => import('#/views/operations/audit/index.vue'),
         meta: {
           fullPathKey: false,

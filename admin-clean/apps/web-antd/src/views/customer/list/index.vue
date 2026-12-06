@@ -454,7 +454,7 @@ async function onBatchApplied() {
           </span>
           <div class="ml-auto flex items-center gap-2">
             <Button :loading="loading" @click="load">{{ $t('shell.customers.refresh') }}</Button>
-            <Button v-if="canRestore" @click="router.push('/customer/recycle')">
+            <Button v-if="canRestore" @click="router.push('/customers/recycle')">
               {{ $t('shell.customers.recycleBin') }}
             </Button>
             <Button v-if="canWrite" @click="tagManagerOpen = true">

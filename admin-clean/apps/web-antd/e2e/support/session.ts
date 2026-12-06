@@ -103,7 +103,7 @@ export async function fulfillJson(route: Route, body: unknown, status = 200) {
  *   按文案找会一直等到超时，页面看起来却完全正常。
  */
 export async function signIn(page: Page) {
-  await page.getByPlaceholder('请输入登录邮箱').fill('staff@example.test');
+  await page.getByPlaceholder('用户名或手机号').fill('staff@example.test');
   await page.getByPlaceholder('请输入密码').fill('fixture-password');
   await page.getByRole('button', { name: 'login' }).click();
 }

@@ -72,7 +72,7 @@ test('改订单规则要求二次确认，确认后才真正保存', async ({ pa
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/config/company');
+  await page.goto('/settings/company');
 
   await expect(page.getByText('当前版本 3', { exact: false })).toBeVisible();
   await expect(page.getByLabel('公司名称')).toHaveValue('Alpha Travel');
@@ -109,7 +109,7 @@ test('业务操作员看得到配置但改不了', async ({ page }) => {
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/config/company');
+  await page.goto('/settings/company');
 
   await expect(page.getByLabel('公司名称')).toBeDisabled();
   await expect(page.getByRole('button', { name: '保存配置' })).toHaveCount(0);

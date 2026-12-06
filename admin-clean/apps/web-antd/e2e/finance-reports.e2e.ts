@@ -61,7 +61,7 @@ test('资金账户页展示服务端算好的余额，调整带上账户与原�
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/finance/balances');
+  await page.goto('/account-balances');
 
   await expect(page.getByText('招商银行 6225')).toBeVisible();
   // 余额是服务端字段，页面只做格式化：1000 + 500.5 − 200 − 10。
@@ -107,7 +107,7 @@ test('报表按区间取数，含已取消的开关发出正确的查询值', as
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/operations/reports');
+  await page.goto('/reports');
 
   await expect(page.getByText('¥12,800.50')).toBeVisible();
   await expect(page.getByText('¥3,800.50')).toBeVisible();

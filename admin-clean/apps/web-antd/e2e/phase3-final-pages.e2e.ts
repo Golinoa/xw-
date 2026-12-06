@@ -46,7 +46,7 @@ test('订单页渲染列表，状态迁移必带原因', async ({ page }) => {
   );
   await page.route('**/api/customers**', (route) => fulfillJson(route, { items: [], total: 0 }));
   await enter(page);
-  await page.goto('/trade/orders');
+  await page.goto('/orders');
   await expect(page.getByText('OD-20261124-001')).toBeVisible();
   await expect(page.getByText('进行中')).toBeVisible();
 });
@@ -107,7 +107,7 @@ test('游客独立页选订单后展示名单', async ({ page }) => {
   );
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/trade/tourists');
+  await page.goto('/orders');
   await expect(page.getByText('李雷')).toBeVisible();
 });
 
@@ -160,7 +160,7 @@ test('CRM 线索页渲染列表与漏斗', async ({ page }) => {
   );
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/customer/leads');
+  await page.goto('/leads');
   await expect(page.getByText('王芳')).toBeVisible();
 });
 
@@ -174,7 +174,7 @@ test('收付款页双页签渲染', async ({ page }) => {
   );
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/finance/receipts');
+  await page.goto('/customer-payments');
   await expect(page.getByText('应收明细')).toBeVisible();
   await page.getByRole('button', { name: '应付明细' }).click();
   await expect(page.getByText('应付明细')).toBeVisible();
@@ -187,7 +187,7 @@ test('审批申请页渲染并隐藏自审按钮', async ({ page }) => {
   );
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/finance/applications');
+  await page.goto('/review');
   await expect(page.getByText('暂无申请')).toBeVisible();
 });
 
@@ -201,7 +201,7 @@ test('结算页渲染批次列表', async ({ page }) => {
   );
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/finance/settlements');
+  await page.goto('/supplier-payments/batch-settle');
   await expect(page.getByText('暂无结算批次')).toBeVisible();
 });
 
@@ -264,7 +264,7 @@ test('订单锁团必须先填原因，填了才带进请求体', async ({ page 
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/trade/orders');
+  await page.goto('/orders');
   await page.getByRole('button', { name: /OD-/ }).first().click();
   // 锁团是 requiresReason 动作：空原因提交必须被前端拦住，且不能发出请求。
   await page.getByRole('button', { name: /锁\s*团/ }).click();
@@ -313,7 +313,7 @@ test('申请禁止自审：自己提交的那条不显示通过与驳回', async
   );
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/finance/applications');
+  await page.goto('/review');
   await expect(page.getByText('OD-20261124-001')).toBeVisible();
   // 自己是申请人 ⇒ 只有「撤回」，没有「通过/驳回」。
   await expect(page.getByRole('button', { name: '撤回' })).toBeVisible();
@@ -349,7 +349,7 @@ test('结算作废：已确认批次不填原因时前端拦住', async ({ page 
   });
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/finance/settlements');
+  await page.goto('/supplier-payments/batch-settle');
   await page
     .getByRole('button', { name: /作\s*废/ })
     .first()

@@ -30,6 +30,8 @@ const TARGET_PATHS = new Set([
   '/suppliers',
   '/routes',
   '/customers',
+  '/customers/recycle',
+  '/customers/sources',
   '/audit-logs',
   '/settings/company',
   '/users',

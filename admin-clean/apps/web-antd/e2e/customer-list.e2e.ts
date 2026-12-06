@@ -188,7 +188,7 @@ test('客户列表展示掩码字段，勾选后批量打标只作用于选中�
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/customer/list');
+  await page.goto('/customers');
 
   await expect(page.getByText('张伟')).toBeVisible();
   // 列表只能看到掩码：原号码出现在列表上就是越权。
@@ -223,7 +223,7 @@ test('无敏感字段权限时编辑客户，请求体不带 phone 键', async (
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/customer/list');
+  await page.goto('/customers');
 
   await page.getByRole('button', { name: '张伟' }).click();
   // 抽屉里必须明确标出这是掩码，不能让用户以为是原值。
@@ -250,7 +250,7 @@ test('列表状态来自 URL：页码/排序/关键字都能分享还原', async
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/customer/list?page=2&pageSize=15&sort=name&order=asc&keyword=%E5%BC%A0');
+  await page.goto('/customers?page=2&pageSize=15&sort=name&order=asc&keyword=%E5%BC%A0');
 
   await expect(page.getByText('张伟')).toBeVisible();
   const first = new URL(mustExist(stub.listUrls[0], '第一次列表请求'));
@@ -277,7 +277,7 @@ test('新建客户只发填过的字段，标签空数组表示不打标', async
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/customer/list');
+  await page.goto('/customers');
 
   await page.getByRole('button', { name: '新建客户' }).click();
   await page.getByLabel('姓名').fill('赵敏');
@@ -296,14 +296,14 @@ test('财务角色只能看客户，看不到新建/标签管理/回收站入口
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/customer/list');
+  await page.goto('/customers');
 
   await expect(page.getByText('张伟')).toBeVisible();
   await expect(page.getByRole('button', { name: '新建客户' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '标签管理' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '回收站' })).toHaveCount(0);
 
-  await page.goto('/customer/recycle');
+  await page.goto('/customers/recycle');
   await expect(page.getByText('当前账号没有客户恢复权限，无法查看回收站。')).toBeVisible();
 });
 
@@ -313,7 +313,7 @@ test('回收站能恢复客户并刷新列表', async ({ page }) => {
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/customer/recycle');
+  await page.goto('/customers/recycle');
 
   await expect(page.getByText('王芳')).toBeVisible();
   await expect(page.getByText('2026/11/22')).toBeVisible();

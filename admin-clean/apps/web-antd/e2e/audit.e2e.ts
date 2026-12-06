@@ -41,7 +41,7 @@ test('管理员能查看审计日志与筛选项', async ({ page }) => {
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/operations/audit');
+  await page.goto('/audit-logs');
 
   await expect(page.getByText('审批通过收款申请 ¥1,200.00')).toBeVisible();
   await expect(page.getByText('共 1 条')).toBeVisible();
@@ -66,7 +66,7 @@ test('业务操作员看不到审计数据，也不会发出审计请求', async
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/operations/audit');
+  await page.goto('/audit-logs');
 
   await expect(page.getByText('当前账号没有查看审计日志的权限。')).toBeVisible();
   expect(auditRequested).toBe(false);

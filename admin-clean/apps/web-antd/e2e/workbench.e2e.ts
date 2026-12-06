@@ -17,7 +17,7 @@ test('管理员登录后工作台显示公司、角色与账号', async ({ page 
   await page.goto('/auth/login');
   await signIn(page);
 
-  await expect(page).toHaveURL('/workbench');
+  await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { name: 'Alpha Travel' })).toBeVisible();
   await expect(page.getByTestId('workbench-role')).toHaveText('管理员');
   await expect(page.getByTestId('workbench-account')).toHaveText('staff@example.test');
@@ -51,6 +51,6 @@ test('未加入任何公司的账号进到工作台并看到提示，而不是�
   await page.goto('/auth/login');
   await signIn(page);
 
-  await expect(page).toHaveURL('/workbench');
+  await expect(page).toHaveURL('/');
   await expect(page.getByTestId('no-membership')).toContainText('尚未加入公司');
 });

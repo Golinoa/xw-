@@ -4,7 +4,10 @@ import { expect, test } from '@playwright/test';
 import { fulfillJson, installAuthStub, signIn } from './support/session';
 
 /**
- * 通知页回归：列表、未读筛选、标记已读。
+ * 通知抽屉回归：列表、未读筛选、标记已读、点条目跳转。
+ *
+ * 目标站没有「通知」菜单项——审批 / 驳回 / 结算提醒都在顶栏铃铛打开的抽屉里。
+ * 旧用例 goto('/operations/notifications') 随 IA 改造已废，这里改为从首页点铃铛。
  *
  * 夹具一律先过契约：字段改了而夹具没跟上时当场红，
  * 不会出现「页面看着正常、其实拿的是旧字段」。
@@ -37,13 +40,10 @@ const notifications = notificationListResponseSchema.parse({
   total: 2,
 });
 
-test('通知列表渲染并按未读筛选，标记已读打到正确的端点', async ({ page }) => {
-  await installAuthStub(page);
-
+function stubNotifications(page: Parameters<typeof installAuthStub>[0]) {
   const listQueries: URLSearchParams[] = [];
-  let markBody: unknown;
-
-  await page.route('**/api/notifications**', async (route) => {
+  const markBodies: unknown[] = [];
+  page.route('**/api/notifications**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
 
@@ -51,25 +51,54 @@ test('通知列表渲染并按未读筛选，标记已读打到正确的端点',
       return fulfillJson(route, { count: 1 });
     }
     if (request.method() === 'PATCH') {
-      markBody = request.postDataJSON();
+      markBodies.push(request.postDataJSON());
       return fulfillJson(route, { updated: 1 });
     }
     listQueries.push(url.searchParams);
     return fulfillJson(route, notifications);
   });
+  return { listQueries, markBodies };
+}
+
+test('顶栏铃铛打开抽屉：列表渲染、未读筛选、标记已读打到正确端点', async ({ page }) => {
+  await installAuthStub(page);
+  const stub = stubNotifications(page);
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/operations/notifications');
 
+  // 抽屉默认关闭：内容不该已经在 DOM 里白屏可见。
+  await expect(page.getByText('有一笔待审批的收款申请')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'notifications' }).click();
   await expect(page.getByText('有一笔待审批的收款申请')).toBeVisible();
   await expect(page.getByText('共 2 条')).toBeVisible();
   // 首屏请求不该带 unreadOnly：默认看全部。
-  expect(listQueries[0]?.get('unreadOnly') ?? 'false').toBe('false');
+  expect(stub.listQueries[0]?.get('unreadOnly') ?? 'false').toBe('false');
 
   await page.getByText('只看未读').click();
-  await expect.poll(() => listQueries.at(-1)?.get('unreadOnly')).toBe('true');
+  await expect.poll(() => stub.listQueries.at(-1)?.get('unreadOnly')).toBe('true');
 
-  await page.getByRole('button', { name: 'mark-read' }).first().click();
-  await expect.poll(() => markBody).toEqual({ ids: ['n1'] });
+  await page.getByRole('button', { name: '标为已读' }).first().click();
+  await expect.poll(() => stub.markBodies).toEqual([{ ids: ['n1'] }]);
+});
+
+test('通知条目点击跳到对应业务页，并顺手标记已读', async ({ page }) => {
+  await installAuthStub(page);
+  const stub = stubNotifications(page);
+
+  // 跳过去的目标页会自己发请求，不桩就漏到真网络（vite 代理 ECONNREFUSED）。
+  await page.route('**/api/finance-applications**', (route) =>
+    fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 }),
+  );
+
+  await page.goto('/auth/login');
+  await signIn(page);
+
+  await page.getByRole('button', { name: 'notifications' }).click();
+  await page.getByText('有一笔待审批的收款申请').click();
+
+  // 抽屉里不复述业务详情，点进去才是单据本身。
+  await expect(page).toHaveURL('/review');
+  await expect.poll(() => stub.markBodies).toEqual([{ ids: ['n1'] }]);
 });

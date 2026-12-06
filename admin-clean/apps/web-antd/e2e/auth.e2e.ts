@@ -16,12 +16,12 @@ import { fulfillJson, installAuthStub, signIn } from './support/session';
 test('未登录访问业务页 → 登录页并带上回跳目标', async ({ page }) => {
   await installAuthStub(page);
 
-  await page.goto('/customer/list');
+  await page.goto('/customers');
 
   await expect(page).toHaveURL(/\/auth\/login\?/);
   await expect
     .poll(() => new URL(page.url()).searchParams.get('redirect'))
-    .toBe('/customer/list');
+    .toBe('/customers');
   await expect(page.getByRole('button', { name: 'login' })).toBeVisible();
 });
 
@@ -40,12 +40,12 @@ test('登录后回到原目标页，而不是一律回首页', async ({ page }) 
   await page.route('**/api/customer-sources**', (route) => {
     fulfillJson(route, { sources: [] });
   });
-  await page.goto('/customer/list');
+  await page.goto('/customers');
   await expect(page.getByRole('button', { name: 'login' })).toBeVisible();
 
   await signIn(page);
 
-  await expect(page).toHaveURL('/customer/list');
+  await expect(page).toHaveURL('/customers');
   // Vben 的 Page 标题不是 heading 角色，用页面正文里的描述文案断言更稳。
   await expect(page.getByText('维护客户基础资料与标签')).toBeVisible();
 });
@@ -56,7 +56,7 @@ test('没有回跳目标时落到首页', async ({ page }) => {
   await page.goto('/auth/login');
   await signIn(page);
 
-  await expect(page).toHaveURL('/workbench');
+  await expect(page).toHaveURL('/');
   // 工作台已是真实页面（阶段 3.1），不再是占位页。
   await expect(page.getByRole('heading', { name: 'Alpha Travel' })).toBeVisible();
 });
@@ -66,12 +66,12 @@ test('刷新后会话仍有效，访问登录页会被送回首页', async ({ pa
 
   await page.goto('/auth/login');
   await signIn(page);
-  await expect(page).toHaveURL('/workbench');
+  await expect(page).toHaveURL('/');
 
   // 整页重载：store 内存态全丢，只能靠 sessionStorage 里的会话恢复。
   await page.goto('/auth/login');
 
-  await expect(page).toHaveURL('/workbench');
+  await expect(page).toHaveURL('/');
 });
 
 test('登出后清空本地会话，业务页再次被拦回登录页', async ({ page }) => {
@@ -79,7 +79,7 @@ test('登出后清空本地会话，业务页再次被拦回登录页', async ({
 
   await page.goto('/auth/login');
   await signIn(page);
-  await expect(page).toHaveURL('/workbench');
+  await expect(page).toHaveURL('/');
 
   // 用户菜单的登出带二次确认；Alt+Q 是 Vben 内置的登出快捷键，直接打开确认框。
   // 按钮可访问名是「确 认」（antd 会在两个汉字之间插空格），必须用正则匹配。
@@ -89,6 +89,6 @@ test('登出后清空本地会话，业务页再次被拦回登录页', async ({
   // `logout(false)`：不写回跳参数，登录页就是干净的一页。
   await expect(page).toHaveURL(/\/auth\/login$/);
 
-  await page.goto('/customer/list');
+  await page.goto('/customers');
   await expect(page).toHaveURL(/\/auth\/login\?/);
 });

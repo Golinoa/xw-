@@ -61,7 +61,7 @@ test('供应商列表渲染，新建时默认单团结算且省略空可选字�
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/trade/suppliers');
+  await page.goto('/suppliers');
 
   await expect(page.getByText('杭州假日酒店')).toBeVisible();
   await expect(page.getByText('单团结算')).toBeVisible();
@@ -109,7 +109,7 @@ test('删除被引用供应商时提示改为停用，而不是通用失败', as
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/trade/suppliers');
+  await page.goto('/suppliers');
 
   await page.getByRole('button', { name: /删\s*除/ }).click();
   await page.locator('.ant-popover').getByRole('button', { name: /删\s*除/ }).click();
@@ -154,7 +154,7 @@ test('新建线路：自组团进请求体，未填天数不出现在请求体�
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/trade/routes');
+  await page.goto('/routes');
 
   await expect(page.getByText('云南六日游')).toBeVisible();
   // 「自组」标记必须出现在类型列旁边：它影响报价口径，藏在备注里等于没有。
@@ -210,7 +210,7 @@ test('客户来源：编辑时上级不可改，新建可以挂到上级', async
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/customer/sources');
+  await page.goto('/customers/sources');
 
   await expect(page.getByText('老客转介绍')).toBeVisible();
   // 「门店到访」会出现两次：自己是根来源一行，同时是子来源的「上级」列，取第一个即可。
@@ -249,7 +249,7 @@ test('财务角色只能看供应商，看不到新建与操作入口', async ({
 
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/trade/suppliers');
+  await page.goto('/suppliers');
 
   await expect(page.getByText('杭州假日酒店')).toBeVisible();
   await expect(page.getByRole('button', { name: '新建供应商' })).toHaveCount(0);
