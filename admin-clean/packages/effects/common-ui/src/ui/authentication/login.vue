@@ -88,6 +88,8 @@ onMounted(() => {
 
 defineExpose({
   getFormApi: () => formApi,
+  /** 供业务层决定「记住我」把会话写进 localStorage 还是 sessionStorage。 */
+  getRememberMe: () => rememberMe.value,
 });
 </script>
 

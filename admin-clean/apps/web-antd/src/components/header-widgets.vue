@@ -1,16 +1,16 @@
 <script lang="ts" setup>
 /**
- * 顶栏业务控件：公司切换 + 未读通知角标。
+ * 顶栏业务控件：公司名 / 当前角色 / 公司切换 / 未读通知抽屉。
  *
- * 这两件事在旧前端的 `AppLayout` 里，迁移到 Vben 后必须有个落点：
- * - 公司切换：多组织账号没有它就只能看到默认那一家；
- * - 未读角标：通知页没有入口提示，等于藏起来。
+ * 目标站顶栏固定显示「用户 · 角色 · 公司 · 服务期限」四件事。前三件本系统都有真数据：
+ * 用户与角色来自 `authStore.currentOrganization`，公司名同源。**服务期限没有契约字段**
+ * （meResponseSchema 只有 userId + memberships，membershipSchema 只有 id/name/role），
+ * 所以这里不渲染它——补一个假日期比留白更糟。
  *
  * 切换公司后整页重载：组织上下文是全局的，页面上任何已加载的列表都属于上一家公司，
  * 局部刷新很容易漏掉某个组件，重载是唯一不会给出「混租户数据」的方案。
  */
 import { computed, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
 
 import { createIconifyIcon } from '@vben/icons';
 
@@ -19,18 +19,34 @@ import { Badge, Button, Select, SelectOption, Tooltip } from 'ant-design-vue';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import NotificationDrawer from './notification-drawer.vue';
+
 defineOptions({ name: 'HeaderWidgets' });
 
 const BellIcon = createIconifyIcon('lucide:bell');
 
+const ROLE_LABEL_KEYS: Record<string, string> = {
+  company_admin: 'shell.role.admin',
+  departure: 'shell.role.departure',
+  finance: 'shell.role.finance',
+  operator: 'shell.role.operator',
+  sales: 'shell.role.sales',
+};
+
 const authStore = useAuthStore();
-const router = useRouter();
 
 const unreadCount = ref(0);
 const switching = ref(false);
+const drawerOpen = ref(false);
 
 const organizationId = computed(() => authStore.currentOrganization?.organizationId);
+const organizationName = computed(() => authStore.currentOrganization?.organizationName ?? '');
 const multipleOrganizations = computed(() => authStore.memberships.length > 1);
+const roleLabel = computed(() => {
+  const role = authStore.currentOrganization?.role;
+  if (!role) return '';
+  return ROLE_LABEL_KEYS[role] ? $t(ROLE_LABEL_KEYS[role]) : role;
+});
 
 async function loadUnread() {
   if (!organizationId.value) {
@@ -57,16 +73,23 @@ async function changeOrganization(value: unknown) {
   }
 }
 
-function openNotifications() {
-  void router.push({ name: 'OpsNotifications' });
-}
-
 onMounted(loadUnread);
 watch(organizationId, loadUnread);
 </script>
 
 <template>
   <div class="flex items-center gap-2">
+    <span
+      v-if="organizationName"
+      class="hidden text-sm text-muted-foreground md:inline"
+      data-testid="header-company"
+    >
+      {{ organizationName }}
+    </span>
+    <span v-if="roleLabel" class="hidden text-sm md:inline" data-testid="header-role">
+      {{ roleLabel }}
+    </span>
+
     <Select
       v-if="multipleOrganizations"
       :disabled="switching"
@@ -87,11 +110,13 @@ watch(organizationId, loadUnread);
     </Select>
 
     <Tooltip :title="$t('shell.menu.notifications')">
-      <Button aria-label="notifications" size="small" type="text" @click="openNotifications">
+      <Button aria-label="notifications" size="small" type="text" @click="drawerOpen = true">
         <Badge :count="unreadCount" :offset="[2, -2]" size="small">
           <BellIcon class="size-4" />
         </Badge>
       </Button>
     </Tooltip>
+
+    <NotificationDrawer v-model:open="drawerOpen" @read="(count: number) => (unreadCount = count)" />
   </div>
 </template>

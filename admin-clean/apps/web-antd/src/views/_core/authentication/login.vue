@@ -12,6 +12,7 @@ import { Alert, Button, Form, FormItem, InputPassword } from 'ant-design-vue';
 
 import AuthCaptcha from '#/components/auth-captcha.vue';
 import { $t } from '#/locales';
+import { setRememberDevice } from '#/lib/supabase';
 import { useAuthStore } from '#/store';
 
 import { classifyLoginError, loginErrorMessageKey } from './login-error';
@@ -31,6 +32,9 @@ const confirmPassword = ref('');
 const recoveryError = ref('');
 
 const captchaSiteKey = import.meta.env.VITE_SUPABASE_CAPTCHA_SITE_KEY ?? '';
+
+/** 表单实例：提交前要读勾选框状态，决定会话写 localStorage 还是 sessionStorage。 */
+const loginForm = ref<InstanceType<typeof AuthenticationLogin> | null>(null);
 
 const errorMessage = computed(() =>
   errorKind.value ? $t(loginErrorMessageKey(errorKind.value)) : '',
@@ -58,12 +62,12 @@ const formSchema = computed((): VbenFormSchema[] => {
     {
       component: 'VbenInput',
       componentProps: {
-        autocomplete: 'email',
-        placeholder: $t('shell.login.emailPlaceholder'),
+        autocomplete: 'username',
+        placeholder: $t('shell.login.usernamePlaceholder'),
       },
       fieldName: 'email',
-      label: $t('shell.login.email'),
-      rules: z.string().min(1, { message: $t('shell.login.emailPlaceholder') }),
+      label: $t('shell.login.username'),
+      rules: z.string().min(1, { message: $t('shell.login.usernamePlaceholder') }),
     },
     {
       component: 'VbenInputPassword',
@@ -98,6 +102,9 @@ async function handleSubmit(values: Recordable<any>) {
   errorKind.value = null;
   invitationError.value = '';
   const invitationId = readInvitationId();
+
+  // 必须在 signInWithPassword 之前定好容器，否则 token 已经写错地方再去搬。
+  setRememberDevice(Boolean(loginForm.value?.getRememberMe?.()));
 
   try {
     await authStore.authLogin(values, async () => {
@@ -213,6 +220,7 @@ onMounted(async () => {
       />
 
       <AuthenticationLogin
+        ref="loginForm"
         :form-schema="formSchema"
         forget-password-path="/auth/forget-password"
         :loading="authStore.loginLoading"
@@ -220,7 +228,7 @@ onMounted(async () => {
         :show-forget-password="true"
         :show-qrcode-login="false"
         :show-register="false"
-        :show-remember-me="false"
+        :show-remember-me="true"
         :show-third-party-login="false"
         :sub-title="$t('shell.login.subtitle')"
         :submit-button-text="$t('shell.login.submit')"
