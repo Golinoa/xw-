@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+
+import { ALL_PERMISSIONS as CONTRACT_PERMISSIONS, PERMISSIONS, ROLE_AUTHORIZATION } from '@erp/contracts';
+
+import {
+  ALL_PERMISSIONS,
+  hasPermission,
+  matrixSize,
+  permissionGroups,
+  permissionLabelKey,
+  ROLE_CODES,
+  roleRows,
+  unlistedPermissions,
+} from './roles-display';
+
+describe('ROLE_CODES 与权限来源', () => {
+  it('角色代码与 ROLE_AUTHORIZATION 的键完全一致', () => {
+    expect(ROLE_CODES).toEqual(Object.keys(ROLE_AUTHORIZATION));
+    expect(ROLE_CODES).toHaveLength(5);
+  });
+
+  it('权限码来自契约枚举，共 17 项', () => {
+    expect(ALL_PERMISSIONS).toEqual(Object.values(PERMISSIONS));
+    expect(ALL_PERMISSIONS).toHaveLength(17);
+  });
+});
+
+describe('permissionGroups', () => {
+  it('每个分组都带可用的语言包键', () => {
+    for (const group of permissionGroups()) {
+      expect(group.labelKey).toMatch(/^basic-system\.roles\.group[A-Z]/);
+    }
+  });
+
+  it('分组顺序固定：公司、客户、订单、供应商、线路、财务', () => {
+    expect(permissionGroups().map((group) => group.group)).toEqual([
+      'organization',
+      'customer',
+      'order',
+      'supplier',
+      'route',
+      'finance',
+    ]);
+  });
+
+  it('没有权限码被分组漏掉', () => {
+    expect(unlistedPermissions()).toEqual([]);
+  });
+
+  it('分组内没有重复权限码，也没有跨组重复', () => {
+    const flat = permissionGroups().flatMap((group) => group.permissions);
+    expect(new Set(flat).size).toBe(flat.length);
+  });
+});
+
+describe('roleRows', () => {
+  it('每个角色的权限数与契约一致', () => {
+    const counts = Object.fromEntries(roleRows().map((row) => [row.code, row.permissionCount]));
+    expect(counts).toEqual({
+      admin: 17,
+      departure: 9,
+      finance: 8,
+      operator: 11,
+      sales: 8,
+    });
+  });
+
+  it('数据范围与契约一致：operator/sales/departure 为 own，其余为 all', () => {
+    const scopes = Object.fromEntries(roleRows().map((row) => [row.code, row.dataScope]));
+    expect(scopes).toEqual({
+      admin: 'all',
+      departure: 'own',
+      finance: 'all',
+      operator: 'own',
+      sales: 'own',
+    });
+  });
+
+  it('数据范围都映射到已有语言包键', () => {
+    for (const row of roleRows()) {
+      expect(['basic-system.roles.dataScopeAll', 'basic-system.roles.dataScopeOwn']).toContain(
+        row.dataScopeLabelKey,
+      );
+    }
+  });
+});
+
+describe('permissionLabelKey', () => {
+  it('把 domain.action 映射为语言包里的下划线键', () => {
+    expect(permissionLabelKey(PERMISSIONS.ROUTE_READ)).toBe(
+      'basic-system.roles.permission.route_read',
+    );
+    expect(permissionLabelKey(PERMISSIONS.CUSTOMER_SENSITIVE_READ)).toBe(
+      'basic-system.roles.permission.customer_sensitive_read',
+    );
+  });
+
+  it('契约外的权限码返回 null，交给页面显示原始码', () => {
+    expect(permissionLabelKey('unknown.permission')).toBeNull();
+  });
+});
+
+describe('hasPermission', () => {
+  it('admin 拥有全部权限码', () => {
+    for (const permission of ALL_PERMISSIONS) {
+      expect(hasPermission('admin', permission)).toBe(true);
+    }
+  });
+
+  it('sales 没有财务审批权限', () => {
+    expect(hasPermission('sales', PERMISSIONS.FINANCE_APPROVE)).toBe(false);
+  });
+
+  it('finance 有审批但没有订单编辑权限', () => {
+    expect(hasPermission('finance', PERMISSIONS.FINANCE_APPROVE)).toBe(true);
+    expect(hasPermission('finance', PERMISSIONS.ORDER_WRITE)).toBe(false);
+  });
+
+  it('未知角色一律返回 false，不抛异常', () => {
+    expect(hasPermission('ghost', PERMISSIONS.ORDER_READ)).toBe(false);
+  });
+});
+
+describe('matrixSize', () => {
+  it('给出 5 角色 × 17 权限码', () => {
+    expect(matrixSize()).toEqual({ permissions: 17, roles: 5 });
+  });
+});

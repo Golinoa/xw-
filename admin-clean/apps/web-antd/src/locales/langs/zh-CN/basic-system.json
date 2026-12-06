@@ -142,7 +142,10 @@
       "settings_manage": "管理公司设置",
       "supplier_read": "查看供应商",
       "supplier_write": "编辑供应商"
-    }
+    },
+    "granted": "有",
+    "notGranted": "无",
+    "colPermissionLabel": "权限说明"
   },
   "password": {
     "description": "修改当前登录账号的密码。保存成功后会话会被注销，需要用新密码重新登录。",

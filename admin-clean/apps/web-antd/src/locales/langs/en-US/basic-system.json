@@ -90,7 +90,7 @@
     "inviteDone": "Invitation created, valid until {expiresAt}.",
     "inviteFailed": "Failed to send the invitation. Check the email and permissions, then retry.",
     "edit": "Edit",
-"editTitle": "Edit member: {name}",
+    "editTitle": "Edit member: {name}",
     "editRole": "Role",
     "editStatus": "Status",
     "editSubmit": "Save",
@@ -142,7 +142,10 @@
       "settings_manage": "Manage company settings",
       "supplier_read": "View suppliers",
       "supplier_write": "Edit suppliers"
-    }
+    },
+    "granted": "Granted",
+    "notGranted": "None",
+    "colPermissionLabel": "Description"
   },
   "password": {
     "description": "Change the password of the signed-in account. After saving, the session is signed out and the new password is required to sign in again.",
