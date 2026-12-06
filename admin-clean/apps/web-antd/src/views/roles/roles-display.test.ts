@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ALL_PERMISSIONS as CONTRACT_PERMISSIONS, PERMISSIONS, ROLE_AUTHORIZATION } from '@erp/contracts';
+import { PERMISSIONS, ROLE_AUTHORIZATION } from '@erp/contracts';
 
 import {
   ALL_PERMISSIONS,

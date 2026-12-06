@@ -123,14 +123,19 @@ export function roleRows(): RoleRow[] {
  * 并小写（route_read）。未登记的码返回 null，页面显示原始码而不硬塞文案。
  */
 export function permissionLabelKey(permission: string): null | string {
-  if (!(ALL_PERMISSIONS as readonly string[]).includes(permission)) return null;
+  const known: readonly string[] = ALL_PERMISSIONS;
+  if (!known.includes(permission)) return null;
   return `basic-system.roles.permission.${permission.replaceAll('.', '_')}`;
 }
 
 /** 某个角色是否拥有某个权限码。 */
 export function hasPermission(role: string, permission: Permission): boolean {
   const authorization = ROLE_AUTHORIZATION[role as keyof typeof ROLE_AUTHORIZATION];
-  return Boolean(authorization?.permissions.includes(permission));
+  if (!authorization) return false;
+  // 契约里的 permissions 是字面量元组，直接 .includes 会把形参收窄成那串字面量；
+  // 显式标成 readonly Permission[] 才是这条断言真正想要的类型。
+  const granted: readonly Permission[] = authorization.permissions;
+  return granted.includes(permission);
 }
 
 /** 汇总口径：角色数 × 权限码数，写在页面说明里。 */

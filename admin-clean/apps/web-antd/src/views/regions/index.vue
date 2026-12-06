@@ -12,14 +12,7 @@ import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
-import {
-  aggregateRegions,
-  normalizeRegion,
-  REGION_MAX_PAGES,
-  REGION_NAME_PREVIEW_LIMIT,
-  REGION_PAGE_SIZE,
-  shouldLoadNextPage,
-} from './regions-display';
+import { aggregateRegions, REGION_PAGE_SIZE, shouldLoadNextPage } from './regions-display';
 
 defineOptions({ name: 'Regions' });
 
