@@ -68,6 +68,7 @@ describe('API health route', () => {
         APP_VERSION: 'test-version',
         SUPABASE_URL: 'https://fixture.supabase.co',
         SUPABASE_PUBLISHABLE_KEY: 'fixture-publishable-key',
+        SUPABASE_SERVICE_ROLE_KEY: 'fixture-server-secret',
       },
     );
 
@@ -77,7 +78,7 @@ describe('API health route', () => {
       status: 'ok',
       version: 'test-version',
       requestId: 'health-request-7',
-      dependencies: { supabase: 'available' },
+      dependencies: { supabase: 'available', serviceRole: 'available' },
     });
   });
 });
