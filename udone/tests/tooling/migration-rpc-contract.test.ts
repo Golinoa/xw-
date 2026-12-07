@@ -470,7 +470,7 @@ function collectCallSites(relativePath: string, source: string): CallSite[] {
     const args = splitRanges(structure, open + 1, close);
 
     let bodyRange: [number, number] | null = null;
-    for (const [start, end] of args) {
+    for (const [start] of args) {
       if (structure[start] !== '{') continue;
       const objectClose = findMatching(structure, start);
       if (objectClose < 0) continue;
