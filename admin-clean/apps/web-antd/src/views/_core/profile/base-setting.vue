@@ -6,7 +6,11 @@ import type { VbenFormSchema } from '#/adapter/form';
 import { computed, onMounted, ref } from 'vue';
 
 import { ProfileBaseSetting } from '@vben/common-ui';
+import { Button, message } from 'ant-design-vue';
 import { useUserStore } from '@vben/stores';
+
+import { $t } from '#/locales';
+import { supabase } from '#/lib/supabase';
 
 const profileBaseSettingRef = ref();
 const userStore = useUserStore();
@@ -30,13 +34,23 @@ const formSchema = computed((): VbenFormSchema[] => {
     {
       component: 'Input',
       fieldName: 'realName',
-      label: '姓名',
+      label: $t('shell.profile.realName'),
     },
     {
       component: 'Input',
       fieldName: 'username',
-      label: '登录邮箱',
+      label: $t('shell.profile.loginEmail'),
       componentProps: { disabled: true },
+    },
+    {
+      component: 'Input',
+      fieldName: 'loginUsername',
+      label: $t('shell.profile.loginUsername'),
+    },
+    {
+      component: 'Input',
+      fieldName: 'loginPhone',
+      label: $t('shell.profile.loginPhone'),
     },
     {
       component: 'Select',
@@ -46,7 +60,7 @@ const formSchema = computed((): VbenFormSchema[] => {
         options: roleOptions.value,
       },
       fieldName: 'roles',
-      label: '角色',
+      label: $t('shell.profile.role'),
     },
   ];
 });
@@ -56,10 +70,36 @@ onMounted(() => {
   profileBaseSettingRef.value?.getFormApi().setValues({
     realName: info?.realName ?? '',
     username: info?.username ?? '',
+    loginUsername: info?.username && !info.username.includes('@') ? info.username : '',
+    loginPhone: '',
     roles: info?.roles ?? [],
   });
 });
+
+async function saveLoginIdentifiers() {
+  if (!supabase) {
+    message.error($t('shell.profile.loginIdentifiersUnavailable'));
+    return;
+  }
+  const values = profileBaseSettingRef.value?.getFormApi?.()?.getValues?.() ?? {};
+  const { error } = await supabase.rpc('set_login_identifiers', {
+    p_username: String(values.loginUsername ?? '').trim(),
+    p_phone: String(values.loginPhone ?? '').trim(),
+  });
+  if (error) {
+    message.error($t('shell.profile.loginIdentifiersSaveFailed'));
+    return;
+  }
+  message.success($t('shell.profile.loginIdentifiersSaved'));
+}
 </script>
 <template>
-  <ProfileBaseSetting ref="profileBaseSettingRef" :form-schema="formSchema" />
+  <div>
+    <ProfileBaseSetting ref="profileBaseSettingRef" :form-schema="formSchema" />
+    <div class="mt-4 flex justify-end">
+      <Button type="primary" @click="saveLoginIdentifiers">
+        {{ $t('shell.profile.saveLoginIdentifiers') }}
+      </Button>
+    </div>
+  </div>
 </template>

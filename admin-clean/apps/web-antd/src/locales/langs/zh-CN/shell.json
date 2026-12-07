@@ -70,6 +70,17 @@
     "sales": "销售",
     "departure": "计调"
   },
+  "profile": {
+    "realName": "姓名",
+    "loginEmail": "登录邮箱",
+    "loginUsername": "登录用户名",
+    "loginPhone": "登录手机号",
+    "saveLoginIdentifiers": "保存登录标识",
+    "loginIdentifiersSaved": "登录标识已保存",
+    "loginIdentifiersSaveFailed": "登录标识保存失败，请稍后重试",
+    "loginIdentifiersUnavailable": "登录服务尚未配置",
+    "role": "角色"
+  },
   "login": {
     "pageTitle": "有单·旅游管理系统",
     "pageDesc": "订单、客户、资金与结算，一处管完",

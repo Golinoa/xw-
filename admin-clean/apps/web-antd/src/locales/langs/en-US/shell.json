@@ -70,6 +70,17 @@
     "sales": "Sales",
     "departure": "Tour Operations"
   },
+  "profile": {
+    "realName": "Name",
+    "loginEmail": "Login email",
+    "loginUsername": "Login username",
+    "loginPhone": "Login phone",
+    "saveLoginIdentifiers": "Save login identifiers",
+    "loginIdentifiersSaved": "Login identifiers saved",
+    "loginIdentifiersSaveFailed": "Could not save login identifiers. Try again later.",
+    "loginIdentifiersUnavailable": "Login service is not configured",
+    "role": "Role"
+  },
   "login": {
     "pageTitle": "Yodan Travel Management",
     "pageDesc": "Orders, customers, finance and settlements in one place",

@@ -27,6 +27,12 @@ import { resetAllStores, useAccessStore, useUserStore } from '@vben/stores';
 import { defineStore } from 'pinia';
 
 import { ApiClientError, createApiClient } from '#/lib/api-client';
+import {
+  getLoginIdentifierResolver,
+  isEmail,
+  normalizeIdentifier,
+  setLoginIdentifierResolver,
+} from '#/lib/login-identifier';
 import { supabase } from '#/lib/supabase';
 
 export type SessionState =
@@ -104,6 +110,19 @@ export const useAuthStore = defineStore('auth', () => {
   const router = useRouter();
 
   const authClient = supabase as unknown as AuthClient | null;
+
+  /**
+   * 默认 resolver 走后端 RPC。RPC 未返回结果时返回 null，由 authLogin 归类为凭据错误；
+   * RPC 自身失败时保留原始错误，让现有归类链路按网络/服务端错误呈现。
+   */
+  setLoginIdentifierResolver(async (identifier: string) => {
+    if (!authClient) return null;
+    const rpc = (authClient as unknown as { rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: Error | null }> }).rpc;
+    if (!rpc) return null;
+    const { data, error } = await rpc.call(authClient, 'resolve_login_identifier', { p_identifier: identifier });
+    if (error) throw error;
+    return typeof data === 'string' && data.trim() ? data.trim() : null;
+  });
 
   const session = shallowRef<null | SupabaseSession>(null);
   const memberships = ref<Membership[]>([]);
@@ -296,7 +315,7 @@ export const useAuthStore = defineStore('auth', () => {
     params: Recordable<any>,
     onSuccess?: () => Promise<void> | void,
   ) {
-    const email = String(params?.email ?? params?.username ?? '').trim();
+    const identifier = normalizeIdentifier(params?.username ?? params?.email ?? '');
     const password = String(params?.password ?? '');
     const captchaToken = params?.captchaToken
       ? String(params.captchaToken)
@@ -314,6 +333,16 @@ export const useAuthStore = defineStore('auth', () => {
           '登录服务尚未配置：缺少 VITE_SUPABASE_URL 或 VITE_SUPABASE_PUBLISHABLE_KEY',
           500,
         );
+      }
+
+      let email = identifier;
+      if (!isEmail(identifier)) {
+        const resolver = getLoginIdentifierResolver();
+        const resolvedEmail = resolver ? await resolver(identifier) : null;
+        if (!resolvedEmail || !isEmail(resolvedEmail)) {
+          throw new ApiClientError('INVALID_CREDENTIALS', '账号或密码错误，或账号暂不可用', 401);
+        }
+        email = normalizeIdentifier(resolvedEmail);
       }
 
       const result = await authClient.auth.signInWithPassword({

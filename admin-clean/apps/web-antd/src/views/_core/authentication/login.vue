@@ -53,7 +53,7 @@ function readInvitationId() {
 }
 
 /**
- * 员工登录：邮箱 + 密码（Supabase Auth）。
+ * 员工登录：用户名或手机号或邮箱 + 密码（Supabase Auth）。
  *
  * 不提供公开注册、验证码登录、二维码登录入口：账号由公司管理员邀请后创建。
  */
@@ -65,7 +65,7 @@ const formSchema = computed((): VbenFormSchema[] => {
         autocomplete: 'username',
         placeholder: $t('shell.login.usernamePlaceholder'),
       },
-      fieldName: 'email',
+      fieldName: 'username',
       label: $t('shell.login.username'),
       rules: z.string().min(1, { message: $t('shell.login.usernamePlaceholder') }),
     },
