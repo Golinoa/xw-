@@ -29,31 +29,43 @@ const RECONCILED_AT = '2026-12-07T03:00:00.000Z';
 const ORDER_A = '9f1b7c2e-1a2b-4c3d-8e4f-1234567890ab';
 const ORDER_B = 'a3c9d7e1-55b2-4d6e-8a9f-1234567890ac';
 const ORDER_C = 'b7d1f3a5-6c4e-4b8d-9e2a-1234567890ad';
+/**
+ * 导出夹具必须逐列对齐目标站 31 列契约：旧的 25 列 fixture 用 confirmedOut /
+ * pendingOut / reconciledAt 这些已从 orderExportRowSchema 删除的字段，schema.parse
+ * 会在用例加载阶段直接抛错。这里补上团号、掩码联系方式、供应商三段金额与笔数。
+ */
 const EXPORT_ROW: OrderExportRow = {
   adultCount: 2,
   childCount: 0,
   confirmedIn: 3000,
-  confirmedOut: 0,
+  contactMasked: '138****1111',
   createdAt: NOW,
+  creatorName: '温',
+  customerEmail: 'zh***@example.com',
   customerName: '张伟',
+  customerSource: '官网',
+  days: 2,
+  departureCity: '杭州',
   departureDate: '2026-12-08',
+  idNumberMasked: '44**************34',
   orderNumber: 'OD-20261208-001',
-  orderType: 'active',
-  payableLineCount: 1,
   payableTotal: 4800,
-  pendingIn: 0,
-  pendingOut: 0,
+  paymentCount: 0,
   personCount: 2,
+  productDetails: '含门票与住宿',
   profit: 2700,
-  receivableLineCount: 1,
+  receiptCount: 1,
   receivableTotal: 7500,
-  reconciledAt: RECONCILED_AT,
   remark: '批量对账夹具',
-  returnDate: '2026-12-09',
   routeName: '千岛湖二日游',
+  routeType: '周边游',
   status: 'active',
+  supplierPaid: 0,
+  supplierPayable: 0,
+  supplierUnpaid: 0,
+  tourCode: 'QDH-20261208',
   uncollectedAmount: 4500,
-  unpaidAmount: 4800,
+  updatedAt: NOW,
 };
 
 function listItem(overrides: Partial<OrderListItem>): OrderListItem {
@@ -341,7 +353,7 @@ test('F17 批量移入回收站：删除确认文案、DELETE 请求体与列表
   expect(errors).toEqual([]);
 });
 
-test('F29 导出 CSV：查询带筛选、下载文件名、BOM/CRLF/25 列与内容', async ({ page }) => {
+test('F29 导出 CSV：查询带筛选、下载文件名、BOM/CRLF/31 列与内容', async ({ page }) => {
   const errors = watchPageErrors(page);
   const stubs = await openOrders(page, {
     query: '?keyword=千岛湖&status=active&orderType=active&sort=createdAt&order=desc',
@@ -360,14 +372,17 @@ test('F29 导出 CSV：查询带筛选、下载文件名、BOM/CRLF/25 列与内
   const rows = csv.slice(1).split('\r\n');
   expect(rows).toHaveLength(2);
   const header = rows[0].split(',');
-  expect(header).toHaveLength(25);
-  expect(header[0]).toBe('订单号');
-  expect(header[1]).toBe('客户');
-  expect(header.at(-1)).toBe('创建时间');
+  expect(header).toHaveLength(31);
+  expect(header.slice(0, 4)).toEqual(['订单号', '状态', '团号', '客户姓名']);
+  expect(header.at(-3)).toBe('创建时间');
+  expect(header.at(-2)).toBe('修改时间');
+  expect(header.at(-1)).toBe('备注');
   expect(rows[1]).toContain('OD-20261208-001');
+  expect(rows[1]).toContain('QDH-20261208');
   expect(rows[1]).toContain('千岛湖二日游');
   expect(rows[1]).toContain('7500.00');
   expect(rows[1]).toContain('张伟');
+  expect(rows[1]).toContain('批量对账夹具');
 
   const exportCall = stubs.captured.find((item) => item.url.includes('/api/orders/export'));
   expect(exportCall).toBeDefined();

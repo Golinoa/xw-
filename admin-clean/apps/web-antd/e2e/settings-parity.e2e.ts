@@ -7,7 +7,7 @@ import {
   type ApprovalFlow,
   type CompanySettings,
 } from '@erp/contracts';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { fulfillJson, installAuthStub, signIn } from './support/session';
 
@@ -15,19 +15,37 @@ const NOW = '2026-12-07T02:00:00.000Z';
 const ORG_ID = 'a0000000-0000-4000-8000-000000000001';
 const USER_ID = 'a1000000-0000-4000-8000-000000000001';
 
+/** 角色必须与权限对应，否则 approvalStepSchema.superRefine 会拒绝夹具。 */
+const FINANCE_STEP = { step: 1, permission: 'finance.approve', role: 'finance', userId: null } as const;
+const adminStep = (step: number) => ({ step, permission: 'settings.manage', role: 'admin', userId: null }) as const;
+
 /** 三份夹具都在进入 page.route 前过契约；契约漂移时用例在现场红。 */
 const flowFixture = approvalFlowSchema.parse({
   allowSelfApproval: false,
   allowWithdraw: true,
-  steps: [{ permission: 'finance.approve', step: 1 }],
+  steps: [{ step: 1, permission: 'finance.approve' }],
+  streams: {
+    receipt: { steps: [{ ...FINANCE_STEP }], executor: { enabled: false, role: null } },
+    payment: {
+      steps: [{ ...FINANCE_STEP }, adminStep(2)],
+      executor: { enabled: false, role: null },
+    },
+  },
 });
 const savedFlowFixture = approvalFlowSchema.parse({
   allowSelfApproval: true,
   allowWithdraw: false,
   steps: [
-    { permission: 'finance.approve', step: 1 },
-    { permission: 'settings.manage', step: 2 },
+    { step: 1, permission: 'finance.approve' },
+    { step: 2, permission: 'settings.manage' },
   ],
+  streams: {
+    receipt: {
+      steps: [{ ...FINANCE_STEP }, adminStep(2)],
+      executor: { enabled: false, role: null },
+    },
+    payment: { steps: [{ ...FINANCE_STEP }], executor: { enabled: false, role: null } },
+  },
 });
 const settingsFixture = companySettingsSchema.parse({
   data: {
@@ -45,7 +63,7 @@ const savedSettingsFixture = companySettingsSchema.parse({
   ...settingsFixture,
   data: {
     ...settingsFixture.data,
-    orderRules: { defaultOrderType: 'booking', requireDeposit: true },
+    orderRules: { defaultOrderType: 'active', requireDeposit: true },
   },
   version: 4,
 });
@@ -98,6 +116,10 @@ async function enter(page: Page, role: 'admin' | 'operator' | 'sales'): Promise<
   });
   await page.goto('/auth/login');
   await signIn(page);
+  // 审批页 onMounted 会拉组织成员填「指定人」下拉；不桩就打穿 vite proxy 变 502。
+  await page.route('**/api/organizations/**/members', (route) => {
+    return fulfillJson(route, { members: [] });
+  });
 }
 
 async function clickSaveAndConfirm(page: Page, saveButton: string): Promise<void> {
@@ -109,7 +131,16 @@ async function clickSaveAndConfirm(page: Page, saveButton: string): Promise<void
   await expect(dialog).toBeHidden();
 }
 
-test('F34 审批设置加载契约流并展示 1–3 级步骤与开关', async ({ page }) => {
+/** 顶层开关没有 data-testid，用紧邻文案的父行定位，避开两条流里的执行人开关。 */
+function topSwitch(page: Page, label: string): Locator {
+  return page.getByText(label, { exact: true }).locator('xpath=..').getByRole('switch');
+}
+
+function streamSection(page: Page, key: 'receipt' | 'payment'): Locator {
+  return page.getByTestId(`approval-stream-${key}`);
+}
+
+test('F34 审批设置加载两条独立流，收款/付款级次与开关各自回显', async ({ page }) => {
   const errors = watchPageErrors(page);
   await enter(page, 'admin');
   await page.route('**/api/approvals/flow**', (route) => {
@@ -119,42 +150,39 @@ test('F34 审批设置加载契约流并展示 1–3 级步骤与开关', async 
 
   await page.goto('/settings/approval');
 
-  await expect(page.locator('main').getByText('第 1 级', { exact: true })).toBeVisible();
-  await expect(page.locator('main').getByText('财务审批', { exact: true })).toBeVisible();
-  for (const level of [1, 2, 3]) {
-    const steps = page.locator('main').locator(`[data-testid="approval-step-${level}"]`);
-    expect(await steps.count()).toBeLessThanOrEqual(1);
-  }
-  const visibleStepLabels = await page.locator('main').getByText(/^第 [123] 级$/).count();
-  expect(visibleStepLabels).toBeGreaterThanOrEqual(1);
-  expect(visibleStepLabels).toBeLessThanOrEqual(3);
+  const receipt = streamSection(page, 'receipt');
+  const payment = streamSection(page, 'payment');
+  await expect(receipt).toBeVisible();
+  await expect(payment).toBeVisible();
+  await expect(receipt.getByText('收款审批流')).toBeVisible();
+  await expect(payment.getByText('付款审批流')).toBeVisible();
+  await expect(receipt.getByText('第 1 级', { exact: true })).toBeVisible();
+  // 下拉显示的是角色标签，不是 permission 的中文译名。
+  await expect(receipt.getByText('财务', { exact: true })).toBeVisible();
+  await expect(payment.getByText('第 1 级', { exact: true })).toBeVisible();
+  await expect(payment.getByText('第 2 级', { exact: true })).toBeVisible();
+  await expect(payment.getByText('管理员', { exact: true })).toBeVisible();
 
   const summary = page.getByTestId('approval-summary');
-  await expect(summary).toContainText('不允许自审');
-  await expect(summary).toContainText('允许撤回');
-  await expect(page.getByText('允许申请人自审', { exact: true })).toBeVisible();
-  await expect(page.getByText('允许撤回', { exact: true }).last()).toBeVisible();
-  await expect(page.locator('main').getByText('最多 3 级，级次由系统从 1 连续编号，不需要手填。')).toBeVisible();
+  await expect(summary).toContainText('收款：财务审批终审；付款：财务审批 → 公司管理员终审');
+  await expect(topSwitch(page, '允许申请人自审')).toHaveAttribute('aria-checked', 'false');
+  await expect(topSwitch(page, '允许撤回')).toHaveAttribute('aria-checked', 'true');
+  await expect(receipt.getByRole('switch')).toHaveCount(1);
+  await expect(payment.getByRole('switch')).toHaveCount(1);
+  await expect(receipt.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
 
-  const switches = page.locator('main').locator('[role="switch"]');
-  await expect(switches).toHaveCount(2);
-  await expect(switches.nth(0)).toHaveAttribute('aria-checked', 'false');
-  await expect(switches.nth(1)).toHaveAttribute('aria-checked', 'true');
-
-  const addButton = page.getByRole('button', { name: '增加一级' });
-  await addButton.click();
-  await expect(page.locator('main').getByText('第 2 级', { exact: true })).toBeVisible();
-  await expect(page.locator('main').getByText('公司管理员', { exact: true })).toBeVisible();
-  await addButton.click();
-  await expect(page.locator('main').getByText('第 3 级', { exact: true })).toBeVisible();
-  await expect(addButton).toBeDisabled();
-  await page.locator('main').getByRole('button', { name: '删除这一级' }).last().click();
-  await expect(addButton).toBeEnabled();
+  await expect(receipt.getByRole('button', { name: '增加一级' })).toBeEnabled();
+  await receipt.getByRole('button', { name: '增加一级' }).click();
+  await expect(receipt.getByText('第 2 级', { exact: true })).toBeVisible();
+  await expect(payment.getByText('第 2 级', { exact: true })).toBeVisible();
+  await expect(payment.getByRole('button', { name: '删除这一级' }).last()).toBeEnabled();
+  await payment.getByRole('button', { name: '删除这一级' }).last().click();
+  await expect(payment.getByText('第 2 级', { exact: true })).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
 
-test('F34 审批流保存体过契约、二次确认后按响应回填', async ({ page }) => {
+test('F34 双流保存体过契约，顶层 steps 与收款流同源，二次确认后按响应回填', async ({ page }) => {
   const errors = watchPageErrors(page);
   const saves: SaveRecord[] = [];
   captureSave(page, '/api/approvals/flow', saves);
@@ -164,83 +192,105 @@ test('F34 审批流保存体过契约、二次确认后按响应回填', async (
   await page.route('**/api/approvals/flow**', (route) => {
     const method = route.request().method();
     if (method === 'GET') return fulfillJson(route, currentFlow);
-    const body = approvalFlowSchema.parse(JSON.parse(route.request().postData() ?? '{}'));
-    currentFlow = savedFlowFixture;
-    return fulfillJson(route, currentFlow);
+    const sent = approvalFlowSchema.parse(JSON.parse(route.request().postData() ?? '{}'));
+    currentFlow = sent;
+    return fulfillJson(route, sent);
   });
 
   await page.goto('/settings/approval');
-  await expect(page.getByTestId('approval-summary')).toContainText('财务审批终审');
-  await expect(page.getByTestId('approval-summary')).toContainText('不允许自审');
-  await expect(page.getByTestId('approval-summary')).toContainText('允许撤回');
+  await expect(page.getByTestId('approval-summary')).toContainText(
+    '收款：财务审批终审；付款：财务审批 → 公司管理员终审',
+  );
 
-  await page.locator('main').getByRole('switch').nth(0).click();
-  await page.locator('main').getByRole('switch').nth(1).click();
+  await topSwitch(page, '允许申请人自审').click();
+  await topSwitch(page, '允许撤回').click();
+  await streamSection(page, 'receipt').getByRole('button', { name: '增加一级' }).click();
   await clickSaveAndConfirm(page, '保存审批流');
 
   await expect(page.getByText('审批流已保存')).toBeVisible();
-  await expect(page.getByTestId('approval-summary')).toContainText('财务审批 → 公司管理员终审');
-  await expect(page.getByTestId('approval-summary')).toContainText('允许自审');
-  await expect(page.getByTestId('approval-summary')).toContainText('不允许撤回');
-  await expect(page.locator('main').getByText('第 2 级', { exact: true })).toBeVisible();
+  const summary = page.getByTestId('approval-summary');
+  // 夹具的付款流本来就是 2 级，给收款加一级后两条流都是 2 级。
+  await expect(summary).toContainText('收款：财务审批 → 公司管理员终审；付款：财务审批 → 公司管理员终审');
+  await expect(topSwitch(page, '允许申请人自审')).toHaveAttribute('aria-checked', 'true');
+  await expect(topSwitch(page, '允许撤回')).toHaveAttribute('aria-checked', 'false');
 
   expect(saves).toHaveLength(1);
   const save = saves[0];
   if (!save) throw new Error('没有记录到审批流保存请求');
   expect(save.method).toBe('PATCH');
   const sent = approvalFlowSchema.parse(save.body);
-  expect(sent).toStrictEqual({
-    allowSelfApproval: true,
-    allowWithdraw: false,
-    steps: [{ permission: 'finance.approve', step: 1 }],
-  });
-  expect(sent.steps.map((step) => step.step)).toStrictEqual([1]);
+  expect(sent.allowSelfApproval).toBe(true);
+  expect(sent.allowWithdraw).toBe(false);
+  expect(sent.steps.map((step) => step.permission)).toEqual(['finance.approve', 'settings.manage']);
+  expect(sent.streams?.receipt.steps.map((step) => step.permission)).toEqual([
+    'finance.approve',
+    'settings.manage',
+  ]);
+  expect(sent.streams?.payment.steps.map((step) => step.permission)).toEqual([
+    'finance.approve',
+    'settings.manage',
+  ]);
+  expect(sent.steps).toStrictEqual(sent.streams?.receipt.steps.map((step) => ({
+    permission: step.permission,
+    step: step.step,
+    role: step.role,
+    userId: step.userId,
+  })));
   expect(errors).toEqual([]);
 });
 
-test('F34 连续级次被界面保证：删除中间级后提交无跳号', async ({ page }) => {
+test('F34 每条流各自保证级次连续：删掉收款流中间级后两个流都不跳号', async ({ page }) => {
   const errors = watchPageErrors(page);
   const saves: SaveRecord[] = [];
   captureSave(page, '/api/approvals/flow', saves);
   await enter(page, 'admin');
 
-  const threeSteps = approvalFlowSchema.parse({
+  const threeLevels = approvalFlowSchema.parse({
     allowSelfApproval: false,
     allowWithdraw: true,
     steps: [
-      { permission: 'finance.approve', step: 1 },
-      { permission: 'finance.write', step: 2 },
-      { permission: 'settings.manage', step: 3 },
+      { step: 1, permission: 'finance.approve' },
+      { step: 2, permission: 'finance.write' },
+      { step: 3, permission: 'settings.manage' },
     ],
+    streams: {
+      receipt: {
+        steps: [
+          { step: 1, permission: 'finance.approve', role: 'finance', userId: null },
+          { step: 2, permission: 'finance.write', role: 'operator', userId: null },
+          { step: 3, permission: 'settings.manage', role: 'admin', userId: null },
+        ],
+        executor: { enabled: false, role: null },
+      },
+      payment: { steps: [{ ...FINANCE_STEP }], executor: { enabled: false, role: null } },
+    },
   });
   await page.route('**/api/approvals/flow**', (route) => {
-    if (route.request().method() === 'GET') return fulfillJson(route, threeSteps);
+    if (route.request().method() === 'GET') return fulfillJson(route, threeLevels);
     const sent = approvalFlowSchema.parse(JSON.parse(route.request().postData() ?? '{}'));
     return fulfillJson(route, sent);
   });
 
   await page.goto('/settings/approval');
-  await expect(page.locator('main').getByText('第 2 级', { exact: true })).toBeVisible();
-  await page.locator('main').getByRole('button', { name: '删除这一级' }).nth(1).click();
-  await expect(page.locator('main').getByText('第 2 级', { exact: true })).toBeVisible();
+  const receipt = streamSection(page, 'receipt');
+  await expect(receipt.getByText('第 2 级', { exact: true })).toBeVisible();
+  await receipt.getByRole('button', { name: '删除这一级' }).nth(1).click();
+  await expect(receipt.getByText('第 2 级', { exact: true })).toBeVisible();
+  await expect(receipt.getByText('第 3 级', { exact: true })).toHaveCount(0);
 
-  await page.getByRole('button', { name: '保存审批流' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('确认修改审批流')).toBeVisible();
-  await expect(dialog.getByText('改完只影响此后发起的申请，审核中的申请按发起时的审批链走。确认保存吗？')).toBeVisible();
-  await dialog.getByRole('button', { name: '确认保存' }).click();
-  await expect(dialog).toBeHidden();
+  await clickSaveAndConfirm(page, '保存审批流');
 
   await expect(page.getByText('审批流已保存')).toBeVisible();
   expect(saves).toHaveLength(1);
   const body = approvalFlowSchema.parse(saves[0]?.body);
-  expect(body.steps.map((step) => step.step)).toStrictEqual([1, 2]);
-  expect(body.steps.map((step) => step.permission)).toStrictEqual(['finance.approve', 'settings.manage']);
+  expect(body.steps.map((step) => step.step)).toEqual([1, 2]);
+  expect(body.steps.map((step) => step.permission)).toEqual(['finance.approve', 'settings.manage']);
+  expect(body.streams?.receipt.steps.map((step) => step.step)).toEqual([1, 2]);
+  expect(body.streams?.payment.steps.map((step) => step.step)).toEqual([1]);
   expect(errors).toEqual([]);
 });
 
-test('F35 订单设置回显公司规则，保存整份 data + expectedVersion + confirmed', async ({ page }) => {
+test('F35 订单设置回显全部规则，保存整份 data + expectedVersion + confirmed', async ({ page }) => {
   const errors = watchPageErrors(page);
   const saves: SaveRecord[] = [];
   captureSave(page, '/api/company-settings', saves);
@@ -257,15 +307,20 @@ test('F35 订单设置回显公司规则，保存整份 data + expectedVersion +
 
   await page.goto('/settings/order');
   await expect(page.getByText('当前配置版本 3 · 保存后版本自动递增', { exact: false })).toBeVisible();
-  await expect(page.locator('main').getByText('默认正式订单，新建订单不需要定金', { exact: false })).toBeVisible();
-  await expect(page.locator('main').getByText('新建订单需要定金', { exact: true })).toBeVisible();
+  const summary = page.getByTestId('order-settings-summary');
+  await expect(summary).toContainText('默认正式订单，新建订单不需要定金');
+  await expect(summary).toContainText('订单使用方式 散拼订单与地接订单并用');
+  await expect(summary).toContainText('收付款满额后不自动锁团');
+  await expect(page.getByTestId('order-settings-standard-columns')).toBeVisible();
+  await expect(page.getByTestId('order-settings-tour-columns')).toBeVisible();
+  await expect(page.getByText('订单使用方式', { exact: true })).toBeVisible();
 
-  await page.locator('main').getByRole('switch').click();
+  await page.getByText('新建订单需要定金', { exact: true }).locator('xpath=..').getByRole('switch').click();
   await clickSaveAndConfirm(page, '保存订单设置');
 
   await expect(page.getByText('订单设置已保存')).toBeVisible();
   await expect(page.getByText('当前配置版本 4 · 保存后版本自动递增', { exact: false })).toBeVisible();
-  await expect(page.getByTestId('order-settings-summary')).toContainText('默认预订单，新建订单需要定金');
+  await expect(page.getByTestId('order-settings-summary')).toContainText('默认正式订单，新建订单需要定金');
 
   expect(saves).toHaveLength(1);
   const save = saves[0];
@@ -274,10 +329,54 @@ test('F35 订单设置回显公司规则，保存整份 data + expectedVersion +
   const sent = updateCompanySettingsRequestSchema.parse(save.body);
   expect(sent.confirmed).toBe(true);
   expect(sent.expectedVersion).toBe(3);
-  expect(sent.data).toStrictEqual({
-    ...settingsFixture.data,
-    orderRules: { defaultOrderType: 'active', requireDeposit: true },
+  expect(sent.data.orderRules).toMatchObject({
+    defaultOrderType: 'active',
+    requireDeposit: true,
+    businessMode: 'both',
+    autoLockOnComplete: false,
   });
+  expect(sent.data.orderRules?.standardColumns).toHaveLength(18);
+  expect(sent.data.orderRules?.tourColumns).toHaveLength(18);
+  expect(sent.data.companyName).toBe('Alpha Travel');
+  expect(errors).toEqual([]);
+});
+
+test('F35 列配置与业务方式写进保存体，补跑自动锁团走独立端点', async ({ page }) => {
+  const errors = watchPageErrors(page);
+  const saves: SaveRecord[] = [];
+  const autoLocks: SaveRecord[] = [];
+  captureSave(page, '/api/company-settings', saves);
+  captureSave(page, '/api/company-settings/auto-lock', autoLocks);
+  await enter(page, 'admin');
+
+  await page.route('**/api/company-settings**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/auto-lock')) {
+      const body = JSON.parse(route.request().postData() ?? '{}');
+      expect(body).toStrictEqual({});
+      return fulfillJson(route, { lockedCount: 2 });
+    }
+    if (route.request().method() === 'GET') return fulfillJson(route, settingsFixture);
+    return fulfillJson(route, savedSettingsFixture);
+  });
+  await page.route('**/api/approvals/flow**', (route) => fulfillJson(route, flowFixture));
+
+  await page.goto('/settings/order');
+  await page.getByText('订单使用方式', { exact: true }).locator('xpath=..').locator('.ant-select-selector').click();
+  await page.locator('.ant-select-dropdown').getByText('仅散拼订单', { exact: true }).click();
+  await page.getByTestId('order-settings-standard-columns').getByRole('button', { name: '全不选' }).click();
+  await clickSaveAndConfirm(page, '保存订单设置');
+
+  expect(saves).toHaveLength(1);
+  const sent = updateCompanySettingsRequestSchema.parse(saves[0]?.body);
+  expect(sent.data.orderRules?.businessMode).toBe('standard');
+  expect(sent.data.orderRules?.standardColumns).toStrictEqual([]);
+  expect(sent.data.orderRules?.tourColumns).toHaveLength(18);
+
+  await page.getByRole('button', { name: '补跑自动锁团' }).click();
+  await expect(page.getByText('本次补跑锁定 2 个订单')).toBeVisible();
+  expect(autoLocks).toHaveLength(1);
+  expect(autoLocks[0]?.method).toBe('POST');
   expect(errors).toEqual([]);
 });
 
@@ -296,7 +395,7 @@ test('F35 版本冲突显示原因，不把旧配置覆盖到新版本', async (
 
   await page.goto('/settings/order');
   await expect(page.getByText('当前配置版本 3 · 保存后版本自动递增', { exact: false })).toBeVisible();
-  await page.locator('main').getByRole('switch').click();
+  await page.getByText('新建订单需要定金', { exact: true }).locator('xpath=..').getByRole('switch').click();
   await clickSaveAndConfirm(page, '保存订单设置');
 
   await expect(page.getByTestId('order-settings-error')).toContainText('公司配置已被其他人修改（当前版本 7），请刷新后重新保存');
@@ -306,7 +405,7 @@ test('F35 版本冲突显示原因，不把旧配置覆盖到新版本', async (
   expect(errors.every((error) => error.includes('status of 409'))).toBe(true);
 });
 
-test('F34/F35 角色只读：operator/sales 无 SETTINGS_MANAGE 不发 PATCH', async ({ page }) => {
+test('F34/F35 角色只读：operator/sales 无 SETTINGS_MANAGE 不发任何写请求', async ({ page }) => {
   const errors = watchPageErrors(page);
   const saves: SaveRecord[] = [];
   captureSave(page, '/api/approvals/flow', saves);
@@ -319,18 +418,24 @@ test('F34/F35 角色只读：operator/sales 无 SETTINGS_MANAGE 不发 PATCH', a
 
   await page.goto('/settings/approval');
   await expect(page.getByTestId('approval-read-only')).toContainText('当前账号没有配置权限，只能查看审批流');
-  await expect(page.locator('main').locator('[role="switch"]')).toHaveCount(2);
-  for (const sw of await page.locator('main').locator('[role="switch"]').all()) {
+  for (const sw of await page.locator('main').getByRole('switch').all()) {
     await expect(sw).toBeDisabled();
   }
-  await expect(page.getByRole('button', { name: '保存审批流' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: '增加一级' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: '删除这一级' })).toBeDisabled();
+  await expect(page.getByTestId('approval-save')).toBeDisabled();
+  for (const key of ['receipt', 'payment']) {
+    const stream = streamSection(page, key as 'receipt' | 'payment');
+    await expect(stream.getByRole('button', { name: '增加一级' })).toBeDisabled();
+    await expect(stream.getByRole('button', { name: '删除这一级' }).first()).toBeDisabled();
+  }
 
   await page.goto('/settings/order');
   await expect(page.getByTestId('order-settings-read-only')).toContainText('当前账号没有配置权限，只能查看订单设置');
-  await expect(page.locator('main').locator('[role="switch"]')).toBeDisabled();
-  await expect(page.getByRole('button', { name: '保存订单设置' })).toBeDisabled();
+  for (const sw of await page.locator('main').getByRole('switch').all()) {
+    await expect(sw).toBeDisabled();
+  }
+  await expect(page.getByTestId('order-settings-save')).toBeDisabled();
+  await expect(page.getByTestId('order-settings-auto-lock-run')).toBeDisabled();
+  await expect(page.getByTestId('order-settings-standard-columns').getByRole('checkbox').first()).toBeDisabled();
 
   expect(saves).toEqual([]);
   expect(errors).toEqual([]);

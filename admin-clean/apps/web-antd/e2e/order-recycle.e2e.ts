@@ -157,7 +157,7 @@ test('F37 回收站按契约列出已删除订单，含状态/类型与页内金
 
   // 列序与列头就是这张表对用户的承诺：换列序等于换了口径。
   const headers = await page.locator('thead th').allInnerTexts();
-  expect(headers.slice(0, 13)).toEqual([
+  expect(headers.slice(0, 15)).toEqual([
     '订单号',
     '客户',
     '线路',
@@ -168,6 +168,8 @@ test('F37 回收站按契约列出已删除订单，含状态/类型与页内金
     '应收合计',
     '应付合计',
     '利润',
+    '原状态',
+    '创建人',
     '创建时间',
     '删除时间',
     '操作',

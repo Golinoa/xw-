@@ -284,19 +284,17 @@ test('订单锁团必须先填原因，填了才带进请求体', async ({ page 
   await page.goto('/orders');
   await page.getByRole('button', { name: /OD-/ }).first().click();
   // 锁团是 requiresReason 动作：空原因提交必须被前端拦住，且不能发出请求。
-  await page.getByRole('button', { name: /锁\s*团/ }).click();
-  await page
-    .getByRole('button', { name: /锁\s*团/ })
-    .last()
-    .click();
+  // 列表页新增了批量「锁团」按钮，详情动作要收窄到抽屉，避免 strict mode 命中两个。
+  const drawer = page.locator('.ant-drawer-content');
+  const reasonModal = page.getByRole('dialog', { name: '锁团' });
+  // 第一次点详情里的「锁 团」弹出原因框；之后所有确认都在弹窗内点。
+  await drawer.getByRole('button', { name: '锁 团' }).click();
+  await reasonModal.getByRole('button', { name: '锁 团' }).click();
   await expect(page.getByText('请填写操作原因')).toBeVisible();
   expect(requests).toHaveLength(0);
 
-  await page.getByPlaceholder('请说明本次操作原因，会记录在订单上').fill('确认出团后锁价');
-  await page
-    .getByRole('button', { name: /锁\s*团/ })
-    .last()
-    .click();
+  await reasonModal.getByPlaceholder('请说明本次操作原因，会记录在订单上').fill('确认出团后锁价');
+  await reasonModal.getByRole('button', { name: '锁 团' }).click();
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0]).toMatchObject({ action: 'lock', reason: '确认出团后锁价', version: 3 });
 });
