@@ -297,7 +297,10 @@ async function openOrderDrawer(page: Page) {
 async function pickDate(page: Page, label: string, value: string) {
   const [year, month] = value.split('-').map(Number);
   await formItem(page, label).locator('.ant-picker-input input').click();
-  const panel = page.locator('.ant-picker-dropdown:visible').last();
+  // 上一次面板“关闭动画”还没结束时会和当前面板同时存在，last 才是刚点开的那个。
+  // 用 visible + opacity>0 再筛掉 prepare 阶段的透明面板，避免点到旧面板。
+  const panel = page.locator('.ant-picker-dropdown').filter({ visible: true }).last();
+  await expect(panel).toBeVisible();
   const header = panel.locator('.ant-picker-header-view');
   await expect(header).toBeVisible();
   for (let step = 0; step < 36; step += 1) {
@@ -309,7 +312,9 @@ async function pickDate(page: Page, label: string, value: string) {
       .locator(shown < want ? '.ant-picker-header-next-btn' : '.ant-picker-header-prev-btn')
       .click();
   }
-  await panel.locator(`.ant-picker-cell[title="${value}"]`).click();
+  const cell = panel.locator(`.ant-picker-cell[title="${value}"]`);
+  await expect(cell).toBeVisible();
+  await cell.click();
 }
 
 test('新建订单：摘要按 §4 口径显示利润/毛利率/客单价，提交体带人数、明细与幂等键', async ({
@@ -550,7 +555,13 @@ test('列表筛选写进请求，详情财务区沿用服务端口径（40% 收�
   await expect(row).toContainText('¥4,800.00');
   await expect(row).toContainText('¥2,700.00');
   // 人数列直接渲染服务端的 personCount（不是前端加减）。
-  await expect(row.locator('td').nth(6)).toHaveText('3');
+  // 列头定位：列表新增选择列后固定 nth(6) 会落到“出团 / 回团”。
+  const headers = page.locator('thead th');
+  const peopleIndex = await headers.evaluateAll((cells) =>
+    cells.findIndex((cell) => cell.textContent?.trim() === '人数'),
+  );
+  expect(peopleIndex).toBeGreaterThanOrEqual(0);
+  await expect(row.locator('td').nth(peopleIndex)).toHaveText('3');
   // 「共 N 个订单」出现两次：筛选行一次、分页器一次。
   await expect(page.getByText('共 1 个订单', { exact: true }).first()).toBeVisible();
 
