@@ -297,24 +297,20 @@ async function openOrderDrawer(page: Page) {
 async function pickDate(page: Page, label: string, value: string) {
   const [year, month] = value.split('-').map(Number);
   await formItem(page, label).locator('.ant-picker-input input').click();
-  // 上一次面板“关闭动画”还没结束时会和当前面板同时存在，last 才是刚点开的那个。
-  // 用 visible + opacity>0 再筛掉 prepare 阶段的透明面板，避免点到旧面板。
-  const panel = page.locator('.ant-picker-dropdown').filter({ visible: true }).last();
-  await expect(panel).toBeVisible();
-  const header = panel.locator('.ant-picker-header-view');
-  await expect(header).toBeVisible();
+  // 上一个面板的离场动画还没结束时会有两个 dropdown，last 才是刚点开的；
+  // rc-picker 的单元格 handler 需要 DOM click 才触发，Playwright 的 stable/visible 判定会被动画卡住。
+  const panel = page.locator('.ant-picker-dropdown').last();
+  await expect(panel.locator('.ant-picker-header-view').first()).toBeVisible();
+  const header = panel.locator('.ant-picker-header-view').first();
   for (let step = 0; step < 36; step += 1) {
     const nums = (await header.innerText()).match(/\d+/g)?.map(Number) ?? [];
     const shown = (nums[0] ?? 0) * 12 + (nums[1] ?? 0);
     const want = year * 12 + month;
     if (shown === want) break;
-    await panel
-      .locator(shown < want ? '.ant-picker-header-next-btn' : '.ant-picker-header-prev-btn')
-      .click();
+    await panel.locator(shown < want ? '.ant-picker-header-next-btn' : '.ant-picker-header-prev-btn').first().click();
   }
-  const cell = panel.locator(`.ant-picker-cell[title="${value}"]`);
-  await expect(cell).toBeVisible();
-  await cell.click();
+  const cell = panel.locator(`td.ant-picker-cell[title="${value}"]`).first();
+  await cell.evaluate((target) => target.click());
 }
 
 test('新建订单：摘要按 §4 口径显示利润/毛利率/客单价，提交体带人数、明细与幂等键', async ({
