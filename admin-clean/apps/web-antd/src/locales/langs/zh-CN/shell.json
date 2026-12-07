@@ -42,7 +42,9 @@
     "customerRecycle": "回收站",
     "customerSources": "客户来源",
     "auditLogs": "操作日志",
+    "approvalSettings": "审批配置",
     "companySettings": "公司设置",
+    "orderSettings": "订单设置",
     "users": "用户",
     "roles": "角色权限",
     "password": "修改密码",
@@ -813,6 +815,7 @@
     "saveFailed": "行程保存失败"
   },
   "attachments": {
+    "chooseFile": "选择文件",
     "empty": "暂无附件",
     "failed": "附件操作失败"
   },

@@ -57,6 +57,9 @@ export const DOC_NAV: readonly DocNavItem[] = [
   { menuKey: 'shell.menu.reports', path: '/reports', readPermission: PERMISSIONS.ORDER_READ },
   { menuKey: 'shell.menu.statistics', path: '/statistics', readPermission: PERMISSIONS.ORDER_READ },
   { menuKey: 'shell.menu.companySettings', path: '/settings/company', readPermission: PERMISSIONS.ORGANIZATION_READ, writePermission: PERMISSIONS.SETTINGS_MANAGE },
+  // 审批流读对所有成员开放（申请人要知道过几级），写需要 settings.manage，所以 read 用 organization.read。
+  { menuKey: 'shell.menu.approvalSettings', path: '/settings/approval', readPermission: PERMISSIONS.ORGANIZATION_READ, writePermission: PERMISSIONS.SETTINGS_MANAGE },
+  { menuKey: 'shell.menu.orderSettings', path: '/settings/order', readPermission: PERMISSIONS.ORGANIZATION_READ, writePermission: PERMISSIONS.SETTINGS_MANAGE },
   { menuKey: 'shell.menu.users', path: '/users', readPermission: PERMISSIONS.ORGANIZATION_READ, writePermission: PERMISSIONS.MEMBER_MANAGE },
   { menuKey: 'shell.menu.roles', path: '/roles', readPermission: PERMISSIONS.ORGANIZATION_READ },
   { menuKey: 'shell.menu.password', path: '/settings/password' },

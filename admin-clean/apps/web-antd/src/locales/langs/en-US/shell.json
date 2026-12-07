@@ -42,7 +42,9 @@
     "customerRecycle": "Recycle Bin",
     "customerSources": "Customer Sources",
     "auditLogs": "Audit Log",
+    "approvalSettings": "Approval Settings",
     "companySettings": "Company Settings",
+    "orderSettings": "Order Settings",
     "users": "Users",
     "roles": "Roles & Permissions",
     "password": "Change Password",
@@ -813,6 +815,7 @@
     "saveFailed": "Failed to save itinerary"
   },
   "attachments": {
+    "chooseFile": "Choose file",
     "empty": "No attachments",
     "failed": "Attachment operation failed"
   },
