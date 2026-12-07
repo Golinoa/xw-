@@ -82,6 +82,20 @@ describe('transitionOf', () => {
 
   it('箭头两侧缺词时返回 null', () => {
     expect(transitionOf('→ approved')).toBeNull();
+    expect(transitionOf('pending →')).toBeNull();
+  });
+
+  it('箭头两侧的空白（含全角空格、BOM）被吃掉，不进入前后状态词', () => {
+    // 服务端 summarize 用 `${from} → ${to}` 拼接，但 summary 走文本链路时可能夹全角空格；
+    // 级次列要还原成「pending → approved」，而不是「\u3000pending」这种带空白的键。
+    expect(transitionOf('pending\u3000→\u3000approved')).toEqual({ from: 'pending', to: 'approved' });
+    expect(transitionOf('\uFEFFpending -> approved\u00A0')).toEqual({ from: 'pending', to: 'approved' });
+  });
+
+  it('只有一行的箭头也能识别；两侧都是状态词时原样拆分', () => {
+    expect(transitionOf('draft->submitted')).toEqual({ from: 'draft', to: 'submitted' });
+    // 一条 summary 里出现两次迁移时只认第一段，避免级次列被拼成一大串。
+    expect(transitionOf('pending → approved → paid')).toEqual({ from: 'pending', to: 'approved' });
   });
 });
 

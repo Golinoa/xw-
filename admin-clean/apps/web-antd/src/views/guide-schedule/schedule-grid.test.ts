@@ -10,6 +10,8 @@ import {
   guideOf,
   hasConflict,
   isSchedulable,
+  monthFirstDay,
+  monthLastDay,
   monthGrid,
   parseMonthKey,
   readScheduleQuery,
@@ -143,6 +145,8 @@ describe('按日取团与导游推导', () => {
     expect(entries[1]!.guideName).toBe('unknown-');
     expect(entries[0]!.personCount).toBe(2);
     expect(entries[0]!.routeName).toBe('桂林 4 日');
+    // 订单没存线路名（历史数据）时显示空串，不让表格出现 undefined。
+    expect(entriesForDate([order({ routeName: undefined })], '2026-11-20', nameOf)[0]!.routeName).toBe('');
   });
 
   it('别的日期不出现在这一天里，未指派的团照样列出但导游为空', () => {
@@ -214,5 +218,33 @@ describe('排期查询串', () => {
       date: '2026-11-20',
       month: '2026-11',
     });
+  });
+
+  it('同名参数以数组出现（?month=a&month=b）时只取第一个值', () => {
+    // 地址栏重复参数会被解析成数组；取首个值，否则切月会拿到一整段数组当月份键。
+    const query = readScheduleQuery({ date: ['2026-12-05'], month: ['2026-12', '2026-13'] }, '2026-11');
+    expect(query).toEqual({ date: '2026-12-05', month: '2026-12' });
+  });
+
+  it('数组首元素不是字符串时按缺失处理，回落到当月且不选日期', () => {
+    const query = readScheduleQuery({ date: [3, '2026-12-05'], month: [202612, '2026-12'] }, '2026-11');
+    expect(query).toEqual({ date: undefined, month: '2026-11' });
+  });
+});
+
+describe('月首末日期', () => {
+  it('1 号补零成两位，即网格里当月第一格', () => {
+    expect(monthFirstDay(2026, 11)).toBe('2026-11-01');
+    expect(monthFirstDay(2026, 3)).toBe('2026-03-01');
+  });
+
+  it('末日取当月天数：2 月按闰年给 29 号，12 月给 31 号', () => {
+    expect(monthLastDay(2028, 2)).toBe('2028-02-29');
+    expect(monthLastDay(2026, 2)).toBe('2026-02-28');
+    expect(monthLastDay(2026, 12)).toBe('2026-12-31');
+    // 末日与网格里最后一个当月格子一致，日期区间不会漏掉月末那天。
+    const grid = monthGrid(2026, 11);
+    const lastInMonth = grid.filter((cell) => cell.inMonth).at(-1)!;
+    expect(lastInMonth.date).toBe(monthLastDay(2026, 11));
   });
 });

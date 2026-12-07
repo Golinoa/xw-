@@ -6,15 +6,19 @@ import {
   defaultFinanceQueryState,
   FINANCE_ROW_STATUS_TAG_COLORS,
   financeDescriptionKey,
+  financeEmptyHintKey,
   financeRowStatusLabelKey,
   financeRowStatusOf,
   financeSummaryLabels,
   financeTitleKey,
+  isFinanceKind,
   isFinanceSortField,
   isOutstandingChoice,
+  orderLinkQuery,
   outstandingLabelKey,
   readFinanceQuery,
   readFinanceSort,
+  rowOutstanding,
   settlementLabelKey,
   sortOrderFor,
   sumFinanceRows,
@@ -253,11 +257,110 @@ describe('跨页跳转', () => {
     expect(batchSettleQuery(toFinanceRow(receivable()))).toBeNull();
   });
 
+  it('有供应商 id 但名称缺失时，结算入口仍给出空名称而不是 undefined', () => {
+    // FinanceRow 的 supplierName 允许 null（服务端删供应商后只剩 id）；
+    // 此时跳转参数必须是空串，否则 URL 里会写出 "undefined"。
+    const row = { ...toFinanceRow(payable()), supplierName: null };
+    expect(batchSettleQuery(row)).toStrictEqual({ supplierId: 'sup-1', supplierName: '' });
+  });
+
   it('标题与说明按 kind 分开，避免两页共用一句含糊文案', () => {
     expect(financeTitleKey('receivable')).toBe('finance-pages.receipts.titleReceivable');
     expect(financeTitleKey('payable')).toBe('finance-pages.receipts.titlePayable');
     expect(financeDescriptionKey('payable')).toBe(
       'finance-pages.receipts.descriptionPayable',
     );
+  });
+});
+
+describe('未收 / 未付：唯一允许的前端减法（REPLICATION_SPEC 第 4 节 :100）', () => {
+  it('金额与已确认都由服务端给，前端只算 金额 − 已确认，并收敛到两位小数', () => {
+    // §4：应收/应付来自订单明细，已确认金额是服务端口径，页面金额两位小数。
+    // 1290.505 × 100 = 129050.50000000001，roundMoney 必须落回 1290.51 而不是 1290.5。
+    const row = toFinanceRow(
+      receivable({ amount: 1290.505, availableAmount: 1290.505, confirmedAmount: 0, pendingAmount: 0 }),
+    );
+    expect(rowOutstanding(row)).toBe(1290.51);
+  });
+
+  it('未确认时未收等于全额，确认满额后未收为 0', () => {
+    expect(
+      rowOutstanding(toFinanceRow(receivable({ amount: 7500, confirmedAmount: 0 }))),
+    ).toBe(7500);
+    expect(
+      rowOutstanding(toFinanceRow(receivable({ amount: 7500, confirmedAmount: 7500 }))),
+    ).toBe(0);
+  });
+
+  it('已确认超过金额时给出负数，页面据此暴露超额而不是截断成 0', () => {
+    // §5.2 :132 要求防止超额竞争；前端只如实展示差额，负数正是需要被看见的异常。
+    const row = toFinanceRow(payable({ amount: 800, confirmedAmount: 950, pendingAmount: 0 }));
+    expect(rowOutstanding(row)).toBe(-150);
+  });
+
+  it('行未收逐行相加 ≠ 合计后再减，合计列必须直接用服务端数值', () => {
+    // 单行各自 roundMoney 后相加会与「先汇总再相减」差 0.01，
+    // 所以合计行的未收/未付只能来自 sumFinanceRows 的服务端口径，不能由行未收再求和。
+    const receivableRow = toFinanceRow(
+      receivable({ amount: 1290.505, confirmedAmount: 0, pendingAmount: 0 }),
+    );
+    const payableRow = toFinanceRow(
+      payable({ amount: 800, confirmedAmount: 200.005, pendingAmount: 0 }),
+    );
+    const rows = [receivableRow, payableRow];
+    expect(rowOutstanding(receivableRow) + rowOutstanding(payableRow)).toBe(1890.51);
+    expect(sumFinanceRows(rows).outstandingTotal).toBe(1890.5);
+    expect(sumFinanceRows(rows).amountTotal).toBe(2090.51);
+    expect(sumFinanceRows(rows).confirmedTotal).toBe(200.01);
+  });
+});
+
+describe('kind 守卫、空态文案与地址栏取值（第 4 节 :100、第 5.2 节 :133）', () => {
+  it('isFinanceKind 只认 receivable / payable 两个路由 kind', () => {
+    expect(isFinanceKind('receivable')).toBe(true);
+    expect(isFinanceKind('payable')).toBe(true);
+    // RECEIPT / PAYMENT 是申请（§11.21 :1489、§11.22 :1497），不是这里的列表 kind。
+    expect(isFinanceKind('receipt')).toBe(false);
+    expect(isFinanceKind('payment')).toBe(false);
+    expect(isFinanceKind('')).toBe(false);
+  });
+
+  it('应收与应付的空态提示指向同一个动作：去建单，而不是两页各写一套', () => {
+    expect(financeEmptyHintKey('receivable')).toBe('finance-pages.receipts.emptyActionHint');
+    expect(financeEmptyHintKey('payable')).toBe('finance-pages.receipts.emptyActionHint');
+  });
+
+  it('说明文案按 kind 分开：应收与应付解释的是不同资金流向', () => {
+    expect(financeDescriptionKey('receivable')).toBe(
+      'finance-pages.receipts.descriptionReceivable',
+    );
+    expect(financeDescriptionKey('payable')).toBe(
+      'finance-pages.receipts.descriptionPayable',
+    );
+  });
+
+  it('订单链接只带订单号当关键词，不猜订单 id 也不夹带其它筛选', () => {
+    const query = orderLinkQuery(toFinanceRow(receivable()));
+    expect(query).toStrictEqual({ keyword: 'OD-20261124-001' });
+    expect(Object.keys(query)).toEqual(['keyword']);
+    expect(orderLinkQuery(toFinanceRow(payable({ orderNumber: 'OD-20261124-009' })))).toStrictEqual(
+      { keyword: 'OD-20261124-009' },
+    );
+  });
+
+  it('同名 query 出现多次时取数组首项，首项不是字符串则视为没传', () => {
+    expect(readFinanceQuery({ keyword: ['顺达', '车队'] }).keyword).toBe('顺达');
+    expect(readFinanceQuery({ keyword: [123] }).keyword).toBe('');
+    expect(readFinanceQuery({ page: ['3', '9'] }).page).toBe(3);
+  });
+
+  it('数字 / null / 缺失这些非字符串非数组的值一律按缺省处理', () => {
+    const state = readFinanceQuery({ keyword: 42, order: null, page: 2, pageSize: null });
+    expect(state.keyword).toBe('');
+    expect(state.order).toBe('desc');
+    expect(state.page).toBe(1);
+    expect(state.pageSize).toBe(15);
+    expect(state.outstanding).toBe('all');
+    expect(state.sort).toBe('createdAt');
   });
 });

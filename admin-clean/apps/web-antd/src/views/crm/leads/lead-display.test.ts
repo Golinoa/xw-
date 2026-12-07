@@ -1,3 +1,5 @@
+import type { LeadStage } from '@erp/contracts';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,6 +9,7 @@ import {
   canTransition,
   funnelRows,
   idleDays,
+  unknownFunnelStages,
   isFollowUpDetailValid,
   isLeadStage,
   isPoolLead,
@@ -61,6 +64,11 @@ describe('阶段迁移', () => {
     expect(nextStages('won')).toEqual(['lost']);
     expect(canTransition('proposal', 'won')).toBe(true);
     expect(canTransition('won', 'proposal')).toBe(false);
+  });
+
+  it('迁移表里没有的阶段退回全阶段列表，跟进弹窗不会一格都不给', () => {
+    // 服务端先上了新阶段（如 archived）而前端还没跟上时，不能把跟进弹窗的选择项清空。
+    expect(nextStages('archived' as LeadStage)).toEqual(LEAD_STAGES_ORDER);
   });
 
   it('lost 可以复活回 contacting（回收站复活路径）', () => {
@@ -155,6 +163,45 @@ describe('漏斗行', () => {
     const rows = funnelRows({ from: 'x', stages: { contacted: 5, new: '7' }, to: 'y', total: 10 } as never);
     expect(rows.every((row) => row.count === 0)).toBe(true);
     expect(rows.some((row) => row.stage === ('contacted' as never))).toBe(false);
+  });
+});
+
+describe('契约外阶段键', () => {
+  it('把服务端多给的阶段键暴露出来，按代码序升序，六态之外的才列', () => {
+    // 契约 stages 是 jsonb，加过阶段或拼错键时不能静默丢弃——否则漏斗总数与明细对不上。
+    const funnel = {
+      convertedCustomers: 0,
+      convertedOrders: 0,
+      from: '2026-01-01',
+      stages: { contacted: 5, new: 3, won: 1, zz_archived: 2 },
+      to: '2026-01-31',
+      total: 11,
+    };
+    expect(unknownFunnelStages(funnel)).toEqual(['contacted', 'zz_archived']);
+  });
+
+  it('六态齐全时没有多余键，空 stages 与空漏斗都给空数组', () => {
+    const full = {
+      convertedCustomers: 1,
+      convertedOrders: 2,
+      from: 'x',
+      stages: { contacting: 1, lost: 1, new: 1, proposal: 1, quoting: 1, won: 1 },
+      to: 'y',
+      total: 6,
+    };
+    expect(unknownFunnelStages(full)).toEqual([]);
+    const empty = {
+      convertedCustomers: 0,
+      convertedOrders: 0,
+      from: '2026-01-01',
+      stages: {},
+      to: '2026-01-31',
+      total: 0,
+    };
+    expect(unknownFunnelStages(empty)).toEqual([]);
+    // 漏斗还没加载（null / undefined）时不给「多余键」列表，页面不应出现空警告条。
+    expect(unknownFunnelStages(null)).toEqual([]);
+    expect(unknownFunnelStages(undefined)).toEqual([]);
   });
 });
 

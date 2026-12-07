@@ -13,6 +13,7 @@ import {
   readSettlementQuery,
   settlementSortOrderFor,
   sumSelectedSettlement,
+  toPeriodMonthOptions,
   toSettlementDraftItems,
   toSettlementQuery,
 } from './settlement-display';
@@ -115,6 +116,24 @@ describe('提交前校验', () => {
         { amount: 123.46, payableId: 'pay-1' },
         { amount: 300, payableId: 'pay-2' },
       ]);
+  });
+});
+
+describe('提交体金额兜底（第 11.25 节 :1521、第 5.2 节 :133 精确十进制）', () => {
+  it('勾选了却没填金额的行按 0 提交，不写 NaN 也不跳过该行', () => {
+    expect(toSettlementDraftItems(['pay-1', 'pay-2'], { 'pay-1': 300 })).toStrictEqual([
+      { amount: 300, payableId: 'pay-1' },
+      { amount: 0, payableId: 'pay-2' },
+    ]);
+  });
+
+  it('金额为 null 时同样按 0 提交，顺序与勾选顺序一致', () => {
+    expect(
+      toSettlementDraftItems(['pay-3', 'pay-1'], { 'pay-1': 100.005, 'pay-3': null }),
+    ).toStrictEqual([
+      { amount: 0, payableId: 'pay-3' },
+      { amount: 100.01, payableId: 'pay-1' },
+    ]);
   });
 });
 
@@ -229,5 +248,68 @@ describe('月份与地址栏', () => {
     expect(settlementSortOrderFor('totalAmount', 'asc', 'totalAmount')).toBe('ascend');
     expect(settlementSortOrderFor('totalAmount', 'desc', 'totalAmount')).toBe('descend');
     expect(settlementSortOrderFor('totalAmount', 'asc', 'createdAt')).toBeNull();
+  });
+});
+
+describe('月份候选转下拉项（第 11.25 节批量结算/月结 :1521）', () => {
+  it('13 个月逐个带文案，label 与 value 一一对应，顺序与 periodMonthOptions 完全一致', () => {
+    const now = new Date('2026-11-24T00:00:00.000Z');
+    const options = toPeriodMonthOptions(now, formatPeriodMonth);
+    expect(options).toHaveLength(13);
+    expect(options[0]).toStrictEqual({ label: '2026 / 11', value: '2026-11' });
+    expect(options[12]).toStrictEqual({ label: '2025 / 11', value: '2025-11' });
+    expect(options.map((option) => option.value)).toStrictEqual(periodMonthOptions(now));
+  });
+
+  it('跨年回退按 UTC 计算，1 月往前一个月是上一年 12 月', () => {
+    // 本地时区下 1 月 31 日 23:00Z 落到 2 月会少一档，这里锁定 UTC 语义。
+    const options = toPeriodMonthOptions(
+      new Date('2026-01-31T23:00:00.000Z'),
+      (value) => `结算批次 ${value}`,
+    );
+    expect(options[0]).toStrictEqual({ label: '结算批次 2026-01', value: '2026-01' });
+    expect(options[1]).toStrictEqual({ label: '结算批次 2025-12', value: '2025-12' });
+    expect(options[12]).toStrictEqual({ label: '结算批次 2025-01', value: '2025-01' });
+  });
+});
+
+describe('地址栏取值：数组与异常类型（第 11.25 节 :1521）', () => {
+  it('同名 query 出现多次时取数组首项字符串', () => {
+    const state = readSettlementQuery({ page: ['2', '5'], supplierId: ['sup-1', 'sup-2'] });
+    expect(state.page).toBe(2);
+    expect(state.supplierId).toBe('sup-1');
+  });
+
+  it('数组首项不是字符串时按没传处理，不把数字当状态', () => {
+    const state = readSettlementQuery({ sort: [null], status: [1] });
+    expect(state.sort).toBe('createdAt');
+    expect(state.status).toBe('all');
+  });
+
+  it('正序、合法页大小、白名单排序字段与状态都原样读回，不被回落逻辑吞掉', () => {
+    // 白名单来自 contracts：SETTLEMENT_SORT_FIELDS = createdAt / periodMonth / totalAmount，
+    // 状态枚举 draft / confirmed / cancelled 之外的取值一律回 all。
+    const state = readSettlementQuery({
+      order: 'asc',
+      page: '2',
+      pageSize: '20',
+      sort: 'periodMonth',
+      status: 'cancelled',
+    });
+    expect(state.order).toBe('asc');
+    expect(state.page).toBe(2);
+    expect(state.pageSize).toBe(20);
+    expect(state.sort).toBe('periodMonth');
+    expect(state.status).toBe('cancelled');
+  });
+
+  it('数字 / null / 缺失这些非字符串非数组的值全部回落默认', () => {
+    const state = readSettlementQuery({ page: 3, pageSize: 999, status: 1, supplierId: null });
+    expect(state.page).toBe(1);
+    expect(state.pageSize).toBe(15);
+    expect(state.status).toBe('all');
+    expect(state.supplierId).toBe('');
+    expect(state.order).toBe('desc');
+    expect(state.sort).toBe('createdAt');
   });
 });

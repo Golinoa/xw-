@@ -194,12 +194,75 @@ describe('查询串读写', () => {
     expect(round.type).toBe('all');
   });
 
+  it('区间缺失（红蓝默认区间没算出来）时写空串，不让提示词里出现 undefined', () => {
+    expect(resourceQueryToRoute({ from: undefined, status: 'all', to: undefined, type: 'all' })).toEqual({
+      from: '',
+      to: '',
+    });
+    // 读回来时一对空串日期不合法，仍旧回落默认区间，不会把 from='' 当成有效筛选。
+    expect(readResourceQuery({ from: '', to: '' }, fallback)).toEqual({
+      from: '2026-11-01',
+      status: 'all',
+      to: '2026-11-30',
+      type: 'all',
+    });
+  });
+
   it('只有区间发给服务端：类型与状态服务端不支持过滤', () => {
     expect(resourceQueryToOrderParams({ from: '2026-11-01', status: 'pending', to: '2026-11-30', type: 'hotel' })).toEqual({
       departureFrom: '2026-11-01',
       departureTo: '2026-11-30',
     });
     expect(resourceQueryToOrderParams({ from: undefined, status: 'all', to: undefined, type: 'all' })).toEqual({});
+  });
+
+  it('同名参数以数组形式出现（?from=a&from=b）时只取第一个值', () => {
+    // 地址栏重复同名参数会被解析成数组；读的时候取首个值，而不是把整段数组当字符串。
+    const query = readResourceQuery(
+      {
+        from: ['2026-11-02', '2026-11-03'],
+        status: ['pending', 'arranged'],
+        to: ['2026-11-25'],
+        type: ['hotel'],
+      },
+      fallback,
+    );
+    expect(query).toEqual({ from: '2026-11-02', status: 'pending', to: '2026-11-25', type: 'hotel' });
+  });
+
+  it('数组首元素不是字符串时按缺失处理，回落默认区间与「全部」', () => {
+    // 不拿数组第二项顶替：那会让一串垃圾参数被读成有效筛选，刷新后又变成另一屏。
+    const query = readResourceQuery(
+      {
+        from: [20261102, '2026-11-02'],
+        status: [7, 'pending'],
+        to: [null, '2026-11-25'],
+        type: [true, 'hotel'],
+      },
+      fallback,
+    );
+    expect(query).toEqual({ from: '2026-11-01', status: 'all', to: '2026-11-30', type: 'all' });
+  });
+
+  it('非「全部」的筛选值写进地址栏后读回来仍是同一组筛选', () => {
+    const route = resourceQueryToRoute({
+      from: '2026-11-01',
+      status: 'contacting',
+      to: '2026-11-30',
+      type: 'hotel',
+    });
+    expect(route).toEqual({
+      from: '2026-11-01',
+      status: 'contacting',
+      to: '2026-11-30',
+      type: 'hotel',
+    });
+    expect(readResourceQuery(route, fallback)).toEqual({
+      from: '2026-11-01',
+      status: 'contacting',
+      to: '2026-11-30',
+      type: 'hotel',
+    });
   });
 });
 
@@ -214,6 +277,9 @@ describe('分批并发', () => {
   it('空输入不给空批次，非法批大小退化成单批', () => {
     expect(chunk([], BATCH_SIZE)).toEqual([]);
     expect(chunk([1, 2, 3], 0)).toEqual([[1, 2, 3]]);
+    // 完全没有 id 要查时不能凭空造一个空批次，否则视图层会多发一次空请求。
+    expect(chunk([], 0)).toEqual([]);
+    expect(chunk([1], 1)).toEqual([[1]]);
   });
 
   it('单次最多汇总 60 个团期', () => {

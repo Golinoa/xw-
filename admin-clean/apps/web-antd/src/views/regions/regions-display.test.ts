@@ -123,6 +123,44 @@ describe('aggregateRegions', () => {
     expect(result.totalRoutes).toBe(1);
   });
 
+  it('线路数相同时按地区名（zh-CN 排序）升序，与插入顺序无关', () => {
+    // 东部 < 西部（zh-CN 拼音序）：先插入西部也要排到后面，否则每次刷新列表顺序都可能变。
+    const routes = [
+      makeRoute({ name: '西部1日', region: '西部' }),
+      makeRoute({ name: '东部1日', region: '东部' }),
+      makeRoute({ name: '无地区线路' }),
+    ];
+    const result = aggregateRegions(routes);
+    expect(result.rows.map((row) => row.key)).toEqual(['东部', '西部', UNCLASSIFIED_ROW_KEY]);
+    expect(result.rows.map((row) => row.routeCount)).toEqual([1, 1, 1]);
+  });
+
+  it('线路数不同时仍按数量降序，地区名只在数量相同时参与排序', () => {
+    const routes = [
+      makeRoute({ name: '西部1日', region: '西部' }),
+      makeRoute({ name: '东部1日', region: '东部' }),
+      makeRoute({ name: '东部2日', region: '东部' }),
+    ];
+    expect(aggregateRegions(routes).rows.map((row) => row.key)).toEqual(['东部', '西部']);
+  });
+
+  it('未归类桶在输入里靠前时也会被排到最后（比较器两个方向都成立）', () => {
+    // 输入顺序是「未归类 → 地区」时，比较器必须给出正数把未归类挤下去；
+    // 否则排序会依赖 V8 的稳定性，列表顺序随响应顺序漂移。
+    const routes = [
+      makeRoute({ name: '无地区线路' }),
+      makeRoute({ name: '西部1日', region: '西部' }),
+      makeRoute({ name: '东部1日', region: '东部' }),
+      makeRoute({ name: '南部1日', region: '南部' }),
+    ];
+    expect(aggregateRegions(routes).rows.map((row) => row.key)).toEqual([
+      '东部',
+      '南部',
+      '西部',
+      UNCLASSIFIED_ROW_KEY,
+    ]);
+  });
+
   it('空线路列表返回空结果', () => {
     expect(aggregateRegions([])).toEqual({
       matchedRoutes: 0,

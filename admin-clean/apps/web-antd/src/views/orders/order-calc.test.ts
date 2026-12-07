@@ -5,6 +5,7 @@ import {
   canAppendLine,
   computeOrderMeasure,
   grossMarginOf,
+  formatYuanForInput,
   isReturnDateValid,
   isValidPersonCount,
   MAX_ORDER_LINES,
@@ -118,6 +119,35 @@ describe('sumAmounts / normalizeAmount', () => {
     expect(normalizeAmount(1234.567)).toBe(1234.57);
     expect(normalizeAmount(0.005)).toBe(0.01);
     expect(roundYuan(999.994)).toBe(999.99);
+  });
+
+  it('非有限值（NaN / ±Infinity）按 0 元处理，不让 NaN 漏进页面', () => {
+    // 明细行金额来自输入框，清空后可能是 NaN；四舍五入前先挡住，避免表格出现 NaN。
+    expect(roundYuan(Number.NaN)).toBe(0);
+    expect(roundYuan(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(roundYuan(Number.NEGATIVE_INFINITY)).toBe(0);
+    expect(sumAmounts([{ amount: Number.NaN }, { amount: 120 }])).toBe(120);
+  });
+
+  it('极小负数四舍五入到 0 时返回正 0，不把 -0 带进页面', () => {
+    // Object.is(-0, 0) 为 false，-0 会让金额取负号却显示 0，这里归一成 0。
+    expect(Object.is(roundYuan(-0.001), 0)).toBe(true);
+    expect(Object.is(roundYuan(-0.004), -0)).toBe(false);
+  });
+});
+
+describe('输入框回填金额 formatYuanForInput', () => {
+  it('与 normalizeAmount 同口径：空值、负数、非数字回填 0', () => {
+    expect(formatYuanForInput(undefined)).toBe(0);
+    expect(formatYuanForInput(null)).toBe(0);
+    expect(formatYuanForInput(Number.NaN)).toBe(0);
+    expect(formatYuanForInput(-12)).toBe(0);
+  });
+
+  it('合法金额回填时保留两位，不改口径', () => {
+    expect(formatYuanForInput(1234.567)).toBe(1234.57);
+    expect(formatYuanForInput(4800)).toBe(4800);
+    expect(formatYuanForInput(0)).toBe(0);
   });
 });
 

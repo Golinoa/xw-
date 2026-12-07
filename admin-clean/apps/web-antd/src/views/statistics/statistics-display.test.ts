@@ -90,6 +90,15 @@ describe('profitRatio 与 averageProfit', () => {
   it('订单数为 0 时单均利润为 null', () => {
     expect(averageProfit(2700, 0)).toBeNull();
   });
+
+  it('分子或分母非有限值（NaN / Infinity）时也是 null，界面显示占位符', () => {
+    // 接口一旦回 null 被 Number() 成 NaN，比率不能变成 NaN% 或 Infinity。
+    expect(profitRatio(Number.NaN, 2700)).toBeNull();
+    expect(profitRatio(7500, Number.NaN)).toBeNull();
+    expect(profitRatio(Number.POSITIVE_INFINITY, 2700)).toBeNull();
+    expect(averageProfit(Number.NaN, 4)).toBeNull();
+    expect(averageProfit(2700, Number.POSITIVE_INFINITY)).toBeNull();
+  });
 });
 
 describe('statusRows', () => {
@@ -114,6 +123,22 @@ describe('statusRows', () => {
     const report = makeReport({ byStatus: { active: 1, refunded: 2 } });
     const rows = statusRows(report);
     expect(rows.at(-1)).toEqual({ count: 2, key: 'refunded', share: expect.closeTo(2 / 3, 10) });
+  });
+
+  it('多个契约外状态按 zh-CN 排序追加，顺序稳定', () => {
+    // archived 排在 refunded 之前；接口返回顺序是反的，行序不能跟着响应抖动。
+    const report = makeReport({ byStatus: { active: 1, refunded: 2, archived: 1 } });
+    const rows = statusRows(report);
+    expect(rows.map((row) => row.key)).toEqual([
+      'booking',
+      'active',
+      'completed',
+      'cancelled',
+      'archived',
+      'refunded',
+    ]);
+    expect(rows.at(-2)).toEqual({ count: 1, key: 'archived', share: expect.closeTo(1 / 4, 10) });
+    expect(rows.at(-1)).toEqual({ count: 2, key: 'refunded', share: expect.closeTo(2 / 4, 10) });
   });
 
   it('总数为 0 时占比为 null', () => {

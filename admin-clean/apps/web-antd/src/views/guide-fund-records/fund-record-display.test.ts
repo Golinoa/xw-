@@ -165,4 +165,49 @@ describe('查询串与请求参数', () => {
     expect('status' in all).toBe(false);
     expect('guide' in all).toBe(false);
   });
+
+  it('同名参数以数组出现（?status=a&status=b）时只取第一个值', () => {
+    // 重复参数被解析成数组时取首个值，避免把数组当字符串塞进筛选。
+    const query = readFundQuery({
+      guide: ['guide-li', 'guide-wang'],
+      page: ['3', '4'],
+      pageSize: ['50', '100'],
+      status: ['approved', 'pending'],
+    });
+    expect(query).toEqual({ guide: 'guide-li', page: 3, pageSize: 50, status: 'approved' });
+  });
+
+  it('数组首元素不是字符串时按缺失处理，回落第一页 15 条', () => {
+    const query = readFundQuery({
+      guide: [7, 'guide-li'],
+      page: [2, '3'],
+      pageSize: [30, '50'],
+      status: [true, 'approved'],
+    });
+    expect(query).toEqual({ guide: 'all', page: 1, pageSize: 15, status: 'all' });
+  });
+
+  it('非「全部」的状态与导游写进地址栏后读回来仍是同一组筛选', () => {
+    const route = fundQueryToRoute({ guide: 'guide-wang', page: 4, pageSize: 100, status: 'withdrawn' });
+    expect(route).toEqual({
+      guide: 'guide-wang',
+      page: '4',
+      pageSize: '100',
+      status: 'withdrawn',
+    });
+    expect(readFundQuery(route)).toEqual({
+      guide: 'guide-wang',
+      page: 4,
+      pageSize: 100,
+      status: 'withdrawn',
+    });
+  });
+
+  it('「未指派」是一条真实的筛选值，回写地址栏后仍读回 none', () => {
+    expect(fundQueryToRoute({ guide: 'none', page: 1, pageSize: 15, status: 'all' })).toEqual({
+      guide: 'none',
+      page: '1',
+      pageSize: '15',
+    });
+  });
 });

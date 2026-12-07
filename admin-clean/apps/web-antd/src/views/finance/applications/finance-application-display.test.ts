@@ -11,6 +11,7 @@ import {
   canUndo,
   canWithdraw,
   hasRowActions,
+  isApplicationKind,
   isArchivedStatus,
   isApplicationTab,
   isStatusFilter,
@@ -220,5 +221,25 @@ describe('展示文案键', () => {
     expect(applicantLabelKey(item({ createdBy: null }), APPROVER)).toBe(
       'finance-pages.applications.applicantNone',
     );
+  });
+});
+
+describe('申请 kind 守卫（第 11.21 节 RECEIPT :1489、第 11.22 节 PAYMENT :1497）', () => {
+  it('只有 receipt 与 payment 两种申请进入这个列表', () => {
+    expect(isApplicationKind('receipt')).toBe(true);
+    expect(isApplicationKind('payment')).toBe(true);
+    // 结算批次（§11.25 :1521）不是申请，不能混进待审队列。
+    expect(isApplicationKind('settlement')).toBe(false);
+    expect(isApplicationKind('')).toBe(false);
+  });
+
+  it('付款申请行同样计入待审占用的额度，且与收款申请只做本列表相加', () => {
+    // §4 :105 待审收款占用应收额度、待审付款占用应付额度，页面按当前页逐行累加。
+    const rows = [
+      item({ kind: 'receipt', amount: 1000 }),
+      item({ id: 'app-2', kind: 'payment', amount: 250.5 }),
+    ];
+    expect(rows.filter((row) => isApplicationKind(row.kind) && row.kind === 'payment')).toHaveLength(1);
+    expect(sumPendingAmount(rows)).toBe(1250.5);
   });
 });

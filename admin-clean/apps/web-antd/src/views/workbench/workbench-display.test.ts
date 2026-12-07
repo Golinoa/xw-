@@ -200,6 +200,56 @@ describe('recentActivities', () => {
     expect(recentActivities([])).toEqual([]);
   });
 
+  it('同一时刻的事件按 id 反序，兜底分支保证顺序稳定', () => {
+    // createdAt 相同（服务端批量写入同秒）时不能靠 Array.prototype.sort 的隐式稳定性听天由命。
+    const rows = recentActivities([
+      eventFixture({ createdAt: '2026-11-20T10:00:00.000Z', id: 'audit-a' }),
+      eventFixture({ createdAt: '2026-11-20T10:00:00.000Z', id: 'audit-c' }),
+      eventFixture({ createdAt: '2026-11-20T10:00:00.000Z', id: 'audit-b' }),
+    ]);
+    expect(rows.map((row) => row.id)).toEqual(['audit-c', 'audit-b', 'audit-a']);
+  });
+
+  it('两条都非法日期时也按 id 反序，不会因为 NaN 比较为 false 而乱序', () => {
+    const rows = recentActivities([
+      eventFixture({ createdAt: 'not-a-date', id: 'audit-1' }),
+      eventFixture({ createdAt: 'also-bad', id: 'audit-2' }),
+    ]);
+    expect(rows.map((row) => row.id)).toEqual(['audit-2', 'audit-1']);
+  });
+
+  it('合法日期与非法日期混排时，合法的一律在前（两个方向都成立）', () => {
+    // 服务端偶发回空串 createdAt 时，合法事件不能因为比较器只覆盖了一个方向而掉到后面。
+    const rows = recentActivities([
+      eventFixture({ createdAt: 'bad-a', id: 'broken-a' }),
+      eventFixture({ createdAt: '2026-11-19T10:00:00.000Z', id: 'ok-old' }),
+      eventFixture({ createdAt: '', id: 'broken-b' }),
+      eventFixture({ createdAt: '2026-11-21T10:00:00.000Z', id: 'ok-new' }),
+      eventFixture({ createdAt: 'bad-c', id: 'broken-c' }),
+    ]);
+    expect(rows.map((row) => row.id).slice(0, 2)).toEqual(['ok-new', 'ok-old']);
+    expect(rows.slice(2).every((row) => row.id.startsWith('broken'))).toBe(true);
+  });
+
+  it('两条同一事件（id 相同）比较结果为 0，不会互相插队', () => {
+    // 服务端把同一条事件重复投递时，比较器必须给 0，否则 sort 会把同一条事件复制成错位顺序。
+    const rows = recentActivities([
+      eventFixture({ createdAt: '2026-11-20T10:00:00.000Z', id: 'audit-same' }),
+      eventFixture({ createdAt: '2026-11-20T10:00:00.000Z', id: 'audit-same' }),
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.id).toBe('audit-same');
+    expect(rows[1]?.id).toBe('audit-same');
+  });
+
+  it('limit 非法（NaN / Infinity）时回落到默认 8 条，而不是全给或全不给', () => {
+    const events = Array.from({ length: 10 }, (_, index) =>
+      eventFixture({ createdAt: `2026-11-1${index}T10:00:00.000Z`, id: `audit-${index}` }),
+    );
+    expect(recentActivities(events, Number.NaN)).toHaveLength(RECENT_ACTIVITY_LIMIT);
+    expect(recentActivities(events, Number.POSITIVE_INFINITY)).toHaveLength(RECENT_ACTIVITY_LIMIT);
+  });
+
   it('行内字段直接来自审计事件，不加工文案', () => {
     const [row] = recentActivities([eventFixture()]);
     expect(row?.action).toBe('order.status_changed');
