@@ -5,8 +5,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Page } from '@vben/common-ui';
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Alert, Button, Card, Tag } from 'ant-design-vue';
-import dayjs from 'dayjs';
+import { Alert, Button, Calendar, Card, Tag } from 'ant-design-vue';
+import dayjs, { type Dayjs } from 'dayjs';
 import { ApiClientError } from '#/lib/api-client';
 import { displayText } from '#/lib/format';
 import { $t } from '#/locales';
@@ -14,7 +14,6 @@ import { useAuthStore } from '#/store';
 
 import type { ScheduleEntry, ScheduleQuery } from './schedule-grid';
 import {
-  WEEKDAY_LABEL_KEYS,
   conflictGroups,
   entriesForDate,
   guideLoad,
@@ -82,7 +81,8 @@ const monthLabel = computed(() =>
   }),
 );
 
-const weekdayLabels = computed(() => WEEKDAY_LABEL_KEYS.map((key) => $t(key)));
+// 星期表头不再由本页渲染：antd Calendar 用 dayjs locale 的 firstDayOfWeek 自己排，
+// 和 schedule-grid 的「周一 = 0」在 zh-CN 下一致，不必再手工喂一遍文案。
 const grid = computed(() => monthGrid(monthParts.value.year, monthParts.value.month));
 
 const nameOf = (userId: string): string | undefined => memberNames.value.get(userId);
@@ -117,6 +117,31 @@ const monthConflictCount = computed(() => {
   }
   return guides.size;
 });
+
+/**
+ * Calendar 的受控值：有选中日就用它，没有就用当月 1 号。
+ * 用「当月 1 号」兜底是为了让面板始终停在 state.month——值一旦是 undefined，
+ * 组件会退回今天所在的月份，和地址栏里的月份对不上。
+ */
+const calendarValue = computed(() => (state.date ? dayjs(state.date) : dayjs(state.month)));
+
+/** 日期字符串（YYYY-MM-DD）→ 当天格子，供 Calendar 的 dateCellRender 按日期取数据。 */
+const dayCellByIsoDate = computed(() => {
+  const map = new Map<string, DayCell>();
+  for (const cell of dayCells.value) map.set(cell.date, cell);
+  return map;
+});
+
+/** 月视图会渲染上/下月的补位日；取不到就给空格子，省得插槽里到处判空。 */
+const EMPTY_DAY_CELL: DayCell = { conflicts: [], date: '', day: 0, entries: [], inMonth: true };
+function cellOfDate(date: Dayjs): DayCell {
+  return dayCellByIsoDate.value.get(date.format('YYYY-MM-DD')) ?? EMPTY_DAY_CELL;
+}
+
+/** 内置表头（年/月下拉 + 月/年切换）本页用不上：换月走上面的工具条，返回 null 把它关掉。 */
+function renderNoHeader(): null {
+  return null;
+}
 
 const selectedCell = computed(() => {
   if (!state.date) return null;
@@ -216,17 +241,20 @@ function backToThisMonth() {
   void applyState({ date: undefined, month: currentMonthKey() });
 }
 
-function selectDay(cell: DayCell) {
-  if (!cell.inMonth) return;
-  void applyState({ date: cell.date === state.date ? undefined : cell.date });
-}
-
-function cellClass(cell: DayCell): string {
-  const base = 'min-h-[92px] border p-2 text-left align-top transition';
-  if (!cell.inMonth) return `${base} bg-gray-50 text-gray-400`;
-  if (cell.conflicts.length > 0) return `${base} border-red-400 bg-red-50`;
-  if (cell.date === state.date) return `${base} border-blue-400 bg-blue-50`;
-  return `${base} bg-white`;
+/**
+ * 点日期：同一天再点一次取消选中。
+ * Calendar 会渲染上/下月的补位日，点中它们时顺带把月份一起切过去——
+ * 原来手写表格对这些格子是直接 return 的，但组件版里若只改选中日不改月份，
+ * 面板会停在另一个月，和地址栏里的 month 对不上，所以这里选择跟过去。
+ */
+function onCalendarSelect(date: Dayjs) {
+  const iso = date.format('YYYY-MM-DD');
+  const targetMonth = toMonthKey(date.year(), date.month() + 1);
+  if (targetMonth !== state.month) {
+    void applyState({ date: iso, month: targetMonth });
+    return;
+  }
+  void applyState({ date: iso === state.date ? undefined : iso });
 }
 
 watch(
@@ -289,45 +317,39 @@ onMounted(load);
             </span>
           </div>
 
-          <table class="w-full table-fixed border-collapse text-xs">
-            <thead>
-              <tr>
-                <th
-                  v-for="(label, index) in weekdayLabels"
-                  :key="index"
-                  class="border bg-gray-50 px-2 py-2 text-center font-medium"
+          <!--
+            月历换成 antd Calendar：周表头、补位日、选中态、键盘与无障碍语义都由组件负责，
+            本页只提供「每格显示什么」。日期数字由组件渲染，插槽里只放撞团标记和当天条目。
+          -->
+          <Calendar
+            :header-render="renderNoHeader"
+            :value="calendarValue"
+            fullscreen
+            @select="onCalendarSelect"
+          >
+            <template #dateCellRender="{ current }">
+              <div class="text-xs leading-tight">
+                <Tag v-if="cellOfDate(current).conflicts.length > 0" class="mb-1 mr-1" color="red">
+                  {{ cellOfDate(current).conflicts.length }}
+                </Tag>
+                <div
+                  v-for="entry in cellOfDate(current).entries"
+                  :key="entry.orderId"
+                  class="mb-1 truncate"
+                  :class="
+                    cellOfDate(current).conflicts.some(
+                      (conflict) => conflict.guideId === entry.guideId,
+                    )
+                      ? 'text-red-600'
+                      : ''
+                  "
                 >
-                  {{ label }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="rowIndex in Math.ceil(dayCells.length / 7)" :key="rowIndex">
-                <td
-                  v-for="cell in dayCells.slice((rowIndex - 1) * 7, rowIndex * 7)"
-                  :key="cell.date"
-                  :class="cellClass(cell)"
-                  @click="selectDay(cell)"
-                >
-                  <div class="mb-1 flex items-center justify-between">
-                    <span class="font-semibold">{{ cell.day }}</span>
-                    <Tag v-if="cell.conflicts.length > 0" color="red">
-                      {{ cell.conflicts.length }}
-                    </Tag>
-                  </div>
-                  <div
-                    v-for="entry in cell.entries"
-                    :key="entry.orderId"
-                    class="mb-1 truncate"
-                    :class="cell.conflicts.some((conflict) => conflict.guideId === entry.guideId) ? 'text-red-600' : ''"
-                  >
-                    {{ entryLine(entry) }}
-                    <span class="block text-[11px] text-muted-foreground">{{ guideLabel(entry) }}</span>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                  {{ entryLine(entry) }}
+                  <span class="block text-[11px] text-muted-foreground">{{ guideLabel(entry) }}</span>
+                </div>
+              </div>
+            </template>
+          </Calendar>
         </Card>
 
         <Card class="w-full lg:w-80" size="small">

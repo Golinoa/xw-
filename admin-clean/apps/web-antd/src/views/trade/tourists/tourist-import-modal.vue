@@ -3,7 +3,7 @@ import type { TouristImportMode, TouristImportPreview } from '@erp/contracts';
 
 import { computed, ref, watch } from 'vue';
 
-import { Alert, Button, Descriptions, DescriptionsItem, Modal, Radio, RadioGroup, Table } from 'ant-design-vue';
+import { Alert, Button, Descriptions, DescriptionsItem, Modal, Radio, RadioGroup, Table, Upload } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
@@ -87,23 +87,28 @@ watch(
 );
 
 /** 文件只在浏览器读成文本，不上传：服务端需要能重新解析的原文。 */
-async function onFile(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
+async function onFile(file: File) {
   error.value = '';
   reading.value = true;
   try {
     csv.value = await file.text();
     filename.value = file.name;
     preview.value = null;
-    input.value = '';
     await runPreview();
   } catch {
     error.value = $t('shell.tourists.fileReadFailed');
   } finally {
     reading.value = false;
   }
+}
+
+/**
+ * 换成 antd Upload 的自定义上传：beforeUpload 返回 false 拦下组件自己的请求，
+ * 文本仍在前端读；组件不持有原生 input，也就不需要再手工清 value。
+ */
+function beforeRead(file: File): boolean {
+  void onFile(file);
+  return false;
 }
 
 async function runPreview() {
@@ -195,16 +200,20 @@ function label(value: unknown, keys: Record<string, string>): string {
     <Alert v-if="error" class="mb-3" show-icon type="error" :message="error" role="alert" />
 
     <div class="mb-3 flex items-center gap-3">
-      <label class="file-picker">
-        <input accept=".csv,text/csv" type="file" :disabled="reading || importing" @change="onFile" />
+      <Upload
+        accept=".csv,text/csv"
+        :before-upload="beforeRead"
+        :disabled="reading || importing"
+        :show-upload-list="false"
+      >
         <Button :loading="reading">{{ $t('shell.tourists.chooseFile') }}</Button>
-      </label>
+      </Upload>
       <span class="flex-1 text-sm text-muted-foreground">
         {{ filename || $t('shell.tourists.noFile') }}
       </span>
-      <button class="text-sm text-primary" type="button" @click="downloadTemplate">
+      <Button size="small" type="link" @click="downloadTemplate">
         {{ $t('shell.tourists.downloadTemplate') }}
-      </button>
+      </Button>
     </div>
 
     <RadioGroup v-model:value="mode" :disabled="importing" class="mb-2 flex gap-4">

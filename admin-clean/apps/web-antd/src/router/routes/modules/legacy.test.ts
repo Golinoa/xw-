@@ -75,6 +75,5 @@ describe('旧路径重定向', () => {
     expect(map['/finance/settlements']).toBe('/supplier-payments/batch-settle');
     expect(map['/operations/audit']).toBe('/audit-logs');
     expect(map['/config/company']).toBe('/settings/company');
-    expect(map['/operations/notifications']).toBe('/');
   });
 });

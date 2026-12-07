@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { onMounted, ref, watch } from 'vue';
 
-import { Alert, Tag } from 'ant-design-vue';
+import { Alert, Button, Tag, Upload } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { uploadToSignedUrl } from '#/lib/upload-signed';
@@ -77,6 +77,15 @@ async function upload(file: File) {
   }
 }
 
+/**
+ * 换成 antd Upload 的自定义上传：beforeUpload 返回 false 拦下组件自己的请求，
+ * 真正的三步上传仍走 upload()，签名 URL、进度和错误提示都不用重写。
+ */
+function beforeUpload(file: File): boolean {
+  void upload(file);
+  return false;
+}
+
 async function download(attachmentId: string) {
   try {
     const access = await authStore.api.call('accessTenantAttachment', {
@@ -123,16 +132,14 @@ watch(() => [props.entityId, props.entityType] as const, load);
         {{ $t('shell.attachments.empty') }}
       </span>
     </div>
-    <div v-if="canWrite && entityId" class="flex items-center gap-2">
-      <input
-        accept="image/png,image/jpeg,image/webp,application/pdf"
-        type="file"
-        @change="(event) => { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (file) void upload(file); }"
-      />
-      <span v-if="uploading" class="text-xs text-muted-foreground">
-        {{ $t('shell.itinerary.uploading') }}
-      </span>
-    </div>
+    <Upload
+      v-if="canWrite && entityId"
+      accept="image/png,image/jpeg,image/webp,application/pdf"
+      :before-upload="beforeUpload"
+      :show-upload-list="false"
+    >
+      <Button :loading="uploading" size="small">{{ $t('shell.attachments.chooseFile') }}</Button>
+    </Upload>
     <Alert v-if="error" type="error" :message="error" />
   </div>
 </template>

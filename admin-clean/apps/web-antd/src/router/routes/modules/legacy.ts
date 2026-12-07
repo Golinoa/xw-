@@ -28,8 +28,7 @@ const redirects: Array<{ from: string; name: string; to: string }> = [
   { from: '/finance/settlements', name: 'LegacyFinanceSettlements', to: '/supplier-payments/batch-settle' },
   { from: '/operations/reports', name: 'LegacyOpsReports', to: '/reports' },
   { from: '/operations/audit', name: 'LegacyOpsAudit', to: '/audit-logs' },
-  // 通知没有独立页面：目标站把它做成顶栏抽屉。
-  { from: '/operations/notifications', name: 'LegacyOpsNotifications', to: '/' },
+  // 通知没有独立页面：目标站把它做成顶栏抽屉，因此这里不再保留 /operations/notifications 跳转。
   { from: '/config/company', name: 'LegacyConfigCompany', to: '/settings/company' },
 ];
 

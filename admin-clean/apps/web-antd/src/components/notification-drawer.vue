@@ -12,7 +12,7 @@ import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { DEFAULT_PAGE_SIZE } from '@erp/contracts';
-import { Button, Checkbox, Drawer, message, Spin } from 'ant-design-vue';
+import { Button, Checkbox, Drawer, List, ListItem, ListItemMeta, message, Spin } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime } from '#/lib/format';
@@ -153,33 +153,39 @@ watch(
     <div v-else-if="items.length === 0" class="py-10 text-center text-muted-foreground">
       {{ $t('shell.notifications.empty') }}
     </div>
-    <ul v-else class="divide-y divide-border">
-      <li v-for="item in items" :key="item.id" class="py-3">
-        <button class="block w-full text-left" type="button" @click="openTarget(item)">
-          <span class="flex items-center gap-2">
-            <span
-              :class="item.read ? 'bg-muted-foreground/40' : 'bg-primary'"
-              class="inline-block size-2 shrink-0 rounded-full"
-            ></span>
-            <span class="font-medium">{{ item.title }}</span>
-          </span>
-          <span class="mt-1 block text-sm text-muted-foreground">{{ item.body }}</span>
-          <span class="mt-1 block text-xs text-muted-foreground">
-            {{ typeLabel(item.type) }} · {{ formatDateTime(item.createdAt) }}
-          </span>
-        </button>
-        <div v-if="!item.read" class="mt-1">
-          <Button
-            :loading="markingId === item.id"
-            size="small"
-            type="link"
-            @click="markRead(item.id)"
-          >
-            {{ $t('shell.notifications.markRead') }}
-          </Button>
-        </div>
-      </li>
-    </ul>
+    <!-- 换成 antd List：分隔线、行内操作位与点击热区交给组件，未读圆点仍由我们渲染。 -->
+    <List v-else :data-source="items" :split="true">
+      <template #renderItem="{ item }">
+        <ListItem :key="item.id" class="cursor-pointer py-3" @click="openTarget(item)">
+          <ListItemMeta>
+            <template #avatar>
+              <span
+                :class="item.read ? 'bg-muted-foreground/40' : 'bg-primary'"
+                class="inline-block size-2 shrink-0 rounded-full"
+              ></span>
+            </template>
+            <template #title>{{ item.title }}</template>
+            <template #description>
+              <span class="block text-sm text-muted-foreground">{{ item.body }}</span>
+              <span class="mt-1 block text-xs text-muted-foreground">
+                {{ typeLabel(item.type) }} · {{ formatDateTime(item.createdAt) }}
+              </span>
+            </template>
+          </ListItemMeta>
+          <template v-if="!item.read" #actions>
+            <!-- 整行已经可点，按钮必须 stop，否则标记已读会顺带跳走。 -->
+            <Button
+              :loading="markingId === item.id"
+              size="small"
+              type="link"
+              @click.stop="markRead(item.id)"
+            >
+              {{ $t('shell.notifications.markRead') }}
+            </Button>
+          </template>
+        </ListItem>
+      </template>
+    </List>
 
     <div v-if="total > DEFAULT_PAGE_SIZE" class="mt-4 flex items-center justify-between">
       <Button :disabled="!canPrev" size="small" @click="changePage(-1)">

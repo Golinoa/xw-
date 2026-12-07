@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { onMounted, ref, watch } from 'vue';
 
-import { Alert, Button, Input, Popconfirm, Space, Tag } from 'ant-design-vue';
+import { Alert, Button, Input, Popconfirm, Space, Tag, Upload } from 'ant-design-vue';
 
 import { ApiClientError, ContractViolationError } from '#/lib/api-client';
 import { uploadToSignedUrl } from '#/lib/upload-signed';
@@ -46,7 +46,6 @@ const images = ref<AttachmentItem[]>([]);
 const saving = ref(false);
 const uploading = ref(false);
 const error = ref('');
-const inputFile = ref<HTMLInputElement | null>(null);
 
 let rowSequence = 0;
 function nextKey(): string {
@@ -157,8 +156,16 @@ async function upload(file: File): Promise<void> {
     error.value = describeError(error_);
   } finally {
     uploading.value = false;
-    if (inputFile.value) inputFile.value.value = '';
   }
+}
+
+/**
+ * 换成 antd Upload 的自定义上传：beforeUpload 返回 false 拦下组件自己的请求，
+ * 真正的三步上传仍走 upload()；组件不持有原生 input，也就不需要再手工清 value。
+ */
+function beforeUpload(file: File): boolean {
+  void upload(file);
+  return false;
 }
 
 async function download(attachmentId: string): Promise<void> {
@@ -265,25 +272,23 @@ onMounted(() => {
           closable
           @close="remove(image.attachmentId)"
         >
-          <a href="javascript:void(0)" @click="download(image.attachmentId)">{{
+          <Button type="link" size="small" @click="download(image.attachmentId)">{{
             image.fileName
-          }}</a>
+          }}</Button>
           <span v-if="image.status !== 'stored'" class="ml-1 text-xs text-warning">
             ({{ $t('shell.itinerary.pending') }})
           </span>
         </Tag>
       </div>
-      <div v-if="canWrite" class="mt-2 flex items-center gap-2">
-        <input
-          ref="inputFile"
-          type="file"
-          accept="image/png,image/jpeg,image/webp,application/pdf"
-          @change="(event) => { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (file) void upload(file); }"
-        />
-        <span v-if="uploading" class="text-xs text-muted-foreground">{{
-          $t('shell.itinerary.uploading')
-        }}</span>
-      </div>
+      <Upload
+        v-if="canWrite"
+        accept="image/png,image/jpeg,image/webp,application/pdf"
+        :before-upload="beforeUpload"
+        :show-upload-list="false"
+        class="mt-2"
+      >
+        <Button :loading="uploading" size="small">{{ $t('shell.attachments.chooseFile') }}</Button>
+      </Upload>
       <p class="mt-2 text-xs text-muted-foreground">{{ $t('shell.itinerary.hint') }}</p>
     </div>
   </section>
