@@ -83,3 +83,82 @@ describe('语言包中英对齐', () => {
     });
   }
 });
+
+/* --------------------------------------------------------------- 引用可达性 */
+
+/**
+ * 键存在不等于页面上能找到它：语言包按**文件名**成命名空间，
+ * 曾把 audit/leads/reports 几段写进 crm-dashboard.json，页面却写 $t('audit.colTime')，
+ * 结果整页渲染成原始键名——没有任何报错，只有 e2e 截图能看出来。
+ *
+ * 这条用例把「源码里出现的每个 $t('x.y')」拿去解析，解析不到就失败，
+ * 相当于给命名空间规则上了一把锁。
+ */
+const CORE_LANGS = join(HERE, '../../../..', 'packages', 'locales', 'src', 'langs', 'zh-CN');
+const APP_SRC = join(HERE, '..');
+
+function walkSources(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) walkSources(full, out);
+    else if (/\.(vue|ts)$/.test(entry.name) && !entry.name.endsWith('.test.ts')) out.push(full);
+  }
+  return out;
+}
+
+/** 运行时是「先装核心包语言，再用 app 语言包深合并覆盖」，这里照同一顺序还原。 */
+function loadMerged(): Tree {
+  const merged: Tree = {};
+  for (const dir of [CORE_LANGS, ZHS]) {
+    for (const file of readdirSync(dir).filter((name) => name.endsWith('.json'))) {
+      const ns = file.replace(/\.json$/, '');
+      merged[ns] = deepMerge(
+        (merged[ns] as Tree | undefined) ?? {},
+        readJson(dir, file),
+      );
+    }
+  }
+  return merged;
+}
+
+function deepMerge(base: Tree, extra: Tree): Tree {
+  const out: Tree = { ...base };
+  for (const [key, value] of Object.entries(extra)) {
+    const previous = base[key];
+    out[key] =
+      value && typeof value === 'object' && !Array.isArray(value) && previous && typeof previous === 'object'
+        ? deepMerge(previous as Tree, value as Tree)
+        : value;
+  }
+  return out;
+}
+
+function resolvePath(tree: Tree, key: string): string | undefined {
+  let cursor: unknown = tree;
+  for (const part of key.split('.')) {
+    if (!cursor || typeof cursor !== 'object' || !(part in (cursor as Tree))) return undefined;
+    cursor = (cursor as Tree)[part];
+  }
+  return typeof cursor === 'string' ? cursor : undefined;
+}
+
+describe('页面引用的文案键都能解析', () => {
+  it('源码里每个 $t(...) 的键都能在语言包里查到，不会渲染成键名', () => {
+    const tree = loadMerged();
+    const used = new Map<string, string>();
+    for (const file of walkSources(APP_SRC)) {
+      const text = readFileSync(file, 'utf8');
+      for (const match of text.matchAll(/\$t\(\s*['"`]([A-Za-z0-9_.-]+)['"`]/g)) {
+        const key = match[1]!;
+        if (!used.has(key)) used.set(key, file.slice(APP_SRC.length + 1).replaceAll('\\', '/'));
+      }
+    }
+    // 引用数为 0 说明正则或目录扫错了，这条用例就变成永远通过的空壳。
+    expect(used.size).toBeGreaterThan(1000);
+    const missing = [...used.entries()]
+      .filter(([key]) => resolvePath(tree, key) === undefined)
+      .map(([key, from]) => key + '  (引用于 ' + from + ')')
+      .sort();
+    expect(missing).toStrictEqual([]);
+  });
+});

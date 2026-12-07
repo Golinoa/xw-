@@ -21,6 +21,7 @@
     "dev": "pnpm vite --mode development",
     "preview": "vite preview",
     "test:unit": "vitest run --dom",
+    "test:coverage": "vitest run --dom --coverage",
     "test:e2e": "playwright test",
     "typecheck": "vue-tsc --noEmit --skipLibCheck"
   },
@@ -53,6 +54,7 @@
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
+    "@vitest/coverage-v8": "4.1.7",
     "@vue/test-utils": "catalog:"
   }
 }

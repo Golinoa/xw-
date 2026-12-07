@@ -54,6 +54,30 @@ export default defineConfig(async (env) => {
         '**/{stylelint,eslint}.config.*',
         '**/{oxfmt,oxlint}.config.*',
       ],
+      /**
+       * 覆盖率只统计「纯逻辑」模块：`*-display.ts`、`*-calc.ts`、`*-grid.ts`、
+       * `*-totals.ts`、`*-options.ts` 与 `src/lib/**`。
+       *
+       * 为什么不把 `.vue` 也算进来：单测跑在 happy-dom 里，挂载整页要把
+       * ant-design-vue、路由、pinia、i18n 全部装好，成本远高于收益；页面行为由
+       * `e2e/*.e2e.ts` 用真实浏览器覆盖（37 个场景，含无权限、空态、失败态）。
+       * 把所有文件都算进分母会让「页面渲染有没有跑过单测」变成一个假指标，
+       * 真正该被断言的是这些被页面调用的纯函数——金额、状态机、查询串往返、
+       * 枚举顺序、脱敏规则。
+       */
+      coverage: {
+        provider: 'v8',
+        reporter: ['text-summary', 'text'],
+        include: [
+          'src/lib/**/*.ts',
+          'src/views/**/*-display.ts',
+          'src/views/**/*-calc.ts',
+          'src/views/**/*-grid.ts',
+          'src/views/**/*-totals.ts',
+          'src/views/**/*-options.ts',
+        ],
+        exclude: ['**/*.test.ts'],
+      },
     },
   });
 });
