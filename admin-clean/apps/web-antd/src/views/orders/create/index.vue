@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type {
   CreateOrderRequest,
+  CustomerSource,
   OrderAiFieldName,
   OrderAiFieldStatus,
   OrderAiSuggestResponse,
@@ -35,6 +36,7 @@ import {
   Input,
   InputNumber,
   message,
+  Modal,
   Popconfirm,
   RadioGroup,
   Select,
@@ -59,6 +61,14 @@ import {
   recognizedFieldCount,
   routeMatchOptions,
 } from './ai-suggest';
+import {
+  buildQuickCustomerRequest,
+  describeQuickCustomerError,
+  EMPTY_QUICK_CUSTOMER_DRAFT,
+  normalizeQuickCustomerResult,
+  quickCustomerSourceOptions,
+  validateQuickCustomer,
+} from './quick-customer';
 import {
   canAppendLine,
   computeOrderMeasure,
@@ -97,6 +107,7 @@ const permissions = computed<readonly string[]>(() => {
   return role ? authorizationForRole(role).permissions : [];
 });
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRITE));
+const canCreateCustomer = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_WRITE));
 
 const customerOptions = useCustomerOptions();
 
@@ -237,6 +248,94 @@ function useCustomerMatch(customerId: string, name: string) {
   customerOptions.select(customerId);
   void customerOptions.ensure(customerId, name);
   message.success($t('business-orders.createOrder.aiCustomerApplied', { name }));
+}
+
+const quickCustomerOpen = ref(false);
+const quickCustomerSaving = ref(false);
+const quickCustomerDraft = reactive({ ...EMPTY_QUICK_CUSTOMER_DRAFT });
+const quickCustomerErrors = reactive<Record<string, string>>({});
+const quickCustomerFailed = ref('');
+const quickCustomerSources = ref<CustomerSource[]>([]);
+const quickCustomerValidation = computed(() => validateQuickCustomer(quickCustomerDraft));
+const quickCustomerSourceOptionList = computed(() =>
+  quickCustomerSourceOptions(
+    quickCustomerSources.value,
+    $t('business-orders.createOrder.quickCreateSourceDisabledSuffix'),
+  ),
+);
+
+async function loadQuickCustomerSources() {
+  try {
+    // 来源列表失败不挡住建档：仍可用「来源 / 备注」自由输入。
+    const result = await authStore.api.call('listCustomerSources', { body: {} });
+    quickCustomerSources.value = result.sources;
+  } catch {
+    quickCustomerSources.value = [];
+  }
+}
+
+function openQuickCustomer() {
+  Object.assign(quickCustomerDraft, EMPTY_QUICK_CUSTOMER_DRAFT);
+  for (const key of Object.keys(quickCustomerErrors)) delete quickCustomerErrors[key];
+  quickCustomerFailed.value = '';
+  quickCustomerOpen.value = true;
+  void loadQuickCustomerSources();
+}
+
+function closeQuickCustomer() {
+  if (quickCustomerSaving.value) return;
+  quickCustomerOpen.value = false;
+}
+
+async function submitQuickCustomer() {
+  if (quickCustomerSaving.value || !canCreateCustomer.value) return;
+  const validation = quickCustomerValidation.value;
+  for (const field of ['name', 'nameTooLong', 'phone', 'email', 'remarkTooLong']) {
+    delete quickCustomerErrors[field];
+  }
+  if (validation.name) {
+    quickCustomerErrors.name =
+      validation.name === 'name'
+        ? $t('business-orders.createOrder.quickCreateNameRequired')
+        : $t('business-orders.createOrder.quickCreateNameTooLong');
+  }
+  if (validation.phone)
+    quickCustomerErrors.phone = $t('business-orders.createOrder.quickCreatePhoneInvalid');
+  if (validation.email)
+    quickCustomerErrors.email = $t('business-orders.createOrder.quickCreateEmailInvalid');
+  if (validation.remark)
+    quickCustomerErrors.remark = $t('business-orders.createOrder.quickCreateSourceNoteTooLong');
+  if (!validation.valid) return;
+  quickCustomerSaving.value = true;
+  quickCustomerFailed.value = '';
+  try {
+    const body = buildQuickCustomerRequest(quickCustomerDraft);
+    const result = await authStore.api.call('createCustomer', { body });
+    const outcome = normalizeQuickCustomerResult(
+      result,
+      $t('business-orders.createOrder.quickCreateDuplicate'),
+      $t('business-orders.createOrder.quickCreateFailed'),
+    );
+    if (outcome.kind !== 'created') {
+      quickCustomerFailed.value = outcome.message;
+      return;
+    }
+    form.customerId = outcome.customer.id;
+    customerOptions.select(outcome.customer.id);
+    void customerOptions.ensure(outcome.customer.id, outcome.customer.name);
+    quickCustomerOpen.value = false;
+    message.success(
+      $t('business-orders.createOrder.quickCreateSuccess', { name: outcome.customer.name }),
+    );
+  } catch (error) {
+    quickCustomerFailed.value = describeQuickCustomerError(
+      error,
+      $t('business-orders.createOrder.quickCreateConflict'),
+      $t('business-orders.createOrder.quickCreateFailed'),
+    );
+  } finally {
+    quickCustomerSaving.value = false;
+  }
 }
 
 function useRouteMatch(routeName: string) {
@@ -753,6 +852,75 @@ onMounted(() => {
       </template>
     </Card>
 
+    <Modal
+      :open="quickCustomerOpen"
+      :title="$t('business-orders.createOrder.quickCreateTitle')"
+      :confirm-loading="quickCustomerSaving"
+      :ok-text="$t('business-orders.createOrder.quickCreate')"
+      data-testid="quick-customer-modal"
+      destroy-on-close
+      @ok="submitQuickCustomer"
+      @cancel="closeQuickCustomer"
+    >
+      <p class="mb-3 text-xs text-muted-foreground">
+        {{ $t('business-orders.createOrder.quickCreateDescription') }}
+      </p>
+      <Alert
+        v-if="quickCustomerFailed"
+        class="mb-3"
+        role="alert"
+        type="warning"
+        :message="quickCustomerFailed"
+      />
+      <Form layout="vertical">
+        <FormItem :label="$t('business-orders.createOrder.quickCreateName')" required>
+          <Input
+            v-model:value="quickCustomerDraft.name"
+            data-testid="quick-customer-name"
+            :maxlength="100"
+            :placeholder="$t('business-orders.createOrder.quickCreateNamePlaceholder')"
+          />
+          <span v-if="quickCustomerErrors.name" class="text-xs text-red-600">{{ quickCustomerErrors.name }}</span>
+        </FormItem>
+        <FormItem :label="$t('business-orders.createOrder.quickCreatePhone')">
+          <Input
+            v-model:value="quickCustomerDraft.phone"
+            data-testid="quick-customer-phone"
+            :maxlength="32"
+            :placeholder="$t('business-orders.createOrder.quickCreatePhonePlaceholder')"
+          />
+          <span v-if="quickCustomerErrors.phone" class="text-xs text-red-600">{{ quickCustomerErrors.phone }}</span>
+        </FormItem>
+        <FormItem :label="$t('business-orders.createOrder.quickCreateEmail')">
+          <Input
+            v-model:value="quickCustomerDraft.email"
+            data-testid="quick-customer-email"
+            :placeholder="$t('business-orders.createOrder.quickCreateEmailPlaceholder')"
+          />
+          <span v-if="quickCustomerErrors.email" class="text-xs text-red-600">{{ quickCustomerErrors.email }}</span>
+        </FormItem>
+        <FormItem :label="$t('business-orders.createOrder.quickCreateSource')">
+          <Select
+            v-model:value="quickCustomerDraft.sourceId"
+            :options="quickCustomerSourceOptionList"
+            :placeholder="$t('business-orders.createOrder.quickCreateSourcePlaceholder')"
+            allow-clear
+            data-testid="quick-customer-source"
+          />
+        </FormItem>
+        <FormItem :label="$t('business-orders.createOrder.quickCreateSourceNote')">
+          <Textarea
+            v-model:value="quickCustomerDraft.remark"
+            :auto-size="{ minRows: 2, maxRows: 4 }"
+            data-testid="quick-customer-remark"
+            :maxlength="2000"
+            :placeholder="$t('business-orders.createOrder.quickCreateSourceNotePlaceholder')"
+          />
+          <span v-if="quickCustomerErrors.remark" class="text-xs text-red-600">{{ quickCustomerErrors.remark }}</span>
+        </FormItem>
+      </Form>
+    </Modal>
+
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <Card>
         <Form layout="vertical" :model="form">
@@ -776,6 +944,20 @@ onMounted(() => {
                 @change="(value) => customerOptions.select(value as string | undefined)"
                 @search="customerOptions.search"
               />
+              <div class="flex items-center gap-2">
+                <Button
+                  :disabled="!canCreateCustomer"
+                  data-testid="quick-customer-button"
+                  size="small"
+                  type="link"
+                  @click="openQuickCustomer"
+                >
+                  {{ $t('business-orders.createOrder.quickCreate') }}
+                </Button>
+                <span class="text-xs text-muted-foreground">
+                  {{ $t('business-orders.createOrder.quickCreateDescription') }}
+                </span>
+              </div>
               <span v-if="fieldErrors.customerId" class="text-xs text-red-600">
                 {{ fieldErrors.customerId }}
               </span>
