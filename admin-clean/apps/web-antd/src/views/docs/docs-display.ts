@@ -44,6 +44,7 @@ export const DOC_NAV: readonly DocNavItem[] = [
   { menuKey: 'shell.menu.leadsSettings', path: '/leads/settings', readPermission: PERMISSIONS.CUSTOMER_READ, writePermission: PERMISSIONS.CUSTOMER_WRITE },
   { menuKey: 'shell.menu.orders', path: '/orders', readPermission: PERMISSIONS.ORDER_READ, writePermission: PERMISSIONS.ORDER_WRITE },
   { menuKey: 'shell.menu.createOrder', path: '/orders/create', readPermission: PERMISSIONS.ORDER_READ, writePermission: PERMISSIONS.ORDER_WRITE },
+  { menuKey: 'shell.menu.orderRecycle', path: '/orders/recycle', readPermission: PERMISSIONS.ORDER_RESTORE },
   { menuKey: 'shell.menu.localTours', path: '/local-tours', readPermission: PERMISSIONS.ORDER_READ, writePermission: PERMISSIONS.ORDER_WRITE },
   { menuKey: 'shell.menu.registrations', path: '/local-tours/registrations', readPermission: PERMISSIONS.ORDER_READ, writePermission: PERMISSIONS.ORDER_WRITE },
   { menuKey: 'shell.menu.travelResources', path: '/travel-resources', readPermission: PERMISSIONS.ORDER_READ, writePermission: PERMISSIONS.ORDER_WRITE },

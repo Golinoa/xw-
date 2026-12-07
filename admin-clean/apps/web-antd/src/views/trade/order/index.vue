@@ -15,7 +15,19 @@ import {
   PERMISSIONS,
   type SortOrder,
 } from '@erp/contracts';
-import { Alert, Button, Card, DatePicker, InputSearch, Pagination, Select, Table, Tag } from 'ant-design-vue';
+import {
+  Alert,
+  Button,
+  Card,
+  DatePicker,
+  InputSearch,
+  message,
+  Modal,
+  Pagination,
+  Select,
+  Table,
+  Tag,
+} from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
@@ -25,11 +37,15 @@ import { useAuthStore } from '#/store';
 import { useCustomerOptions } from './customer-options';
 import OrderDetailDrawer from './order-detail-drawer.vue';
 import {
+  csvDocument,
+  exportFilename,
+  ORDER_EXPORT_COLUMNS,
   ORDER_STATUS_LABEL_KEYS,
   ORDER_STATUS_OPTIONS,
   ORDER_STATUS_TAG_COLORS,
   ORDER_TYPE_LABEL_KEYS,
   ORDER_TYPE_OPTIONS,
+  orderExportCell,
 } from './order-display';
 import OrderFormModal from './order-form-modal.vue';
 
@@ -185,6 +201,20 @@ const loadFailed = ref('');
 const forbidden = ref(false);
 let requestSeq = 0;
 
+/**
+ * 批量操作的勾选集。
+ *
+ * 只存当前页勾中的 id：翻页、改筛选、改排序都会清空——跨页勾选会让「已选 N 条」
+ * 与实际会发出去的 orderIds 对不上，而这两个动作的后果都写在订单上。
+ */
+const selectedRowKeys = ref<string[]>([]);
+/** 进行中的批量动作，用来禁用同类按钮并显示 loading。 */
+const batchAction = ref<'' | 'delete' | 'export' | 'reconcile'>('');
+
+function clearSelection() {
+  selectedRowKeys.value = [];
+}
+
 async function load() {
   if (!canRead.value) {
     items.value = [];
@@ -217,6 +247,8 @@ async function load() {
     if (seq !== requestSeq) return;
     items.value = result.items;
     total.value = result.total;
+    // 新一页的勾选和上一页的 id 没有关系，留着只会误伤别的订单。
+    clearSelection();
   } catch (error_) {
     if (seq !== requestSeq) return;
     items.value = [];
@@ -237,6 +269,7 @@ async function load() {
 async function applyState(patch: Partial<ListState>) {
   Object.assign(state, patch);
   if (state.page < 1) state.page = 1;
+  clearSelection();
   // replace 而非 push：翻页与筛选不该把每一步都塞进浏览器返回栈。
   await router.replace({ query: stateQuery(state) });
   await load();
@@ -309,6 +342,166 @@ function onPageChange(page: number, pageSize: number) {
   void applyState({ page: pageSize === state.pageSize ? page : 1, pageSize });
 }
 
+/**
+ * 筛选条件 → 导出查询。
+ *
+ * 与列表共用同一份 state：用户看到什么就导出什么。分页参数也一并带上，服务端
+ * 导出不分页（上限由 EXPORT_MAX_ROWS 决定，超出时用 truncated 交代），这里传一个
+ * 白名单内的 pageSize 只是为了满足查询契约。
+ */
+function exportQuery() {
+  return {
+    order: state.order,
+    page: 1,
+    pageSize: PAGE_SIZE_OPTIONS[PAGE_SIZE_OPTIONS.length - 1],
+    sort: state.sort,
+    ...(state.keyword ? { keyword: state.keyword } : {}),
+    ...(state.status ? { status: state.status } : {}),
+    ...(state.orderType ? { orderType: state.orderType } : {}),
+    ...(state.customerId ? { customerId: state.customerId } : {}),
+    ...(state.departureFrom && state.departureTo
+      ? { departureFrom: state.departureFrom, departureTo: state.departureTo }
+      : {}),
+  };
+}
+
+/** 触发下载。CSV 由前端拼：服务端只回结构化行，表头与列序归这份列定义管。 */
+function downloadCsv(csv: string, filename: string) {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function exportOrders() {
+  if (batchAction.value) return;
+  batchAction.value = 'export';
+  try {
+    const result = await authStore.api.call('exportOrders', { body: exportQuery() });
+    const header = ORDER_EXPORT_COLUMNS.map((column) => $t(column.labelKey));
+    const rows = result.items.map((row) =>
+      ORDER_EXPORT_COLUMNS.map((column) => orderExportCell(row, column, (key) => $t(key))),
+    );
+    downloadCsv(csvDocument([header, ...rows]), exportFilename(new Date()));
+    if (result.truncated) {
+      // 截断的 CSV 被当成完整数据拿去对账是灾难，所以这条提示必须出现且说清数字。
+      message.warning(
+        $t('shell.orders.exportTruncated', {
+          exported: result.items.length,
+          total: result.total,
+        }),
+        8,
+      );
+    } else {
+      message.success($t('shell.orders.exportDone', { count: result.items.length }));
+    }
+  } catch (error_) {
+    message.error(
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.exportFailed'),
+    );
+  } finally {
+    batchAction.value = '';
+  }
+}
+
+/** 批量对账：只改对账标记，不动订单状态与金额，所以文案里不能出现「结账」。 */
+async function reconcileSelected(reconciled: boolean) {
+  const orderIds = [...selectedRowKeys.value];
+  if (orderIds.length === 0 || batchAction.value) return;
+  Modal.confirm({
+    cancelText: $t('shell.common.cancel'),
+    content: $t(
+      reconciled ? 'shell.orders.reconcileConfirmContent' : 'shell.orders.unreconcileConfirmContent',
+      { count: orderIds.length },
+    ),
+    okText: $t(reconciled ? 'shell.orders.reconcile' : 'shell.orders.unreconcile'),
+    title: $t(
+      reconciled ? 'shell.orders.reconcileConfirmTitle' : 'shell.orders.unreconcileConfirmTitle',
+    ),
+    onOk: async () => {
+      batchAction.value = 'reconcile';
+      try {
+        const result = await authStore.api.call('reconcileOrders', {
+          body: { orderIds, reconciled },
+        });
+        const updated = result.updatedOrderIds.length;
+        if (updated === orderIds.length) {
+          message.success(
+            $t(
+              reconciled ? 'shell.orders.reconcileDone' : 'shell.orders.unreconcileDone',
+              { count: updated },
+            ),
+          );
+        } else {
+          // 回执只算真正改到的行：没改到的（不属于本组织、别人刚改过）要如实说。
+          message.warning(
+            $t('shell.orders.reconcilePartial', {
+              selected: orderIds.length,
+              updated,
+            }),
+            8,
+          );
+        }
+        clearSelection();
+        await load();
+      } catch (error_) {
+        message.error(
+          error_ instanceof ApiClientError
+            ? error_.message
+            : $t('shell.orders.reconcileFailed'),
+        );
+      } finally {
+        batchAction.value = '';
+      }
+    },
+  });
+}
+
+/** 批量删除是移入回收站（软删除），可控可恢复，文案不能写成「彻底删除」。 */
+async function deleteSelected() {
+  const orderIds = [...selectedRowKeys.value];
+  if (orderIds.length === 0 || batchAction.value) return;
+  Modal.confirm({
+    cancelText: $t('shell.common.cancel'),
+    content: $t('shell.orders.deleteConfirmContent', { count: orderIds.length }),
+    okText: $t('shell.orders.delete'),
+    title: $t('shell.orders.deleteConfirmTitle'),
+    onOk: async () => {
+      batchAction.value = 'delete';
+      try {
+        const result = await authStore.api.call('deleteOrders', { body: { orderIds } });
+        const deleted = result.deletedOrderIds.length;
+        if (deleted === orderIds.length) {
+          message.success($t('shell.orders.deleteDone', { count: deleted }));
+        } else {
+          message.warning(
+            $t('shell.orders.deletePartial', { deleted, selected: orderIds.length }),
+            8,
+          );
+        }
+        clearSelection();
+        await load();
+      } catch (error_) {
+        message.error(
+          error_ instanceof ApiClientError ? error_.message : $t('shell.orders.deleteFailed'),
+        );
+      } finally {
+        batchAction.value = '';
+      }
+    },
+  });
+}
+
+const rowSelection = computed(() => ({
+  onChange: (keys: (number | string)[]) => {
+    selectedRowKeys.value = keys.map(String);
+  },
+  selectedRowKeys: selectedRowKeys.value,
+}));
+
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
 const statusOptions = computed(() =>
   ORDER_STATUS_OPTIONS.map((option) => ({ label: $t(option.labelKey), value: option.value })),
@@ -350,7 +543,14 @@ const columns = computed(() => [
 ]);
 
 function rowProps(record: OrderListItem) {
-  return { onClick: () => openDetail(record), style: { cursor: 'pointer' } };
+  return {
+    onClick: (event: MouseEvent) => {
+      // 勾选框也是行内元素：不拦下来，点一下就会顺带打开详情抽屉。
+      if ((event.target as HTMLElement | null)?.closest('.ant-table-selection-column')) return;
+      openDetail(record);
+    },
+    style: { cursor: 'pointer' },
+  };
 }
 
 const detailOpen = ref(false);
@@ -449,11 +649,61 @@ async function onChanged() {
         </Button>
       </div>
 
+      <div class="mb-4 flex flex-wrap items-center gap-3">
+        <span class="text-sm text-muted-foreground">
+          {{ $t('shell.orders.selectedCount', { count: selectedRowKeys.length }) }}
+        </span>
+        <Button
+          :disabled="selectedRowKeys.length === 0"
+          size="small"
+          @click="clearSelection"
+        >
+          {{ $t('shell.orders.clearSelection') }}
+        </Button>
+        <Button
+          v-if="canWrite"
+          :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
+          :loading="batchAction === 'reconcile'"
+          size="small"
+          @click="reconcileSelected(true)"
+        >
+          {{ $t('shell.orders.reconcile') }}
+        </Button>
+        <Button
+          v-if="canWrite"
+          :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
+          :loading="batchAction === 'reconcile'"
+          size="small"
+          @click="reconcileSelected(false)"
+        >
+          {{ $t('shell.orders.unreconcile') }}
+        </Button>
+        <Button
+          v-if="canWrite"
+          :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
+          danger
+          :loading="batchAction === 'delete'"
+          size="small"
+          @click="deleteSelected"
+        >
+          {{ $t('shell.orders.delete') }}
+        </Button>
+        <Button
+          class="ml-auto"
+          :loading="batchAction === 'export'"
+          size="small"
+          @click="exportOrders"
+        >
+          {{ $t('shell.orders.export') }}
+        </Button>
+      </div>
+
       <Table
         :columns="columns"
         :custom-row="rowProps"
         :data-source="items"
         :loading="loading"
+        :row-selection="rowSelection"
         :locale="{
           emptyText: canWrite ? $t('shell.orders.emptyWritable') : $t('shell.orders.empty'),
         }"

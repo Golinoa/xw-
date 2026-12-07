@@ -171,6 +171,19 @@ const routes: RouteRecordRaw[] = [
         name: 'Statistics',
         path: '/statistics',
       },
+      {
+        // 回收站是订单页的附属工具页：给独立地址（可收藏、旧链接可跳），但不进左侧菜单。
+        component: () => import('#/views/order-recycle/index.vue'),
+        meta: {
+          hideInMenu: true,
+          hideInTab: true,
+          icon: 'lucide:trash-2',
+          order: 15,
+          title: $t('shell.menu.orderRecycle'),
+        },
+        name: 'OrderRecycle',
+        path: '/orders/recycle',
+      },
     ],
   },
 ];
