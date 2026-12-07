@@ -16,6 +16,7 @@ import {
   leadListQuerySchema,
   leadListResponseSchema,
 } from './crm';
+import { orderAiSuggestRequestSchema, orderAiSuggestResponseSchema } from './order-ai';
 import { reportQuerySchema, reportResponseSchema, supplierReportResponseSchema } from './reports';
 import {
   accountBalanceListResponseSchema,
@@ -757,6 +758,19 @@ export const ROUTES = {
     path: '/api/orders/:orderId/transition',
     request: transitionOrderRequestSchema,
     response: orderResponseSchema,
+  }),
+  /**
+   * AI 辅助下单：只产出建议，不写库（`order-ai.ts` 头注释解释了为什么不照搬目标站
+   * 的「解析即建档案」）。
+   *
+   * 挂 `/api/orders/ai-suggest` 而不是目标站的 `/api/orders/ai-parse`：名字必须
+   * 说清它没有副作用，否则下一个人会照旧以为调用它就等于建好了订单。
+   */
+  suggestOrderDraft: defineRoute({
+    method: 'POST',
+    path: '/api/orders/ai-suggest',
+    request: orderAiSuggestRequestSchema,
+    response: orderAiSuggestResponseSchema,
   }),
   upsertResourceArrangement: defineRoute({
     method: 'POST',

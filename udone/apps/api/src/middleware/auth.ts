@@ -17,6 +17,7 @@ import type { NotificationRepository } from '../modules/notifications/notificati
 import type { BalanceRepository } from '../modules/balances/balance-service';
 import type { ReportRepository } from '../modules/reports/report-service';
 import type { LeadRepository } from '../modules/crm/lead-service';
+import type { OrderAiSuggester } from '../modules/order-ai/order-ai-service';
 import { ApiHttpError } from './error-handler';
 import { createSupabaseAuthVerifier } from '../services/supabase-auth-verifier';
 import type { OpsAuthUpstream } from '../modules/ops/auth/upstream';
@@ -33,6 +34,14 @@ export interface ApiEnvironment {
     ORGANIZATION_REPOSITORY?: OrganizationRepository;
     CUSTOMER_REPOSITORY?: CustomerRepository;
     ORDER_REPOSITORY?: OrderRepository;
+    /**
+     * 订单文本解析的注入点（R-ORDER-AI-01）。
+     *
+     * 默认实现是本地正则（`ruleBasedSuggester`），它不依赖任何外部服务，
+     * 所以本地与 CI 都能跑到「粘贴一段话 → 看到建议」的完整链路。接模型时替换
+     * 这个绑定即可，路由与前端都不用改。
+     */
+    ORDER_AI_SUGGESTER?: OrderAiSuggester;
     SUPPLIER_REPOSITORY?: SupplierRepository;
     ROUTE_REPOSITORY?: TourRouteRepository;
     TOURIST_REPOSITORY?: TouristRepository;

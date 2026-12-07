@@ -17,6 +17,7 @@ import { reportRoutes } from './modules/reports/routes';
 import { leadRoutes } from './modules/crm/routes';
 import { customerRoutes } from './modules/customers/routes';
 import { orderRoutes } from './modules/orders/routes';
+import { orderAiRoutes } from './modules/order-ai/routes';
 import { supplierRoutes } from './modules/suppliers/routes';
 import { routeRoutes } from './modules/routes/routes';
 import { settlementRoutes } from './modules/settlements/routes';
@@ -69,6 +70,8 @@ app.route('/', reportRoutes);
 app.route('/', leadRoutes);
 app.route('/', customerRoutes);
 app.route('/', orderRoutes);
+// AI 辅助下单接在订单之后：它产出的就是新建订单表单的内容，只读不写。
+app.route('/', orderAiRoutes);
 app.route('/', supplierRoutes);
 // 线路接在供应商之后：两者都是订单引用的主数据，读顺序与依赖顺序一致。
 app.route('/', routeRoutes);
