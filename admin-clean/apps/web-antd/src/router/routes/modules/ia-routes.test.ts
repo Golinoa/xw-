@@ -59,7 +59,11 @@ function loadRouteFacts(): RouteFact[] {
     // 每个路由对象里 name 都写在 path 之前（分组父路由与子路由都一样），
     // 所以按出现顺序两两配对即可，不必真的解析对象边界。
     const names = [...source.matchAll(/name: '([^']+)'/g)].map((match) => match[1]!);
-    const paths = [...source.matchAll(/path: '([^']+)'/g)].map((match) => match[1]!);
+    // 仪表盘写在根路径上，源码里是空串（vue-router 的相对继承写法，见 dashboard.ts 注释），
+    // 这里折算成 '/' 再参与比对，否则它的 address 会被当成「没注册」。
+    const paths = [...source.matchAll(/path: '([^']*)'/g)].map((match) =>
+      match[1] === '' ? '/' : match[1]!,
+    );
     expect(names.length, file).toBe(paths.length);
     for (let index = 0; index < names.length; index += 1) {
       facts.push({ module: file, name: names[index]!, path: paths[index]! });

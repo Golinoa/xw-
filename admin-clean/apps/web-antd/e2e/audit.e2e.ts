@@ -68,6 +68,6 @@ test('业务操作员看不到审计数据，也不会发出审计请求', async
   await signIn(page);
   await page.goto('/audit-logs');
 
-  await expect(page.getByText('当前账号没有查看审计日志的权限。')).toBeVisible();
+  await expect(page.getByText('当前角色没有审计查看权限（audit.read）。')).toBeVisible();
   expect(auditRequested).toBe(false);
 });

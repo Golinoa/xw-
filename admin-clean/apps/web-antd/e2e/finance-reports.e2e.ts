@@ -65,15 +65,26 @@ test('资金账户页展示服务端算好的余额，调整带上账户与原�
 
   await expect(page.getByText('招商银行 6225')).toBeVisible();
   // 余额是服务端字段，页面只做格式化：1000 + 500.5 − 200 − 10。
-  await expect(page.getByText('¥1,290.50')).toBeVisible();
-  await expect(page.getByText('共 1 个账户')).toBeVisible();
+  // 表格底部还有一行合计，值相同——断言必须限定在 tbody，否则 strict mode 命中两处。
+  await expect(page.locator('tbody').getByText('¥1,290.50')).toBeVisible();
+  // 计数文案来自 finance-pages.balances.count："{total} 个账户"。
+  await expect(page.getByText('1 个账户', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: '调整' }).click();
-  await expect(page.getByText('账户：招商银行 6225')).toBeVisible();
+  await expect(page.getByText('调整余额：招商银行 6225')).toBeVisible();
 
   await page.getByRole('spinbutton').fill('50');
-  await page.getByPlaceholder('如：银行手续费').fill('银行手续费');
-  await page.getByRole('button', { name: '确认调整' }).click();
+  await page.getByPlaceholder('写明这次调整的依据，会记入审计流水').fill('银行手续费');
+  // 两步确认：先「提交调整」，再在确认弹窗里看清账户与金额后「确定」。
+  await page.getByRole('button', { name: '提交调整' }).click();
+  await expect(page.getByText('确认调整余额')).toBeVisible();
+  await expect(page.getByText(/将对「招商银行 6225」调整 ¥50\.00/)).toBeVisible();
+  // 确认弹窗的 ok 文案是 finance-pages.common.confirm（「确认」）。
+  await page
+    .getByRole('dialog')
+    .filter({ hasText: '确认调整余额' })
+    .getByRole('button', { name: '确 认' })
+    .click();
 
   await expect(page.getByText('余额已调整')).toBeVisible();
   expect(adjustBodies).toHaveLength(1);

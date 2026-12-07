@@ -42,7 +42,18 @@ const coreRoutes: RouteRecordRaw[] = [
     },
     name: 'Root',
     path: '/',
-    redirect: preferences.app.defaultHomePath,
+    /**
+     * 仪表盘在目标站就落在根路径 /（见 REPLICATION_SPEC §2.1），
+     * 因此 defaultHomePath 也是 /。若这里继续写
+     * redirect: preferences.app.defaultHomePath，就变成 / 重定向到 /：
+     * vue-router 会无限解析同一条记录，直接抛
+     * RangeError: Maximum call stack size exceeded（整站白屏，只剩启动页）。
+     * 只有首页不是根路径时才需要这个容器级重定向。
+     */
+    redirect:
+      preferences.app.defaultHomePath === '/'
+        ? undefined
+        : preferences.app.defaultHomePath,
     children: [],
   },
   {

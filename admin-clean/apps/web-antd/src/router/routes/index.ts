@@ -4,7 +4,16 @@ import { mergeRouteModules, traverseTreeValues } from '@vben/utils';
 
 import { coreRoutes, fallbackNotFoundRoute } from './core';
 
-const dynamicRouteFiles = import.meta.glob('./modules/**/*.ts', {
+/**
+ * 只收路由模块，必须排除同目录的 *.test.ts。
+ *
+ * 教训：测试文件里有 `import { readdirSync } from 'node:fs'`，被 glob 一起打进
+ * 浏览器包后，Vite 会把 node:fs / node:url 外部化成空模块，页面一启动就抛
+ * 「Module "node:url" has been externalized for browser compatibility」，
+ * 表现是整站只剩启动页、登录框根本不出现（e2e 全红但单测全绿）。
+ * 路由的地址断言请由 ia-routes.test.ts / legacy.test.ts 在 Node 侧跑。
+ */
+const dynamicRouteFiles = import.meta.glob(['./modules/**/*.ts', '!./modules/**/*.test.ts'], {
   eager: true,
 });
 

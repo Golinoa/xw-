@@ -40,9 +40,11 @@ function menuPaths(): Set<string> {
   for (const file of files) {
     const source = readFileSync(modulesDir + file, 'utf8');
     for (const match of source.matchAll(
-      /component:\s*\(\)\s*=>\s*import\('#\/views\/[^']+'\)[\s\S]*?path:\s*'([^']+)'/g,
+      /component:\s*\(\)\s*=>\s*import\('#\/views\/[^']+'\)[\s\S]*?path:\s*'([^']*)'/g,
     )) {
-      paths.add(match[1] as string);
+      // 仪表盘的路由写在根路径上：源码是空串（相对继承父路径），地址仍是 '/'。
+      const path = match[1] === '' ? '/' : (match[1] as string);
+      paths.add(path);
     }
   }
   return paths;

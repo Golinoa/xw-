@@ -88,8 +88,19 @@ function setupAccessGuard(router: Router) {
       await authStore.initialize();
     }
 
+    /**
+     * Root 只是布局容器，不是页面。
+     *
+     * 仪表盘在目标站落到根路径 `/`，所以 `defaultHomePath` 也是 `/`，
+     * 而仪表盘路由是被 `generateAccessible` 挂到 Root 的 children 里（path 为空串）。
+     * 于是「动态路由还没生成」时 `resolve('/')` 命中的是 Root 这个空容器：
+     * 若按 core 路由无条件放行，未登录访问 `/` 会渲染一张没有内容、标签标题只有 Root 的空布局，
+     * 而不是把用户送到登录页。这里把 Root 从 core 放行名单里摘出来，让它继续往下走令牌检查。
+     */
+    const isRootContainer = to.name === 'Root';
+
     // 基本路由，这些路由不需要进入权限拦截
-    if (coreRouteNames.includes(to.name as string)) {
+    if (!isRootContainer && coreRouteNames.includes(to.name as string)) {
       if (to.path === LOGIN_PATH && accessStore.accessToken) {
         /**
          * 已登录用户带着邀请链接回到登录页时必须放行：被邀请人可能已有会话

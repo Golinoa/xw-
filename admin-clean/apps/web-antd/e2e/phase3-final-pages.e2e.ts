@@ -53,36 +53,35 @@ test('订单页渲染列表，状态迁移必带原因', async ({ page }) => {
 
 test('游客独立页选订单后展示名单', async ({ page }) => {
   await installAuthStub(page);
-  await page.route('**/api/orders**', (route) =>
-    fulfillJson(route, {
-      items: [
-        {
-          adultCount: 2,
-          childCount: 0,
-          createdAt: NOW,
-          customerId: 'customer-1',
-          customerName: '张伟',
-          id: 'order-1',
-          orderNumber: 'OD-20261124-001',
-          orderType: 'active',
-          payableTotal: 0,
-          personCount: 2,
-          profit: 0,
-          receivables: [],
-          payables: [],
-          receivableTotal: 0,
-          status: 'active',
-          uncollectedAmount: 0,
-          unpaidAmount: 0,
-          updatedAt: NOW,
-          version: 1,
-        },
-      ],
-      page: 1,
-      pageSize: 15,
-      total: 1,
-    }),
-  );
+  const order = {
+    adultCount: 2,
+    childCount: 0,
+    createdAt: NOW,
+    customerId: 'customer-1',
+    customerName: '张伟',
+    id: 'order-1',
+    orderNumber: 'OD-20261124-001',
+    orderType: 'active',
+    payableTotal: 0,
+    personCount: 2,
+    profit: 0,
+    receivables: [],
+    payables: [],
+    receivableTotal: 0,
+    status: 'active',
+    uncollectedAmount: 0,
+    unpaidAmount: 0,
+    updatedAt: NOW,
+    version: 1,
+  };
+  // 一个 handler 按 pathname 分派：打开详情抽屉会再拉 /api/orders/order-1 与 /finance，
+  // 被列表响应吃掉就会渲染成「订单详情加载失败」。
+  await page.route('**/api/orders**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/finance')) return fulfillJson(route, {});
+    if (/\/api\/orders\/[^/]+$/.test(path)) return fulfillJson(route, { order });
+    return fulfillJson(route, { items: [order], page: 1, pageSize: 15, total: 1 });
+  });
   await page.route('**/api/orders/order-1/tourists**', (route) =>
     fulfillJson(route, {
       roster: {
@@ -108,6 +107,8 @@ test('游客独立页选订单后展示名单', async ({ page }) => {
   await page.goto('/auth/login');
   await signIn(page);
   await page.goto('/orders');
+  // 名单不在列表里：游客区块挂在订单详情抽屉（TouristRosterSection → GET /api/orders/:orderId/tourists）。
+  await page.getByRole('button', { name: 'OD-20261124-001' }).click();
   await expect(page.getByText('李雷')).toBeVisible();
 });
 
@@ -164,20 +165,35 @@ test('CRM 线索页渲染列表与漏斗', async ({ page }) => {
   await expect(page.getByText('王芳')).toBeVisible();
 });
 
-test('收付款页双页签渲染', async ({ page }) => {
+/**
+ * 收付款在目标站是两条独立导航：收款管理 /customer-payments、付款管理 /supplier-payments。
+ * 两页共用一个视图组件，靠路由 props 的 kind 决定列与文案，页面内部不再切页签。
+ */
+test('收款与付款分属两页，各自只认自己那一侧明细', async ({ page }) => {
   await installAuthStub(page);
-  await page.route('**/api/receivables**', (route) =>
-    fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 }),
-  );
-  await page.route('**/api/payables**', (route) =>
-    fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 }),
-  );
+  const requested: string[] = [];
+  await page.route('**/api/receivables**', (route) => {
+    requested.push('receivables');
+    return fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 });
+  });
+  await page.route('**/api/payables**', (route) => {
+    requested.push('payables');
+    return fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 });
+  });
   await page.goto('/auth/login');
   await signIn(page);
+
   await page.goto('/customer-payments');
   await expect(page.getByText('应收明细')).toBeVisible();
-  await page.getByRole('button', { name: '应付明细' }).click();
+  // 页内不该再有「应付明细」切换入口——切页签会把应收的查询状态一起带过去。
+  await expect(page.getByRole('button', { name: '应付明细' })).toHaveCount(0);
+
+  await page.goto('/supplier-payments');
   await expect(page.getByText('应付明细')).toBeVisible();
+  await expect(page.getByRole('button', { name: '应收明细' })).toHaveCount(0);
+
+  expect(requested).toContain('receivables');
+  expect(requested).toContain('payables');
 });
 
 test('审批申请页渲染并隐藏自审按钮', async ({ page }) => {
@@ -188,7 +204,8 @@ test('审批申请页渲染并隐藏自审按钮', async ({ page }) => {
   await page.goto('/auth/login');
   await signIn(page);
   await page.goto('/review');
-  await expect(page.getByText('暂无申请')).toBeVisible();
+  // 空态文案按页签取：「待我审」页签用的是 emptyTodo，不是兜底的 empty。
+  await expect(page.getByText('当前没有等待你审批的申请。')).toBeVisible();
 });
 
 test('结算页渲染批次列表', async ({ page }) => {
