@@ -1,17 +1,42 @@
 <script lang="ts" setup>
-import type { ReportResponse, SupplierReportResponse } from '@erp/contracts';
+import type { Permission, ReportResponse, SupplierReportResponse } from '@erp/contracts';
 
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 
 import { Page } from '@vben/common-ui';
 
-import { Button, Card, Checkbox, Input, Spin, Table } from 'ant-design-vue';
+import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
+import { Alert, Button, Card, Checkbox, Input, Spin, Table, Tag } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
-import { formatMoney } from '#/lib/format';
+import { formatMoney, formatRatio } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import {
+  computeReportMetrics,
+  csvCell,
+  describeRange,
+  orderedStatusEntries,
+  REPORT_RATIO_KEYS,
+  reportMetricRows,
+  type ReportMetricKey,
+  type ReportMetrics,
+  statusCountTotal,
+} from './report-display';
+
+/**
+ * 经营分析（REPLICATION_SPEC §4 口径）。
+ *
+ * 所有指标都由 report-display 的 computeReportMetrics 一次算清，页面与 CSV 共用同一份：
+ * - 利润 = 应收 − 应付；毛利率 = 利润 ÷ 应收；
+ * - 收款进度 = 已确认收款 ÷ 应收；付款进度 = 已确认付款 ÷ 应付；净现金流 = 已收 − 已付；
+ * - 待收 = 应收 − 已收 − 审批中，待付同理；审批中的金额绝不并入「已收 / 已付」；
+ * - 客单价 = 应收 ÷ 人数，而**报表端点没有人数汇总字段**（reportResponseSchema 只有
+ *   orderCount / receivableTotal / payableTotal / profit + 四个资金数字），
+ *   所以客单价显示「—」并标注契约缺口，不用订单条数去猜人数。
+ * 分母为 0 一律「—」，不是 0%：一分钱没收和根本没有应收是两件事。
+ */
 defineOptions({ name: 'OpsReports' });
 
 const authStore = useAuthStore();
@@ -33,36 +58,102 @@ function defaultDates() {
 
 const dates = reactive({ ...defaultDates(), includeCancelled: false });
 
-const STATUS_LABELS: Record<string, string> = {
-  active: $t('shell.reports.statusActive'),
-  booking: $t('shell.reports.statusBooking'),
-  cancelled: $t('shell.reports.statusCancelled'),
-  completed: $t('shell.reports.statusCompleted'),
+const permissions = computed<readonly Permission[]>(() => {
+  const role = authStore.currentOrganization?.role;
+  return role ? authorizationForRole(role).permissions : [];
+});
+const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
+
+const STATUS_LABEL_KEYS: Record<string, string> = {
+  active: 'reports.statusActive',
+  booking: 'reports.statusBooking',
+  cancelled: 'reports.statusCancelled',
+  completed: 'reports.statusCompleted',
 };
 
-const supplierColumns = [
-  { dataIndex: 'supplierName', key: 'supplierName', title: $t('shell.reports.colSupplier') },
+const METRIC_LABEL_KEYS: Record<ReportMetricKey, string> = {
+  avgTicket: 'reports.metricAvgTicket',
+  collectionRate: 'reports.metricCollectionRate',
+  confirmedIn: 'reports.metricConfirmedIn',
+  confirmedOut: 'reports.metricConfirmedOut',
+  grossMargin: 'reports.metricGrossMargin',
+  netCashFlow: 'reports.metricNetCashFlow',
+  orderCount: 'reports.metricOrderCount',
+  payableOutstanding: 'reports.metricPayableOutstanding',
+  payableTotal: 'reports.metricPayableTotal',
+  paymentRate: 'reports.metricPaymentRate',
+  pendingIn: 'reports.metricPendingIn',
+  pendingOut: 'reports.metricPendingOut',
+  profit: 'reports.metricProfit',
+  receivableOutstanding: 'reports.metricReceivableOutstanding',
+  receivableTotal: 'reports.metricReceivableTotal',
+};
+
+/** 三段分组：经营概览 / 资金 / 在途与待收待付（顺序即页面顺序）。 */
+const METRIC_SECTIONS: { keys: ReportMetricKey[]; titleKey: string }[] = [
   {
-    align: 'right' as const,
-    dataIndex: 'orderCount',
-    key: 'orderCount',
-    title: $t('shell.reports.colOrderCount'),
+    keys: ['orderCount', 'receivableTotal', 'payableTotal', 'profit', 'grossMargin', 'avgTicket'],
+    titleKey: 'reports.metricSectionOverview',
   },
   {
-    align: 'right' as const,
-    dataIndex: 'payableAmount',
-    key: 'payableAmount',
-    title: $t('shell.reports.colPayable'),
+    keys: ['confirmedIn', 'collectionRate', 'confirmedOut', 'paymentRate', 'netCashFlow'],
+    titleKey: 'reports.metricSectionFinance',
   },
   {
-    align: 'right' as const,
-    dataIndex: 'confirmedAmount',
-    key: 'confirmedAmount',
-    title: $t('shell.reports.colConfirmed'),
+    keys: ['pendingIn', 'pendingOut', 'receivableOutstanding', 'payableOutstanding'],
+    titleKey: 'reports.metricSectionOutstanding',
   },
 ];
 
+const metrics = computed<null | ReportMetrics>(() => {
+  const current = report.value;
+  if (!current) return null;
+  return computeReportMetrics({
+    confirmedIn: current.finance.confirmedIn,
+    confirmedOut: current.finance.confirmedOut,
+    // 人数汇总字段在报表契约里不存在 ⇒ 客单价只能是 null，页面显示「—」并说明缺口。
+    includeCancelled: current.includeCancelled,
+    orderCount: current.overview.orderCount,
+    payableTotal: current.overview.payableTotal,
+    pendingIn: current.finance.pendingIn,
+    pendingOut: current.finance.pendingOut,
+    personCount: null,
+    profit: current.overview.profit,
+    receivableTotal: current.overview.receivableTotal,
+  });
+});
+
+const metricRows = computed(() => (metrics.value ? reportMetricRows(metrics.value) : []));
+const statusEntries = computed(() => (report.value ? orderedStatusEntries(report.value.byStatus) : []));
+const statusDrift = computed(() => {
+  const current = report.value;
+  if (!current) return null;
+  const basis = statusCountTotal(current.byStatus);
+  if (basis === current.overview.orderCount) return null;
+  return { basis, orders: current.overview.orderCount };
+});
+
+const supplierColumns = computed(() => [
+  { dataIndex: 'supplierName', key: 'supplierName', title: $t('reports.colSupplier') },
+  { align: 'right' as const, dataIndex: 'orderCount', key: 'orderCount', title: $t('reports.colOrderCount') },
+  { align: 'right' as const, dataIndex: 'payableAmount', key: 'payableAmount', title: $t('reports.colPayable') },
+  { align: 'right' as const, dataIndex: 'confirmedAmount', key: 'confirmedAmount', title: $t('reports.colConfirmed') },
+]);
+
+function metricText(key: ReportMetricKey, value: null | number): string {
+  if (value === null || value === undefined) return '—';
+  if (REPORT_RATIO_KEYS.has(key)) return formatRatio(value);
+  if (key === 'orderCount') return String(value);
+  return formatMoney(value);
+}
+
 async function load() {
+  if (!canRead.value) {
+    report.value = null;
+    suppliers.value = [];
+    loading.value = false;
+    return;
+  }
   loading.value = true;
   errorText.value = '';
   const query = { from: dates.from, includeCancelled: dates.includeCancelled, to: dates.to };
@@ -76,45 +167,72 @@ async function load() {
   } catch (error) {
     report.value = null;
     suppliers.value = [];
-    errorText.value =
-      error instanceof ApiClientError ? error.message : $t('shell.reports.loadFailed');
+    errorText.value = error instanceof ApiClientError ? error.message : $t('reports.loadFailed');
   } finally {
     loading.value = false;
   }
 }
 
-/** 导出直接用页面已拿到的数据：与页面同源，不另算一遍，避免两份口径。 */
+/**
+ * 导出与页面同源的指标：数值不格式化（CSV 里保留原值，方便再计算），
+ * 比率转成百分比字符串，另外附上统计基准与供应商明细。
+ */
 function exportCsv() {
-  if (!report.value) return;
-  const lines = [
-    [$t('shell.reports.csvMetric'), $t('shell.reports.csvValue')].join(','),
-    [$t('shell.reports.csvBasis'), $t('shell.reports.csvBasisValue')].join(','),
-    [$t('shell.reports.csvFrom'), dates.from].join(','),
-    [$t('shell.reports.csvTo'), dates.to].join(','),
-    [$t('shell.reports.metricOrders'), report.value.overview.orderCount].join(','),
-    [$t('shell.reports.metricReceivable'), report.value.overview.receivableTotal].join(','),
-    [$t('shell.reports.metricPayable'), report.value.overview.payableTotal].join(','),
-    [$t('shell.reports.financeConfirmedIn'), report.value.finance.confirmedIn].join(','),
-    [$t('shell.reports.financePendingIn'), report.value.finance.pendingIn].join(','),
-    [$t('shell.reports.financeConfirmedOut'), report.value.finance.confirmedOut].join(','),
-    [$t('shell.reports.financePendingOut'), report.value.finance.pendingOut].join(','),
-    [],
+  const current = report.value;
+  const currentMetrics = metrics.value;
+  if (!current || !currentMetrics) return;
+  const lines: string[] = [];
+  lines.push([csvCell($t('reports.csvMetric')), csvCell($t('reports.csvValue'))].join(','));
+  lines.push(
     [
-      $t('shell.reports.colSupplier'),
-      $t('shell.reports.colOrderCount'),
-      $t('shell.reports.colPayable'),
-      $t('shell.reports.colConfirmed'),
+      csvCell($t('reports.csvBasis')),
+      csvCell(
+        $t('reports.csvBasisValue', {
+          scope: current.includeCancelled
+            ? $t('reports.includeCancelledYes')
+            : $t('reports.includeCancelledNo'),
+        }),
+      ),
     ].join(','),
-    ...suppliers.value.map((item) =>
-      [item.supplierName, item.orderCount, item.payableAmount, item.confirmedAmount].join(','),
-    ),
-  ];
+  );
+  lines.push([csvCell($t('reports.csvFrom')), csvCell(current.from)].join(','));
+  lines.push([csvCell($t('reports.csvTo')), csvCell(current.to)].join(','));
+  lines.push([csvCell($t('reports.csvRange')), csvCell(describeRange(current.from, current.to))].join(','));
+  for (const row of reportMetricRows(currentMetrics)) {
+    const label = $t(METRIC_LABEL_KEYS[row.key]);
+    const value =
+      row.value === null
+        ? ''
+        : REPORT_RATIO_KEYS.has(row.key)
+          ? formatRatio(row.value)
+          : String(row.value);
+    lines.push([csvCell(label), csvCell(value)].join(','));
+  }
+  lines.push('');
+  lines.push(
+    [
+      csvCell($t('reports.colSupplier')),
+      csvCell($t('reports.colOrderCount')),
+      csvCell($t('reports.colPayable')),
+      csvCell($t('reports.colConfirmed')),
+    ].join(','),
+  );
+  for (const item of suppliers.value) {
+    lines.push(
+      [
+        csvCell(item.supplierName),
+        csvCell(item.orderCount),
+        csvCell(item.payableAmount),
+        csvCell(item.confirmedAmount),
+      ].join(','),
+    );
+  }
   // BOM + CRLF：Excel 直接双击打开中文才不乱码，换行才不会被某些版本吞掉。
-  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${$t('shell.reports.fileName')}_${dates.from}_${dates.to}.csv`;
+  link.download = `${$t('reports.fileName')}_${current.from}_${current.to}.csv`;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -123,102 +241,127 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('shell.reports.description')" :title="$t('shell.menu.reports')">
+  <Page :description="$t('reports.description')" :title="$t('shell.menu.reports')">
     <Card>
-      <p class="mb-4 text-sm text-muted-foreground">{{ $t('shell.reports.note') }}</p>
-      <p v-if="errorText" class="mb-4 text-sm text-red-600" role="alert">{{ errorText }}</p>
+      <Alert
+        v-if="!canRead"
+        class="mb-4"
+        data-testid="reports-no-permission"
+        show-icon
+        type="warning"
+        :message="$t('reports.noPermission')"
+      />
+      <template v-else>
+        <p class="mb-4 text-sm text-muted-foreground">{{ $t('reports.note') }}</p>
 
-      <div class="mb-6 flex flex-wrap items-center gap-3">
-        <Input v-model:value="dates.from" class="w-[160px]" type="date" @change="load" />
-        <span class="text-muted-foreground">{{ $t('shell.reports.to') }}</span>
-        <Input v-model:value="dates.to" class="w-[160px]" type="date" @change="load" />
-        <Checkbox v-model:checked="dates.includeCancelled" @change="load">
-          {{ $t('shell.reports.includeCancelled') }}
-        </Checkbox>
-        <Button class="ml-auto" :disabled="!report" @click="exportCsv">
-          {{ $t('shell.reports.export') }}
-        </Button>
-      </div>
-
-      <Spin :spinning="loading">
-        <div v-if="report" class="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <div class="rounded border border-border bg-muted/40 p-4">
-            <div class="font-mono text-xl font-semibold">{{ report.overview.orderCount }}</div>
-            <div class="mt-1 text-sm text-muted-foreground">{{ $t('shell.reports.metricOrders') }}</div>
-          </div>
-          <div class="rounded border border-border bg-muted/40 p-4">
-            <div class="font-mono text-xl font-semibold">
-              {{ formatMoney(report.overview.receivableTotal) }}
-            </div>
-            <div class="mt-1 text-sm text-muted-foreground">{{ $t('shell.reports.metricReceivable') }}</div>
-          </div>
-          <div class="rounded border border-border bg-muted/40 p-4">
-            <div class="font-mono text-xl font-semibold">
-              {{ formatMoney(report.overview.payableTotal) }}
-            </div>
-            <div class="mt-1 text-sm text-muted-foreground">{{ $t('shell.reports.metricPayable') }}</div>
-          </div>
-          <div class="rounded border border-border bg-muted/40 p-4">
-            <div class="font-mono text-xl font-semibold">{{ formatMoney(report.overview.profit) }}</div>
-            <div class="mt-1 text-sm text-muted-foreground">{{ $t('shell.reports.metricProfit') }}</div>
-          </div>
-        </div>
-
-        <div v-if="report" class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <div class="flex flex-col">
-            <span class="text-sm text-muted-foreground">{{ $t('shell.reports.financeConfirmedIn') }}</span>
-            <span class="font-mono">{{ formatMoney(report.finance.confirmedIn) }}</span>
-          </div>
-          <div class="flex flex-col">
-            <span class="text-sm text-muted-foreground">{{ $t('shell.reports.financePendingIn') }}</span>
-            <span class="font-mono text-primary">{{ formatMoney(report.finance.pendingIn) }}</span>
-          </div>
-          <div class="flex flex-col">
-            <span class="text-sm text-muted-foreground">{{ $t('shell.reports.financeConfirmedOut') }}</span>
-            <span class="font-mono">{{ formatMoney(report.finance.confirmedOut) }}</span>
-          </div>
-          <div class="flex flex-col">
-            <span class="text-sm text-muted-foreground">{{ $t('shell.reports.financePendingOut') }}</span>
-            <span class="font-mono text-primary">{{ formatMoney(report.finance.pendingOut) }}</span>
-          </div>
-        </div>
-
-        <div v-if="report" class="mb-6 flex flex-wrap items-center gap-2">
-          <span class="text-sm text-muted-foreground">{{ $t('shell.reports.statusTitle') }}</span>
-          <span
-            v-for="(count, status) in report.byStatus"
-            :key="status"
-            class="rounded border border-border px-2 py-0.5 text-sm"
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+          <Input
+            v-model:value="dates.from"
+            aria-label="report-from"
+            class="w-[160px]"
+            type="date"
+            @change="load"
+          />
+          <span class="text-muted-foreground">{{ $t('reports.to') }}</span>
+          <Input
+            v-model:value="dates.to"
+            aria-label="report-to"
+            class="w-[160px]"
+            type="date"
+            @change="load"
+          />
+          <Checkbox v-model:checked="dates.includeCancelled" @change="load">
+            {{ $t('reports.includeCancelled') }}
+          </Checkbox>
+          <Button
+            class="ml-auto"
+            :disabled="!report"
+            data-testid="reports-export"
+            @click="exportCsv"
           >
-            {{ STATUS_LABELS[String(status)] ?? status }} · {{ count }}
-          </span>
-          <span v-if="Object.keys(report.byStatus).length === 0" class="text-sm text-muted-foreground">
-            {{ $t('shell.reports.noData') }}
-          </span>
+            {{ $t('reports.export') }}
+          </Button>
         </div>
 
-        <div class="mb-1 font-medium">{{ $t('shell.reports.supplierTitle') }}</div>
-        <Table
-          :columns="supplierColumns"
-          :data-source="suppliers"
-          :pagination="false"
-          row-key="supplierId"
-          size="small"
+        <Alert
+          v-if="errorText"
+          class="mb-4"
+          data-testid="reports-error"
+          show-icon
+          type="warning"
+          :message="errorText"
         >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'payableAmount' || column.key === 'confirmedAmount'">
-              {{
-                formatMoney(
-                  (record as unknown as Record<string, number>)[String(column.key)],
-                )
-              }}
+          <template #action>
+            <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
+          </template>
+        </Alert>
+
+        <Alert
+          v-if="statusDrift"
+          class="mb-4"
+          data-testid="reports-basis-mismatch"
+          show-icon
+          type="info"
+          :message="$t('reports.basisMismatch', { basis: statusDrift.basis, orders: statusDrift.orders })"
+        />
+
+        <Spin :spinning="loading">
+          <p v-if="!loading && !report && !errorText" class="py-8 text-center text-muted-foreground">
+            {{ $t('reports.noData') }}
+          </p>
+
+          <template v-if="report && metrics">
+            <div v-for="section in METRIC_SECTIONS" :key="section.titleKey" class="mb-6">
+              <div class="mb-2 font-medium">{{ $t(section.titleKey) }}</div>
+              <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <div
+                  v-for="row in metricRows.filter((item) => section.keys.includes(item.key))"
+                  :key="row.key"
+                  class="rounded border border-border bg-muted/40 p-4"
+                  :data-testid="`report-metric-${row.key}`"
+                >
+                  <div class="font-mono text-xl font-semibold">{{ metricText(row.key, row.value) }}</div>
+                  <div class="mt-1 text-sm text-muted-foreground">{{ $t(METRIC_LABEL_KEYS[row.key]) }}</div>
+                </div>
+              </div>
+              <p
+                v-if="section.keys.includes('avgTicket')"
+                class="mt-2 text-xs text-muted-foreground"
+                data-testid="reports-avg-ticket-note"
+              >
+                {{ $t('reports.avgTicketUnavailable') }}
+              </p>
+            </div>
+
+            <div class="mb-6 flex flex-wrap items-center gap-2">
+              <span class="text-sm text-muted-foreground">{{ $t('reports.statusTitle') }}</span>
+              <Tag v-for="entry in statusEntries" :key="entry.status">
+                {{ STATUS_LABEL_KEYS[entry.status] ? $t(STATUS_LABEL_KEYS[entry.status] as string) : entry.status }}
+                · {{ entry.count }}
+              </Tag>
+              <span v-if="statusEntries.length === 0" class="text-sm text-muted-foreground">
+                {{ $t('reports.noData') }}
+              </span>
+            </div>
+          </template>
+
+          <div class="mb-1 font-medium">{{ $t('reports.supplierTitle') }}</div>
+          <Table
+            :columns="supplierColumns"
+            :data-source="suppliers"
+            :locale="{ emptyText: $t('reports.emptySuppliers') }"
+            :pagination="false"
+            row-key="supplierId"
+            size="small"
+          >
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'payableAmount' || column.key === 'confirmedAmount'">
+                {{ formatMoney((record as unknown as Record<string, number>)[String(column.key)]) }}
+              </template>
             </template>
-          </template>
-          <template #emptyText>
-            <div class="py-6 text-center text-muted-foreground">{{ $t('shell.reports.emptySuppliers') }}</div>
-          </template>
-        </Table>
-      </Spin>
+          </Table>
+        </Spin>
+      </template>
     </Card>
   </Page>
 </template>

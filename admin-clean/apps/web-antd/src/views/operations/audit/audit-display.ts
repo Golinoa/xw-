@@ -1,0 +1,210 @@
+import type { AuditEvent } from '@erp/contracts';
+
+/**
+ * 审计日志纯逻辑：五列（时间 / 操作者 / 对象 / 动作 / 级次）、筛选参数、CSV 文本。
+ *
+ * 契约（udone/packages/contracts/src/audit.ts）：auditEventSchema 只有
+ * id / actorName / action / entityType / entityId / summary / ipSummary /
+ * deviceSummary / requestId / createdAt —— **没有审批级次、也没有独立「对象」字段**。
+ * 服务端 audit-service.ts:32 的 summarize() 把 metadata 里的 orderNumber / from+to / reason
+ * 拼成 summary 文本，所以：
+ * - 「对象」由 entityType + entityId 组合（缺哪个就只显示有的那个）；
+ * - 「级次」从 summary 里的「A → B」或 action 名推断，推断不出来就留空，
+ *   不编一个「一级/二级」出来。这是契约缺口，已在汇报里列出。
+ */
+
+export type AuditLevelKind =
+  | 'amount_change'
+  | 'approval'
+  | 'none'
+  | 'operation'
+  | 'status_change';
+
+/** action 名 → 级次分类。键取自服务端真实写入的 action（见 audit_event_enrichment 迁移）。 */
+const ACTION_LEVELS: Record<string, AuditLevelKind> = {
+  'finance_application.transitioned': 'approval',
+  'order.amount_changed': 'amount_change',
+  'order.status_changed': 'status_change',
+};
+
+/** 服务端 action 一律是「entity.action」形状；未知 action 归为「其他操作」。 */
+export function classifyAction(action: string): AuditLevelKind {
+  return ACTION_LEVELS[action] ?? 'operation';
+}
+
+/** 按分类给出语言包键；none 表示这条事件本身没有级次概念。 */
+export function levelLabelKey(kind: AuditLevelKind): string {
+  switch (kind) {
+    case 'approval': {
+      return 'audit.stageApproval';
+    }
+    case 'amount_change': {
+      return 'audit.stageAmountChange';
+    }
+    case 'status_change': {
+      return 'audit.stageStatusChange';
+    }
+    case 'operation': {
+      return 'audit.stageOperation';
+    }
+    default: {
+      return 'audit.stageNone';
+    }
+  }
+}
+
+/**
+ * summary 里是否带「A → B」的迁移轨迹。
+ * 服务端用 `${from} → ${to}` 拼（箭头是 U+2192 加两侧空格），也接受 '->' 写法。
+ */
+const TRANSITION = /(\S+)\s*(?:→|->)\s*(\S+)/u;
+
+export function transitionOf(summary: string): { from: string; to: string } | null {
+  const match = TRANSITION.exec(summary ?? '');
+  if (!match) return null;
+  const from = (match[1] ?? '').trim();
+  const to = (match[2] ?? '').trim();
+  if (!from || !to) return null;
+  return { from, to };
+}
+
+/**
+ * 「级次」列的展示文本来源：优先 summary 里的迁移轨迹（原样），
+ * 其次 action 分类（由页面翻译），两者都没有就返回空串表示「无」。
+ */
+export function levelSourceOf(event: AuditEvent): { kind: AuditLevelKind; text: string } {
+  const kind = classifyAction(event.action ?? '');
+  const transition = transitionOf(event.summary ?? '');
+  if (transition) return { kind, text: `${transition.from} → ${transition.to}` };
+  return { kind, text: '' };
+}
+
+/** 「对象」列：entityType + entityId；都缺时是空串（页面显示占位符）。 */
+export function objectOf(event: AuditEvent): string {
+  const entityType = (event.entityType ?? '').trim();
+  const entityId = (event.entityId ?? '').trim();
+  if (entityType && entityId) return `${entityType} ${entityId}`;
+  return entityType || entityId;
+}
+
+/** 操作者缺失时服务端也给 '系统'，这里只在空串时兜底，不覆盖真名。 */
+export function actorOf(event: AuditEvent): string {
+  return (event.actorName ?? '').trim();
+}
+
+export interface AuditFilters {
+  action: string;
+  actorMode: 'all' | 'system';
+  entityType: string;
+  page: number;
+  pageSize: number;
+}
+
+export const EMPTY_AUDIT_FILTERS: AuditFilters = {
+  action: '',
+  actorMode: 'all',
+  entityType: '',
+  page: 1,
+  pageSize: 15,
+};
+
+/**
+ * 组装 listAuditEvents 的查询参数：空筛选不进查询串（服务端 zod 会拒空串）。
+ * actorMode === 'system' 时用 actorId 表示不了「系统」——契约只有 actorId，
+ * 因此这条筛选在页面上禁用，这里也不再产出参数（避免发一个查不到东西的请求）。
+ */
+export function auditQueryOf(filters: AuditFilters): {
+  action?: string;
+  entityType?: string;
+  order: 'desc';
+  page: number;
+  pageSize: number;
+  sort: 'createdAt';
+} {
+  const query: {
+    action?: string;
+    entityType?: string;
+    order: 'desc';
+    page: number;
+    pageSize: number;
+    sort: 'createdAt';
+  } = {
+    order: 'desc',
+    page: Math.max(1, Math.trunc(filters.page || 1)),
+    pageSize: Math.max(1, Math.trunc(filters.pageSize || 15)),
+    sort: 'createdAt',
+  };
+  const action = filters.action.trim();
+  if (action) query.action = action;
+  const entityType = filters.entityType.trim();
+  if (entityType) query.entityType = entityType;
+  return query;
+}
+
+/** CSV 单元格：双引号转义，含逗号/引号/换行一律加引号。 */
+export function csvCell(value: null | number | string | undefined): string {
+  const text = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(text)) return `"${text.split('"').join('""')}"`;
+  return text;
+}
+
+/** CSV 行：单元格逐个转义后 join。 */
+export function csvRow(cells: (null | number | string | undefined)[]): string {
+  return cells.map((cell) => csvCell(cell)).join(',');
+}
+
+export interface AuditCsvRow {
+  action: string;
+  actor: string;
+  level: string;
+  object: string;
+  summary: string;
+  time: string;
+}
+
+/** 导出用的行：时间转本地字符串，列序与页面表格一致（时间/操作者/对象/动作/级次）。 */
+export function toCsvRows(events: AuditEvent[], levelOf: (event: AuditEvent) => string): AuditCsvRow[] {
+  return events.map((event) => {
+    const time = new Date(event.createdAt);
+    return {
+      action: (event.action ?? '').trim(),
+      actor: actorOf(event),
+      level: levelOf(event),
+      object: objectOf(event),
+      summary: (event.summary ?? '').trim(),
+      time: Number.isNaN(time.getTime()) ? event.createdAt : time.toLocaleString('zh-CN'),
+    };
+  });
+}
+
+/** 完整 CSV 文本：BOM + 表头 + CRLF 行（Excel 打开中文不乱码）。 */
+export function buildAuditCsv(
+  rows: AuditCsvRow[],
+  headers: [string, string, string, string, string, string],
+): string {
+  const lines = [csvRow(headers), ...rows.map((row) => csvRow([row.time, row.actor, row.object, row.action, row.level, row.summary]))];
+  return `\uFEFF${lines.join('\r\n')}\r\n`;
+}
+
+/** 文件名带日期，避免多次导出互相覆盖。 */
+export function auditCsvFilename(now: Date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `audit-events-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.csv`;
+}
+
+/**
+ * 跨页导出：按当前筛选把最多 maxPages 页拉全（每页 pageSize 条），
+ * 用于「导出当前筛选的全部记录」。纯函数，只负责算页码序列与终止条件。
+ */
+export function exportPages(total: number, pageSize: number, maxPages: number): number[] {
+  const size = Math.max(1, Math.trunc(pageSize));
+  const pages = Math.max(0, Math.ceil(Math.max(0, total) / size));
+  const limit = Math.max(0, Math.trunc(maxPages));
+  const count = Math.min(pages, limit);
+  return Array.from({ length: count }, (_, index) => index + 1);
+}
+
+/** 服务端返回的 actorName 缺失时 audit-service 填「系统」；这里只判断是否为空。 */
+export function hasActor(event: AuditEvent): boolean {
+  return actorOf(event) !== '';
+}

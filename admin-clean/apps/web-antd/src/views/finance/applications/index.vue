@@ -24,6 +24,7 @@ import {
   Modal,
   Pagination,
   Select,
+  Table,
   Tabs,
   Tag,
   Textarea,
@@ -320,7 +321,10 @@ function asApplicationRow(record: unknown): FinanceApplicationItem {
   return record as FinanceApplicationItem;
 }
 
-const visibleRows = computed(() => tabRows(state.tab, rows.value, currentUserId.value));
+// tabRows 返回 readonly，Table 的 data-source 需要可变数组，这里复制一份。
+const visibleRows = computed<FinanceApplicationItem[]>(() => [
+  ...tabRows(state.tab, rows.value, currentUserId.value),
+]);
 const occupancyTotal = computed(() =>
   state.tab === 'todo' ? sumPendingAmount(visibleRows.value) : 0,
 );
