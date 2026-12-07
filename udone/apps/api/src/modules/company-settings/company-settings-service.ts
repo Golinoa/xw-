@@ -10,6 +10,12 @@ export interface CompanySettingsRepository {
     data: CompanySettingsData,
     expectedVersion: number,
   ): Promise<{ settings?: CompanySettings; error?: 'VERSION_CONFLICT' | 'INVALID_DATA' }>;
+  /**
+   * 手动补跑「收付款均达 100% 后自动锁团」，返回本次真正锁掉的订单数。
+   *
+   * 幂等：函数只动 status = 'active' 的行，重复调用不会重复计数。
+   */
+  autoLock(organizationId: string): Promise<number>;
 }
 
 type SettingsRow = {
@@ -60,6 +66,17 @@ export function companySettingsRepository(
       if (row?.error_code === 'VERSION_CONFLICT') return { error: 'VERSION_CONFLICT' };
       if (row?.error_code === 'INVALID_DATA' || !row?.result) return { error: 'INVALID_DATA' };
       return { settings: row.result };
+    },
+
+    async autoLock(organizationId) {
+      // 返回标量 integer：PostgREST 给的是裸数字，但不同版本可能包一层单元素数组。
+      const payload = await client.rest<number | number[] | null>('rpc/auto_lock_completed_orders', {
+        method: 'POST',
+        organizationId,
+        body: { target_organization_id: organizationId },
+      });
+      const value = Array.isArray(payload) ? payload[0] : payload;
+      return typeof value === 'number' ? value : 0;
     },
   };
 }

@@ -104,6 +104,7 @@ function repositoryStub(overrides: Partial<OrderRepository> = {}): OrderReposito
     // 这样用例必须自己声明期望的返回值，否则从回执里就能看出桩没被调对。
     reconcile: vi.fn().mockResolvedValue([]),
     softDeleteMany: vi.fn().mockResolvedValue([]),
+    batchLock: vi.fn().mockResolvedValue([]),
     restore: vi.fn().mockResolvedValue(null),
     listDeleted: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     exportRows: vi.fn().mockResolvedValue({ items: [], total: 0, truncated: false }),
@@ -779,9 +780,23 @@ describe('order routes', () => {
     });
   });
 
-  it('exports structured rows with the server-side totals', async () => {
+  it('exports 31-column structured rows with masked contacts and server-side totals', async () => {
     const exportRows = vi.fn().mockResolvedValue({
-      items: [order({ customerPhone: '13800001111', reconciledAt: '2026-11-30T00:00:00Z' })],
+      items: [
+        order({
+          customerPhone: '13800001111',
+          customerEmail: 'zhangsan@example.com',
+          customerIdNumber: '440301199001011234',
+          customerSource: '老客户推荐',
+          routeName: '海南三亚五日',
+          routeType: 'standard',
+          departureCity: '深圳',
+          days: 5,
+          tourCode: 'HN-SY-1207',
+          productDetails: '五星酒店',
+          creatorName: '张三丰',
+        }),
+      ],
       total: 1,
       truncated: false,
     });
@@ -797,14 +812,28 @@ describe('order routes', () => {
     const body = (await response.json()) as {
       total: number;
       truncated: boolean;
-      items: Array<{ contactMasked?: string; reconciledAt: string | null; profit: number }>;
+      items: Array<Record<string, unknown>>;
     };
     expect(body.total).toBe(1);
     expect(body.truncated).toBe(false);
-    expect(body.items[0]?.profit).toBe(3000);
-    // 导出文件会离开系统，电话只出掩码。
-    expect(body.items[0]?.contactMasked).toBe('138****1111');
-    expect(body.items[0]?.reconciledAt).toBe('2026-11-30T00:00:00Z');
+    const row = body.items[0] ?? {};
+    expect(row.profit).toBe(3000);
+    // 导出文件会离开系统，联系方式只出掩码。
+    expect(row.contactMasked).toBe('138****1111');
+    expect(row.customerEmail).toBe('zh***@example.com');
+    expect(row.idNumberMasked).toBe('44**************34');
+    expect(row.customerSource).toBe('老客户推荐');
+    expect(row.tourCode).toBe('HN-SY-1207');
+    expect(row.routeType).toBe('standard');
+    expect(row.departureCity).toBe('深圳');
+    expect(row.days).toBe(5);
+    expect(row.productDetails).toBe('五星酒店');
+    expect(row.creatorName).toBe('张三丰');
+    expect(row.supplierPayable).toBe(0);
+    expect(row.supplierPaid).toBe(0);
+    expect(row.supplierUnpaid).toBe(0);
+    expect(row.receiptCount).toBe(0);
+    expect(row.paymentCount).toBe(0);
     expect(exportRows).toHaveBeenCalledWith('org-alpha', {
       status: 'active',
       orderType: 'active',
@@ -831,6 +860,47 @@ describe('order routes', () => {
     expect(body.items).toHaveLength(2);
     expect(body.total).toBe(5003);
     expect(body.truncated).toBe(true);
+  });
+
+  it('batch-locks only active orders and reports skipped ids', async () => {
+    const batchLock = vi.fn().mockResolvedValue(['order-1']);
+    const { testApp, env } = setup(repositoryStub({ batchLock }));
+
+    const response = await testApp.request(
+      '/api/orders/batch-lock',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ orderIds: ['order-1', 'order-2'], reason: '收付款完成' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      lockedOrderIds: ['order-1'],
+      skippedOrderIds: ['order-2'],
+    });
+    expect(batchLock).toHaveBeenCalledWith('org-alpha', ['order-1', 'order-2'], '收付款完成');
+  });
+
+  it('rejects batch locking more than 200 orders', async () => {
+    const batchLock = vi.fn();
+    const { testApp, env } = setup(repositoryStub({ batchLock }));
+    const orderIds = Array.from({ length: 201 }, (_, index) => `order-${index + 1}`);
+
+    const response = await testApp.request(
+      '/api/orders/batch-lock',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ orderIds }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(batchLock).not.toHaveBeenCalled();
   });
 
   it('rejects an export for someone without order.read', async () => {

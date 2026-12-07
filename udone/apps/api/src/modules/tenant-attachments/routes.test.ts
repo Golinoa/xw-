@@ -86,6 +86,7 @@ function setup(
         updatedBy: null,
       }),
       update: vi.fn(),
+      autoLock: vi.fn().mockResolvedValue([]),
     },
   };
   return { testApp, env, adapter };

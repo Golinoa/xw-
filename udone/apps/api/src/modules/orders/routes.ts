@@ -6,6 +6,7 @@ import {
   ROUTES,
   assignOrderOwnersRequestSchema,
   upsertResourceArrangementRequestSchema,
+  orderBatchLockRequestSchema,
   createOrderRequestSchema,
   orderDeleteRequestSchema,
   orderExportQuerySchema,
@@ -27,7 +28,7 @@ import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract'
 import type { ApiEnvironment } from '../../middleware/auth';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
-import { maskPhone } from '../customers/customer-service';
+import { maskEmail, maskIdNumber, maskPhone } from '../customers/customer-service';
 import type { OrderMutationError, OrderRecord, OrderRepository } from './order-service';
 import { OrderCustomerInvalidError, orderRepository } from './order-service';
 
@@ -84,6 +85,8 @@ function toRecycleBinItem(record: OrderRecord): OrderRecycleBinItem {
     receivableTotal: record.receivableTotal,
     payableTotal: record.payableTotal,
     profit: record.profit,
+    ...(record.previousStatus ? { previousStatus: record.previousStatus } : {}),
+    ...(record.creatorName ? { creatorName: record.creatorName } : {}),
     createdAt: record.createdAt,
     // 能走到这里的都是已删除行，deleted_at 一定存在；契约里它是必填的，
     // 兜底用 updatedAt 而不是空串，免得导出一列空日期让人以为数据坏了。
@@ -92,38 +95,45 @@ function toRecycleBinItem(record: OrderRecord): OrderRecycleBinItem {
 }
 
 /**
- * 导出行。与列表项的差异只有两处：电话换成掩码（导出文件会离开系统，比屏幕更需要收口）、
- * 把明细行数与在途金额一起给出（对账时才不用回头逐单点开）。
+ * 导出行。列序与契约 orderExportRowSchema 一致；目标站真实导出 31 列已存档在
+ * Docs/replica/evidence/target-probe-2026-12-07.md，客户端按同一列序拼 CSV。
  */
 function toExportRow(record: OrderRecord): OrderExportRow {
   const receivable = summarizeAmountLines(record.receivables);
-  const payable = summarizeAmountLines(record.payables);
   return {
     orderNumber: record.orderNumber,
+    status: record.status,
+    ...(record.tourCode ? { tourCode: record.tourCode } : {}),
     customerName: record.customerName,
     ...(record.customerPhone ? { contactMasked: maskPhone(record.customerPhone) } : {}),
+    ...(record.customerEmail ? { customerEmail: maskEmail(record.customerEmail) } : {}),
+    ...(record.customerIdNumber ? { idNumberMasked: maskIdNumber(record.customerIdNumber) } : {}),
+    ...(record.customerSource ? { customerSource: record.customerSource } : {}),
     ...(record.routeName ? { routeName: record.routeName } : {}),
+    ...(record.routeType ? { routeType: record.routeType } : {}),
+    ...(record.departureCity ? { departureCity: record.departureCity } : {}),
+    ...(record.days !== undefined ? { days: record.days } : {}),
     ...(record.departureDate ? { departureDate: record.departureDate } : {}),
-    ...(record.returnDate ? { returnDate: record.returnDate } : {}),
-    orderType: record.orderType,
-    status: record.status,
     adultCount: record.adultCount,
     childCount: record.childCount,
     personCount: record.personCount,
+    ...(record.productDetails ? { productDetails: record.productDetails } : {}),
     receivableTotal: record.receivableTotal,
     confirmedIn: receivable.confirmed,
-    pendingIn: receivable.pending,
     uncollectedAmount: receivable.outstanding,
+    supplierPayable: 0,
+    supplierPaid: 0,
+    supplierUnpaid: 0,
+    // 目标站的「收款笔数」按已确认金额 > 0 的明细行计；库内没有独立结算流水表，
+    // 已确认行就是最接近的口径，与 supplier* 三列恒 0 的处理保持同一态度。
+    receiptCount: record.receivables.filter((line) => line.confirmedAmount > 0).length,
+    paymentCount: record.payables.filter((line) => line.confirmedAmount > 0).length,
     payableTotal: record.payableTotal,
-    confirmedOut: payable.confirmed,
-    pendingOut: payable.pending,
-    unpaidAmount: payable.outstanding,
     profit: record.profit,
-    receivableLineCount: record.receivables.length,
-    payableLineCount: record.payables.length,
-    reconciledAt: record.reconciledAt ?? null,
-    ...(record.remark ? { remark: record.remark } : {}),
+    ...(record.creatorName ? { creatorName: record.creatorName } : {}),
     createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    ...(record.remark ? { remark: record.remark } : {}),
   };
 }
 
@@ -380,6 +390,25 @@ orderRoutes.delete(
       body.orderIds,
     );
     return respond(context, 'deleteOrders', { deletedOrderIds: deleted });
+  },
+);
+
+orderRoutes.post(
+  ROUTES.batchLockOrders.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_WRITE),
+  async (context) => {
+    const body = await parseJson(context, orderBatchLockRequestSchema);
+    const locked = await repository(context).batchLock(
+      context.get('auth').organizationId,
+      body.orderIds,
+      body.reason,
+    );
+    const lockedSet = new Set(locked);
+    return respond(context, 'batchLockOrders', {
+      lockedOrderIds: locked,
+      skippedOrderIds: body.orderIds.filter((id) => !lockedSet.has(id)),
+    });
   },
 );
 

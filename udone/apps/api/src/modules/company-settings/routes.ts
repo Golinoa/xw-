@@ -4,6 +4,7 @@ import {
   ERROR_CODES,
   PERMISSIONS,
   ROUTES,
+  autoLockOrdersRequestSchema,
   updateCompanySettingsRequestSchema,
   updatePaymentMethodsRequestSchema,
 } from '@erp/contracts';
@@ -12,9 +13,33 @@ import type { ApiEnvironment } from '../../middleware/auth';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
 import { companySettingsRepository } from './company-settings-service';
+import { STANDARD_ORDER_COLUMN_KEYS, TOUR_ORDER_COLUMN_KEYS } from './order-column-catalog';
 
 /** 影响财务或权限的配置必须先看到二次确认（R-SETTING-01）。 */
 const SENSITIVE_KEYS = ['approvalRules', 'orderRules'] as const;
+
+/**
+ * 列配置里的键必须在目录里。
+ *
+ * 契约只能表达「一串 ≤40 字的字符串」，拼错的键（`totaL_amount`）在契约层合法；
+ * 落库后前端按 key 找渲染器找不到，列表就静默少一列 —— 用户看到的是
+ * 「勾了 18 列只出来 17 列」，没有任何一处报错。所以在这里挡住。
+ */
+function assertKnownColumns(
+  field: 'standardColumns' | 'tourColumns',
+  columns: readonly string[] | undefined,
+  allowed: ReadonlySet<string>,
+) {
+  if (!columns) return;
+  const unknown = columns.filter((key) => !allowed.has(key));
+  if (unknown.length === 0) return;
+  throw new ApiHttpError(
+    400,
+    ERROR_CODES.VALIDATION_ERROR,
+    'The order column configuration contains unknown column keys',
+    { field: `orderRules.${field}`, unknown },
+  );
+}
 
 export const companySettingsRoutes = new Hono<ApiEnvironment>();
 
@@ -69,6 +94,11 @@ companySettingsRoutes.patch(
     const data = body.data as Record<string, unknown>;
     const previous = current.data as Record<string, unknown>;
 
+    // 列键白名单：必须在写库之前挡，否则拼错的键会被静默接受，列表少一列没人报错。
+    const orderRules = body.data.orderRules;
+    assertKnownColumns('standardColumns', orderRules?.standardColumns, STANDARD_ORDER_COLUMN_KEYS);
+    assertKnownColumns('tourColumns', orderRules?.tourColumns, TOUR_ORDER_COLUMN_KEYS);
+
     const changedSensitiveKey = SENSITIVE_KEYS.find(
       (key) => key in data && JSON.stringify(data[key]) !== JSON.stringify(previous[key]),
     );
@@ -98,5 +128,37 @@ companySettingsRoutes.patch(
       throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid company settings payload');
     }
     return respond(context, 'updateCompanySettings', result.settings!);
+  },
+);
+
+/**
+ * 手动补跑「收付款均达 100% 后自动锁团」。
+ *
+ * 目标站是后台按 `orderRules.autoLockOnComplete` 扫一遍；复刻版没有可用的 cron 绑定，
+ * 所以先提供这个可调用的幂等入口，判定口径与后台完全一致（见迁移
+ * 20261208000001_order_auto_lock.sql）。
+ *
+ * 开关没开时回 400 而不是 200 + 0：回 200 会让前端以为「跑过了、只是没有单要锁」，
+ * 而真实原因是这个组织根本没启用自动锁团——两件事必须能被区分。
+ */
+companySettingsRoutes.post(
+  ROUTES.autoLockOrders.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.SETTINGS_MANAGE),
+  async (context) => {
+    // 请求体是空对象且 strict：这个动作没有参数，传了没被用上的字段就是调用方误解。
+    await parseJson(context, autoLockOrdersRequestSchema);
+    const organizationId = context.get('auth').organizationId;
+    const settings = await repository(context).get(organizationId);
+    if (settings.data.orderRules?.autoLockOnComplete !== true) {
+      throw new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        'Auto lock on completion is disabled for this organization',
+        { field: 'orderRules.autoLockOnComplete' },
+      );
+    }
+    const lockedCount = await repository(context).autoLock(organizationId);
+    return respond(context, 'autoLockOrders', { lockedCount });
   },
 );

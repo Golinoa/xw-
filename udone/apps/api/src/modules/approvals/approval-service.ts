@@ -1,4 +1,4 @@
-import type { ApprovalFlow } from '@erp/contracts';
+import { approvalFlowSchema, approvalStreamsOf, type ApprovalFlow } from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { createRestClient } from '../../lib/rest-client';
 
@@ -13,15 +13,31 @@ export interface ApprovalFlowRepository {
   save(organizationId: string, flow: ApprovalFlow): Promise<void>;
 }
 
-/** 与 `public.default_approval_flow()` 一致：财务审批 → 管理员终审。 */
-const DEFAULT_FLOW: ApprovalFlow = {
+/** 与 `public.default_approval_flow()` 一致：双流都是财务审批 → 管理员终审。 */
+const DEFAULT_FLOW: ApprovalFlow = approvalFlowSchema.parse({
   steps: [
     { step: 1, permission: 'finance.approve' },
     { step: 2, permission: 'settings.manage' },
   ],
   allowSelfApproval: false,
   allowWithdraw: true,
-};
+  streams: {
+    receipt: {
+      steps: [
+        { step: 1, permission: 'finance.approve' },
+        { step: 2, permission: 'settings.manage' },
+      ],
+      executor: { enabled: false, role: null },
+    },
+    payment: {
+      steps: [
+        { step: 1, permission: 'finance.approve' },
+        { step: 2, permission: 'settings.manage' },
+      ],
+      executor: { enabled: false, role: null },
+    },
+  },
+});
 
 export function approvalFlowRepository(
   environment: ApiEnvironment['Bindings'],
@@ -41,7 +57,11 @@ export function approvalFlowRepository(
         },
       );
       const flow = Array.isArray(payload) ? payload[0] : payload;
-      return flow ?? DEFAULT_FLOW;
+      // RPC 可能来自还未升级的函数，也可能来自旧快照；统一过契约门再交给路由。
+      const parsed = approvalFlowSchema.parse(flow ?? DEFAULT_FLOW);
+      return parsed.streams === undefined
+        ? { ...parsed, streams: approvalStreamsOf(parsed) }
+        : parsed;
     },
 
     async save(organizationId, flow) {
@@ -52,6 +72,7 @@ export function approvalFlowRepository(
           requested_steps: flow.steps,
           requested_allow_self_approval: flow.allowSelfApproval,
           requested_allow_withdraw: flow.allowWithdraw,
+          requested_streams: flow.streams,
         },
       });
     },

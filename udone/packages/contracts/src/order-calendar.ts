@@ -114,6 +114,18 @@ export const orderCalendarQuerySchema = z
     month: calendarMonthSchema.optional(),
     departureFrom: isoDateSchema.optional(),
     departureTo: isoDateSchema.optional(),
+    /**
+     * 订单类型过滤（active=正式 / booking=预订）。
+     *
+     * 注意与目标站的差异：目标站日历的同类参数叫 `business_type`，取值 standard/local_tour
+     * （散拼 / 地接）。复刻版的 `orders` 表没有「散拼 / 地接」这一维——散拼团是
+     * `group_tour_products` / `group_tour_departures` 一组独立表，不是订单上的一个标记位。
+     * 硬造一个同名参数只能靠 join 猜，所以这里过滤的是订单表真实存在的 `order_type`。
+     * 「散拼 / 地接 / 两者并用」在复刻版对应公司设置的 `orderRules.businessMode`，是页面级开关。
+     *
+     * 不给就是两种都看：日历默认不该替用户做取舍，筛掉一半团期比多显示更难发现。
+     */
+    orderType: orderTypeSchema.optional(),
   })
   .superRefine((query, ctx) => {
     const hasMonth = query.year !== undefined || query.month !== undefined;

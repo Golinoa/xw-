@@ -128,6 +128,7 @@ function orderRepositoryStub(overrides: Partial<OrderRepository> = {}): OrderRep
     // 改到 0 张单、删掉 0 张单、没命中可恢复的单、空分页、空导出。
     reconcile: vi.fn().mockResolvedValue([]),
     softDeleteMany: vi.fn().mockResolvedValue([]),
+    batchLock: vi.fn().mockResolvedValue([]),
     restore: vi.fn().mockResolvedValue(null),
     listDeleted: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     exportRows: vi.fn().mockResolvedValue({ items: [], total: 0, truncated: false }),

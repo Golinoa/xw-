@@ -341,6 +341,38 @@ describe('data layer query', () => {
 
     expect(new URL(orderUrls[0] as string).searchParams.has('created_by')).toBe(false);
   });
+
+  it('filters by order_type when the caller asks for one business type', async () => {
+    stubFetch({ rows: [] });
+
+    await callCalendar({ query: { year: '2026', month: '12', orderType: 'booking' } });
+
+    // 筛掉一半团期必须是调用方明确要求的，所以这里断言「传了才带上」，
+    // 与下一条「不传就不带」成对。
+    expect(new URL(orderUrls[0] as string).searchParams.get('order_type')).toBe('eq.booking');
+  });
+
+  it('does not send order_type at all when the caller omits it', async () => {
+    stubFetch({ rows: [] });
+
+    await callCalendar({ query: { year: '2026', month: '12' } });
+
+    // 缺省必须是「不过滤」而不是「默认散拼」：默认值会让地接团期从月历上消失，
+    // 而页面上没有任何迹象说明它们为什么不在。
+    expect(new URL(orderUrls[0] as string).searchParams.has('order_type')).toBe(false);
+  });
+
+  it('rejects an unknown business type instead of silently returning everything', async () => {
+    stubFetch();
+    const { status, body } = await callCalendar({
+      query: { year: '2026', month: '12', orderType: 'group' },
+    });
+
+    expect(status).toBe(400);
+    expect(body?.code).toBe(ERROR_CODES.VALIDATION_ERROR);
+    // 拼错的类型若被忽略，页面会显示全部团期，看起来「筛选没生效」而不是「参数错了」。
+    expect(orderUrls).toHaveLength(0);
+  });
 });
 
 describe('truncation', () => {

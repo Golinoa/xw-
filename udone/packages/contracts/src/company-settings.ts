@@ -29,10 +29,33 @@ export const companySettingsDataSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * 订单业务规则。除早期两项外，其余字段对齐目标站 `/settings/order`：
+     * 列表列显示与顺序、订单使用方式、收付款满额自动锁团。
+     */
     orderRules: z
       .object({
         defaultOrderType: z.enum(['active', 'booking']).optional(),
         requireDeposit: z.boolean().optional(),
+        /**
+         * 订单使用方式。目标站三个选项：仅散拼、仅地接、两者并用。
+         * 它决定新建订单时业务类型的可选项与列表列配置的生效范围。
+         */
+        businessMode: z.enum(['standard', 'local_tour', 'both']).optional(),
+        /**
+         * 收付款均达 100% 后自动锁团。
+         *
+         * 关闭时只能靠人在列表里勾选后点「批量锁团」——目标站说明原文如此。
+         * 这是行为开关，不是展示开关：开启后后台任务会把满额订单标成已锁团。
+         */
+        autoLockOnComplete: z.boolean().optional(),
+        /**
+         * 散拼列表的列显示与顺序。存的是列键，顺序即展示顺序。
+         * 用数组而不是对象：顺序是语义的一部分，对象键序不是。
+         */
+        standardColumns: z.array(z.string().trim().min(1).max(40)).max(40).optional(),
+        /** 地接团期列表的列显示与顺序，口径同上。 */
+        tourColumns: z.array(z.string().trim().min(1).max(40)).max(40).optional(),
       })
       .strict()
       .optional(),
@@ -93,6 +116,26 @@ export const companySettingsSchema = z.object({
 });
 
 export type CompanySettings = z.infer<typeof companySettingsSchema>;
+
+/**
+ * 手动补跑「收付款满额自动锁团」。
+ *
+ * 开关本身（`orderRules.autoLockOnComplete`）只在收付款跨过 100% 的那一刻生效；
+ * 打开开关**之前**就已经满额的订单不会自己变成已锁团——目标站也是这样，
+ * 它的说明里只承诺「开启后收款付款均 100% 自动标记已锁团」。
+ * 所以需要一个显式的补跑入口，否则开关对存量订单等于没开。
+ *
+ * 请求体是空对象而不是 `optional`：这个动作没有任何参数，
+ * 但让 body 可选会让「传了参数却没被用上」变成一个静默的坑。
+ * 不给 dryRun：预览要另开一条只读查询，而锁团本身可逆（解锁要填原因并留审计）。
+ */
+export const autoLockOrdersRequestSchema = z.object({}).strict();
+
+export const autoLockOrdersResponseSchema = z.object({
+  lockedCount: z.number().int().min(0),
+});
+
+export type AutoLockOrdersResponse = z.infer<typeof autoLockOrdersResponseSchema>;
 
 export const updateCompanySettingsRequestSchema = z.object({
   data: companySettingsDataSchema,

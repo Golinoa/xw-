@@ -26,6 +26,8 @@ import {
   createFundAccountResponseSchema,
 } from './balances';
 import {
+  autoLockOrdersRequestSchema,
+  autoLockOrdersResponseSchema,
   companySettingsSchema,
   updateCompanySettingsRequestSchema,
   updatePaymentMethodsRequestSchema,
@@ -325,6 +327,8 @@ import {
   assignOrderOwnersRequestSchema,
   createOrderRequestSchema,
   orderDeleteRequestSchema,
+  orderBatchLockRequestSchema,
+  orderBatchLockResponseSchema,
   orderDeletedResponseSchema,
   orderExportQuerySchema,
   orderExportResponseSchema,
@@ -570,6 +574,13 @@ export const ROUTES = {
     request: updateCompanySettingsRequestSchema,
     response: companySettingsSchema,
   }),
+  /** 手动补跑自动锁团：只处理「已满额但还没锁」的订单，返回实际锁了几单。 */
+  autoLockOrders: defineRoute({
+    method: 'POST',
+    path: '/api/company-settings/auto-lock',
+    request: autoLockOrdersRequestSchema,
+    response: autoLockOrdersResponseSchema,
+  }),
   /** 审批流配置：读生效值（未配置时是默认两级），写只接受完整形状。 */
   getApprovalFlow: defineRoute({
     method: 'GET',
@@ -804,6 +815,19 @@ export const ROUTES = {
     path: '/api/orders/reconcile',
     request: orderReconcileRequestSchema,
     response: orderReconcileResponseSchema,
+  }),
+  /**
+   * 批量锁团（目标站订单列表的「批量锁团」按钮）。
+   *
+   * 与批量对账分开成两个端点而不是一个「批量改状态」：对账只改标记、锁团改业务状态，
+   * 权限也不同（对账 order.write，锁团同单条 transition）。合成一个端点就得在 body 里
+   * 再放一个动作字段，审计日志里出现一个语义含糊的动作名。
+   */
+  batchLockOrders: defineRoute({
+    method: 'POST',
+    path: '/api/orders/batch-lock',
+    request: orderBatchLockRequestSchema,
+    response: orderBatchLockResponseSchema,
   }),
   /** 批量删除进回收站（软删除）。body 传 id 列表，DELETE 不要求有请求体语义的端点路径。 */
   deleteOrders: defineRoute({

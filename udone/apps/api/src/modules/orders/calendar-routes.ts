@@ -35,6 +35,8 @@ orderCalendarRoutes.get(
       window,
       // 与列表同一口径：dataScope 'own' 只看自己创建的单。
       ownerUserId: auth.dataScope === 'own' ? auth.userId : undefined,
+      // 订单类型（正式 / 预订），不是目标站的 business_type——那个维度复刻版订单表没有。
+      orderType: query.orderType,
     });
     return respond(context, 'getOrderCalendar', {
       from: window.from,

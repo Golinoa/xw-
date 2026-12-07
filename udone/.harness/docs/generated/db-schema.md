@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 73
+- Migration sources scanned: 76
 - Tables discovered: 77
-- Functions discovered: 306
+- Functions discovered: 313
 - Indexes discovered: 111
 - RLS policies discovered: 94
 - Triggers discovered: 16
@@ -85,3 +85,6 @@
 | `20261203000006_supplier_types_editable.sql` | — | — | — | — | — |
 | `20261203000007_group_tours.sql` | `public.group_tour_products`, `public.group_tour_departures`, `public.group_tour_bookings` | `public.upsert_group_tour_product`, `public.upsert_group_tour_departure`, `public.create_group_tour_booking` | `group_tour_products_org_idx`, `group_tour_departures_product_idx`, `group_tour_bookings_departure_idx` | `group_tour_products_reader`, `group_tour_departures_reader`, `group_tour_bookings_reader` | — |
 | `20261204000001_order_reconcile.sql` | — | `public.reconcile_orders`, `public.soft_delete_orders` | `orders_organization_reconciled_idx` | — | — |
+| `20261208000001_order_auto_lock.sql` | — | `public.auto_lock_completed_orders` | — | — | — |
+| `20261208000002_order_export_batch_lock.sql` | — | `public.create_order_with_items`, `public.update_order_with_items`, `public.batch_lock_orders` | — | — | — |
+| `20261208000003_approval_dual_stream.sql` | — | `public.default_approval_flow`, `public.effective_approval_flow`, `public.set_approval_flow` | — | — | — |

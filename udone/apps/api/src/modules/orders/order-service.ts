@@ -14,14 +14,26 @@ import { inList, sanitizeKeyword } from '../../lib/postgrest';
  *    这一层原样上抛，由路由映射成 404 / 409 / 409。
  */
 
+/**
+ * 列表列集。导出与列表共用：导出必须与列表同源，否则「看到什么就导出什么」当场失效。
+ *
+ * `created_by` 在这里不是列表要展示的字段，而是导出的「创建人」列要用的键：
+ * 少了它，导出的创建人只能靠猜或者逐单再查一次。
+ */
 const LIST_COLUMNS =
-  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,created_at,updated_at';
+  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,route_name,tour_code,product_details,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,created_by,created_at,updated_at';
 const DETAIL_COLUMNS =
-  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,status_reason,remark,version,created_by,created_at,updated_at';
+  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,route_name,tour_code,product_details,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,status_reason,remark,version,created_by,created_at,updated_at';
 
-/** 回收站列集：比列表多 `deleted_at`（回收站唯一关心的排序键），不带明细。 */
+/**
+ * 回收站列集：比列表多 `deleted_at`（回收站唯一关心的排序键）与 `previous_status`，
+ * 不带明细。
+ *
+ * `previous_status` / `created_by` 是回收站表头「原状态」「创建人」两列的来源：
+ * 恢复后回到哪个状态，是用户按下恢复前最想知道的一件事。
+ */
 const RECYCLE_BIN_COLUMNS =
-  'id,order_number,order_type,status,customer_id,route_name,departure_date,person_count,receivable_total,payable_total,profit,created_at,deleted_at';
+  'id,order_number,order_type,status,previous_status,customer_id,route_name,departure_date,person_count,receivable_total,payable_total,profit,created_by,created_at,deleted_at';
 
 /**
  * 导出的行数上限。
@@ -58,6 +70,12 @@ type OrderRow = {
   profit: number;
   status_reason: string | null;
   remark: string | null;
+  /**
+   * 团号与产品详情。只有列表 / 详情 / 导出的 select 带这两列（回收站不带），
+   * 所以声明成可选：读不到与「列是 NULL」对订单记录是同一件事。
+   */
+  tour_code?: string | null;
+  product_details?: string | null;
   version: number;
   reconciled_at: string | null;
   /** 只有 RECYCLE_BIN_COLUMNS 会带它，正常列表的 select 里没有这一列。 */
@@ -65,6 +83,22 @@ type OrderRow = {
   created_by: string;
   created_at: string;
   updated_at: string;
+};
+
+/** 客户联系方式与来源：只有导出会全取，列表与详情只用 name / phone。 */
+type CustomerContact = {
+  name: string;
+  phone: string | null;
+  email?: string | null;
+  idNumber?: string | null;
+  sourceName?: string | null;
+};
+
+/** routes 表按名称回查出来的线路快照，只用于导出的三列。 */
+type RouteSnapshot = {
+  routeType: string | null;
+  departureCity: string | null;
+  days: number | null;
 };
 
 type ReceivableRow = {
@@ -111,6 +145,16 @@ export interface OrderRecord {
   salesOwnerId?: string;
   departureOwnerId?: string;
   routeName?: string;
+  /**
+   * 线路类型 / 出发城市 / 天数：按 route_name 回查 routes 表得到，只有导出会查。
+   *
+   * 名称快照会漂移：线路改名后，历史订单取不到类型/城市/天数。这是刻意的取舍——
+   * routes 表刻意不与 orders 建外键（20261115000006 的注释），订单只存名称快照，
+   * 为了导出三列去补外键会把「历史订单不随主数据变」这条不变式当场推翻。
+   */
+  routeType?: string;
+  departureCity?: string;
+  days?: number;
   departureDate?: string;
   returnDate?: string;
   adultCount: number;
@@ -121,12 +165,26 @@ export interface OrderRecord {
   profit: number;
   /** 客户电话原值：只在组织内可见，脱敏在路由边界做（与 customers 模块同一口径）。 */
   customerPhone?: string;
+  /**
+   * 导出专用的客户字段：邮箱、证件号原值、客户来源名称。
+   *
+   * 只有 exportRows 会让 decorate 去查它们（extras.customerContact 开关）。
+   * 列表与详情不查——多带一个字段就是多一个泄露面，而列表并不展示它们。
+   */
+  customerEmail?: string;
+  customerIdNumber?: string;
+  customerSource?: string;
   /** 最近一次对账时间；没有就是未对账。对账不改 status。 */
   reconciledAt?: string;
   /** 软删除时间。只有回收站列表会读到它；正常列表里恒为空。 */
   deletedAt?: string;
   statusReason?: string;
   remark?: string;
+  /** 团号 / 产品详情：导出第 3 列与第 17 列，来自 orders 上的同名列。 */
+  tourCode?: string;
+  productDetails?: string;
+  /** 创建人显示名：走 list_member_display_names，只有导出与回收站会查。 */
+  creatorName?: string;
   receivables: OrderReceivableRecord[];
   payables: OrderPayableRecord[];
   version: number;
@@ -262,6 +320,13 @@ export interface OrderRepository {
    * 跳过的 id 不出现在返回值里。
    */
   softDeleteMany(organizationId: string, orderIds: string[]): Promise<string[]>;
+  /**
+   * 批量锁团：把选中订单里「进行中」的一批锁成已完成（active → completed）。
+   *
+   * 返回真正被锁上的 id。预订单、已锁、已取消、已删除、别的组织的一律不算，
+   * 调用方用「请求 id − 返回 id」得出跳过清单，而不是笼统回「成功」。
+   */
+  batchLock(organizationId: string, orderIds: string[], reason?: string): Promise<string[]>;
   /** 从回收站恢复；没命中（不存在 / 没删过 / 别的组织）返回 null。 */
   restore(organizationId: string, orderId: string): Promise<string | null>;
   /** 回收站列表，固定「最近删的在前」。 */
@@ -333,14 +398,96 @@ export function createSupabaseOrderRepository(
   async function loadCustomers(
     organizationId: string,
     customerIds: string[],
-  ): Promise<Map<string, { name: string; phone: string | null }>> {
+    extras = false,
+  ): Promise<Map<string, CustomerContact>> {
     const unique = [...new Set(customerIds)].filter(Boolean);
     if (unique.length === 0) return new Map();
-    const rows = await client.rest<Array<{ id: string; name: string; phone: string | null }>>(
-      `customers?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(unique)}&select=id,name,phone`,
+    const columns = extras
+      ? 'id,name,phone,email,id_number,source_id'
+      : 'id,name,phone';
+    const rows = await client.rest<
+      Array<{
+        id: string;
+        name: string;
+        phone: string | null;
+        email?: string | null;
+        id_number?: string | null;
+        source_id?: string | null;
+      }>
+    >(
+      `customers?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(unique)}&select=${columns}`,
       { organizationId },
     );
-    return new Map(rows.map((row) => [row.id, { name: row.name, phone: row.phone }]));
+    const sourceIds = extras ? [...new Set(rows.map((row) => row.source_id).filter(Boolean))] as string[] : [];
+    const sourceNames = new Map<string, string>();
+    if (sourceIds.length > 0) {
+      const sources = await client
+        .rest<Array<{ id: string; name: string }>>(
+          `customer_sources?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(sourceIds)}&select=id,name`,
+          { organizationId },
+        )
+        .catch(() => []);
+      for (const source of sources) sourceNames.set(source.id, source.name);
+    }
+    return new Map(
+      rows.map((row) => [
+        row.id,
+        {
+          name: row.name,
+          phone: row.phone,
+          email: row.email ?? undefined,
+          idNumber: row.id_number ?? undefined,
+          sourceName: row.source_id ? sourceNames.get(row.source_id) : undefined,
+        },
+      ]),
+    );
+  }
+
+  /** 按 orders.route_name 回查 routes，拿导出的线路类型/出发城市/天数三列。 */
+  async function loadRouteSnapshots(
+    organizationId: string,
+    routeNames: string[],
+  ): Promise<Map<string, RouteSnapshot>> {
+    const unique = [...new Set(routeNames)].filter((name): name is string => Boolean(name));
+    if (unique.length === 0) return new Map();
+    const rows = await client
+      .rest<Array<{ name: string; route_type: string | null; departure_city: string | null; days: number | null }>>(
+        `routes?organization_id=eq.${encodeURIComponent(organizationId)}&name=${inList(unique)}&select=name,route_type,departure_city,days`,
+        { organizationId },
+      )
+      .catch(() => []);
+    return new Map(
+      rows.map((row) => [
+        row.name,
+        {
+          routeType: row.route_type,
+          departureCity: row.departure_city,
+          days: row.days,
+        },
+      ]),
+    );
+  }
+
+  /** 创建人显示名：RPC 按当前组织返回，取不到时退回 id 前 8 位。 */
+  async function loadCreatorNames(
+    organizationId: string,
+    creatorIds: string[],
+  ): Promise<Map<string, string>> {
+    const unique = [...new Set(creatorIds)].filter(Boolean);
+    if (unique.length === 0) return new Map();
+    const members = await client
+      .rest<Array<{ user_id: string; display_name: string | null }>>(
+        'rpc/list_member_display_names',
+        { organizationId },
+      )
+      .catch(() => []);
+    const wanted = new Set(unique);
+    const names = new Map<string, string>();
+    for (const member of members) {
+      if (!wanted.has(member.user_id)) continue;
+      names.set(member.user_id, member.display_name ?? member.user_id.slice(0, 8));
+    }
+    return names;
   }
 
   /** 订单写入 RPC 不认识 fee_category，回读行 id 后再逐行设置。 */
@@ -440,52 +587,92 @@ export function createSupabaseOrderRepository(
     return { receivables, payables };
   }
 
-  async function decorate(organizationId: string, rows: OrderRow[]): Promise<OrderRecord[]> {
+  async function decorate(
+    organizationId: string,
+    rows: OrderRow[],
+    extras: { customerContact?: boolean; routeSnapshot?: boolean; creatorName?: boolean } = {},
+  ): Promise<OrderRecord[]> {
     if (rows.length === 0) return [];
     const orderIds = rows.map((row) => row.id);
-    const [customers, lines] = await Promise.all([
+    const [customers, lines, routeSnapshots, creatorNames] = await Promise.all([
       loadCustomers(
         organizationId,
         rows.map((row) => row.customer_id),
+        Boolean(extras.customerContact),
       ),
       loadLines(organizationId, orderIds),
+      extras.routeSnapshot
+        ? loadRouteSnapshots(
+            organizationId,
+            rows.map((row) => row.route_name).filter((name): name is string => Boolean(name)),
+          )
+        : Promise.resolve(new Map<string, RouteSnapshot>()),
+      extras.creatorName
+        ? loadCreatorNames(
+            organizationId,
+            rows.map((row) => row.created_by),
+          )
+        : Promise.resolve(new Map<string, string>()),
     ]);
 
-    return rows.map((row) => ({
-      id: row.id,
-      orderNumber: row.order_number,
-      orderType: row.order_type,
-      status: row.status,
-      previousStatus: row.previous_status ?? undefined,
-      customerId: row.customer_id,
-      customerName: customers.get(row.customer_id)?.name ?? '（客户已删除）',
-      customerPhone: customers.get(row.customer_id)?.phone ?? undefined,
-      salesOwnerId: toOptional(row.sales_owner_id),
-      departureOwnerId: toOptional(row.departure_owner_id),
-      routeName: toOptional(row.route_name),
-      departureDate: toOptional(row.departure_date),
-      returnDate: toOptional(row.return_date),
-      adultCount: row.adult_count,
-      childCount: row.child_count,
-      personCount: row.person_count,
-      receivableTotal: row.receivable_total,
-      payableTotal: row.payable_total,
-      profit: row.profit,
-      reconciledAt: row.reconciled_at ?? undefined,
-      // RECYCLE_BIN_COLUMNS 才 select deleted_at，其余查询的 select 里根本没这一列，
-      // 读出来是 undefined 而不是 null。toOptional 只声明了 string | null
-      //（它同时要把空串归一成 undefined），所以在调用点补 null：
-      // 「列没查」与「列是 NULL」对订单记录是同一件事——没删。
-      deletedAt: toOptional(row.deleted_at ?? null),
-      statusReason: toOptional(row.status_reason),
-      remark: toOptional(row.remark),
-      receivables: lines.receivables.get(row.id) ?? [],
-      payables: lines.payables.get(row.id) ?? [],
-      version: row.version,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    return rows.map((row) => {
+      const customer = customers.get(row.customer_id);
+      const route = routeSnapshots.get(row.route_name ?? '');
+      return {
+        id: row.id,
+        orderNumber: row.order_number,
+        orderType: row.order_type,
+        status: row.status,
+        previousStatus: row.previous_status ?? undefined,
+        customerId: row.customer_id,
+        customerName: customer?.name ?? '（客户已删除）',
+        customerPhone: customer?.phone ?? undefined,
+        ...(extras.customerContact
+          ? {
+              customerEmail: customer?.email ?? undefined,
+              customerIdNumber: customer?.idNumber ?? undefined,
+              customerSource: customer?.sourceName ?? undefined,
+            }
+          : {}),
+        salesOwnerId: toOptional(row.sales_owner_id),
+        departureOwnerId: toOptional(row.departure_owner_id),
+        routeName: toOptional(row.route_name),
+        ...(extras.routeSnapshot && route
+          ? {
+              routeType: route.routeType ?? undefined,
+              departureCity: route.departureCity ?? undefined,
+              ...(route.days !== null ? { days: route.days } : {}),
+            }
+          : {}),
+        tourCode: toOptional(row.tour_code ?? null),
+        productDetails: toOptional(row.product_details ?? null),
+        departureDate: toOptional(row.departure_date),
+        returnDate: toOptional(row.return_date),
+        adultCount: row.adult_count,
+        childCount: row.child_count,
+        personCount: row.person_count,
+        receivableTotal: row.receivable_total,
+        payableTotal: row.payable_total,
+        profit: row.profit,
+        reconciledAt: row.reconciled_at ?? undefined,
+        // RECYCLE_BIN_COLUMNS 才 select deleted_at，其余查询的 select 里根本没这一列，
+        // 读出来是 undefined 而不是 null。toOptional 只声明了 string | null
+        //（它同时要把空串归一成 undefined），所以在调用点补 null：
+        // 「列没查」与「列是 NULL」对订单记录是同一件事——没删。
+        deletedAt: toOptional(row.deleted_at ?? null),
+        statusReason: toOptional(row.status_reason),
+        remark: toOptional(row.remark),
+        receivables: lines.receivables.get(row.id) ?? [],
+        payables: lines.payables.get(row.id) ?? [],
+        version: row.version,
+        createdBy: row.created_by,
+        ...(extras.creatorName
+          ? { creatorName: creatorNames.get(row.created_by) ?? row.created_by.slice(0, 8) }
+          : {}),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    });
   }
 
   async function findById(organizationId: string, orderId: string): Promise<OrderRecord | null> {
@@ -522,6 +709,10 @@ export function createSupabaseOrderRepository(
       requested_adult_count: input.adultCount,
       requested_child_count: input.childCount,
       requested_remark: input.remark ?? null,
+      // 契约的写入输入没有这两列：它们只由后端/迁移按内部口径写入（或留空）。
+      // 新 RPC 签名要求参数齐全，传 null 让函数里的 coalesce 保留原值。
+      requested_tour_code: null,
+      requested_product_details: null,
     };
   }
 
@@ -676,6 +867,15 @@ export function createSupabaseOrderRepository(
       return touched ?? [];
     },
 
+    async batchLock(organizationId, orderIds, reason) {
+      const touched = await client.rest<string[]>('rpc/batch_lock_orders', {
+        method: 'POST',
+        organizationId,
+        body: { requested_order_ids: orderIds, requested_reason: reason ?? null },
+      });
+      return touched ?? [];
+    },
+
     async restore(organizationId, orderId) {
       // 直接 PATCH 看不见已删除的行（策略带 deleted_at IS NULL），删过的单只能走
       // restore_order 这个 SECURITY DEFINER 函数（20261115000002）。
@@ -699,7 +899,11 @@ export function createSupabaseOrderRepository(
       const page = await client.restPage<OrderRow>(`orders?${query.toString()}`, { organizationId });
       const rows = page.rows.slice(0, EXPORT_MAX_ROWS);
       return {
-        items: await decorate(organizationId, rows),
+        items: await decorate(organizationId, rows, {
+          customerContact: true,
+          routeSnapshot: true,
+          creatorName: true,
+        }),
         total: page.total,
         truncated: page.total > rows.length,
       };

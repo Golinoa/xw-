@@ -224,6 +224,26 @@ export const orderDeletedResponseSchema = z.object({
 });
 export type OrderDeletedResponse = z.infer<typeof orderDeletedResponseSchema>;
 
+/**
+ * 批量锁团（目标站订单列表的「批量锁团」按钮）。
+ *
+ * 不逐单发 transition：一次选中几十单时那是几十个请求、几十条审计，
+ * 而且中途失败会让界面停在「一半锁了一半没锁」。回执把真正锁上的与被跳过的
+ * 分开给，跳过原因（状态不是进行中 / 已锁 / 不属于本组织）由界面汇总展示。
+ */
+export const orderBatchLockRequestSchema = z.object({
+  orderIds: z.array(z.string().min(1).max(64)).min(1).max(200),
+  /** 锁团原因：与单条 transition 同口径，写进 status_reason 供事后追溯。 */
+  reason: z.string().trim().max(500).optional(),
+});
+export type OrderBatchLockRequest = z.infer<typeof orderBatchLockRequestSchema>;
+
+export const orderBatchLockResponseSchema = z.object({
+  lockedOrderIds: z.array(z.string()),
+  skippedOrderIds: z.array(z.string()),
+});
+export type OrderBatchLockResponse = z.infer<typeof orderBatchLockResponseSchema>;
+
 /** 回收站恢复回执。与客户侧同形：返回被恢复的 id，调用方据此刷新列表。 */
 export const orderRestoredResponseSchema = z.object({
   restoredOrderId: z.string().min(1),
@@ -249,6 +269,12 @@ export const orderRecycleBinItemSchema = z.object({
   receivableTotal: z.number(),
   payableTotal: z.number(),
   profit: z.number(),
+  /**
+   * 删除前的业务状态与删除人。目标站回收站表头有「原状态」列，
+   * 恢复后回到哪个状态是用户在按下恢复前最想知道的一件事。
+   */
+  previousStatus: orderStatusSchema.optional(),
+  creatorName: z.string().optional(),
   createdAt: z.string(),
   deletedAt: z.string(),
 });
@@ -279,33 +305,50 @@ export type OrderRecycleBinResponse = z.infer<typeof orderRecycleBinResponseSche
  */
 export const orderExportRowSchema = z.object({
   orderNumber: z.string(),
-  customerName: z.string(),
-  /** 客户电话只出掩码：导出文件会被转发，原值没有出现在里面的理由。 */
-  contactMasked: z.string().optional(),
-  routeName: z.string().optional(),
-  departureDate: z.string().optional(),
-  returnDate: z.string().optional(),
-  orderType: orderTypeSchema,
   status: orderStatusSchema,
+  tourCode: z.string().optional(),
+  customerName: z.string(),
+  /**
+   * 客户电话。目标站导出里这一列是空值（详情页有真实手机号也不带出），
+   * 复刻版按「导出文件会离开系统」的口径出掩码，比目标站更保守也更有用：
+   * 空列看不出是没填还是被抹掉，掩码列至少能用来核对是不是同一个人。
+   */
+  contactMasked: z.string().optional(),
+  customerEmail: z.string().optional(),
+  /** 证件号同样只出掩码：后四位以外全部替换，避免导出文件成为身份泄露源。 */
+  idNumberMasked: z.string().optional(),
+  customerSource: z.string().optional(),
+  /** 目标站表头写「线路/产品」，值取订单上的线路名称快照。 */
+  routeName: z.string().optional(),
+  routeType: z.string().optional(),
+  departureCity: z.string().optional(),
+  days: z.number().int().min(0).optional(),
+  departureDate: z.string().optional(),
   adultCount: z.number().int().min(0),
   childCount: z.number().int().min(0),
   personCount: z.number().int().min(0),
+  productDetails: z.string().optional(),
   receivableTotal: z.number(),
   confirmedIn: z.number(),
-  pendingIn: z.number(),
   uncollectedAmount: z.number(),
+  /**
+   * 供应商应付 / 已付 / 未付：目标站把「走结算的供应商侧金额」与订单级「应付款」分成
+   * 两段（21–23 列与 26 列），样例行里前者全 0、后者 4200 就是证据。
+   * 复刻版没有独立结算流水时这三列恒为 0，但列位必须保留——列序就是对外契约。
+   */
+  supplierPayable: z.number(),
+  supplierPaid: z.number(),
+  supplierUnpaid: z.number(),
+  /** 收款/付款笔数：对账时要数「这一单走了几笔」，光有金额看不出来。 */
+  receiptCount: z.number().int().min(0),
+  paymentCount: z.number().int().min(0),
+  /** 订单级应付款（= payable_total），对应目标站第 26 列。 */
   payableTotal: z.number(),
-  confirmedOut: z.number(),
-  pendingOut: z.number(),
-  unpaidAmount: z.number(),
   profit: z.number(),
-  /** 收/付笔数：对账时要数「这一单走了几笔」，光有金额看不出来。 */
-  receivableLineCount: z.number().int().min(0),
-  payableLineCount: z.number().int().min(0),
-  /** 未对账时为 null（库里的列可空），已对账是 ISO 时间串。 */
-  reconciledAt: z.string().nullable(),
-  remark: z.string().optional(),
+  creatorName: z.string().optional(),
   createdAt: z.string(),
+  updatedAt: z.string(),
+  remark: z.string().optional(),
 });
 export type OrderExportRow = z.infer<typeof orderExportRowSchema>;
 

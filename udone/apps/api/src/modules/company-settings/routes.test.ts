@@ -41,6 +41,7 @@ function repositoryStub(
   return {
     get: vi.fn().mockResolvedValue(settings()),
     update: vi.fn().mockResolvedValue({ settings: settings({ version: 2 }) }),
+    autoLock: vi.fn().mockResolvedValue([]),
     ...overrides,
   };
 }

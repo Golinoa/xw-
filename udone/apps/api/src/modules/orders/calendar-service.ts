@@ -145,7 +145,21 @@ async function loadCustomerNames(
 export async function loadOrderCalendar(
   environment: ApiEnvironment['Bindings'],
   token: string,
-  options: { organizationId: string; window: CalendarWindow; ownerUserId?: string },
+  options: {
+    organizationId: string;
+    window: CalendarWindow;
+    ownerUserId?: string;
+    /**
+     * 订单类型过滤（正式 / 预订）。
+     *
+     * 不是目标站的 `business_type`：那个参数是散拼 / 地接，复刻版订单表没有这一维
+     * （散拼团是独立的一组表），详见契约里 `orderCalendarQuerySchema.orderType` 的注释。
+     *
+     * 不给就是两种都查：日历的默认视图是「这个月有哪些团」，替用户筛掉一半团期
+     * 比多显示更难被发现——少了一张单，页面上不会有任何提示。
+     */
+    orderType?: OrderType;
+  },
 ): Promise<{ days: OrderCalendarDay[]; orderCount: number; truncated: boolean }> {
   const client = createRestClient(environment, token);
   const query = new URLSearchParams();
@@ -154,6 +168,7 @@ export async function loadOrderCalendar(
   // 数据范围 'own' 的身份只看自己创建的单，与列表口径保持一致；
   // 日历若无视这一点，销售会在月历上看到别人的团期。
   if (options.ownerUserId) query.set('created_by', `eq.${options.ownerUserId}`);
+  if (options.orderType) query.set('order_type', `eq.${options.orderType}`);
   query.set(
     'or',
     `(and(departure_date.gte.${options.window.from},departure_date.lte.${options.window.to}),and(return_date.gte.${options.window.from},return_date.lte.${options.window.to}))`,
