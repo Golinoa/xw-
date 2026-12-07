@@ -77,7 +77,14 @@ type SkipReason =
   | 'ambiguous-body'
   | 'no-call'
   | 'placeholder-name';
-type SkippedSite = { kind: 'skipped'; file: string; line: number; rpc: string; reason: SkipReason; detail: string };
+type SkippedSite = {
+  kind: 'skipped';
+  file: string;
+  line: number;
+  rpc: string;
+  reason: SkipReason;
+  detail: string;
+};
 type CallSite = ComparedSite | SkippedSite;
 
 /* ------------------------------------------------------------------ *
@@ -260,7 +267,12 @@ function readKey(clean: string, start: number, end: number): KeyRead {
 type ObjectShape = { keys: string[]; spread: boolean; unreadable: boolean };
 
 /** 解析对象字面量的顶层键；start 必须指向 '{'。 */
-function parseObjectShape(clean: string, structure: string, start: number, end: number): ObjectShape | null {
+function parseObjectShape(
+  clean: string,
+  structure: string,
+  start: number,
+  end: number,
+): ObjectShape | null {
   if (structure[start] !== '{') return null;
   const close = findMatching(structure, start);
   if (close < 0 || close > end) return null;
@@ -359,11 +371,19 @@ const TRANSPORT_CALLEES = new Set(['rest', 'restPage', 'auth']);
  * 它们不是调用点，也不可能是迁移里的函数：既不比对，也不能混进「找不到同名函数」的失败里，
  * 否则一条注释就能让整条守卫变红。真正的注释剥离在 stripComments 里做，这里是第二道闸。
  */
-const PLACEHOLDER_NAMES = new Set(['name', 'xxx', 'foo', 'bar', 'example', 'placeholder', 'your_rpc_name']);
+const PLACEHOLDER_NAMES = new Set([
+  'name',
+  'xxx',
+  'foo',
+  'bar',
+  'example',
+  'placeholder',
+  'your_rpc_name',
+]);
 
 function isPlaceholderName(name: string): boolean {
   if (PLACEHOLDER_NAMES.has(name.toLowerCase())) return true;
-  if (/[<>{}()]/ .test(name)) return true;
+  if (/[<>{}()]/.test(name)) return true;
   if (/^x+$/i.test(name)) return true;
   return false;
 }
@@ -435,7 +455,14 @@ function collectCallSites(relativePath: string, source: string): CallSite[] {
 
     const close = findMatching(structure, open);
     if (close < 0) {
-      sites.push({ kind: 'skipped', file: relativePath, line, rpc: rawName, reason: 'no-call', detail: '调用括号不闭合' });
+      sites.push({
+        kind: 'skipped',
+        file: relativePath,
+        line,
+        rpc: rawName,
+        reason: 'no-call',
+        detail: '调用括号不闭合',
+      });
       continue;
     }
 
@@ -459,7 +486,9 @@ function collectCallSites(relativePath: string, source: string): CallSite[] {
 
     if (!bodyRange && !TRANSPORT_CALLEES.has(callee)) {
       // 本地包装器：rpc(context, 'rpc/x', { ...body 键 }) —— 第二个对象实参就是 body。
-      const objects = args.filter(([start, end]) => structure[start] === '{' && findMatching(structure, start) === end - 1);
+      const objects = args.filter(
+        ([start, end]) => structure[start] === '{' && findMatching(structure, start) === end - 1,
+      );
       const first = objects[0];
       if (first) bodyRange = first;
       else if (objects.length > 1) {
@@ -490,7 +519,14 @@ function collectCallSites(relativePath: string, source: string): CallSite[] {
     const text = clean.slice(bodyRange[0], bodyRange[1]).replace(/\s+/g, ' ');
     const shape = parseObjectShape(clean, structure, bodyRange[0], bodyRange[1]);
     if (!shape) {
-      sites.push({ kind: 'skipped', file: relativePath, line, rpc: rawName, reason: 'dynamic-body', detail: text.slice(0, 120) });
+      sites.push({
+        kind: 'skipped',
+        file: relativePath,
+        line,
+        rpc: rawName,
+        reason: 'dynamic-body',
+        detail: text.slice(0, 120),
+      });
       continue;
     }
     if (shape.spread) {
@@ -505,7 +541,14 @@ function collectCallSites(relativePath: string, source: string): CallSite[] {
       continue;
     }
     if (shape.unreadable || shape.keys.length === 0) {
-      sites.push({ kind: 'skipped', file: relativePath, line, rpc: rawName, reason: 'dynamic-body', detail: text.slice(0, 120) });
+      sites.push({
+        kind: 'skipped',
+        file: relativePath,
+        line,
+        rpc: rawName,
+        reason: 'dynamic-body',
+        detail: text.slice(0, 120),
+      });
       continue;
     }
 
@@ -581,7 +624,8 @@ function lastDefinitions(functions: MigrationFunction[]): Map<string, MigrationF
   for (const fn of byQualified.values()) {
     const existing = byBare.get(fn.name);
     // 同名跨 schema 时以 public 为准：PostgREST 暴露 public，ops.* 是内部实现。
-    if (!existing || (fn.schema === 'public' && existing.schema !== 'public')) byBare.set(fn.name, fn);
+    if (!existing || (fn.schema === 'public' && existing.schema !== 'public'))
+      byBare.set(fn.name, fn);
   }
   return byBare;
 }
@@ -663,7 +707,9 @@ describe('rpc 调用与迁移函数签名一致', () => {
     expect(loaded.sourceFiles).toBeGreaterThan(50);
     expect(loaded.callSites.length).toBeGreaterThan(40);
     // 动态函数名的包装器（callOpsRpc / rpc / callOpsExportRpc）也必须被看见。
-    expect(loaded.skipped.filter((site) => site.reason === 'dynamic-name').length).toBeGreaterThan(8);
+    expect(loaded.skipped.filter((site) => site.reason === 'dynamic-name').length).toBeGreaterThan(
+      8,
+    );
     // 占位名绝不能进比对集合：注释里的 'rpc/xxx' 不是调用点。
     expect(loaded.compared.some((site) => site.rpc === 'xxx')).toBe(false);
   });
@@ -704,7 +750,16 @@ describe('rpc 调用与迁移函数签名一致', () => {
       if (!fn) continue;
       for (const problem of contractProblems(site.keys, fn.params)) {
         failures.push(
-          where(site) + ' → rpc/' + site.rpc + '：' + problem + '（迁移 ' + fn.file + ':' + fn.line + '）',
+          where(site) +
+            ' → rpc/' +
+            site.rpc +
+            '：' +
+            problem +
+            '（迁移 ' +
+            fn.file +
+            ':' +
+            fn.line +
+            '）',
         );
       }
     }
@@ -721,7 +776,11 @@ describe('rpc 调用与迁移函数签名一致', () => {
       .sort();
     expect(dynamicBodies).toEqual(Object.keys(DYNAMIC_BODY_ALLOWLIST).sort());
 
-    expect(loaded.skipped.filter((site) => site.reason === 'ambiguous-body' || site.reason === 'no-call')).toEqual([]);
+    expect(
+      loaded.skipped.filter(
+        (site) => site.reason === 'ambiguous-body' || site.reason === 'no-call',
+      ),
+    ).toEqual([]);
     expect(loaded.skipped.filter((site) => site.reason === 'no-body').length).toBeGreaterThan(0);
   });
 
@@ -730,7 +789,8 @@ describe('rpc 调用与迁移函数签名一致', () => {
     const unbacked = Object.keys(DYNAMIC_BODY_ALLOWLIST).filter(
       (name) =>
         !loaded.skipped.some(
-          (site) => site.rpc === name && (site.reason === 'dynamic-body' || site.reason === 'spread-body'),
+          (site) =>
+            site.rpc === name && (site.reason === 'dynamic-body' || site.reason === 'spread-body'),
         ),
     );
 
@@ -740,7 +800,10 @@ describe('rpc 调用与迁移函数签名一致', () => {
   it('真源码改一个 body 键，守卫必须变红（防假绿）', async () => {
     const loaded = await load();
     const source = await readFile(resolve(apiSourceDir, 'modules/orders/order-service.ts'), 'utf8');
-    const renamed = source.replace('requested_reconciled: reconciled', 'requested_reconcile: reconciled');
+    const renamed = source.replace(
+      'requested_reconciled: reconciled',
+      'requested_reconcile: reconciled',
+    );
     expect(renamed).not.toBe(source);
 
     const sites = collectCallSites('orders/order-service.mutated.ts', renamed);
@@ -839,7 +902,10 @@ describe('rpc 调用与迁移函数签名一致', () => {
       '};',
     ]
       .join('\n')
-      .replace('__DYNAMIC_LINE__', "  await client.rest(`rpc/${dynamicName}`, { method: 'POST', body: { p_x: 1 } });");
+      .replace(
+        '__DYNAMIC_LINE__',
+        "  await client.rest(`rpc/${dynamicName}`, { method: 'POST', body: { p_x: 1 } });",
+      );
 
     const sites = collectCallSites('synthetic2.ts', source);
     const compared = sites.filter((site): site is ComparedSite => site.kind === 'compared');
@@ -847,7 +913,9 @@ describe('rpc 调用与迁移函数签名一致', () => {
     expect(compared).toHaveLength(1);
     expect(compared[0]!.rpc).toBe('upsert_group_tour_product');
     expect(compared[0]!.keys).toEqual(['requested_product_id', 'requested_name']);
-    expect(sites.some((site) => site.kind === 'skipped' && site.reason === 'dynamic-name')).toBe(true);
+    expect(sites.some((site) => site.kind === 'skipped' && site.reason === 'dynamic-name')).toBe(
+      true,
+    );
     expect(sites.some((site) => site.kind === 'skipped' && site.reason === 'no-body')).toBe(true);
     expect(sites.some((site) => site.rpc === 'not_a_call')).toBe(false);
 
@@ -860,10 +928,44 @@ describe('rpc 调用与迁移函数签名一致', () => {
     ].join('\n');
     const placeholderSites = collectCallSites('synthetic3.ts', docExample);
     expect(placeholderSites.filter((site) => site.kind === 'compared')).toEqual([]);
-    expect(placeholderSites.every((site) => site.kind === 'skipped' && site.reason === 'placeholder-name')).toBe(true);
+    expect(
+      placeholderSites.every(
+        (site) => site.kind === 'skipped' && site.reason === 'placeholder-name',
+      ),
+    ).toBe(true);
     // 句子里内嵌的「rpc/xxx」不是独立字面量（整句以「路径里…」开头），解析器按设计
     // 不收集它——它连「长得像调用」都算不上。只有独立的 'rpc/<name>' 才需要被归类为
     // 占位符，否则它会先撞上「非法标识符」分支被误判成模板变量。
     expect(placeholderSites.map((site) => site.rpc).sort()).toEqual(['<name>']);
+  });
+
+  it('登录标识符 RPC 的迁移签名与权限固定（前端 supabase.rpc 直调）', async () => {
+    const sql = await readFile(
+      resolve(migrationsDir, '20261209000001_login_identifier.sql'),
+      'utf8',
+    );
+    const compact = sql.replace(/\s+/g, ' ');
+
+    expect(compact).toContain(
+      `CREATE OR REPLACE FUNCTION public.resolve_login_identifier (p_identifier text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$`,
+    );
+    expect(compact).toContain(
+      `CREATE OR REPLACE FUNCTION public.set_login_identifiers (p_username text, p_phone text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$`,
+    );
+    expect(compact).toContain(
+      'GRANT EXECUTE ON FUNCTION public.resolve_login_identifier (text) TO anon, authenticated;',
+    );
+    expect(compact).toContain(
+      'GRANT EXECUTE ON FUNCTION public.set_login_identifiers (text, text) TO authenticated;',
+    );
+    expect(compact).toContain(
+      'REVOKE ALL ON FUNCTION public.resolve_login_identifier (text) FROM public, anon, authenticated;',
+    );
+    expect(compact).toContain(
+      'REVOKE ALL ON FUNCTION public.set_login_identifiers (text, text) FROM public, anon, authenticated;',
+    );
+    expect(compact).toContain(
+      'ADD COLUMN IF NOT EXISTS username text, ADD COLUMN IF NOT EXISTS phone text;',
+    );
   });
 });

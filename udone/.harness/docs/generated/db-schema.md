@@ -3,10 +3,10 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 76
+- Migration sources scanned: 77
 - Tables discovered: 77
-- Functions discovered: 313
-- Indexes discovered: 111
+- Functions discovered: 315
+- Indexes discovered: 113
 - RLS policies discovered: 94
 - Triggers discovered: 16
 
@@ -88,3 +88,4 @@
 | `20261208000001_order_auto_lock.sql` | — | `public.auto_lock_completed_orders` | — | — | — |
 | `20261208000002_order_export_batch_lock.sql` | — | `public.create_order_with_items`, `public.update_order_with_items`, `public.batch_lock_orders` | — | — | — |
 | `20261208000003_approval_dual_stream.sql` | — | `public.default_approval_flow`, `public.effective_approval_flow`, `public.set_approval_flow` | — | — | — |
+| `20261209000001_login_identifier.sql` | — | `public.resolve_login_identifier`, `public.set_login_identifiers` | `profiles_username_idx`, `profiles_phone_idx` | — | — |
