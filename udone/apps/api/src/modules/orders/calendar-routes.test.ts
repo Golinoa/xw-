@@ -155,7 +155,10 @@ async function callCalendar(options: CallOptions = {}) {
     env(options.identity === undefined ? adminIdentity : options.identity),
   );
   const text = await response.text();
-  return { status: response.status, body: text ? (JSON.parse(text) as Record<string, unknown>) : null };
+  return {
+    status: response.status,
+    body: text ? (JSON.parse(text) as Record<string, unknown>) : null,
+  };
 }
 
 afterEach(() => {

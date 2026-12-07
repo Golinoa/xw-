@@ -1,4 +1,9 @@
-import type { OrderAiDraft, OrderAiFieldStatus, OrderAiNotice, OrderAiFieldName } from '@erp/contracts';
+import type {
+  OrderAiDraft,
+  OrderAiFieldStatus,
+  OrderAiNotice,
+  OrderAiFieldName,
+} from '@erp/contracts';
 import {
   ORDER_AI_FIELDS,
   ORDER_AI_REQUIRED_FIELDS,
@@ -58,7 +63,8 @@ const CHILD_SHORT = /(\d{1,3})\s*小/;
  * 「成人 1」会被误读成「成人 1 人」，而那一段其实是「1 个儿童」。
  */
 const ADULT_NAMED = /成人(?:人数|数)?\s*[:：]\s*(\d{1,3})|成人人数\s*(\d{1,3})/;
-const CHILD_NAMED = /(?:儿童|小孩|孩子)(?:人数|数)?\s*[:：]\s*(\d{1,3})|(?:儿童|小孩|孩子)人数\s*(\d{1,3})/;
+const CHILD_NAMED =
+  /(?:儿童|小孩|孩子)(?:人数|数)?\s*[:：]\s*(\d{1,3})|(?:儿童|小孩|孩子)人数\s*(\d{1,3})/;
 
 /**
  * 日期：2026-12-20 / 2026/12/20 / 2026年12月20日。
@@ -72,8 +78,7 @@ const DEPARTURE_LABEL = /出发(?:日期|时间|日)?\s*[:：]?\s*/;
 const RETURN_LABEL = /(?:返程|回程|返回|结束)(?:日期|时间|日)?\s*[:：]?\s*/;
 
 /** 出发地：「从杭州出发」「出发地：杭州」。 */
-const DEPARTURE_CITY =
-  /(?:出发地\s*[:：]?\s*|从\s*)([\u4e00-\u9fa5]{2,8}?)(?:出发|\s|，|,|。|$)/;
+const DEPARTURE_CITY = /(?:出发地\s*[:：]?\s*|从\s*)([\u4e00-\u9fa5]{2,8}?)(?:出发|\s|，|,|。|$)/;
 
 /** 线路名：显式标签优先，其次「X六日游 / X自由行」这类口语写法。 */
 const ROUTE_LABEL = /(?:线路|产品|行程)\s*[:：]\s*([^\n，。,；;]{2,40})/;
@@ -106,7 +111,13 @@ function toDateParts(year: string, month: string, day: string): string | null {
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
   // 只做「这个日期写得出来」的检查：2 月 30 日不在这里拦，交给保存时的业务校验。
   // 这里拦掉只会让用户看不出原文被改成了什么。
-  return y.toString().padStart(4, '0') + '-' + m.toString().padStart(2, '0') + '-' + d.toString().padStart(2, '0');
+  return (
+    y.toString().padStart(4, '0') +
+    '-' +
+    m.toString().padStart(2, '0') +
+    '-' +
+    d.toString().padStart(2, '0')
+  );
 }
 
 /** 取出全部日期，按出现顺序。 */
@@ -211,7 +222,12 @@ export function parseOrderText(rawText: string): ParsedOrderText {
 export function fieldStatuses(draft: OrderAiDraft): Record<OrderAiFieldName, OrderAiFieldStatus> {
   const statuses = {} as Record<OrderAiFieldName, OrderAiFieldStatus>;
   for (const field of ORDER_AI_FIELDS) {
-    statuses[field] = draft[field] !== null ? 'ok' : ORDER_AI_REQUIRED_FIELDS.includes(field) ? 'required' : 'suggested';
+    statuses[field] =
+      draft[field] !== null
+        ? 'ok'
+        : ORDER_AI_REQUIRED_FIELDS.includes(field)
+          ? 'required'
+          : 'suggested';
   }
   return statuses;
 }

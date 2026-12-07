@@ -34,10 +34,7 @@ async function findCustomerMatches(
 ): Promise<OrderAiCustomerMatch[]> {
   if (!phone) return [];
   const repository = customerRepository(context.env, context.get('authToken'));
-  const records = await repository.findDuplicatesByPhone(
-    context.get('auth').organizationId,
-    phone,
-  );
+  const records = await repository.findDuplicatesByPhone(context.get('auth').organizationId, phone);
   return records.slice(0, MATCH_LIMIT).map((record) => ({
     id: record.id,
     name: record.name,

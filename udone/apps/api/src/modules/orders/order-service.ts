@@ -402,9 +402,7 @@ export function createSupabaseOrderRepository(
   ): Promise<Map<string, CustomerContact>> {
     const unique = [...new Set(customerIds)].filter(Boolean);
     if (unique.length === 0) return new Map();
-    const columns = extras
-      ? 'id,name,phone,email,id_number,source_id'
-      : 'id,name,phone';
+    const columns = extras ? 'id,name,phone,email,id_number,source_id' : 'id,name,phone';
     const rows = await client.rest<
       Array<{
         id: string;
@@ -418,7 +416,9 @@ export function createSupabaseOrderRepository(
       `customers?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(unique)}&select=${columns}`,
       { organizationId },
     );
-    const sourceIds = extras ? [...new Set(rows.map((row) => row.source_id).filter(Boolean))] as string[] : [];
+    const sourceIds = extras
+      ? ([...new Set(rows.map((row) => row.source_id).filter(Boolean))] as string[])
+      : [];
     const sourceNames = new Map<string, string>();
     if (sourceIds.length > 0) {
       const sources = await client
@@ -451,7 +451,14 @@ export function createSupabaseOrderRepository(
     const unique = [...new Set(routeNames)].filter((name): name is string => Boolean(name));
     if (unique.length === 0) return new Map();
     const rows = await client
-      .rest<Array<{ name: string; route_type: string | null; departure_city: string | null; days: number | null }>>(
+      .rest<
+        Array<{
+          name: string;
+          route_type: string | null;
+          departure_city: string | null;
+          days: number | null;
+        }>
+      >(
         `routes?organization_id=eq.${encodeURIComponent(organizationId)}&name=${inList(unique)}&select=name,route_type,departure_city,days`,
         { organizationId },
       )
@@ -845,7 +852,9 @@ export function createSupabaseOrderRepository(
         params.set('or', `(${conditions.join(',')})`);
       }
 
-      const page = await client.restPage<OrderRow>(`orders?${params.toString()}`, { organizationId });
+      const page = await client.restPage<OrderRow>(`orders?${params.toString()}`, {
+        organizationId,
+      });
       return { items: await decorate(organizationId, page.rows), total: page.total };
     },
 
@@ -896,7 +905,9 @@ export function createSupabaseOrderRepository(
       // offset 显式写 0：导出不翻页，超出上限由 truncated 交代，而不是悄悄只给第一页。
       query.set('offset', '0');
 
-      const page = await client.restPage<OrderRow>(`orders?${query.toString()}`, { organizationId });
+      const page = await client.restPage<OrderRow>(`orders?${query.toString()}`, {
+        organizationId,
+      });
       const rows = page.rows.slice(0, EXPORT_MAX_ROWS);
       return {
         items: await decorate(organizationId, rows, {

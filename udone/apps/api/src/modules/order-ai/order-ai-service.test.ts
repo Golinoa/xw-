@@ -128,8 +128,14 @@ describe('fieldStatuses', () => {
 
 describe('ruleBasedSuggester', () => {
   it('wraps the pure parser and ignores the organization id', async () => {
-    const first = await ruleBasedSuggester.suggest({ rawText: '2 成人', organizationId: 'org-alpha' });
-    const second = await ruleBasedSuggester.suggest({ rawText: '2 成人', organizationId: 'org-beta' });
+    const first = await ruleBasedSuggester.suggest({
+      rawText: '2 成人',
+      organizationId: 'org-alpha',
+    });
+    const second = await ruleBasedSuggester.suggest({
+      rawText: '2 成人',
+      organizationId: 'org-beta',
+    });
     expect(first).toEqual(second);
     expect(first.draft.adultCount).toBe(2);
   });

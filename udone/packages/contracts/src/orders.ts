@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { DEFAULT_PAGE_SIZE, listQuerySchema, pageNumberSchema, pageSizeSchema, pagedResponseSchema } from './pagination';
+import {
+  DEFAULT_PAGE_SIZE,
+  listQuerySchema,
+  pageNumberSchema,
+  pageSizeSchema,
+  pagedResponseSchema,
+} from './pagination';
 
 /**
  * 订单契约（R-ORDER-01/02/03、REQUIREMENTS.md §17）。

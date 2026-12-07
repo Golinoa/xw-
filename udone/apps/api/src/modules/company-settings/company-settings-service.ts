@@ -70,11 +70,14 @@ export function companySettingsRepository(
 
     async autoLock(organizationId) {
       // 返回标量 integer：PostgREST 给的是裸数字，但不同版本可能包一层单元素数组。
-      const payload = await client.rest<number | number[] | null>('rpc/auto_lock_completed_orders', {
-        method: 'POST',
-        organizationId,
-        body: { target_organization_id: organizationId },
-      });
+      const payload = await client.rest<number | number[] | null>(
+        'rpc/auto_lock_completed_orders',
+        {
+          method: 'POST',
+          organizationId,
+          body: { target_organization_id: organizationId },
+        },
+      );
       const value = Array.isArray(payload) ? payload[0] : payload;
       return typeof value === 'number' ? value : 0;
     },

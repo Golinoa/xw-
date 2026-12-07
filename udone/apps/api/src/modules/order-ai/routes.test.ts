@@ -51,7 +51,9 @@ function route(overrides: Partial<TourRoute> = {}): TourRoute {
 }
 
 function customerStub(records: CustomerRecord[] = []) {
-  return { findDuplicatesByPhone: vi.fn().mockResolvedValue(records) } as unknown as CustomerRepository;
+  return {
+    findDuplicatesByPhone: vi.fn().mockResolvedValue(records),
+  } as unknown as CustomerRepository;
 }
 
 function routeStub(items: TourRoute[] = []) {
@@ -60,12 +62,14 @@ function routeStub(items: TourRoute[] = []) {
   } as unknown as TourRouteRepository;
 }
 
-function setup(options: {
-  customers?: CustomerRepository;
-  routes?: TourRouteRepository;
-  suggester?: OrderAiSuggester;
-  identity?: AuthContext;
-} = {}) {
+function setup(
+  options: {
+    customers?: CustomerRepository;
+    routes?: TourRouteRepository;
+    suggester?: OrderAiSuggester;
+    identity?: AuthContext;
+  } = {},
+) {
   const testApp = new Hono<ApiEnvironment>();
   testApp.route('/', app);
   const identity = options.identity ?? adminIdentity;
@@ -122,7 +126,11 @@ describe('POST /api/orders/ai-suggest', () => {
 
     const response = await testApp.request(
       '/api/orders/ai-suggest',
-      { method: 'POST', headers: authHeaders, body: JSON.stringify({ rawText: '云南六日游 2 成人' }) },
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ rawText: '云南六日游 2 成人' }),
+      },
       env,
     );
 
@@ -232,7 +240,9 @@ describe('POST /api/orders/ai-suggest', () => {
 
   it('still returns the draft when the route lookup fails', async () => {
     const { testApp, env } = setup({
-      routes: { list: vi.fn().mockRejectedValue(new Error('route store down')) } as unknown as TourRouteRepository,
+      routes: {
+        list: vi.fn().mockRejectedValue(new Error('route store down')),
+      } as unknown as TourRouteRepository,
     });
 
     const response = await testApp.request(
@@ -321,7 +331,11 @@ describe('POST /api/orders/ai-suggest', () => {
 
     const response = await testApp.request(
       '/api/orders/ai-suggest',
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rawText: SAMPLE }) },
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rawText: SAMPLE }),
+      },
       env,
     );
 

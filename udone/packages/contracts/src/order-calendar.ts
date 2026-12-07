@@ -31,11 +31,7 @@ export const CALENDAR_MAX_ROWS = 500;
 export const MIN_CALENDAR_YEAR = 2000;
 export const MAX_CALENDAR_YEAR = 2100;
 
-const calendarYearSchema = z.coerce
-  .number()
-  .int()
-  .min(MIN_CALENDAR_YEAR)
-  .max(MAX_CALENDAR_YEAR);
+const calendarYearSchema = z.coerce.number().int().min(MIN_CALENDAR_YEAR).max(MAX_CALENDAR_YEAR);
 
 const calendarMonthSchema = z.coerce.number().int().min(1).max(12);
 

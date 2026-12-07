@@ -256,7 +256,13 @@ describe('approval flow routes', () => {
   });
 
   it('parses the RPC result through approvalFlowSchema on get', async () => {
-    restStub({ flow: { steps: [{ step: 1, permission: 'not-a-permission' }], allowSelfApproval: false, allowWithdraw: true } });
+    restStub({
+      flow: {
+        steps: [{ step: 1, permission: 'not-a-permission' }],
+        allowSelfApproval: false,
+        allowWithdraw: true,
+      },
+    });
     const repository = approvalFlowRepository(
       { SUPABASE_URL: 'https://fixture.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'fixture-key' },
       'caller-token',
@@ -303,7 +309,10 @@ describe('approval flow routes', () => {
 
   it('returns a legacy flow without streams through the registered GET route', async () => {
     const legacy = flow();
-    const { testApp, env } = setup(repositoryStub({ get: vi.fn().mockResolvedValue(legacy) }), operator);
+    const { testApp, env } = setup(
+      repositoryStub({ get: vi.fn().mockResolvedValue(legacy) }),
+      operator,
+    );
     const response = await testApp.request('/api/approvals/flow', { headers: authHeaders }, env);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(legacy);

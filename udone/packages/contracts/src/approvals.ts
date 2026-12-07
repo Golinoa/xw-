@@ -130,7 +130,8 @@ export const approvalFlowSchema = z
       receipt.length === flow.steps.length &&
       receipt.every(
         (item, index) =>
-          item.step === flow.steps[index]?.step && item.permission === flow.steps[index]?.permission,
+          item.step === flow.steps[index]?.step &&
+          item.permission === flow.steps[index]?.permission,
       );
     if (!same) {
       ctx.addIssue({

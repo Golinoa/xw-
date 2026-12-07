@@ -375,7 +375,10 @@ orderRoutes.post(
       body.orderIds,
       body.reconciled,
     );
-    return respond(context, 'reconcileOrders', { reconciled: body.reconciled, updatedOrderIds: updated });
+    return respond(context, 'reconcileOrders', {
+      reconciled: body.reconciled,
+      updatedOrderIds: updated,
+    });
   },
 );
 

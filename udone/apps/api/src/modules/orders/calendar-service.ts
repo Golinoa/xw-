@@ -193,7 +193,10 @@ export async function loadOrderCalendar(
 
   // 同一天既有出发又有回团时，两个数组里各有一条：它们是两条不同的业务事实，
   // 合并成一条会让页面上的两行变成一个带两个日期的奇怪条目。
-  const buckets = new Map<string, { departures: OrderCalendarEntry[]; returns: OrderCalendarEntry[] }>();
+  const buckets = new Map<
+    string,
+    { departures: OrderCalendarEntry[]; returns: OrderCalendarEntry[] }
+  >();
   function bucket(date: string) {
     const existing = buckets.get(date);
     if (existing) return existing;
