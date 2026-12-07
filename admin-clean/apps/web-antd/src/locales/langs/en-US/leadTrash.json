@@ -1,0 +1,21 @@
+{
+  "colAction": "Actions",
+  "colCreatedAt": "Created",
+  "colLead": "Lead",
+  "colOwner": "Owner",
+  "colStage": "Stage",
+  "noAction": "—",
+  "restore": "Restore",
+  "restoreConfirm": "Set the stage of \"{name}\" back to \"Contacting\"? The API records a stage_changed event.",
+  "restoreFailed": "Failed to restore the lead",
+  "restoreNoPermission": "Restoring a lead requires order write permission.",
+  "restored": "Lead restored",
+  "summary": "{total} in total, {owned} with an owner and {unowned} without",
+  "description": "Lead archive: abandoned (lost) leads.",
+  "empty": "No abandoned leads",
+  "loadFailed": "Failed to load abandoned leads",
+  "noPermission": "This role has no lead read permission.",
+  "noSoftDelete": "The leads table has no deleted_at column and the API exposes no lead delete or restore endpoint: leads have no recycle-bin semantics, and abandoning one just sets the stage to lost. This page shows real lost-stage leads instead of faking delete and restore.",
+  "restoreHint": "To revive an abandoned lead, set its stage back to \"Contacting\" in the follow-up dialog; the API records a stage_changed event.",
+  "total": "{total} in total"
+}

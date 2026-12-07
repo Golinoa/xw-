@@ -1,0 +1,21 @@
+{
+  "colAction": "操作",
+  "colCreatedAt": "创建时间",
+  "colLead": "线索",
+  "colOwner": "负责人",
+  "colStage": "阶段",
+  "noAction": "—",
+  "restore": "恢复",
+  "restoreConfirm": "把「{name}」的阶段改回「需求沟通」？服务端会记录一条 stage_changed。",
+  "restoreFailed": "恢复线索失败",
+  "restoreNoPermission": "恢复线索需要订单写权限。",
+  "restored": "已恢复该线索",
+  "summary": "共 {total} 条，其中 {owned} 条有负责人、{unowned} 条无负责人",
+  "description": "线索回收站：查看已放弃（lost）的线索。",
+  "empty": "没有已放弃的线索",
+  "loadFailed": "已放弃线索加载失败",
+  "noPermission": "当前角色没有线索查看权限。",
+  "noSoftDelete": "线索表没有 deleted_at 列，服务端也没有线索删除/恢复端点：线索不存在「回收站」语义，放弃就是把阶段改成 lost。本页如实展示 lost 阶段线索，不伪造删除与恢复操作。",
+  "restoreHint": "已放弃线索想重新跟进：在跟进弹窗里把阶段改回「需求沟通」，服务端会记录一条 stage_changed。",
+  "total": "共 {total} 条"
+}
