@@ -1,7 +1,7 @@
 # 复刻实现验证记录
 
 日期：2026-12-07（Asia/Shanghai）
-范围：`features.csv` 中因当前树实现与测试而更新的 F16、F17、F19、F29、F34、F35、F37；本文件只记录仓库内可复现验证，不把目标站旧证据升级为更完整的结论。
+范围：`features.csv` 中因当前树实现与测试而更新的 F16、F17、F19、F29、F34、F35、F37；本文件记录仓库内可复现验证，并单列 2026-12-07 用真实账号采集的目标站实测证据（`evidence/target-probe-2026-12-07.md`）。未存档的响应体与数据库回读仍按原等级标注。
 
 ## 验证口径
 
@@ -42,17 +42,32 @@ E2E_PORT=5521 npx playwright test e2e/order-recycle.e2e.ts --reporter=line --tra
 
 从 `udone` workspace 运行 web-antd 测试曾返回 `No test files found, exiting with code 1`；原因是 workspace 的 vitest include 不含 `admin-clean`，已改在 `admin-clean/apps/web-antd` 目录执行并通过。
 
+## 目标站实测证据（2026-12-07，账号 admin_55）
+
+登录 https://trip.lipseo.com 后逐页读取渲染结果并直接请求 JSON / CSV 端点，全部为真实响应，存档在
+`evidence/target-probe-2026-12-07.md`（13 节）。与本轮 7 项直接相关：
+
+- §2 订单导出：真实 GET /orders/export 响应带 BOM + CRLF，31 列列序与样例行逐列存档——F29。
+- §3 订单日历：真实 GET /orders/calendar-data?year=2026&month=12&business_type=standard 返回日期 map，
+  键 dep/ret，条目 {id,order_no,name,product,amount,status}——F16。
+- §4 订单列表：工具栏真实存在「确认对账/取消对账/批量锁团/批量删除」按钮，页签、筛选、列、分页逐项存档——F17/F19。
+- §5 订单回收站：真实列、空态与彻底删除操作密码弹窗——F37。
+- §6 订单管理设置：散拼列、地接列、order_auto_complete、business_mode 的真实字段名与选项——F35。
+- §7 审批流程设置：收款/付款两条独立流，receipt_*/payment_* 成对字段，角色下拉与指定人——F34。
+
+该证据文件是这 7 项「目标站口径已核实」的唯一依据；未存档的响应体与数据库回读仍按原等级标注。
+
 ## 功能逐项验证状态
 
 | Feature | 实现入口 | 本次真实覆盖 | 仍缺验收 |
 | --- | --- | --- | --- |
-| F16 ORDER_CALENDAR | `GET /api/orders/calendar`；`packages/contracts/src/order-calendar.ts`；`/calendar` 页面 | 后端日历路由 17 例、前端日历显示 32 例、Playwright `e2e/calendar.e2e.ts` 4 例通过；覆盖 dep/ret 分组、月份窗口、显式范围、2000–2100 边界、500 条截断、own/all 作用域、401/403、`orderCalendarResponseSchema` 与页面点击下一月 | 目标站完整响应体未存档；真实数据库读取未验证 |
-| F17 ORDER_BATCH | `apps/api/src/modules/orders/routes.ts` 批量端点 | 订单路由测试包含批量软删除、201 条删除上限、对账与取消对账；`e2e/order-batch.e2e.ts` 6 例实跑通过：勾选两行后标记对账 / 取消对账、移入回收站、导出 CSV、截断告警、财务角色只读 | 批量锁团与目标站业务回读仍有缺口 |
-| F19 RECONCILE | `POST /api/orders/reconcile` 对账端点与订单页批量操作 | 后端单测验证 `reconcile=true/false`、空批次 400、201 条上限 400；RPC 守卫覆盖 `reconcile_orders`；`e2e/order-batch.e2e.ts` 断言请求体 `{orderIds, reconciled}` 与确认文案 | 供应商关联与目标站回读未补齐 |
-| F29 EXPORT | `GET /api/orders/export` 与订单页导出按钮 | 后端单测验证结构化行、服务端合计、掩码电话、`truncated` 标记、无 `order.read` 403；前端 `order-display.test.ts` 验证 CSV 列顺序、金额/枚举格式、BOM 与文件名；`e2e/order-batch.e2e.ts` 实跑导出，断言下载文件名 `orders-YYYYMMDD-HHmm.csv`、BOM、CRLF 与 25 列表头，并断言截断时的告警文案 | 历史证据中的 31 列与目标站当前 CSV 列序未逐列比对 |
-| F34 APPROVAL_SETTING | `/settings/approval`、`GET/PATCH /api/approvals/flow` | 审批路由 11 例、前端审批设置 27 例通过；`e2e/settings-parity.e2e.ts` 3 例实跑通过：级次增删与 1–3 级边界、自审/撤回开关、保存前二次确认 | 目标站“指定人/撤回开关”是否属于同一配置对象仍未确认；配置变更对在途审批的影响未验证 |
-| F35 ORDER_SETTING | `/settings/order`、公司设置里的 `orderRules.defaultOrderType` 与 `orderRules.requireDeposit` | 前端 16 例通过；`e2e/settings-parity.e2e.ts` 实跑二次确认链路（`confirmed:true` + `expectedVersion`）与角色只读态 | 真实 `PATCH /api/company-settings` 保存回读未执行；目标站列配置/自动锁团/提成率没有复刻证据 |
-| F37 RECYCLE | `GET /api/orders/recycle-bin`、`POST /api/orders/:orderId/restore`、`/orders/recycle` 页面 | 后端单测覆盖分页、keyword 透传、restore 正常/404；前端回收站显示单测覆盖查询串往返、状态/类型映射与金额累加；`e2e/order-recycle.e2e.ts` 5 例实跑通过：13 列列序与页内合计、搜索写地址栏与请求、Popconfirm 恢复后刷新列表、空回收站、无 `order.restore` 时零请求 | 线索回收站只保留目标站页面证据；级联引用与物理删除不可恢复未验证 |
+| F16 ORDER_CALENDAR | `GET /api/orders/calendar`；`packages/contracts/src/order-calendar.ts`；`/calendar` 页面 | 后端日历路由 17 例、前端日历显示 32 例、Playwright `e2e/calendar.e2e.ts` 4 例通过；覆盖 dep/ret 分组、月份窗口、显式范围、2000–2100 边界、500 条截断、own/all 作用域、401/403、`orderCalendarResponseSchema` 与页面点击下一月 | 目标站 GET /orders/calendar-data 真实 JSON 已存档（§3）；真实数据库读取未验证 |
+| F17 ORDER_BATCH | `apps/api/src/modules/orders/routes.ts` 批量端点 | 订单路由测试包含批量软删除、201 条删除上限、对账与取消对账；`e2e/order-batch.e2e.ts` 6 例实跑通过：勾选两行后标记对账 / 取消对账、移入回收站、导出 CSV、截断告警、财务角色只读 | 目标站 /orders 工具栏已实测（§4），批量锁团后端 RPC 已落地；目标站业务回读仍缺 |
+| F19 RECONCILE | `POST /api/orders/reconcile` 对账端点与订单页批量操作 | 后端单测验证 `reconcile=true/false`、空批次 400、201 条上限 400；RPC 守卫覆盖 `reconcile_orders`；`e2e/order-batch.e2e.ts` 断言请求体 `{orderIds, reconciled}` 与确认文案 | 目标站「确认对账/取消对账」按钮已实测（§4）；供应商关联无独立字段证据，目标站业务回读仍缺 |
+| F29 EXPORT | `GET /api/orders/export` 与订单页导出按钮 | 后端单测验证结构化行、服务端合计、掩码电话、`truncated` 标记、无 `order.read` 403；前端 `order-display.test.ts` 验证 CSV 列顺序、金额/枚举格式、BOM 与文件名；`e2e/order-batch.e2e.ts` 实跑导出，断言下载文件名 `orders-YYYYMMDD-HHmm.csv`、BOM、CRLF 与 31 列表头，并断言截断时的告警文案 | 目标站 GET /orders/export 真实响应已存档（§2），31 列列序已逐列对齐；筛选与权限过滤在目标站未逐项验证 |
+| F34 APPROVAL_SETTING | `/settings/approval`、`GET/PATCH /api/approvals/flow` | 审批路由 11 例、前端审批设置 38 例通过（双流、角色+指定人、执行人）；`e2e/settings-parity.e2e.ts` 4 例实跑通过：双流回显、保存体过契约且顶层 steps 与收款流同源、级次连续、自审/撤回开关与二次确认、角色只读 | 目标站双流字段已存档（§7）；配置变更对在途审批的影响未做业务回读 |
+| F35 ORDER_SETTING | `/settings/order`、公司设置 `orderRules.defaultOrderType/requireDeposit/businessMode/autoLockOnComplete/standardColumns/tourColumns`、`POST /api/company-settings/auto-lock` | 前端 28 例通过；`e2e/settings-parity.e2e.ts` 3 例实跑通过：整份 data + `expectedVersion` + `confirmed` 保存、列配置与业务方式写回、补跑自动锁团、版本冲突与角色只读 | 目标站列配置/自动锁团/业务方式字段已存档（§6）；真实数据库保存回读未验证 |
+| F37 RECYCLE | `GET /api/orders/recycle-bin`、`POST /api/orders/:orderId/restore`、`/orders/recycle` 页面 | 后端单测覆盖分页、keyword 透传、restore 正常/404；前端回收站显示单测覆盖查询串往返、状态/类型映射与金额累加；`e2e/order-recycle.e2e.ts` 5 例实跑通过：13 列列序与页内合计、搜索写地址栏与请求、Popconfirm 恢复后刷新列表、空回收站、无 `order.restore` 时零请求 | 目标站 /orders/trash 已实测（§5，含彻底删除操作密码弹窗）；线索回收站级联引用与物理删除不可恢复未验证 |
 
 ## E2E 覆盖（2026-12-07 实跑）
 
