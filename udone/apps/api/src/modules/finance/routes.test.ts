@@ -123,6 +123,14 @@ function orderRepositoryStub(overrides: Partial<OrderRepository> = {}): OrderRep
     assignOwners: vi.fn(),
     upsertArrangement: vi.fn(),
     transition: vi.fn(),
+    // 财务摘要这条测试线不碰对账 / 回收站 / 导出，但接口要求五个方法都在，
+    // 缺一个就整条用例编不过。默认值取「什么都没做」：
+    // 改到 0 张单、删掉 0 张单、没命中可恢复的单、空分页、空导出。
+    reconcile: vi.fn().mockResolvedValue([]),
+    softDeleteMany: vi.fn().mockResolvedValue([]),
+    restore: vi.fn().mockResolvedValue(null),
+    listDeleted: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    exportRows: vi.fn().mockResolvedValue({ items: [], total: 0, truncated: false }),
     ...overrides,
   };
 }

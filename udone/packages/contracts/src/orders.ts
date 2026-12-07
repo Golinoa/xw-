@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listQuerySchema, pagedResponseSchema } from './pagination';
+import { DEFAULT_PAGE_SIZE, listQuerySchema, pageNumberSchema, pageSizeSchema, pagedResponseSchema } from './pagination';
 
 /**
  * 订单契约（R-ORDER-01/02/03、REQUIREMENTS.md §17）。
@@ -186,6 +186,150 @@ export const orderParamsSchema = z.object({
   orderId: z.string().min(1).max(64),
 });
 
+/**
+ * 批量对账：只改对账标记，不动 status（§3.1 / §7 第 10 条）。
+ *
+ * 目标站把它拆成 `/orders/batch-reconcile` 与 `/orders/batch-unreconcile` 两个端点，
+ * 这里合成一个端点 + 一个布尔：两件事互为反面，拆开只会让审计日志里出现两个动作名，
+ * 回放时还得先把它们配成对。
+ *
+ * `reconciledAt` 由服务端写时间戳，调用方传不了：对账时间是事实，不是表单字段。
+ */
+export const orderReconcileRequestSchema = z.object({
+  orderIds: z.array(z.string().min(1).max(64)).min(1).max(200),
+  reconciled: z.boolean(),
+});
+export type OrderReconcileRequest = z.infer<typeof orderReconcileRequestSchema>;
+
+/** 回执只给真正改到的 id：没改到的（已删 / 别人刚改过 / 不属于本组织）不算成功。 */
+export const orderReconcileResponseSchema = z.object({
+  reconciled: z.boolean(),
+  updatedOrderIds: z.array(z.string()),
+});
+export type OrderReconcileResponse = z.infer<typeof orderReconcileResponseSchema>;
+
+/**
+ * 批量删除进回收站（软删除）。
+ *
+ * 彻底删除不在接口里：§7 第 10 条写明「彻底删除不可恢复，不执行」，这里也不留
+ * 「已删除再删一次」的路径——已经删除的订单不会出现在列表里，前端拿不到它的 id。
+ */
+export const orderDeleteRequestSchema = z.object({
+  orderIds: z.array(z.string().min(1).max(64)).min(1).max(200),
+});
+export type OrderDeleteRequest = z.infer<typeof orderDeleteRequestSchema>;
+
+export const orderDeletedResponseSchema = z.object({
+  deletedOrderIds: z.array(z.string()),
+});
+export type OrderDeletedResponse = z.infer<typeof orderDeletedResponseSchema>;
+
+/** 回收站恢复回执。与客户侧同形：返回被恢复的 id，调用方据此刷新列表。 */
+export const orderRestoredResponseSchema = z.object({
+  restoredOrderId: z.string().min(1),
+});
+export type OrderRestoredResponse = z.infer<typeof orderRestoredResponseSchema>;
+
+/**
+ * 回收站条目。
+ *
+ * 不复用 `orderListItemSchema`：回收站关心的是「什么时候删的」(`deletedAt`)，列表项
+ * 带的是 `updatedAt`；混用字段会让前端以为能按编辑时间排序。
+ * 也不带明细行——回收站只用来认单和恢复，多给一次金额明细就多一次泄露面。
+ */
+export const orderRecycleBinItemSchema = z.object({
+  id: z.string().min(1),
+  orderNumber: z.string(),
+  customerName: z.string(),
+  orderType: orderTypeSchema,
+  status: orderStatusSchema,
+  routeName: z.string().optional(),
+  departureDate: z.string().optional(),
+  personCount: z.number().int().min(0),
+  receivableTotal: z.number(),
+  payableTotal: z.number(),
+  profit: z.number(),
+  createdAt: z.string(),
+  deletedAt: z.string(),
+});
+export type OrderRecycleBinItem = z.infer<typeof orderRecycleBinItemSchema>;
+
+/**
+ * 回收站查询：只有分页与关键字，顺序固定「最近删的在前」。
+ *
+ * 与客户回收站同口径：这里不给排序白名单。回收站唯一合理的顺序是删除时间倒序，
+ * 开放排序只会让「刚删的单在哪里」变成要靠翻页找。
+ */
+export const orderRecycleBinQuerySchema = z.object({
+  page: pageNumberSchema.default(1),
+  pageSize: pageSizeSchema.default(DEFAULT_PAGE_SIZE),
+  keyword: z.string().trim().max(100).optional(),
+});
+export type OrderRecycleBinQuery = z.infer<typeof orderRecycleBinQuerySchema>;
+
+export const orderRecycleBinResponseSchema = pagedResponseSchema(orderRecycleBinItemSchema);
+export type OrderRecycleBinResponse = z.infer<typeof orderRecycleBinResponseSchema>;
+
+/**
+ * 导出用的一行（§7 第 18 条）。
+ *
+ * 服务端返回结构化行、CSV 由前端拼：出口契约是 zod，直接吐 text/csv 就绕过了
+ * `respond()` 的出站校验，等于给「服务端先走形」开一个后门。列是业务对账要看的，
+ * 不是目标站 31 列逐字段复制——对不上的是它那边内部字段，我们并不存。
+ */
+export const orderExportRowSchema = z.object({
+  orderNumber: z.string(),
+  customerName: z.string(),
+  /** 客户电话只出掩码：导出文件会被转发，原值没有出现在里面的理由。 */
+  contactMasked: z.string().optional(),
+  routeName: z.string().optional(),
+  departureDate: z.string().optional(),
+  returnDate: z.string().optional(),
+  orderType: orderTypeSchema,
+  status: orderStatusSchema,
+  adultCount: z.number().int().min(0),
+  childCount: z.number().int().min(0),
+  personCount: z.number().int().min(0),
+  receivableTotal: z.number(),
+  confirmedIn: z.number(),
+  pendingIn: z.number(),
+  uncollectedAmount: z.number(),
+  payableTotal: z.number(),
+  confirmedOut: z.number(),
+  pendingOut: z.number(),
+  unpaidAmount: z.number(),
+  profit: z.number(),
+  /** 收/付笔数：对账时要数「这一单走了几笔」，光有金额看不出来。 */
+  receivableLineCount: z.number().int().min(0),
+  payableLineCount: z.number().int().min(0),
+  /** 未对账时为 null（库里的列可空），已对账是 ISO 时间串。 */
+  reconciledAt: z.string().nullable(),
+  remark: z.string().optional(),
+  createdAt: z.string(),
+});
+export type OrderExportRow = z.infer<typeof orderExportRowSchema>;
+
+export const orderExportQuerySchema = listQuerySchema(ORDER_SORT_FIELDS).extend({
+  keyword: z.string().trim().max(100).optional(),
+  status: orderStatusSchema.optional(),
+  orderType: orderTypeSchema.optional(),
+  customerId: z.string().min(1).max(64).optional(),
+  departureFrom: isoDateSchema.optional(),
+  departureTo: isoDateSchema.optional(),
+});
+export type OrderExportQuery = z.infer<typeof orderExportQuerySchema>;
+
+/**
+ * 导出回执。`truncated` 必须由服务端给出：前端自己比 items.length 与 total
+ * 猜不出「是导出完了还是被上限截断」，而截断的 CSV 被当成完整数据拿去对账是灾难。
+ */
+export const orderExportResponseSchema = z.object({
+  items: z.array(orderExportRowSchema),
+  total: z.number().int().min(0),
+  truncated: z.boolean(),
+});
+export type OrderExportResponse = z.infer<typeof orderExportResponseSchema>;
+
 export const orderReceivableSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -261,6 +405,11 @@ export const orderListItemSchema = z.object({
    */
   uncollectedAmount: z.number(),
   unpaidAmount: z.number(),
+  /**
+   * 对账标记时间。对账只改这个字段，不动 status（目标站语义，§3.1）。
+   * 存在列表上而不是只在详情：运营是靠列表扫「这单对过没」的。
+   */
+  reconciledAt: z.string().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

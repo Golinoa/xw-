@@ -7,17 +7,27 @@ import {
   assignOrderOwnersRequestSchema,
   upsertResourceArrangementRequestSchema,
   createOrderRequestSchema,
+  orderDeleteRequestSchema,
+  orderExportQuerySchema,
   orderListQuerySchema,
   orderParamsSchema,
+  orderReconcileRequestSchema,
+  orderRecycleBinQuerySchema,
   summarizeAmountLines,
   transitionOrderRequestSchema,
   updateOrderRequestSchema,
 } from '@erp/contracts';
-import type { OrderDetail, OrderListItem } from '@erp/contracts';
+import type {
+  OrderDetail,
+  OrderExportRow,
+  OrderListItem,
+  OrderRecycleBinItem,
+} from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
+import { maskPhone } from '../customers/customer-service';
 import type { OrderMutationError, OrderRecord, OrderRepository } from './order-service';
 import { OrderCustomerInvalidError, orderRepository } from './order-service';
 
@@ -54,8 +64,66 @@ function toListItem(record: OrderRecord): OrderListItem {
     profit: record.profit,
     uncollectedAmount: receivable.outstanding,
     unpaidAmount: payable.outstanding,
+    ...(record.reconciledAt ? { reconciledAt: record.reconciledAt } : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+  };
+}
+
+/** 回收站条目：不带明细行（多给一次金额明细就多一次泄露面），只给列表要看的字段。 */
+function toRecycleBinItem(record: OrderRecord): OrderRecycleBinItem {
+  return {
+    id: record.id,
+    orderNumber: record.orderNumber,
+    customerName: record.customerName,
+    orderType: record.orderType,
+    status: record.status,
+    ...(record.routeName ? { routeName: record.routeName } : {}),
+    ...(record.departureDate ? { departureDate: record.departureDate } : {}),
+    personCount: record.personCount,
+    receivableTotal: record.receivableTotal,
+    payableTotal: record.payableTotal,
+    profit: record.profit,
+    createdAt: record.createdAt,
+    // 能走到这里的都是已删除行，deleted_at 一定存在；契约里它是必填的，
+    // 兜底用 updatedAt 而不是空串，免得导出一列空日期让人以为数据坏了。
+    deletedAt: record.deletedAt ?? record.updatedAt,
+  };
+}
+
+/**
+ * 导出行。与列表项的差异只有两处：电话换成掩码（导出文件会离开系统，比屏幕更需要收口）、
+ * 把明细行数与在途金额一起给出（对账时才不用回头逐单点开）。
+ */
+function toExportRow(record: OrderRecord): OrderExportRow {
+  const receivable = summarizeAmountLines(record.receivables);
+  const payable = summarizeAmountLines(record.payables);
+  return {
+    orderNumber: record.orderNumber,
+    customerName: record.customerName,
+    ...(record.customerPhone ? { contactMasked: maskPhone(record.customerPhone) } : {}),
+    ...(record.routeName ? { routeName: record.routeName } : {}),
+    ...(record.departureDate ? { departureDate: record.departureDate } : {}),
+    ...(record.returnDate ? { returnDate: record.returnDate } : {}),
+    orderType: record.orderType,
+    status: record.status,
+    adultCount: record.adultCount,
+    childCount: record.childCount,
+    personCount: record.personCount,
+    receivableTotal: record.receivableTotal,
+    confirmedIn: receivable.confirmed,
+    pendingIn: receivable.pending,
+    uncollectedAmount: receivable.outstanding,
+    payableTotal: record.payableTotal,
+    confirmedOut: payable.confirmed,
+    pendingOut: payable.pending,
+    unpaidAmount: payable.outstanding,
+    profit: record.profit,
+    receivableLineCount: record.receivables.length,
+    payableLineCount: record.payables.length,
+    reconciledAt: record.reconciledAt ?? null,
+    ...(record.remark ? { remark: record.remark } : {}),
+    createdAt: record.createdAt,
   };
 }
 
@@ -234,6 +302,97 @@ orderRoutes.post(
         throw cause;
       });
     return respond(context, 'createOrder', { order: toDetail(order) }, 201);
+  },
+);
+
+/**
+ * 回收站、导出必须先于 `/api/orders/:orderId` 注册：Hono 按注册顺序匹配，
+ * 反过来 recycle-bin 会被当成一个 orderId 吃掉（契约表里也按这个顺序排）。
+ */
+orderRoutes.get(
+  ROUTES.listDeletedOrders.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_RESTORE),
+  async (context) => {
+    const query = parseQuery(context, orderRecycleBinQuerySchema);
+    const page = await repository(context).listDeleted(context.get('auth').organizationId, {
+      keyword: query.keyword,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+    return respond(context, 'listDeletedOrders', {
+      items: page.items.map(toRecycleBinItem),
+      total: page.total,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+  },
+);
+
+orderRoutes.get(
+  ROUTES.exportOrders.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_READ),
+  async (context) => {
+    const query = parseQuery(context, orderExportQuerySchema);
+    const auth = context.get('auth');
+    const result = await repository(context).exportRows(auth.organizationId, {
+      ...(query.keyword ? { keyword: query.keyword } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.orderType ? { orderType: query.orderType } : {}),
+      ...(query.customerId ? { customerId: query.customerId } : {}),
+      ...(query.departureFrom ? { departureFrom: query.departureFrom } : {}),
+      ...(query.departureTo ? { departureTo: query.departureTo } : {}),
+      // 导出也必须守 own 数据范围，否则「看不到但导得出」。
+      ...(auth.dataScope === 'own' ? { ownerUserId: auth.userId } : {}),
+    });
+    return respond(context, 'exportOrders', {
+      items: result.items.map(toExportRow),
+      total: result.total,
+      truncated: result.truncated,
+    });
+  },
+);
+
+orderRoutes.post(
+  ROUTES.reconcileOrders.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_WRITE),
+  async (context) => {
+    const body = await parseJson(context, orderReconcileRequestSchema);
+    const updated = await repository(context).reconcile(
+      context.get('auth').organizationId,
+      body.orderIds,
+      body.reconciled,
+    );
+    return respond(context, 'reconcileOrders', { reconciled: body.reconciled, updatedOrderIds: updated });
+  },
+);
+
+orderRoutes.delete(
+  ROUTES.deleteOrders.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_WRITE),
+  async (context) => {
+    const body = await parseJson(context, orderDeleteRequestSchema);
+    const deleted = await repository(context).softDeleteMany(
+      context.get('auth').organizationId,
+      body.orderIds,
+    );
+    return respond(context, 'deleteOrders', { deletedOrderIds: deleted });
+  },
+);
+
+orderRoutes.post(
+  ROUTES.restoreOrder.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_RESTORE),
+  async (context) => {
+    const { orderId } = parseParams(context, orderParamsSchema);
+    const restored = await repository(context).restore(context.get('auth').organizationId, orderId);
+    // 恢复是个「有没有这条已删除订单」的问题：没有就是 404，不假装成功。
+    if (!restored) throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Order not found');
+    return respond(context, 'restoreOrder', { restoredOrderId: restored });
   },
 );
 

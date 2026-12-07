@@ -324,10 +324,19 @@ import {
 import {
   assignOrderOwnersRequestSchema,
   createOrderRequestSchema,
+  orderDeleteRequestSchema,
+  orderDeletedResponseSchema,
+  orderExportQuerySchema,
+  orderExportResponseSchema,
   orderListQuerySchema,
   orderListResponseSchema,
   orderParamsSchema,
+  orderRecycleBinQuerySchema,
+  orderRecycleBinResponseSchema,
+  orderReconcileRequestSchema,
+  orderReconcileResponseSchema,
   orderResponseSchema,
+  orderRestoredResponseSchema,
   transitionOrderRequestSchema,
   updateOrderRequestSchema,
   upsertResourceArrangementRequestSchema,
@@ -740,6 +749,58 @@ export const ROUTES = {
     path: '/api/orders',
     request: createOrderRequestSchema,
     response: orderResponseSchema,
+  }),
+  /**
+   * 回收站列表。
+   *
+   * 路径里没有 `/:orderId`，但注册顺序仍然是硬约束：Hono 的匹配是有序的，
+   * `/api/orders/:orderId` 一旦先挂上，`/api/orders/recycle-bin` 就会被当成
+   * orderId = "recycle-bin" 命中详情接口。契约表里把它放在 getOrder 之前，
+   * 后端挂载时也必须照这个顺序。
+   */
+  listDeletedOrders: defineRoute({
+    method: 'GET',
+    path: '/api/orders/recycle-bin',
+    request: orderRecycleBinQuerySchema,
+    response: orderRecycleBinResponseSchema,
+  }),
+  /**
+   * 导出（§7 第 18 条）。
+   *
+   * 返回结构化行而不是 CSV 文本：`respond()` 只做 zod 出站校验，吐 text/csv 就绕过
+   * 了这道门。CSV 在前端拼（`order-export.ts`），列顺序、BOM、文件名都归前端管。
+   */
+  exportOrders: defineRoute({
+    method: 'GET',
+    path: '/api/orders/export',
+    request: orderExportQuerySchema,
+    response: orderExportResponseSchema,
+  }),
+  /**
+   * 批量对账：只改标记，不动状态（§7 第 10 条）。
+   *
+   * 用 POST 而不是 PATCH `/:orderId`：一次的目标是 N 张单，语义是「把这批单
+   * 标记成已对账」这个动作，不是逐字段编辑。
+   */
+  reconcileOrders: defineRoute({
+    method: 'POST',
+    path: '/api/orders/reconcile',
+    request: orderReconcileRequestSchema,
+    response: orderReconcileResponseSchema,
+  }),
+  /** 批量删除进回收站（软删除）。body 传 id 列表，DELETE 不要求有请求体语义的端点路径。 */
+  deleteOrders: defineRoute({
+    method: 'DELETE',
+    path: '/api/orders',
+    request: orderDeleteRequestSchema,
+    response: orderDeletedResponseSchema,
+  }),
+  /** 从回收站恢复。权限是 order.restore，不是 order.write（与客户侧一致）。 */
+  restoreOrder: defineRoute({
+    method: 'POST',
+    path: '/api/orders/:orderId/restore',
+    request: orderParamsSchema,
+    response: orderRestoredResponseSchema,
   }),
   getOrder: defineRoute({
     method: 'GET',

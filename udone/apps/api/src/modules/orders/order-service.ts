@@ -15,9 +15,22 @@ import { inList, sanitizeKeyword } from '../../lib/postgrest';
  */
 
 const LIST_COLUMNS =
-  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,created_at,updated_at';
+  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,created_at,updated_at';
 const DETAIL_COLUMNS =
-  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,status_reason,remark,version,created_by,created_at,updated_at';
+  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,route_name,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,status_reason,remark,version,created_by,created_at,updated_at';
+
+/** 回收站列集：比列表多 `deleted_at`（回收站唯一关心的排序键），不带明细。 */
+const RECYCLE_BIN_COLUMNS =
+  'id,order_number,order_type,status,customer_id,route_name,departure_date,person_count,receivable_total,payable_total,profit,created_at,deleted_at';
+
+/**
+ * 导出的行数上限。
+ *
+ * 不能借用分页的 pageSize 白名单（最大 100）：导出本来就是「把这次筛选的全部拿走」，
+ * 而 100 行对一张月的对账表明显不够。5000 行的 CSV 约 1 MB，浏览器解析与打开都还正常；
+ * 超过上限时接口返回 `truncated: true`，让调用方知道手里这份不是全集。
+ */
+const EXPORT_MAX_ROWS = 5000;
 
 const SORT_COLUMNS: Record<string, string> = {
   createdAt: 'created_at',
@@ -46,6 +59,9 @@ type OrderRow = {
   status_reason: string | null;
   remark: string | null;
   version: number;
+  reconciled_at: string | null;
+  /** 只有 RECYCLE_BIN_COLUMNS 会带它，正常列表的 select 里没有这一列。 */
+  deleted_at?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -103,6 +119,12 @@ export interface OrderRecord {
   receivableTotal: number;
   payableTotal: number;
   profit: number;
+  /** 客户电话原值：只在组织内可见，脱敏在路由边界做（与 customers 模块同一口径）。 */
+  customerPhone?: string;
+  /** 最近一次对账时间；没有就是未对账。对账不改 status。 */
+  reconciledAt?: string;
+  /** 软删除时间。只有回收站列表会读到它；正常列表里恒为空。 */
+  deletedAt?: string;
   statusReason?: string;
   remark?: string;
   receivables: OrderReceivableRecord[];
@@ -226,6 +248,42 @@ export interface OrderRepository {
     action: OrderAction,
     reason?: string,
   ): Promise<OrderMutationResult>;
+  /**
+   * 批量对账：只改标记，不动 status。
+   *
+   * 返回真正被改到的 id：本来就处于目标状态的、已删除的、别的组织的都不算。
+   * 调用方据此提示「5 单里改了 3 单」，而不是笼统回「成功」。
+   */
+  reconcile(organizationId: string, orderIds: string[], reconciled: boolean): Promise<string[]>;
+  /**
+   * 批量进回收站（软删除）。
+   *
+   * 有在途或已确认收付款的单会被跳过（明细还挂着钱，删了就让报表对不上账），
+   * 跳过的 id 不出现在返回值里。
+   */
+  softDeleteMany(organizationId: string, orderIds: string[]): Promise<string[]>;
+  /** 从回收站恢复；没命中（不存在 / 没删过 / 别的组织）返回 null。 */
+  restore(organizationId: string, orderId: string): Promise<string | null>;
+  /** 回收站列表，固定「最近删的在前」。 */
+  listDeleted(
+    organizationId: string,
+    query: { keyword?: string; page: number; pageSize: number },
+  ): Promise<{ items: OrderRecord[]; total: number }>;
+  /**
+   * 导出用的行（不含明细行）。
+   *
+   * 与 list 共用筛选构造器，保证「看到什么就导出什么」；上限 EXPORT_MAX_ROWS，
+   * 超出时 truncated 为 true，调用方据此提示「这次只导出了前 N 行」。
+   *
+   * 组织不放进 filter：它与 list / listDeleted 一样是位置参数，也是这次查询的
+   * 租户边界（RLS 与 PostgREST 的 organization_id 条件都取它）。同一个值出现
+   * 两个来源，早晚会有一处写错而另一处看不出来——所以 filter 里明确排除
+   * organizationId，调用方只能从第一个参数给。
+   */
+  exportRows(
+    organizationId: string,
+    filter: Omit<OrderListFilter, 'organizationId' | 'page' | 'pageSize' | 'sort' | 'order'>,
+  ): Promise<{ items: OrderRecord[]; total: number; truncated: boolean }>;
 }
 
 /** 客户不存在或不属于当前组织；函数侧用 23503 报出，这里映射成校验错误。 */
@@ -265,17 +323,24 @@ export function createSupabaseOrderRepository(
 ): OrderRepository {
   const client = createRestClient(environment, token);
 
-  async function loadCustomerNames(
+  /**
+   * 批量取客户名与电话。
+   *
+   * 一次查两个字段而不是「先取名字，导出时再逐单查电话」：导出一页 5000 行时，
+   * 后者就是 5000 次往返。电话只在组织内可见，脱敏发生在路由边界（`maskPhone`），
+   * 仓储层保留原值——否则将来要按客户联系方式核对时又得改回来。
+   */
+  async function loadCustomers(
     organizationId: string,
     customerIds: string[],
-  ): Promise<Map<string, string>> {
+  ): Promise<Map<string, { name: string; phone: string | null }>> {
     const unique = [...new Set(customerIds)].filter(Boolean);
     if (unique.length === 0) return new Map();
-    const rows = await client.rest<Array<{ id: string; name: string }>>(
-      `customers?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(unique)}&select=id,name`,
+    const rows = await client.rest<Array<{ id: string; name: string; phone: string | null }>>(
+      `customers?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(unique)}&select=id,name,phone`,
       { organizationId },
     );
-    return new Map(rows.map((row) => [row.id, row.name]));
+    return new Map(rows.map((row) => [row.id, { name: row.name, phone: row.phone }]));
   }
 
   /** 订单写入 RPC 不认识 fee_category，回读行 id 后再逐行设置。 */
@@ -378,8 +443,8 @@ export function createSupabaseOrderRepository(
   async function decorate(organizationId: string, rows: OrderRow[]): Promise<OrderRecord[]> {
     if (rows.length === 0) return [];
     const orderIds = rows.map((row) => row.id);
-    const [customerNames, lines] = await Promise.all([
-      loadCustomerNames(
+    const [customers, lines] = await Promise.all([
+      loadCustomers(
         organizationId,
         rows.map((row) => row.customer_id),
       ),
@@ -393,7 +458,8 @@ export function createSupabaseOrderRepository(
       status: row.status,
       previousStatus: row.previous_status ?? undefined,
       customerId: row.customer_id,
-      customerName: customerNames.get(row.customer_id) ?? '（客户已删除）',
+      customerName: customers.get(row.customer_id)?.name ?? '（客户已删除）',
+      customerPhone: customers.get(row.customer_id)?.phone ?? undefined,
       salesOwnerId: toOptional(row.sales_owner_id),
       departureOwnerId: toOptional(row.departure_owner_id),
       routeName: toOptional(row.route_name),
@@ -405,6 +471,12 @@ export function createSupabaseOrderRepository(
       receivableTotal: row.receivable_total,
       payableTotal: row.payable_total,
       profit: row.profit,
+      reconciledAt: row.reconciled_at ?? undefined,
+      // RECYCLE_BIN_COLUMNS 才 select deleted_at，其余查询的 select 里根本没这一列，
+      // 读出来是 undefined 而不是 null。toOptional 只声明了 string | null
+      //（它同时要把空串归一成 undefined），所以在调用点补 null：
+      // 「列没查」与「列是 NULL」对订单记录是同一件事——没删。
+      deletedAt: toOptional(row.deleted_at ?? null),
       statusReason: toOptional(row.status_reason),
       remark: toOptional(row.remark),
       receivables: lines.receivables.get(row.id) ?? [],
@@ -453,6 +525,53 @@ export function createSupabaseOrderRepository(
     };
   }
 
+  /**
+   * 列表 / 回收站 / 导出共用的筛选串。
+   *
+   * 抽出来的理由不是「少写几行」，而是「看到什么就导出什么」：如果导出另写一套
+   * 筛选，某天列表加了 `departureTo` 的边界处理而导出没加，用户就会拿着
+   * 一份范围不同的 CSV 去对账，而且看不出来。
+   *
+   * 调用方各自补 select / order / limit / offset 与 deleted_at：这三处差异是
+   * 真实存在的（回收站看已删除、导出不翻页），不藏在同一个函数里。
+   */
+  async function buildFilter(filter: {
+    organizationId: string;
+    keyword?: string;
+    status?: OrderStatus;
+    orderType?: OrderType;
+    customerId?: string;
+    departureFrom?: string;
+    departureTo?: string;
+    ownerUserId?: string;
+  }): Promise<URLSearchParams> {
+    const query = new URLSearchParams();
+    query.set('organization_id', `eq.${filter.organizationId}`);
+    if (filter.ownerUserId) query.set('created_by', `eq.${filter.ownerUserId}`);
+    if (filter.status) query.set('status', `eq.${filter.status}`);
+    if (filter.orderType) query.set('order_type', `eq.${filter.orderType}`);
+    if (filter.customerId) query.set('customer_id', `eq.${filter.customerId}`);
+    if (filter.departureFrom) query.set('departure_date', `gte.${filter.departureFrom}`);
+    if (filter.departureTo) query.append('departure_date', `lte.${filter.departureTo}`);
+
+    const keyword = filter.keyword ? sanitizeKeyword(filter.keyword) : '';
+    if (keyword) {
+      const pattern = `*${keyword}*`;
+      // 列表里展示客户名，但客户名不在 orders 表上；不补这一段，用户按客户名搜索会得到空列表。
+      // 客户查询受 customers 的 RLS 限制，没有 customer.read 的账号只是搜不到客户名，不影响订单本身。
+      const matchedCustomers = await client.rest<Array<{ id: string }>>(
+        `customers?organization_id=eq.${encodeURIComponent(filter.organizationId)}&deleted_at=is.null&name=ilike.${pattern}&select=id&limit=50`,
+        { organizationId: filter.organizationId },
+      );
+      const conditions = [`order_number.ilike.${pattern}`, `route_name.ilike.${pattern}`];
+      if (matchedCustomers.length > 0) {
+        conditions.push(`customer_id=${inList(matchedCustomers.map((row) => row.id))}`);
+      }
+      query.set('or', `(${conditions.join(',')})`);
+    }
+    return query;
+  }
+
   function mutationFailure(errorCode: string | null): OrderMutationResult {
     // 白名单而不是黑名单：函数新增错误码时，这里必须显式加一行，
     // 否则会被当成「订单不存在」返回 404，掩盖真正的原因。
@@ -484,35 +603,21 @@ export function createSupabaseOrderRepository(
     },
 
     async list(filter) {
-      const query = new URLSearchParams();
-      query.set('organization_id', `eq.${filter.organizationId}`);
+      const query = await buildFilter({
+        organizationId: filter.organizationId,
+        ...(filter.keyword ? { keyword: filter.keyword } : {}),
+        ...(filter.status ? { status: filter.status } : {}),
+        ...(filter.orderType ? { orderType: filter.orderType } : {}),
+        ...(filter.customerId ? { customerId: filter.customerId } : {}),
+        ...(filter.departureFrom ? { departureFrom: filter.departureFrom } : {}),
+        ...(filter.departureTo ? { departureTo: filter.departureTo } : {}),
+        ...(filter.ownerUserId ? { ownerUserId: filter.ownerUserId } : {}),
+      });
       query.set('deleted_at', 'is.null');
       query.set('select', LIST_COLUMNS);
       query.set('order', `${SORT_COLUMNS[filter.sort] ?? 'created_at'}.${filter.order}`);
       query.set('limit', String(filter.pageSize));
       query.set('offset', String((filter.page - 1) * filter.pageSize));
-      if (filter.ownerUserId) query.set('created_by', `eq.${filter.ownerUserId}`);
-      if (filter.status) query.set('status', `eq.${filter.status}`);
-      if (filter.orderType) query.set('order_type', `eq.${filter.orderType}`);
-      if (filter.customerId) query.set('customer_id', `eq.${filter.customerId}`);
-      if (filter.departureFrom) query.set('departure_date', `gte.${filter.departureFrom}`);
-      if (filter.departureTo) query.append('departure_date', `lte.${filter.departureTo}`);
-
-      const keyword = filter.keyword ? sanitizeKeyword(filter.keyword) : '';
-      if (keyword) {
-        const pattern = `*${keyword}*`;
-        // 列表里展示客户名，但客户名不在 orders 表上；不补这一段，用户按客户名搜索会得到空列表。
-        // 客户查询受 customers 的 RLS 限制，没有 customer.read 的账号只是搜不到客户名，不影响订单本身。
-        const matchedCustomers = await client.rest<Array<{ id: string }>>(
-          `customers?organization_id=eq.${encodeURIComponent(filter.organizationId)}&deleted_at=is.null&name=ilike.${pattern}&select=id&limit=50`,
-          { organizationId: filter.organizationId },
-        );
-        const conditions = [`order_number.ilike.${pattern}`, `route_name.ilike.${pattern}`];
-        if (matchedCustomers.length > 0) {
-          conditions.push(`customer_id=${inList(matchedCustomers.map((row) => row.id))}`);
-        }
-        query.set('or', `(${conditions.join(',')})`);
-      }
 
       const page = await client.restPage<OrderRow>(`orders?${query.toString()}`, {
         organizationId: filter.organizationId,
@@ -520,6 +625,84 @@ export function createSupabaseOrderRepository(
       // 列表要展示「未收 / 未付」（R-ORDER-03），这两个数只能从明细行算出来。
       // 明细按当前页订单批量取一次，不会退化成 N+1。
       return { items: await decorate(filter.organizationId, page.rows), total: page.total };
+    },
+
+    async listDeleted(organizationId, query) {
+      const params = new URLSearchParams();
+      params.set('organization_id', `eq.${organizationId}`);
+      // 回收站看的是已删除的行。策略 orders_select_restorable 只对有 order.restore 的
+      // 账号可见这批数据（20261115000002）；这里仍显式带 `deleted_at=not.is.null`，
+      // 让查询自身自洽，而不是依赖 RLS 恰好把未删除的也过滤掉。
+      params.set('deleted_at', 'not.is.null');
+      params.set('select', RECYCLE_BIN_COLUMNS);
+      // 顺序固定：回收站唯一合理的排序是「最近删的在前」，不接受调用方排序。
+      params.set('order', 'deleted_at.desc');
+      params.set('limit', String(query.pageSize));
+      params.set('offset', String((query.page - 1) * query.pageSize));
+
+      const keyword = query.keyword ? sanitizeKeyword(query.keyword) : '';
+      if (keyword) {
+        const pattern = `*${keyword}*`;
+        const matchedCustomers = await client.rest<Array<{ id: string }>>(
+          `customers?organization_id=eq.${encodeURIComponent(organizationId)}&deleted_at=is.null&name=ilike.${pattern}&select=id&limit=50`,
+          { organizationId },
+        );
+        const conditions = [`order_number.ilike.${pattern}`, `route_name.ilike.${pattern}`];
+        if (matchedCustomers.length > 0) {
+          conditions.push(`customer_id=${inList(matchedCustomers.map((row) => row.id))}`);
+        }
+        params.set('or', `(${conditions.join(',')})`);
+      }
+
+      const page = await client.restPage<OrderRow>(`orders?${params.toString()}`, { organizationId });
+      return { items: await decorate(organizationId, page.rows), total: page.total };
+    },
+
+    async reconcile(organizationId, orderIds, reconciled) {
+      const touched = await client.rest<string[]>('rpc/reconcile_orders', {
+        method: 'POST',
+        organizationId,
+        body: { requested_order_ids: orderIds, requested_reconciled: reconciled },
+      });
+      return touched ?? [];
+    },
+
+    async softDeleteMany(organizationId, orderIds) {
+      const touched = await client.rest<string[]>('rpc/soft_delete_orders', {
+        method: 'POST',
+        organizationId,
+        body: { requested_order_ids: orderIds },
+      });
+      return touched ?? [];
+    },
+
+    async restore(organizationId, orderId) {
+      // 直接 PATCH 看不见已删除的行（策略带 deleted_at IS NULL），删过的单只能走
+      // restore_order 这个 SECURITY DEFINER 函数（20261115000002）。
+      const restored = await client.rest<string | null>('rpc/restore_order', {
+        method: 'POST',
+        organizationId,
+        body: { requested_order_id: orderId },
+      });
+      return restored ?? null;
+    },
+
+    async exportRows(organizationId, filter) {
+      const query = await buildFilter({ organizationId, ...filter });
+      query.set('deleted_at', 'is.null');
+      query.set('select', LIST_COLUMNS);
+      query.set('order', 'created_at.desc');
+      query.set('limit', String(EXPORT_MAX_ROWS));
+      // offset 显式写 0：导出不翻页，超出上限由 truncated 交代，而不是悄悄只给第一页。
+      query.set('offset', '0');
+
+      const page = await client.restPage<OrderRow>(`orders?${query.toString()}`, { organizationId });
+      const rows = page.rows.slice(0, EXPORT_MAX_ROWS);
+      return {
+        items: await decorate(organizationId, rows),
+        total: page.total,
+        truncated: page.total > rows.length,
+      };
     },
 
     findById,

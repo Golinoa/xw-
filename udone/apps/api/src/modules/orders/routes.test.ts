@@ -27,6 +27,22 @@ const operatorIdentity: AuthContext = {
   dataScope: 'own',
 };
 
+/**
+ * 能进回收站并恢复的身份：`order.restore` 同时决定「能否读到已删除行」与
+ * 「能否恢复」，与客户侧 `customer.restore` 同一口径。
+ */
+const restorerIdentity: AuthContext = {
+  ...adminIdentity,
+  permissions: ['order.read', 'order.write', 'order.restore'],
+};
+
+/** 只有客户读权限：订单的任何出口（含导出）都不该对他开放。 */
+const orderOutsiderIdentity: AuthContext = {
+  ...adminIdentity,
+  role: 'operator',
+  permissions: ['customer.read'],
+};
+
 function order(overrides: Partial<OrderRecord> = {}): OrderRecord {
   return {
     id: 'order-1',
@@ -84,6 +100,13 @@ function repositoryStub(overrides: Partial<OrderRepository> = {}): OrderReposito
     assignOwners: vi.fn(),
     upsertArrangement: vi.fn(),
     transition: vi.fn(),
+    // 对账 / 回收站 / 导出的默认桩：不写死成功值，取「一张单都没改到」的空结果，
+    // 这样用例必须自己声明期望的返回值，否则从回执里就能看出桩没被调对。
+    reconcile: vi.fn().mockResolvedValue([]),
+    softDeleteMany: vi.fn().mockResolvedValue([]),
+    restore: vi.fn().mockResolvedValue(null),
+    listDeleted: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    exportRows: vi.fn().mockResolvedValue({ items: [], total: 0, truncated: false }),
     ...overrides,
   };
 }
@@ -580,5 +603,243 @@ describe('order routes', () => {
       status: 'contacting',
       contactNote: '已联系',
     });
+  });
+
+  it('marks a batch of orders as reconciled and reports the ids that changed', async () => {
+    const reconcile = vi.fn().mockResolvedValue(['order-1', 'order-2']);
+    const { testApp, env } = setup(repositoryStub({ reconcile }));
+
+    const response = await testApp.request(
+      '/api/orders/reconcile',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderIds: ['order-1', 'order-2'], reconciled: true }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      reconciled: true,
+      updatedOrderIds: ['order-1', 'order-2'],
+    });
+    // 对账只改标记：组织、id 列表、目标状态三件都要原样交给仓储。
+    expect(reconcile).toHaveBeenCalledWith('org-alpha', ['order-1', 'order-2'], true);
+  });
+
+  it('undoes reconciliation through the same endpoint', async () => {
+    const reconcile = vi.fn().mockResolvedValue(['order-1']);
+    const { testApp, env } = setup(repositoryStub({ reconcile }));
+
+    const response = await testApp.request(
+      '/api/orders/reconcile',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderIds: ['order-1'], reconciled: false }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { reconciled: boolean; updatedOrderIds: string[] };
+    // 回执里的 reconciled 是本次的目标状态：撤销时必须是 false。
+    expect(body.reconciled).toBe(false);
+    expect(body.updatedOrderIds).toEqual(['order-1']);
+    expect(reconcile).toHaveBeenCalledWith('org-alpha', ['order-1'], false);
+  });
+
+  it('rejects an empty reconcile batch before touching the repository', async () => {
+    const reconcile = vi.fn();
+    const { testApp, env } = setup(repositoryStub({ reconcile }));
+
+    const response = await testApp.request(
+      '/api/orders/reconcile',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderIds: [], reconciled: true }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('VALIDATION_ERROR');
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+
+  it('moves a batch of orders into the recycle bin', async () => {
+    const softDeleteMany = vi.fn().mockResolvedValue(['order-1', 'order-2']);
+    const { testApp, env } = setup(repositoryStub({ softDeleteMany }));
+
+    const response = await testApp.request(
+      '/api/orders',
+      {
+        method: 'DELETE',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderIds: ['order-1', 'order-2'] }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ deletedOrderIds: ['order-1', 'order-2'] });
+    expect(softDeleteMany).toHaveBeenCalledWith('org-alpha', ['order-1', 'order-2']);
+  });
+
+  it('rejects a delete batch larger than two hundred orders', async () => {
+    const softDeleteMany = vi.fn();
+    const { testApp, env } = setup(repositoryStub({ softDeleteMany }));
+    const orderIds = Array.from({ length: 201 }, (_, index) => `order-${index + 1}`);
+
+    const response = await testApp.request(
+      '/api/orders',
+      {
+        method: 'DELETE',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderIds }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('VALIDATION_ERROR');
+    expect(softDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it('restores an order from the recycle bin and reports the identifier', async () => {
+    const restoredOrderId = '3f1c2a80-5b7e-4c1d-9a6f-2d8e7b0c4a11';
+    const restore = vi.fn().mockResolvedValue(restoredOrderId);
+    const { testApp, env } = setup(repositoryStub({ restore }), restorerIdentity);
+
+    const response = await testApp.request(
+      '/api/orders/' + restoredOrderId + '/restore',
+      { method: 'POST', headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ restoredOrderId });
+    expect(restore).toHaveBeenCalledWith('org-alpha', restoredOrderId);
+  });
+
+  it('reports a missing order as not found when restore hits nothing', async () => {
+    const restore = vi.fn().mockResolvedValue(null);
+    const { testApp, env } = setup(repositoryStub({ restore }), restorerIdentity);
+
+    const response = await testApp.request(
+      '/api/orders/missing-order/restore',
+      { method: 'POST', headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(404);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('NOT_FOUND');
+  });
+
+  it('pages the recycle bin and passes the keyword through', async () => {
+    const listDeleted = vi.fn().mockResolvedValue({
+      items: [
+        order({
+          deletedAt: '2026-12-01T08:00:00Z',
+          routeName: '云南六日',
+          customerName: '李四',
+        }),
+      ],
+      total: 11,
+    });
+    const { testApp, env } = setup(repositoryStub({ listDeleted }), restorerIdentity);
+
+    const response = await testApp.request(
+      '/api/orders/recycle-bin?page=2&pageSize=20&keyword=李四',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      total: number;
+      page: number;
+      pageSize: number;
+      items: Array<{ customerName: string; deletedAt: string; receivables?: unknown }>;
+    };
+    expect(body).toMatchObject({ total: 11, page: 2, pageSize: 20 });
+    expect(body.items[0]?.customerName).toBe('李四');
+    expect(body.items[0]?.deletedAt).toBe('2026-12-01T08:00:00Z');
+    // 回收站条目不带明细行：多给一次金额明细就多一次泄露面。
+    expect(body.items[0]?.receivables).toBeUndefined();
+    expect(listDeleted).toHaveBeenCalledWith('org-alpha', {
+      keyword: '李四',
+      page: 2,
+      pageSize: 20,
+    });
+  });
+
+  it('exports structured rows with the server-side totals', async () => {
+    const exportRows = vi.fn().mockResolvedValue({
+      items: [order({ customerPhone: '13800001111', reconciledAt: '2026-11-30T00:00:00Z' })],
+      total: 1,
+      truncated: false,
+    });
+    const { testApp, env } = setup(repositoryStub({ exportRows }));
+
+    const response = await testApp.request(
+      '/api/orders/export?status=active&orderType=active',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      total: number;
+      truncated: boolean;
+      items: Array<{ contactMasked?: string; reconciledAt: string | null; profit: number }>;
+    };
+    expect(body.total).toBe(1);
+    expect(body.truncated).toBe(false);
+    expect(body.items[0]?.profit).toBe(3000);
+    // 导出文件会离开系统，电话只出掩码。
+    expect(body.items[0]?.contactMasked).toBe('138****1111');
+    expect(body.items[0]?.reconciledAt).toBe('2026-11-30T00:00:00Z');
+    expect(exportRows).toHaveBeenCalledWith('org-alpha', {
+      status: 'active',
+      orderType: 'active',
+    });
+  });
+
+  it('flags a truncated export instead of silently returning the first page', async () => {
+    const exportRows = vi.fn().mockResolvedValue({
+      items: [order(), order({ id: 'order-2', orderNumber: 'SO-20261029-000002' })],
+      // 命中 5003 行、只导出前 2 行：截断的 CSV 被当成完整数据拿去对账是灾难。
+      total: 5003,
+      truncated: true,
+    });
+    const { testApp, env } = setup(repositoryStub({ exportRows }));
+
+    const response = await testApp.request('/api/orders/export', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      total: number;
+      truncated: boolean;
+      items: unknown[];
+    };
+    expect(body.items).toHaveLength(2);
+    expect(body.total).toBe(5003);
+    expect(body.truncated).toBe(true);
+  });
+
+  it('rejects an export for someone without order.read', async () => {
+    const exportRows = vi.fn();
+    const { testApp, env } = setup(repositoryStub({ exportRows }), orderOutsiderIdentity);
+
+    const response = await testApp.request('/api/orders/export', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(403);
+    expect(exportRows).not.toHaveBeenCalled();
   });
 });
