@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { OrderCalendarDay, OrderCalendarEntry, Permission } from '@erp/contracts';
+import type { OrderCalendarDay, OrderCalendarEntry, OrderType, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -10,6 +10,7 @@ import {
   CALENDAR_MAX_ROWS,
   MAX_CALENDAR_YEAR,
   MIN_CALENDAR_YEAR,
+  ORDER_TYPES,
   PERMISSIONS,
 } from '@erp/contracts';
 import { Alert, Button, Calendar, Card, Select, Tag } from 'ant-design-vue';
@@ -90,6 +91,25 @@ const monthOptions = Array.from({ length: 12 }, (_unused, index) => index + 1).m
   value: month,
 }));
 
+/**
+ * 订单类型筛选项。第一项是「全部」而不是默认某一种：
+ * 月历默认应该回答「这个月有哪些团」，替用户筛掉一半比多显示更难被发现。
+ */
+const orderTypeOptions = computed(() => [
+  { label: $t('calendar.orderTypeAll'), value: 'all' },
+  ...ORDER_TYPES.map((type) => ({
+    label: $t(`calendar.orderType.${type}`),
+    value: type,
+  })),
+]);
+
+const selectedOrderType = computed({
+  get: () => state.orderType ?? 'all',
+  set: (value: OrderType | 'all') => {
+    void applyState({ orderType: value === 'all' ? undefined : value });
+  },
+});
+
 const selectedYear = computed({
   get: () => state.year,
   set: (value: number) => {
@@ -116,7 +136,7 @@ const selectedHasTrips = computed(
 const monthIsEmpty = computed(() => days.value.length === 0 && !loading.value);
 
 function isSameState(a: CalendarState, b: CalendarState): boolean {
-  return a.year === b.year && a.month === b.month;
+  return a.year === b.year && a.month === b.month && a.orderType === b.orderType;
 }
 
 async function load() {
@@ -136,7 +156,13 @@ async function load() {
   windowLabel.value = `${range.from} ~ ${range.to}`;
   try {
     const result = await authStore.api.call('getOrderCalendar', {
-      body: { month: state.month, year: state.year },
+      // orderType 缺省不传：契约里它是可选的，传 undefined 会被序列化成 "undefined" 字样，
+      // 在 query string 里就是一个非法枚举值。
+      body: {
+        month: state.month,
+        year: state.year,
+        ...(state.orderType ? { orderType: state.orderType } : {}),
+      },
     });
     if (seq !== requestSeq) return;
     days.value = result.days;
@@ -172,6 +198,24 @@ function changeMonth(delta: number) {
 
 function backToThisMonth() {
   void applyState(currentNow());
+}
+
+/**
+ * 「今天」：跳到本月并把今天选中。
+ *
+ * 与「回到本月」不是一回事：那个只换月份、不选日，点完之后右侧还是空的。
+ * 目标站的「今天」按钮就是回到当天，两者都留着是因为回月不选日也是常见需求。
+ */
+function jumpToToday() {
+  const today = dayjs();
+  const next: CalendarState = {
+    month: today.month() + 1,
+    year: today.year(),
+    ...(state.orderType ? { orderType: state.orderType } : {}),
+  };
+  void applyState(next).then(() => {
+    selectedDate.value = today.format('YYYY-MM-DD');
+  });
 }
 
 function onCalendarSelect(date: Dayjs) {
@@ -250,22 +294,41 @@ onMounted(load);
         <Select v-model:value="selectedYear" :options="yearOptions" class="w-28" />
         <span class="text-sm">{{ $t('calendar.monthSelect') }}</span>
         <Select v-model:value="selectedMonth" :options="monthOptions" class="w-24" />
+        <span class="text-sm">{{ $t('calendar.orderTypeLabel') }}</span>
+        <Select
+          v-model:value="selectedOrderType"
+          :options="orderTypeOptions"
+          class="w-32"
+          data-testid="calendar-order-type"
+        />
         <Button size="small" @click="changeMonth(-1)">{{ $t('calendar.prevMonth') }}</Button>
         <span class="text-base font-semibold">
           {{ $t('calendar.monthLabel', { month: state.month, year: state.year }) }}
         </span>
         <Button size="small" @click="changeMonth(1)">{{ $t('calendar.nextMonth') }}</Button>
         <Button size="small" @click="backToThisMonth">{{ $t('calendar.backToThisMonth') }}</Button>
+        <Button size="small" data-testid="calendar-today" @click="jumpToToday">
+          {{ $t('calendar.today') }}
+        </Button>
         <span class="ml-auto text-sm text-muted-foreground">
           {{ $t('calendar.orderCount', { count: orderCount }) }}
         </span>
       </div>
       <p class="mb-3 text-xs text-muted-foreground">{{ windowLabel }}</p>
+      <p class="mb-3 text-xs text-muted-foreground" data-testid="calendar-legend">
+        {{ $t('calendar.legend') }}
+      </p>
 
       <Alert
         v-if="monthIsEmpty && !loadFailed"
         class="mb-4"
-        :message="$t('calendar.noTripsThisMonth')"
+        :message="
+          state.orderType
+            ? $t('calendar.noTripsThisMonthFiltered', {
+                type: $t(`calendar.orderType.${state.orderType}`),
+              })
+            : $t('calendar.noTripsThisMonth')
+        "
         show-icon
         type="info"
       />

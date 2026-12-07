@@ -1,11 +1,25 @@
 <script lang="ts" setup>
-import type { ApprovalFlow, Permission } from '@erp/contracts';
+import type {
+  ApprovalFlow,
+  ApprovalRole,
+  ApprovalStep,
+  ApprovalStepPermission,
+  ApprovalStreamKey,
+  ApprovalStreams,
+  Permission,
+} from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import { Page } from '@vben/common-ui';
 
-import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
+import {
+  APPROVAL_ROLES,
+  APPROVAL_ROLE_PERMISSION,
+  APPROVAL_STREAMS,
+  authorizationForRole,
+  PERMISSIONS,
+} from '@erp/contracts';
 import {
   Alert,
   Button,
@@ -24,27 +38,29 @@ import { useAuthStore } from '#/store';
 
 import {
   addStep,
+  approvalStreamsOf,
   canAddStep,
   canRemoveStep,
   DEFAULT_APPROVAL_FLOW,
-  describeFlow,
-  isFlowValid,
+  defaultRoleForPermission,
+  describeStreams,
+  isStreamValid,
   normalizeSteps,
-  permissionOptions,
   removeStep,
+  roleOptions,
+  toApprovalFlow,
 } from './approval-display';
 
 /**
- * 审批配置（R-APPROVAL-01）。
+ * 审批配置（R-APPROVAL-01，F34）。
  *
- * 三件事必须守住：
- * 1. 读对所有成员开放（申请人要知道这笔要过几级），所以没有 settings.manage 时
- *    仍然 GET，只是控件 disabled + 顶部 Alert 说明原因；
- * 2. 级次由页面重排，不让用户填数字——跳号会让某一级永远没人能签；
- * 3. 保存走 PATCH updateApprovalFlow，body 就是 ApprovalFlow 本身，服务端保存后
- *    会回读一次真实存储值，界面必须以响应回填，不能乐观更新。
+ * 收款流和付款流是两条独立配置：每级是「角色 + 指定人」，另有一个执行人开关。
+ * 顶层 steps 只是兼容字段，保存时永远从收款流推导，避免同一份配置出现两个真相。
  */
 defineOptions({ name: 'ApprovalSettings' });
+
+type ApprovalForm = ApprovalFlow & { streams: ApprovalStreams };
+type MemberOption = { label: string; value: string | null };
 
 const authStore = useAuthStore();
 
@@ -57,21 +73,85 @@ const canManage = computed(() => permissions.value.includes(PERMISSIONS.SETTINGS
 const loading = ref(true);
 const saving = ref(false);
 const errorText = ref('');
+const members = ref<MemberOption[]>([]);
 
-const form = reactive<ApprovalFlow>({
-  allowSelfApproval: DEFAULT_APPROVAL_FLOW.allowSelfApproval,
-  allowWithdraw: DEFAULT_APPROVAL_FLOW.allowWithdraw,
-  steps: normalizeSteps(DEFAULT_APPROVAL_FLOW.steps),
-});
-
-const stepOptions = computed(() =>
-  permissionOptions().map((option) => ({ label: $t(option.labelKey), value: option.value })),
+const roleSelectOptions = computed(() =>
+  roleOptions().map((option) => ({ label: $t(option.labelKey), value: option.value })),
 );
 
+const approverOptions = computed<MemberOption[]>(() => [
+  { label: $t('settings-pages.approval.approverAny'), value: null },
+  ...members.value.map((member) => ({ label: member.label, value: member.value })),
+]);
+
+function ensureStepDefaults(step: ApprovalStep): ApprovalStep {
+  return {
+    ...step,
+    role: step.role ?? defaultRoleForPermission(step.permission),
+    userId: step.userId ?? null,
+  };
+}
+
+const initial = toApprovalFlow(
+  approvalStreamsOf(DEFAULT_APPROVAL_FLOW),
+  DEFAULT_APPROVAL_FLOW.allowSelfApproval,
+  DEFAULT_APPROVAL_FLOW.allowWithdraw,
+);
+
+const form = reactive<ApprovalForm>({
+  allowSelfApproval: initial.allowSelfApproval,
+  allowWithdraw: initial.allowWithdraw,
+  steps: initial.steps,
+  streams: {
+    receipt: {
+      steps: initial.streams?.receipt.steps.map(ensureStepDefaults) ?? [],
+      executor: { enabled: false, role: null },
+    },
+    payment: {
+      steps: initial.streams?.payment.steps.map(ensureStepDefaults) ?? [],
+      executor: { enabled: false, role: null },
+    },
+  },
+});
+
+function syncTopSteps(): void {
+  form.steps = normalizeSteps(form.streams.receipt.steps);
+}
+
 function fill(flow: ApprovalFlow): void {
-  form.steps = normalizeSteps(flow.steps);
-  form.allowSelfApproval = flow.allowSelfApproval;
-  form.allowWithdraw = flow.allowWithdraw;
+  const normalized = toApprovalFlow(
+    approvalStreamsOf(flow),
+    flow.allowSelfApproval,
+    flow.allowWithdraw,
+  );
+  form.allowSelfApproval = normalized.allowSelfApproval;
+  form.allowWithdraw = normalized.allowWithdraw;
+  form.streams = {
+    receipt: {
+      steps: normalized.streams?.receipt.steps.map(ensureStepDefaults) ?? [],
+      executor: { ...(normalized.streams?.receipt.executor ?? { enabled: false, role: null }) },
+    },
+    payment: {
+      steps: normalized.streams?.payment.steps.map(ensureStepDefaults) ?? [],
+      executor: { ...(normalized.streams?.payment.executor ?? { enabled: false, role: null }) },
+    },
+  };
+  syncTopSteps();
+}
+
+async function loadMembers(): Promise<void> {
+  members.value = [];
+  const organizationId = authStore.currentOrganization?.organizationId;
+  if (!organizationId) return;
+  try {
+    const result = await authStore.api.call('listMembers', { params: { id: organizationId } });
+    members.value = result.members.map((member) => ({
+      label: member.displayName ?? member.userId.slice(0, 8),
+      value: member.userId,
+    }));
+  } catch {
+    members.value = [];
+  }
 }
 
 async function load(): Promise<void> {
@@ -89,18 +169,31 @@ async function load(): Promise<void> {
   }
 }
 
-function onAddStep(): void {
-  const result = addStep(form.steps);
+function isApprovalRole(value: unknown): value is ApprovalRole {
+  return typeof value === 'string' && APPROVAL_ROLES.some((role) => role === value);
+}
+
+function streamTitle(key: ApprovalStreamKey): string {
+  return key === 'receipt'
+    ? $t('settings-pages.approval.streamReceipt')
+    : $t('settings-pages.approval.streamPayment');
+}
+
+function onAddStep(key: ApprovalStreamKey): void {
+  const stream = form.streams[key];
+  const result = addStep(stream.steps);
   if (!result.ok) {
     errorText.value = $t('settings-pages.approval.maxStepsHint');
     return;
   }
   errorText.value = '';
-  form.steps = result.steps;
+  stream.steps = result.steps.map(ensureStepDefaults);
+  syncTopSteps();
 }
 
-function onRemoveStep(index: number): void {
-  const result = removeStep(form.steps, index);
+function onRemoveStep(key: ApprovalStreamKey, index: number): void {
+  const stream = form.streams[key];
+  const result = removeStep(stream.steps, index);
   if (!result.ok) {
     errorText.value =
       result.reason === 'tooFew'
@@ -109,17 +202,50 @@ function onRemoveStep(index: number): void {
     return;
   }
   errorText.value = '';
-  form.steps = result.steps;
+  stream.steps = result.steps.map(ensureStepDefaults);
+  syncTopSteps();
+}
+
+function onRoleChange(key: ApprovalStreamKey, index: number, value: unknown): void {
+  if (!isApprovalRole(value)) {
+    errorText.value = $t('settings-pages.approval.rolePermissionMismatch');
+    return;
+  }
+  const step = form.streams[key].steps[index];
+  if (!step) return;
+  step.role = value;
+  step.permission = APPROVAL_ROLE_PERMISSION[value] as ApprovalStepPermission;
+  errorText.value = '';
+  syncTopSteps();
+}
+
+function onApproverChange(key: ApprovalStreamKey, index: number, value: unknown): void {
+  const step = form.streams[key].steps[index];
+  if (!step) return;
+  if (value === null || value === '') {
+    step.userId = null;
+  } else if (typeof value === 'string') {
+    step.userId = value;
+  } else {
+    return;
+  }
+  syncTopSteps();
+}
+
+function onExecutorRoleChange(key: ApprovalStreamKey, value: unknown): void {
+  if (value === null || value === '') {
+    form.streams[key].executor.role = null;
+    return;
+  }
+  if (isApprovalRole(value)) form.streams[key].executor.role = value;
 }
 
 /** 保存前先按契约校验，再把「只影响此后发起的申请」讲清楚才允许提交。 */
 function askSave(): void {
   errorText.value = '';
-  const validation = isFlowValid({
-    allowSelfApproval: form.allowSelfApproval,
-    allowWithdraw: form.allowWithdraw,
-    steps: form.steps.map((step) => ({ ...step })),
-  });
+  const validation = isStreamValid(
+    toApprovalFlow(form.streams, form.allowSelfApproval, form.allowWithdraw),
+  );
   if (!validation.ok) {
     errorText.value = validation.message;
     return;
@@ -138,13 +264,8 @@ async function submit(): Promise<void> {
   saving.value = true;
   errorText.value = '';
   try {
-    const saved = await authStore.api.call('updateApprovalFlow', {
-      body: {
-        allowSelfApproval: form.allowSelfApproval,
-        allowWithdraw: form.allowWithdraw,
-        steps: normalizeSteps(form.steps),
-      },
-    });
+    const body = toApprovalFlow(form.streams, form.allowSelfApproval, form.allowWithdraw);
+    const saved = await authStore.api.call('updateApprovalFlow', { body });
     fill(saved);
     message.success($t('settings-pages.approval.saved'));
   } catch (error_) {
@@ -157,7 +278,10 @@ async function submit(): Promise<void> {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  void loadMembers();
+});
 </script>
 
 <template>
@@ -190,41 +314,94 @@ onMounted(load);
 
       <Spin :spinning="loading">
         <div class="mb-4 text-sm text-muted-foreground" data-testid="approval-summary">
-          {{ $t('settings-pages.approval.flowSummary') }}：{{ describeFlow(form) }}
+          {{ $t('settings-pages.approval.flowSummary') }}：{{ describeStreams(form) }}
         </div>
 
-        <h3 class="mb-2 font-medium">{{ $t('settings-pages.approval.stepsTitle') }}</h3>
-        <div
-          v-for="(step, index) in form.steps"
-          :key="step.step"
-          class="mb-2 flex items-center gap-2"
-        >
-          <span class="w-20 text-sm text-muted-foreground">
-            {{ $t('settings-pages.approval.stepIndex', { index: index + 1 }) }}
-          </span>
-          <Select v-model:value="step.permission" class="w-60" :disabled="!canManage">
-            <SelectOption v-for="option in stepOptions" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </SelectOption>
-          </Select>
-          <Button
-            danger
-            :disabled="!canManage || !canRemoveStep(form.steps)"
-            @click="onRemoveStep(index)"
+        <h3 class="mb-4 font-medium">{{ $t('settings-pages.approval.streamsTitle') }}</h3>
+
+        <div class="grid gap-4 md:grid-cols-2">
+          <section
+            v-for="key in APPROVAL_STREAMS"
+            :key="key"
+            class="rounded border border-border p-4"
+            :data-testid="`approval-stream-${key}`"
           >
-            {{ $t('settings-pages.approval.removeStep') }}
-          </Button>
+            <h4 class="mb-3 font-medium">{{ streamTitle(key) }}</h4>
+
+            <div
+              v-for="(step, index) in form.streams[key].steps"
+              :key="step.step"
+              class="mb-3 flex flex-wrap items-center gap-2"
+            >
+              <span class="w-16 text-sm text-muted-foreground">
+                {{ $t('settings-pages.approval.stepIndex', { index: index + 1 }) }}
+              </span>
+              <Select
+                class="w-36"
+                :disabled="!canManage"
+                :value="step.role ?? defaultRoleForPermission(step.permission)"
+                @update:value="(value) => onRoleChange(key, index, value)"
+              >
+                <SelectOption v-for="option in roleSelectOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </SelectOption>
+              </Select>
+              <Select
+                class="w-36"
+                :disabled="!canManage"
+                :value="step.userId ?? ''"
+                @update:value="(value) => onApproverChange(key, index, value)"
+              >
+                <SelectOption
+                  v-for="option in approverOptions"
+                  :key="option.value ?? 'any'"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </SelectOption>
+              </Select>
+              <Button
+                danger
+                :disabled="!canManage || !canRemoveStep(form.streams[key].steps)"
+                @click="onRemoveStep(key, index)"
+              >
+                {{ $t('settings-pages.approval.removeStep') }}
+              </Button>
+            </div>
+
+            <p class="mb-3 text-xs text-muted-foreground">
+              {{ $t('settings-pages.approval.maxStepsHint') }}
+            </p>
+
+            <Button
+              class="mb-4"
+              :disabled="!canManage || !canAddStep(form.streams[key].steps)"
+              @click="onAddStep(key)"
+            >
+              {{ $t('settings-pages.approval.addStep') }}
+            </Button>
+
+            <div class="mb-2 flex flex-wrap items-center gap-3">
+              <Switch v-model:checked="form.streams[key].executor.enabled" :disabled="!canManage" />
+              <span>{{ $t('settings-pages.approval.executorEnabled') }}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="text-sm">{{ $t('settings-pages.approval.executorRole') }}</span>
+              <Select
+                class="w-36"
+                :disabled="!canManage || !form.streams[key].executor.enabled"
+                :value="form.streams[key].executor.role ?? ''"
+                @update:value="(value) => onExecutorRoleChange(key, value)"
+              >
+                <SelectOption v-for="option in roleSelectOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}
+                </SelectOption>
+              </Select>
+            </div>
+          </section>
         </div>
 
-        <p class="mb-4 text-xs text-muted-foreground">
-          {{ $t('settings-pages.approval.maxStepsHint') }}
-        </p>
-
-        <Button class="mb-6" :disabled="!canManage || !canAddStep(form.steps)" @click="onAddStep">
-          {{ $t('settings-pages.approval.addStep') }}
-        </Button>
-
-        <div class="mb-2 flex items-center gap-3">
+        <div class="mb-2 mt-6 flex items-center gap-3">
           <Switch v-model:checked="form.allowSelfApproval" :disabled="!canManage" />
           <span>{{ $t('settings-pages.approval.selfApproval') }}</span>
         </div>
@@ -233,7 +410,13 @@ onMounted(load);
           <span>{{ $t('settings-pages.approval.withdraw') }}</span>
         </div>
 
-        <Button type="primary" :disabled="!canManage" :loading="saving" @click="askSave">
+        <Button
+          type="primary"
+          data-testid="approval-save"
+          :disabled="!canManage"
+          :loading="saving"
+          @click="askSave"
+        >
           {{ $t('settings-pages.approval.save') }}
         </Button>
       </Spin>

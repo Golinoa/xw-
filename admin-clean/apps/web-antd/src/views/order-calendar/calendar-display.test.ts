@@ -98,6 +98,33 @@ describe('月份键与地址栏状态', () => {
   it('calendarQuery 只输出 monthKey', () => {
     expect(calendarQuery({ month: 9, year: 2026 })).toEqual({ monthKey: '2026-09' });
   });
+
+  it('parseCalendarQuery 带回合法的订单类型', () => {
+    expect(
+      parseCalendarQuery({ monthKey: '2026-11', orderType: 'booking' }, { month: 1, year: 2000 }),
+    ).toEqual({ month: 11, orderType: 'booking', year: 2026 });
+  });
+
+  it('parseCalendarQuery 对拼错的订单类型当作没筛，不抛错也不改月份', () => {
+    // 地址栏被手改成 orderType=group 时，页面应该照常显示全部团期；
+    // 抛错会让整个日历白屏，而错的人只是手滑打错一个词。
+    expect(
+      parseCalendarQuery({ monthKey: '2026-11', orderType: 'group' }, { month: 1, year: 2000 }),
+    ).toEqual({ month: 11, year: 2026 });
+  });
+
+  it('parseCalendarQuery 在 year/month 形式下也带回订单类型', () => {
+    expect(
+      parseCalendarQuery({ month: '3', orderType: 'active', year: '2027' }, { month: 1, year: 2000 }),
+    ).toEqual({ month: 3, orderType: 'active', year: 2027 });
+  });
+
+  it('calendarQuery 把订单类型写进地址栏，方便把同一视图发给同事', () => {
+    expect(calendarQuery({ month: 9, orderType: 'booking', year: 2026 })).toEqual({
+      monthKey: '2026-09',
+      orderType: 'booking',
+    });
+  });
 });
 
 describe('月份区间', () => {

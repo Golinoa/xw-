@@ -1,12 +1,25 @@
-import type { OrderCalendarDay, OrderCalendarEntry } from '@erp/contracts';
+import type { OrderCalendarDay, OrderCalendarEntry, OrderType } from '@erp/contracts';
 
-import { CALENDAR_MAX_ROWS, MAX_CALENDAR_YEAR, MIN_CALENDAR_YEAR } from '@erp/contracts';
+import {
+  CALENDAR_MAX_ROWS,
+  MAX_CALENDAR_YEAR,
+  MIN_CALENDAR_YEAR,
+  ORDER_TYPES,
+} from '@erp/contracts';
 
 export type BusyLevel = 'crowded' | 'few' | 'none';
 
 export interface CalendarState {
   month: number;
   year: number;
+  /**
+   * 订单类型过滤（正式 / 预订）。缺省表示两种都看。
+   *
+   * 不叫 businessType：目标站那个筛选项是「散拼 / 地接」，而复刻版的订单表没有这一维
+   * （散拼团是 group_tour_products 那组独立表）。名字跟着真实语义走，别让后来的人
+   * 以为这里能筛散拼。
+   */
+  orderType?: OrderType;
 }
 
 export interface QueryInput {
@@ -67,26 +80,46 @@ export function parseCalendarQuery(
   query: QueryInput,
   now: CalendarState,
 ): CalendarState {
+  // 订单类型与月份正交：先解析出来，三条分支都带上，避免「monthKey 形式下筛选被吃掉」
+  // 这种只有一半路径生效的偏差。
+  const orderType = parsedOrderType(firstQuery(query.orderType));
+  const withType = (state: CalendarState): CalendarState =>
+    orderType ? { ...state, orderType } : state;
+
   const monthKey = firstQuery(query.monthKey ?? query.month);
   if (monthKey) {
     const matched = /^(\d{4})-(\d{2})$/.exec(monthKey);
     if (matched) {
       const year = Number(matched[1]);
       const month = Number(matched[2]);
-      if (isValidMonth(year, month)) return stateOf(year, month);
+      if (isValidMonth(year, month)) return withType(stateOf(year, month));
     }
   }
   const year = parsedInt(firstQuery(query.year));
   const month = parsedInt(firstQuery(query.month));
   if (year !== undefined && month !== undefined && isValidMonth(year, month)) {
-    return stateOf(year, month);
+    return withType(stateOf(year, month));
   }
-  return stateOf(now.year, now.month);
+  return withType(stateOf(now.year, now.month));
 }
 
-/** 路由查询串只保留年月；选中日由组件内部状态管理，不污染地址栏。 */
+/** 只认契约里的两种订单类型；拼错的值当作「没筛」，不报错也不静默改成默认值。 */
+function parsedOrderType(value: string | undefined): OrderType | undefined {
+  return (ORDER_TYPES as readonly string[]).includes(value ?? '')
+    ? (value as OrderType)
+    : undefined;
+}
+
+/**
+ * 路由查询串只保留年月与订单类型；选中日由组件内部状态管理，不污染地址栏。
+ *
+ * 订单类型进 URL 是为了可分享：把「只看预订单的 12 月」发给同事，对方打开得是同一个视图。
+ * 缺省（两种都看）不写进 URL，保持地址干净。
+ */
 export function calendarQuery(state: CalendarState): Record<string, string> {
-  return { monthKey: monthKeyOf(state.year, state.month) };
+  const query: Record<string, string> = { monthKey: monthKeyOf(state.year, state.month) };
+  if (state.orderType) query.orderType = state.orderType;
+  return query;
 }
 
 /** 含首含尾的 YYYY-MM-DD 区间。Date.UTC 避免本地时区把月初算到上个月。 */

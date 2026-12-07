@@ -3,10 +3,23 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_ORDER_RULES,
+  DEFAULT_ORDER_SETTINGS,
+  ORDER_COLUMN_LABELS,
+  STANDARD_ORDER_COLUMN_KEYS,
+  TOUR_ORDER_COLUMN_KEYS,
+  businessModeOptions,
+  clearColumns,
   defaultOrderTypeOptions,
   describeOrderRules,
+  describeOrderSettings,
   mergeOrderRules,
+  mergeOrderSettings,
+  moveColumn,
+  normalizeColumns,
   orderRulesOf,
+  orderSettingsOf,
+  selectAllColumns,
+  toggleColumn,
   versionConflictDetails,
   versionConflictMessage,
 } from './order-settings-display';
@@ -166,5 +179,152 @@ describe('versionConflictDetails / versionConflictMessage', () => {
     expect(versionConflictMessage({ code: 'STATE_CONFLICT', status: 409 })).toBe(
       '公司配置已被其他人修改，请刷新后重新保存',
     );
+  });
+});
+
+describe('orderSettingsOf', () => {
+  it('data 为空时补齐完整默认口径与两组 18 列', () => {
+    expect(orderSettingsOf(null)).toStrictEqual(DEFAULT_ORDER_SETTINGS);
+    expect(DEFAULT_ORDER_SETTINGS.standardColumns).toHaveLength(18);
+    expect(DEFAULT_ORDER_SETTINGS.tourColumns).toHaveLength(18);
+    expect(DEFAULT_ORDER_SETTINGS.standardColumns[0]).toBe('tour_code');
+    expect(DEFAULT_ORDER_SETTINGS.tourColumns[17]).toBe('timestamps');
+  });
+
+  it('读取部分字段并归一化列（去重、过滤未知键、保序）', () => {
+    expect(
+      orderSettingsOf({
+        orderRules: {
+          businessMode: 'local_tour',
+          autoLockOnComplete: true,
+          standardColumns: ['status', 'status', 'not_a_column', 'tour_code'],
+          tourColumns: [],
+        },
+      }),
+    ).toStrictEqual({
+      defaultOrderType: 'active',
+      requireDeposit: false,
+      businessMode: 'local_tour',
+      autoLockOnComplete: true,
+      standardColumns: ['status', 'tour_code'],
+      tourColumns: [],
+    });
+  });
+});
+
+describe('businessModeOptions', () => {
+  it('三个选项，顺序与契约枚举一致', () => {
+    expect(businessModeOptions()).toStrictEqual([
+      { labelKey: 'settings-pages.order.businessModeStandard', value: 'standard' },
+      { labelKey: 'settings-pages.order.businessModeLocalTour', value: 'local_tour' },
+      { labelKey: 'settings-pages.order.businessModeBoth', value: 'both' },
+    ]);
+  });
+});
+
+describe('mergeOrderSettings', () => {
+  it('只写入 patch 明确给出的新键，其余完整带回', () => {
+    const current = {
+      orderRules: {
+        autoLockOnComplete: true,
+        businessMode: 'standard' as const,
+        defaultOrderType: 'booking' as const,
+        requireDeposit: true,
+        standardColumns: ['status'],
+        tourColumns: ['dates'],
+      },
+    };
+    const merged = mergeOrderSettings(current, { businessMode: 'both' });
+    expect(merged.companyName).toBeUndefined();
+    expect(merged.orderRules).toStrictEqual({
+      autoLockOnComplete: true,
+      businessMode: 'both',
+      defaultOrderType: 'booking',
+      requireDeposit: true,
+      standardColumns: ['status'],
+      tourColumns: ['dates'],
+    });
+    expect(current.orderRules.businessMode).toBe('standard');
+  });
+
+  it('空列数组是有效 patch，会把已保存的列清空', () => {
+    const merged = mergeOrderSettings(
+      { orderRules: { standardColumns: ['status'], tourColumns: ['dates'] } },
+      { standardColumns: [] },
+    );
+    expect(merged.orderRules?.standardColumns).toStrictEqual([]);
+    expect(merged.orderRules?.tourColumns).toStrictEqual(['dates']);
+  });
+});
+
+describe('column helpers', () => {
+  it('normalizeColumns 去重、过滤未知键并保持顺序', () => {
+    expect(normalizeColumns(['net_profit', 'bad_key', 'tour_code', 'net_profit'], STANDARD_ORDER_COLUMN_KEYS)).toStrictEqual([
+      'net_profit',
+      'tour_code',
+    ]);
+    expect(normalizeColumns(undefined, TOUR_ORDER_COLUMN_KEYS)).toStrictEqual([]);
+  });
+
+  it('toggleColumn 勾选追加到末尾，再点一次取消', () => {
+    const added = toggleColumn(['tour_code', 'status'], 'creator');
+    expect(added).toStrictEqual(['tour_code', 'status', 'creator']);
+    expect(toggleColumn(added, 'status')).toStrictEqual(['tour_code', 'creator']);
+    expect(added).toStrictEqual(['tour_code', 'status', 'creator']);
+  });
+
+  it('moveColumn 内部上移与下移互换相邻位置', () => {
+    expect(moveColumn(['a', 'b', 'c'], 'b', 'up')).toStrictEqual(['b', 'a', 'c']);
+    expect(moveColumn(['a', 'b', 'c'], 'b', 'down')).toStrictEqual(['a', 'c', 'b']);
+  });
+
+  it('moveColumn 首尾边界不动，未知键也不动', () => {
+    expect(moveColumn(['a', 'b'], 'a', 'up')).toStrictEqual(['a', 'b']);
+    expect(moveColumn(['a', 'b'], 'b', 'down')).toStrictEqual(['a', 'b']);
+    expect(moveColumn(['a', 'b'], 'nope', 'up')).toStrictEqual(['a', 'b']);
+  });
+
+  it('selectAllColumns 按目录顺序全选，clearColumns 返回空数组', () => {
+    expect(selectAllColumns(STANDARD_ORDER_COLUMN_KEYS)).toStrictEqual([
+      ...STANDARD_ORDER_COLUMN_KEYS,
+    ]);
+    expect(clearColumns()).toStrictEqual([]);
+    expect(ORDER_COLUMN_LABELS.tour_code).toBe('团号');
+    expect(ORDER_COLUMN_LABELS.resource_hotel).toBe('酒店资源');
+  });
+});
+
+describe('describeOrderSettings', () => {
+  it('旧摘要后追加订单使用方式与自动锁团状态', () => {
+    expect(
+      describeOrderSettings({
+        ...DEFAULT_ORDER_SETTINGS,
+        businessMode: 'both',
+        autoLockOnComplete: true,
+      }),
+    ).toBe(
+      '默认正式订单，新建订单不需要定金，订单使用方式 散拼订单与地接订单并用，收付款满额后自动锁团',
+    );
+    expect(describeOrderSettings(null)).toBe(
+      '默认正式订单，新建订单不需要定金，订单使用方式 散拼订单与地接订单并用，收付款满额后不自动锁团',
+    );
+  });
+});
+
+describe('整份 data 契约校验', () => {
+  it('完整订单设置合进 data 后仍通过 companySettingsDataSchema', () => {
+    const merged = mergeOrderSettings(
+      { companyName: '有单国际旅行社' },
+      {
+        ...DEFAULT_ORDER_SETTINGS,
+        businessMode: 'local_tour',
+        autoLockOnComplete: true,
+        standardColumns: selectAllColumns(STANDARD_ORDER_COLUMN_KEYS),
+        tourColumns: selectAllColumns(TOUR_ORDER_COLUMN_KEYS),
+      },
+    );
+    expect(companySettingsDataSchema.safeParse(merged).success).toBe(true);
+    expect(merged.orderRules?.standardColumns).toHaveLength(18);
+    expect(merged.orderRules?.tourColumns).toHaveLength(18);
   });
 });

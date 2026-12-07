@@ -27,6 +27,7 @@ import {
   Select,
   Table,
   Tag,
+  Textarea,
 } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -209,7 +210,17 @@ let requestSeq = 0;
  */
 const selectedRowKeys = ref<string[]>([]);
 /** 进行中的批量动作，用来禁用同类按钮并显示 loading。 */
-const batchAction = ref<'' | 'delete' | 'export' | 'reconcile'>('');
+const batchAction = ref<'' | 'delete' | 'export' | 'lock' | 'reconcile'>('');
+
+/**
+ * 批量锁团的确认弹窗状态。
+ *
+ * 不复用 Modal.confirm：锁团必须填原因，而 Modal.confirm 的输入框要靠 h() 手搓表单，
+ * 校验与错误提示都得自己接管——那不如一个真正的 Modal，输入框、校验文案、提交按钮各归其位。
+ */
+const batchLockOpen = ref(false);
+const batchLockReason = ref('');
+const batchLockError = ref('');
 
 function clearSelection() {
   selectedRowKeys.value = [];
@@ -495,6 +506,57 @@ async function deleteSelected() {
   });
 }
 
+/**
+ * 批量锁团。
+ *
+ * 走一个批量端点而不是逐单 transition：一次选几十单就是几十个请求、几十条审计，
+ * 中途失败还会停在「一半锁了一半没锁」。回执把锁上的与跳过的分开给。
+ * 锁团是状态迁移，与单条一致要求填原因——它是事后唯一能解释「为什么锁」的东西。
+ */
+function openBatchLock() {
+  if (selectedRowKeys.value.length === 0 || batchAction.value) return;
+  batchLockReason.value = '';
+  batchLockError.value = '';
+  batchLockOpen.value = true;
+}
+
+async function submitBatchLock() {
+  const orderIds = [...selectedRowKeys.value];
+  if (orderIds.length === 0 || batchAction.value) return;
+  const trimmed = batchLockReason.value.trim();
+  if (!trimmed) {
+    batchLockError.value = $t('shell.orders.reasonRequired');
+    return;
+  }
+  batchAction.value = 'lock';
+  try {
+    const result = await authStore.api.call('batchLockOrders', {
+      body: { orderIds, reason: trimmed },
+    });
+    const locked = result.lockedOrderIds.length;
+    if (locked === orderIds.length) {
+      message.success($t('shell.orders.batchLockDone', { count: locked }));
+    } else {
+      message.warning(
+        $t('shell.orders.batchLockPartial', {
+          locked,
+          selected: orderIds.length,
+        }),
+        8,
+      );
+    }
+    batchLockOpen.value = false;
+    clearSelection();
+    await load();
+  } catch (error_) {
+    // 失败不关弹窗：原因已经填好，关掉等于让人重填一遍。
+    batchLockError.value =
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.batchLockFailed');
+  } finally {
+    batchAction.value = '';
+  }
+}
+
 const rowSelection = computed(() => ({
   onChange: (keys: (number | string)[]) => {
     selectedRowKeys.value = keys.map(String);
@@ -681,6 +743,15 @@ async function onChanged() {
         <Button
           v-if="canWrite"
           :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
+          :loading="batchAction === 'lock'"
+          size="small"
+          @click="openBatchLock"
+        >
+          {{ $t('shell.orders.batchLock') }}
+        </Button>
+        <Button
+          v-if="canWrite"
+          :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
           danger
           :loading="batchAction === 'delete'"
           size="small"
@@ -759,6 +830,26 @@ v-else-if="[
         />
       </div>
     </Card>
+
+    <Modal
+      :confirm-loading="batchAction === 'lock'"
+      :open="batchLockOpen"
+      :title="$t('shell.orders.batchLockTitle')"
+      :ok-text="$t('shell.orders.batchLock')"
+      :cancel-text="$t('shell.common.cancel')"
+      @cancel="batchLockOpen = false"
+      @ok="submitBatchLock"
+    >
+      <p class="mb-3 text-sm">{{ $t('shell.orders.batchLockContent', { count: selectedRowKeys.length }) }}</p>
+      <Textarea
+        v-model:value="batchLockReason"
+        :maxlength="500"
+        :placeholder="$t('shell.orders.reasonPlaceholder')"
+        :rows="3"
+        show-count
+      />
+      <p v-if="batchLockError" class="mt-2 text-sm text-red-600">{{ batchLockError }}</p>
+    </Modal>
 
     <OrderDetailDrawer
       :can-apply="canApply"

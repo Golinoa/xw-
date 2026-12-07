@@ -87,6 +87,15 @@ export function isEditable(status: OrderStatus): boolean {
  *
  * 服务端只回结构化行（`orderExportResponseSchema`），列顺序、表头、BOM 与文件名
  * 全归前端——所以这一份顺序是对账口径的一部分，改它等于改对方手里的模板。
+ *
+ * 这 31 列是照目标站 `GET /orders/export` 的真实表头逐列对齐的（列名与顺序都对齐），
+ * 理由是导出文件最终会和目标站的报表拼在一起做对账，列一挪位置，对方的宏就全错行。
+ * 与目标站的三处刻意差异，都写在 `orderExportCell` 与各列的 kind 上：
+ * 1. 客户电话 / 邮箱 / 证件号：目标站导出的这三列是空值，复刻版给掩码——
+ *    空列看不出「客户没填」还是「系统抹掉了」，掩码至少能看出有值。
+ * 2. 供应商应付 / 已付 / 未付：库内没有独立结算流水，恒为 0，但列位必须留着（见上）。
+ * 3. 时间列：目标站是 `YYYY-MM-DD HH:mm` 本地时间，复刻版沿用同一格式，
+ *    不输出 ISO 串——导出是给人看的表，带 T 和 Z 的时间在 Excel 里不是时间。
  */
 export type OrderExportCellKind = 'datetime' | 'enum' | 'money' | 'number' | 'text';
 
@@ -102,44 +111,41 @@ export interface OrderExportColumn {
 
 export const ORDER_EXPORT_COLUMNS: readonly OrderExportColumn[] = [
   { field: 'orderNumber', kind: 'text', labelKey: 'shell.orders.exportColOrderNumber' },
-  { field: 'customerName', kind: 'text', labelKey: 'shell.orders.exportColCustomer' },
-  { field: 'contactMasked', kind: 'text', labelKey: 'shell.orders.exportColContact' },
-  { field: 'routeName', kind: 'text', labelKey: 'shell.orders.exportColRoute' },
-  { field: 'departureDate', kind: 'text', labelKey: 'shell.orders.exportColDepartureDate' },
-  { field: 'returnDate', kind: 'text', labelKey: 'shell.orders.exportColReturnDate' },
-  {
-    enumLabelKeys: ORDER_TYPE_LABEL_KEYS,
-    field: 'orderType',
-    kind: 'enum',
-    labelKey: 'shell.orders.exportColOrderType',
-  },
   {
     enumLabelKeys: ORDER_STATUS_LABEL_KEYS,
     field: 'status',
     kind: 'enum',
     labelKey: 'shell.orders.exportColStatus',
   },
+  { field: 'tourCode', kind: 'text', labelKey: 'shell.orders.exportColTourCode' },
+  { field: 'customerName', kind: 'text', labelKey: 'shell.orders.exportColCustomer' },
+  { field: 'contactMasked', kind: 'text', labelKey: 'shell.orders.exportColContact' },
+  { field: 'customerEmail', kind: 'text', labelKey: 'shell.orders.exportColCustomerEmail' },
+  { field: 'idNumberMasked', kind: 'text', labelKey: 'shell.orders.exportColIdNumber' },
+  { field: 'customerSource', kind: 'text', labelKey: 'shell.orders.exportColCustomerSource' },
+  { field: 'routeName', kind: 'text', labelKey: 'shell.orders.exportColRoute' },
+  { field: 'routeType', kind: 'text', labelKey: 'shell.orders.exportColRouteType' },
+  { field: 'departureCity', kind: 'text', labelKey: 'shell.orders.exportColDepartureCity' },
+  { field: 'days', kind: 'number', labelKey: 'shell.orders.exportColDays' },
+  { field: 'departureDate', kind: 'text', labelKey: 'shell.orders.exportColDepartureDate' },
   { field: 'adultCount', kind: 'number', labelKey: 'shell.orders.exportColAdultCount' },
   { field: 'childCount', kind: 'number', labelKey: 'shell.orders.exportColChildCount' },
   { field: 'personCount', kind: 'number', labelKey: 'shell.orders.exportColPersonCount' },
+  { field: 'productDetails', kind: 'text', labelKey: 'shell.orders.exportColProductDetails' },
   { field: 'receivableTotal', kind: 'money', labelKey: 'shell.orders.exportColReceivableTotal' },
   { field: 'confirmedIn', kind: 'money', labelKey: 'shell.orders.exportColConfirmedIn' },
-  { field: 'pendingIn', kind: 'money', labelKey: 'shell.orders.exportColPendingIn' },
   { field: 'uncollectedAmount', kind: 'money', labelKey: 'shell.orders.exportColUncollected' },
+  { field: 'supplierPayable', kind: 'money', labelKey: 'shell.orders.exportColSupplierPayable' },
+  { field: 'supplierPaid', kind: 'money', labelKey: 'shell.orders.exportColSupplierPaid' },
+  { field: 'supplierUnpaid', kind: 'money', labelKey: 'shell.orders.exportColSupplierUnpaid' },
+  { field: 'receiptCount', kind: 'number', labelKey: 'shell.orders.exportColReceiptCount' },
+  { field: 'paymentCount', kind: 'number', labelKey: 'shell.orders.exportColPaymentCount' },
   { field: 'payableTotal', kind: 'money', labelKey: 'shell.orders.exportColPayableTotal' },
-  { field: 'confirmedOut', kind: 'money', labelKey: 'shell.orders.exportColConfirmedOut' },
-  { field: 'pendingOut', kind: 'money', labelKey: 'shell.orders.exportColPendingOut' },
-  { field: 'unpaidAmount', kind: 'money', labelKey: 'shell.orders.exportColUnpaid' },
   { field: 'profit', kind: 'money', labelKey: 'shell.orders.exportColProfit' },
-  {
-    field: 'receivableLineCount',
-    kind: 'number',
-    labelKey: 'shell.orders.exportColReceivableLines',
-  },
-  { field: 'payableLineCount', kind: 'number', labelKey: 'shell.orders.exportColPayableLines' },
-  { field: 'reconciledAt', kind: 'datetime', labelKey: 'shell.orders.exportColReconciledAt' },
-  { field: 'remark', kind: 'text', labelKey: 'shell.orders.exportColRemark' },
+  { field: 'creatorName', kind: 'text', labelKey: 'shell.orders.exportColCreator' },
   { field: 'createdAt', kind: 'datetime', labelKey: 'shell.orders.exportColCreatedAt' },
+  { field: 'updatedAt', kind: 'datetime', labelKey: 'shell.orders.exportColUpdatedAt' },
+  { field: 'remark', kind: 'text', labelKey: 'shell.orders.exportColRemark' },
 ];
 
 /** UTF-8 BOM：没有它，Excel 打开含中文表头的 CSV 就是乱码。 */
@@ -204,6 +210,20 @@ export function orderExportCell(
     }
     case 'number': {
       return typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : '';
+    }
+    case 'datetime': {
+      // 目标站口径 `YYYY-MM-DD HH:mm`（本地时间）。解析失败就原样输出，
+      // 让异常值在表里露出来，而不是被格式化成 'Invalid Date' 混进数据。
+      const parsed = new Date(String(raw));
+      if (Number.isNaN(parsed.getTime())) return String(raw);
+      const pad = (value: number) => String(value).padStart(2, '0');
+      return (
+        parsed.getFullYear() +
+        '-' + pad(parsed.getMonth() + 1) +
+        '-' + pad(parsed.getDate()) +
+        ' ' + pad(parsed.getHours()) +
+        ':' + pad(parsed.getMinutes())
+      );
     }
     default: {
       return String(raw);

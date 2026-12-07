@@ -190,6 +190,12 @@ const columns = computed(() => [
   { align: 'right' as const, dataIndex: 'receivableTotal', key: 'receivableTotal', title: $t('shell.orderRecycle.colReceivableTotal'), width: 140 },
   { align: 'right' as const, dataIndex: 'payableTotal', key: 'payableTotal', title: $t('shell.orderRecycle.colPayableTotal'), width: 140 },
   { align: 'right' as const, dataIndex: 'profit', key: 'profit', title: $t('shell.orderRecycle.colProfit'), width: 140 },
+  /**
+   * 「原状态」排在当前状态之后：删除前是什么状态，决定了恢复后回到哪里，
+   * 是按下恢复前最该看清的一列。目标站回收站也是这么排的。
+   */
+  { dataIndex: 'previousStatus', key: 'previousStatus', title: $t('shell.orderRecycle.colPreviousStatus'), width: 100 },
+  { dataIndex: 'creatorName', key: 'creatorName', title: $t('shell.orderRecycle.colCreator'), width: 110 },
   { dataIndex: 'createdAt', key: 'createdAt', title: $t('shell.orderRecycle.colCreatedAt'), width: 170 },
   { dataIndex: 'deletedAt', key: 'deletedAt', title: $t('shell.orderRecycle.colDeletedAt'), width: 170 },
   { key: 'action', title: $t('shell.orderRecycle.colAction'), width: 100 },
@@ -249,7 +255,15 @@ const showTotal = (count: number) => $t('shell.orderRecycle.total', { total: cou
         }) }}
       </p>
 
-      <Table :columns="columns" :data-source="items" :loading="loading" :pagination="false" row-key="id" size="small">
+      <Table
+        :columns="columns"
+        :data-source="items"
+        :loading="loading"
+        :pagination="false"
+        :scroll="{ x: 1500 }"
+        row-key="id"
+        size="small"
+      >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'routeName'">{{ record.routeName ?? '—' }}</template>
           <template v-else-if="column.key === 'status'">
@@ -269,6 +283,10 @@ const showTotal = (count: number) => $t('shell.orderRecycle.total', { total: cou
               {{ formatMoney(record[column.dataIndex as keyof typeof record]) }}
             </span>
           </template>
+          <template v-else-if="column.key === 'previousStatus'">
+            {{ record.previousStatus ? $t(recycleStatusLabelKey(record.previousStatus)) : '—' }}
+          </template>
+          <template v-else-if="column.key === 'creatorName'">{{ record.creatorName ?? '—' }}</template>
           <template v-else-if="column.key === 'createdAt'">{{ formatDateTime(record.createdAt) }}</template>
           <template v-else-if="column.key === 'deletedAt'">{{ formatDateTime(record.deletedAt) }}</template>
           <template v-else-if="column.key === 'action'">

@@ -73,32 +73,41 @@ describe('订单状态与动作', () => {
   });
 });
 
-/** 一行导出数据：只关心 CSV 拼装，其余字段取最小值。 */
+/**
+ * 一行导出数据：对齐目标站 31 列。
+ *
+ * 必填列全给，可空列只给一部分——导出里「没值」和「空串」必须输出成同一种东西（空串），
+ * 所以留几个 undefined 才测得到那条分支。
+ */
 const EXPORT_ROW: OrderExportRow = {
   adultCount: 2,
   childCount: 1,
   confirmedIn: 1000,
-  confirmedOut: 400.5,
   createdAt: '2026-03-05T02:07:09.000Z',
   customerName: '张,三',
+  customerSource: '老客户转介',
+  departureCity: '昆明',
   departureDate: '2026-03-10',
   orderNumber: 'ORD-2026-0001',
-  orderType: 'active',
   payableTotal: 500,
-  payableLineCount: 2,
-  pendingIn: 0,
-  pendingOut: 99.5,
+  paymentCount: 2,
   personCount: 3,
+  productDetails: '含双飞、四晚五星',
   profit: 500,
-  receivableLineCount: 1,
+  receiptCount: 1,
   receivableTotal: 1000,
-  reconciledAt: null,
   remark: '客户说"周六早上"到，别迟到',
-  returnDate: '2026-03-15',
   routeName: '云南七日',
+  routeType: '国内长线',
   status: 'booking',
+  supplierPaid: 0,
+  supplierPayable: 0,
+  supplierUnpaid: 0,
+  tourCode: 'YN-0305',
   uncollectedAmount: 0,
-  unpaidAmount: 100,
+  updatedAt: '2026-03-06T09:31:00.000Z',
+  days: 7,
+  creatorName: '王芳',
 };
 
 describe('订单导出 CSV', () => {
@@ -124,12 +133,41 @@ describe('订单导出 CSV', () => {
     expect(csvCell(undefined)).toBe('');
   });
 
-  it('表头顺序与列定义一致，且覆盖金额与对账字段', () => {
-    expect(ORDER_EXPORT_COLUMNS[0]?.field).toBe('orderNumber');
-    expect(ORDER_EXPORT_COLUMNS.at(-1)?.field).toBe('createdAt');
-    const fields = ORDER_EXPORT_COLUMNS.map((column) => column.field);
-    expect(fields).toContain('reconciledAt');
-    expect(fields).toContain('receivableLineCount');
+  it('31 列且列序与目标站导出表头一致', () => {
+    // 列序就是对账口径：目标站的报表宏按列位置取数，这里挪一列，对方的表就错一行。
+    expect(ORDER_EXPORT_COLUMNS.map((column) => column.field)).toEqual([
+      'orderNumber',
+      'status',
+      'tourCode',
+      'customerName',
+      'contactMasked',
+      'customerEmail',
+      'idNumberMasked',
+      'customerSource',
+      'routeName',
+      'routeType',
+      'departureCity',
+      'days',
+      'departureDate',
+      'adultCount',
+      'childCount',
+      'personCount',
+      'productDetails',
+      'receivableTotal',
+      'confirmedIn',
+      'uncollectedAmount',
+      'supplierPayable',
+      'supplierPaid',
+      'supplierUnpaid',
+      'receiptCount',
+      'paymentCount',
+      'payableTotal',
+      'profit',
+      'creatorName',
+      'createdAt',
+      'updatedAt',
+      'remark',
+    ]);
     for (const column of ORDER_EXPORT_COLUMNS) {
       expect(column.labelKey).toMatch(/^shell\.orders\.exportCol/);
     }
@@ -142,12 +180,59 @@ describe('订单导出 CSV', () => {
       return orderExportCell(EXPORT_ROW, column, translate);
     };
     expect(cell('profit')).toBe('500.00');
-    expect(cell('confirmedOut')).toBe('400.50');
+    expect(cell('receivableTotal')).toBe('1000.00');
     expect(cell('status')).toBe('T:shell.orders.statusBooking');
-    expect(cell('orderType')).toBe('T:shell.orders.typeActive');
-    expect(cell('reconciledAt')).toBe('');
     expect(cell('adultCount')).toBe('2');
     expect(cell('customerName')).toBe('张,三');
+    // 客户没填的列输出空串，不写 '—' 也不写 'null'。
+    expect(cell('contactMasked')).toBe('');
+    expect(cell('customerEmail')).toBe('');
+    expect(cell('idNumberMasked')).toBe('');
+  });
+
+  it('供应商三列恒为 0：库内没有独立结算流水，列位保留只为对齐表头', () => {
+    const translate = (key: string) => key;
+    const cell = (field: string) => {
+      const column = ORDER_EXPORT_COLUMNS.find((item) => item.field === field)!;
+      return orderExportCell(EXPORT_ROW, column, translate);
+    };
+    // 0 必须输出成 '0.00' 而不是空串：空串在表格里会被当成「没这个字段」。
+    expect(cell('supplierPayable')).toBe('0.00');
+    expect(cell('supplierPaid')).toBe('0.00');
+    expect(cell('supplierUnpaid')).toBe('0.00');
+  });
+
+  it('时间列按目标站口径输出 YYYY-MM-DD HH:mm 本地时间，不是 ISO 串', () => {
+    const translate = (key: string) => key;
+    const cell = (field: string) => {
+      const column = ORDER_EXPORT_COLUMNS.find((item) => item.field === field)!;
+      return orderExportCell(EXPORT_ROW, column, translate);
+    };
+    // 用本地时区构造期望值：格式化的目标就是「打开文件的人看到的墙上时间」，
+    // 写死 UTC 会在非 +08:00 的机器上失败，而那正是应该失败的地方（说明格式化跑偏了）。
+    const expected = (iso: string) => {
+      const date = new Date(iso);
+      const pad = (value: number) => String(value).padStart(2, '0');
+      return (
+        date.getFullYear() +
+        '-' + pad(date.getMonth() + 1) +
+        '-' + pad(date.getDate()) +
+        ' ' + pad(date.getHours()) +
+        ':' + pad(date.getMinutes())
+      );
+    };
+    expect(cell('createdAt')).toBe(expected('2026-03-05T02:07:09.000Z'));
+    expect(cell('updatedAt')).toBe(expected('2026-03-06T09:31:00.000Z'));
+    expect(cell('createdAt')).not.toContain('T');
+    expect(cell('createdAt')).not.toContain('Z');
+  });
+
+  it('时间列遇到无法解析的值原样输出，不写成 Invalid Date', () => {
+    const translate = (key: string) => key;
+    const column = ORDER_EXPORT_COLUMNS.find((item) => item.field === 'createdAt')!;
+    const broken = { ...EXPORT_ROW, createdAt: '不是时间' };
+    // 异常值要露在表里让人看见，格式化成一个看着像日期的假值才是最糟的。
+    expect(orderExportCell(broken, column, translate)).toBe('不是时间');
   });
 
   it('整行拼装走 toCsv，逗号与引号都被转义，行间用 CRLF', () => {

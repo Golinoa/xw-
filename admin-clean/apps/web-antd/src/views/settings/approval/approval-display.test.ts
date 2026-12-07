@@ -1,23 +1,43 @@
 import { describe, expect, it } from 'vitest';
 
+import type { ApprovalFlow, ApprovalStream, ApprovalStreams } from '@erp/contracts';
+
 import {
   addStep,
+  approvalStreamsOf,
   canAddStep,
   canRemoveStep,
   DEFAULT_APPROVAL_FLOW,
+  defaultRoleForPermission,
   describeFlow,
+  describeStream,
+  describeStreams,
   isFlowValid,
+  isStreamValid,
   MAX_APPROVAL_STEPS,
   nextStepNumber,
   normalizeSteps,
+  normalizeStreams,
   permissionLabelKey,
   permissionOptions,
   removeStep,
+  roleOptions,
+  toApprovalFlow,
 } from './approval-display';
 
 const step = (step: number, permission: 'finance.approve' | 'finance.write' | 'settings.manage') => ({
   permission,
   step,
+});
+
+const stream = (steps: ReturnType<typeof step>[]): ApprovalStream => ({
+  steps,
+  executor: { enabled: false, role: null },
+});
+
+const dualStreams = (receiptSteps: ReturnType<typeof step>[]): ApprovalStreams => ({
+  receipt: stream(receiptSteps),
+  payment: stream(receiptSteps.map((item) => ({ ...item }))),
 });
 
 describe('normalizeSteps', () => {
@@ -43,6 +63,17 @@ describe('normalizeSteps', () => {
     const input = [step(5, 'finance.write')];
     normalizeSteps(input);
     expect(input).toStrictEqual([step(5, 'finance.write')]);
+  });
+
+  it('保留角色和指定人，只重排级次', () => {
+    const input = [
+      { permission: 'settings.manage' as const, role: 'admin' as const, step: 3, userId: null },
+      { permission: 'finance.approve' as const, role: 'finance' as const, step: 1, userId: '11111111-1111-4111-8111-111111111111' },
+    ];
+    expect(normalizeSteps(input)).toStrictEqual([
+      { permission: 'finance.approve', role: 'finance', step: 1, userId: '11111111-1111-4111-8111-111111111111' },
+      { permission: 'settings.manage', role: 'admin', step: 2, userId: null },
+    ]);
   });
 });
 
@@ -244,5 +275,112 @@ describe('permissionLabelKey / permissionOptions', () => {
       'settings.manage',
       'finance.write',
     ]);
+  });
+});
+
+describe('双流配置', () => {
+  it('默认流带两条独立流，top steps 与收款流一致', () => {
+    const streams = DEFAULT_APPROVAL_FLOW.streams;
+    expect(streams).toBeDefined();
+    expect(streams?.receipt.steps).toStrictEqual(DEFAULT_APPROVAL_FLOW.steps);
+    expect(streams?.payment.steps).toStrictEqual(DEFAULT_APPROVAL_FLOW.steps);
+    expect(streams?.receipt.executor).toStrictEqual({ enabled: false, role: null });
+    expect(streams?.payment.executor).toStrictEqual({ enabled: false, role: null });
+  });
+
+  it('老数据没有 streams 时按 steps 补齐两条流', () => {
+    const legacy = {
+      allowSelfApproval: false,
+      allowWithdraw: true,
+      steps: [step(1, 'finance.approve'), step(2, 'settings.manage')],
+    } as ApprovalFlow;
+    expect(approvalStreamsOf(legacy)).toStrictEqual({
+      receipt: {
+        steps: [step(1, 'finance.approve'), step(2, 'settings.manage')],
+        executor: { enabled: false, role: null },
+      },
+      payment: {
+        steps: [step(1, 'finance.approve'), step(2, 'settings.manage')],
+        executor: { enabled: false, role: null },
+      },
+    });
+  });
+
+  it('toApprovalFlow 让顶层 steps 始终等于收款流', () => {
+    const streams = dualStreams([step(2, 'settings.manage'), step(1, 'finance.approve')]);
+    streams.payment.steps = [step(1, 'finance.write')];
+    const flow = toApprovalFlow(streams, true, false);
+    expect(flow.steps).toStrictEqual([step(1, 'finance.approve'), step(2, 'settings.manage')]);
+    expect(flow.steps).toStrictEqual(flow.streams?.receipt.steps);
+    expect(flow.streams?.payment.steps).toStrictEqual([step(1, 'finance.write')]);
+  });
+
+  it('normalizeStreams 各自重排级次并保留角色', () => {
+    const streams = dualStreams([step(3, 'settings.manage'), step(1, 'finance.approve')]);
+    streams.receipt.steps[1] = {
+      permission: 'finance.approve',
+      role: 'finance',
+      step: 1,
+      userId: null,
+    };
+    const normalized = normalizeStreams(streams);
+    expect(normalized.receipt.steps).toStrictEqual([
+      { permission: 'finance.approve', role: 'finance', step: 1, userId: null },
+      step(2, 'settings.manage'),
+    ]);
+    expect(normalized.payment.steps).toStrictEqual([
+      step(1, 'finance.approve'),
+      step(2, 'settings.manage'),
+    ]);
+  });
+
+  it('roleOptions 按契约顺序返回 admin/operator/finance/sales', () => {
+    expect(roleOptions()).toStrictEqual([
+      { labelKey: 'settings-pages.approval.roleAdmin', value: 'admin' },
+      { labelKey: 'settings-pages.approval.roleOperator', value: 'operator' },
+      { labelKey: 'settings-pages.approval.roleFinance', value: 'finance' },
+      { labelKey: 'settings-pages.approval.roleSales', value: 'sales' },
+    ]);
+    expect(defaultRoleForPermission('finance.write')).toBe('operator');
+    expect(defaultRoleForPermission('finance.approve')).toBe('finance');
+    expect(defaultRoleForPermission('settings.manage')).toBe('admin');
+  });
+
+  it('isStreamValid 接受双流默认配置', () => {
+    expect(isStreamValid(DEFAULT_APPROVAL_FLOW)).toStrictEqual({ message: '', ok: true });
+  });
+
+  it('isStreamValid 拒绝角色与 permission 冲突', () => {
+    const streams = dualStreams([step(1, 'finance.approve')]);
+    streams.receipt.steps[0] = {
+      permission: 'finance.approve',
+      role: 'admin',
+      step: 1,
+      userId: null,
+    };
+    const result = isStreamValid(toApprovalFlow(streams, false, true));
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('角色');
+    expect(result.message).toContain('权限');
+  });
+
+  it('isStreamValid 拒绝顶层 steps 与收款流不一致', () => {
+    const flow = toApprovalFlow(dualStreams([step(1, 'finance.approve')]), false, true);
+    const mismatch = { ...flow, steps: [step(1, 'settings.manage')] };
+    const result = isStreamValid(mismatch);
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('收款流');
+  });
+
+  it('describeStream 输出中文级次链', () => {
+    expect(
+      describeStream(stream([step(1, 'finance.approve'), step(2, 'settings.manage')])),
+    ).toBe('财务审批 → 公司管理员终审');
+  });
+
+  it('describeStreams 分别描述收款与付款', () => {
+    expect(describeStreams(DEFAULT_APPROVAL_FLOW)).toBe(
+      '收款：财务审批 → 公司管理员终审；付款：财务审批 → 公司管理员终审',
+    );
   });
 });
