@@ -1,5 +1,12 @@
 <script lang="ts" setup>
-import type { CreateOrderRequest, OrderType } from '@erp/contracts';
+import type {
+  CreateOrderRequest,
+  OrderAiFieldName,
+  OrderAiFieldStatus,
+  OrderAiSuggestResponse,
+  OrderAiNotice,
+  OrderType,
+} from '@erp/contracts';
 
 import type { OrderMeasure } from '../order-calc';
 
@@ -17,6 +24,7 @@ import {
 } from '@erp/contracts';
 import {
   Alert,
+  Alert as AlertBox,
   AutoComplete,
   Button,
   Card,
@@ -39,6 +47,18 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import { useCustomerOptions } from '#/views/trade/order/customer-options';
 
+import {
+  AI_FIELD_STATUS_LABEL_KEYS,
+  AI_NOTICE_LABEL_KEYS,
+  customerMatchOptions,
+  draftToPatch,
+  isWarningNotice,
+  missingRequiredFields,
+  overwrittenFields,
+  receivableFromDraft,
+  recognizedFieldCount,
+  routeMatchOptions,
+} from './ai-suggest';
 import {
   canAppendLine,
   computeOrderMeasure,
@@ -85,6 +105,152 @@ const routeLoading = ref(false);
 const supplierOptions = ref<LookupOption[]>([]);
 const supplierLoading = ref(false);
 const lookupFailed = ref('');
+
+/**
+ * AI 辅助下单（R-ORDER-AI-01）。
+ *
+ * 面板只做三件事：贴文本、看建议、按下确认再改表单。不自动填：解析出来的
+ * 往往有一半是要改的（人数、日期口语化、线路名不规范），自动填会让人以为
+ * 已经录好了。
+ */
+const aiRawText = ref('');
+const aiAnalyzing = ref(false);
+const aiFailed = ref('');
+const aiResult = ref<OrderAiSuggestResponse | null>(null);
+
+const aiNoticeKeys = computed<OrderAiNotice[]>(() => aiResult.value?.notices ?? []);
+const aiFields = computed<{ key: OrderAiFieldName; status: OrderAiFieldStatus }[]>(() => {
+  const fields = aiResult.value?.fields;
+  if (!fields) return [];
+  return (Object.keys(fields) as OrderAiFieldName[]).map((key) => ({
+    key,
+    status: fields[key],
+  }));
+});
+/** 字段名直接复用表单已有的标签文案，避免同一字段在页面上出现两种叫法。 */
+const aiFieldLabelKeys: Record<OrderAiFieldName, string> = {
+  adultCount: 'business-orders.createOrder.fieldAdultCount',
+  childCount: 'business-orders.createOrder.fieldChildCount',
+  customerName: 'business-orders.createOrder.fieldCustomer',
+  customerPhone: 'business-orders.createOrder.customerLabel',
+  departureCity: 'business-orders.createOrder.fieldDepartureCity',
+  departureDate: 'business-orders.createOrder.fieldDepartureDate',
+  returnDate: 'business-orders.createOrder.fieldReturnDate',
+  routeName: 'business-orders.createOrder.fieldRouteName',
+  totalAmount: 'business-orders.createOrder.aiFieldTotalAmount',
+};
+
+const aiPatch = computed(() => (aiResult.value ? draftToPatch(aiResult.value.draft) : {}));
+const aiOverwrites = computed(() =>
+  overwrittenFields(aiPatch.value, {
+    adultCount: form.adultCount,
+    childCount: form.childCount,
+    departureDate: form.departureDate,
+    remark: form.remark === '' ? undefined : form.remark,
+    returnDate: form.returnDate,
+    routeName: form.routeName,
+  }),
+);
+const aiMissing = computed(() =>
+  aiResult.value ? missingRequiredFields(aiResult.value.fields) : [],
+);
+const aiRecognized = computed(() =>
+  aiResult.value ? recognizedFieldCount(aiResult.value.fields) : 0,
+);
+const aiCustomerOptions = computed(() =>
+  customerMatchOptions(aiResult.value?.customerMatches ?? []),
+);
+const aiRouteOptions = computed(() => routeMatchOptions(aiResult.value?.routeMatches ?? []));
+
+function aiFieldLabel(field: OrderAiFieldName): string {
+  return $t(aiFieldLabelKeys[field]);
+}
+
+/** 补丁字段比解析字段少（不含客户与总价），标签另取一份。 */
+const aiPatchFieldLabelKeys: Record<string, string> = {
+  ...aiFieldLabelKeys,
+  remark: 'business-orders.createOrder.fieldRemark',
+};
+
+function aiPatchFieldLabel(field: string): string {
+  return $t(aiPatchFieldLabelKeys[field] ?? 'business-orders.createOrder.fieldRemark');
+}
+
+function aiFieldStatusLabel(status: OrderAiFieldStatus): string {
+  return $t(AI_FIELD_STATUS_LABEL_KEYS[status]);
+}
+
+function aiNoticeLabel(notice: OrderAiNotice): string {
+  return $t(AI_NOTICE_LABEL_KEYS[notice]);
+}
+
+async function analyze() {
+  if (!canWrite.value || aiAnalyzing.value) return;
+  aiFailed.value = '';
+  aiAnalyzing.value = true;
+  try {
+    aiResult.value = await authStore.api.call('suggestOrderDraft', {
+      body: { rawText: aiRawText.value },
+    });
+  } catch (error) {
+    aiResult.value = null;
+    aiFailed.value =
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-orders.createOrder.aiFailed');
+  } finally {
+    aiAnalyzing.value = false;
+  }
+}
+
+/**
+ * 应用建议：只写识别到的字段，并把总价落成一行应收。
+ *
+ * 总价那行只在应收为空时追加：用户可能已经手工录了拆分行（团费 + 门票），
+ * 再塞一条「团款 7500」进去会让合计翻倍。
+ */
+function applySuggestion() {
+  const result = aiResult.value;
+  if (!result) return;
+  const patch = draftToPatch(result.draft);
+  if (patch.adultCount !== undefined) form.adultCount = patch.adultCount;
+  if (patch.childCount !== undefined) form.childCount = patch.childCount;
+  if (patch.departureDate !== undefined) form.departureDate = patch.departureDate;
+  if (patch.returnDate !== undefined) form.returnDate = patch.returnDate;
+  if (patch.routeName !== undefined) form.routeName = patch.routeName;
+  if (patch.remark !== undefined) form.remark = patch.remark;
+
+  const line = receivableFromDraft(result.draft);
+  if (line && receivables.value.length === 0 && canAppendLine(0)) {
+    rowSeq += 1;
+    receivables.value = [
+      { amount: line.amount, feeCategory: 'total', key: rowSeq, name: line.name },
+    ];
+  }
+  clearErrors();
+  message.success($t('business-orders.createOrder.aiApplied'));
+}
+
+/** 选中候选客户：走与手工选择同一条路径，客户下拉里也会跟着变。 */
+function useCustomerMatch(customerId: string, name: string) {
+  form.customerId = customerId;
+  customerOptions.select(customerId);
+  void customerOptions.ensure(customerId, name);
+  message.success($t('business-orders.createOrder.aiCustomerApplied', { name }));
+}
+
+function useRouteMatch(routeName: string) {
+  form.routeName = routeName;
+  if (!routeOptions.value.some((item) => item.value === routeName)) {
+    routeOptions.value = [{ label: routeName, value: routeName }, ...routeOptions.value];
+  }
+}
+
+function resetSuggestion() {
+  aiRawText.value = '';
+  aiResult.value = null;
+  aiFailed.value = '';
+}
 
 const submitting = ref(false);
 const submitFailed = ref('');
@@ -438,6 +604,154 @@ onMounted(() => {
     />
 
     <Alert v-if="lookupFailed" class="mb-4" show-icon type="warning" :message="lookupFailed" />
+
+    <Card class="mb-4" :title="$t('business-orders.createOrder.aiTitle')">
+      <p class="mb-3 text-xs text-muted-foreground">
+        {{ $t('business-orders.createOrder.aiDescription') }}
+      </p>
+      <Textarea
+        v-model:value="aiRawText"
+        :disabled="!canWrite || aiAnalyzing"
+        :placeholder="$t('business-orders.createOrder.aiPlaceholder')"
+        :rows="4"
+        data-testid="ai-raw-text"
+        show-count
+      />
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <Button
+          :disabled="!canWrite || aiAnalyzing || aiRawText.trim() === ''"
+          :loading="aiAnalyzing"
+          data-testid="ai-analyze"
+          type="primary"
+          @click="analyze"
+        >
+          {{
+            aiAnalyzing
+              ? $t('business-orders.createOrder.aiAnalyzing')
+              : $t('business-orders.createOrder.aiAnalyze')
+          }}
+        </Button>
+        <Button v-if="aiResult" :disabled="aiAnalyzing" @click="resetSuggestion">
+          {{ $t('business-orders.common.reset') }}
+        </Button>
+      </div>
+
+      <Alert
+        v-if="aiFailed"
+        class="mt-3"
+        data-testid="ai-failed"
+        role="alert"
+        show-icon
+        type="error"
+        :message="aiFailed"
+      />
+
+      <template v-if="aiResult">
+        <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+          <span class="text-muted-foreground">
+            {{
+              $t('business-orders.createOrder.aiRecognizedCount', {
+                count: aiRecognized,
+              })
+            }}
+          </span>
+          <span
+            v-for="field in aiFields"
+            :key="field.key"
+            class="rounded border px-2 py-0.5"
+            :class="
+              field.status === 'ok'
+                ? 'border-green-600 text-green-700'
+                : field.status === 'required'
+                  ? 'border-red-600 text-red-700'
+                  : 'border-gray-300 text-muted-foreground'
+            "
+          >
+            {{ aiFieldLabel(field.key) }}：{{ aiFieldStatusLabel(field.status) }}
+          </span>
+        </div>
+
+        <AlertBox
+          v-for="notice in aiNoticeKeys"
+          :key="notice"
+          class="mt-3"
+          show-icon
+          :type="isWarningNotice(notice) ? 'warning' : 'info'"
+          :message="aiNoticeLabel(notice)"
+        />
+
+        <Alert
+          v-if="aiRecognized === 0"
+          class="mt-3"
+          data-testid="ai-empty"
+          show-icon
+          type="info"
+          :message="$t('business-orders.createOrder.aiNothingRecognized')"
+        />
+
+        <p v-if="aiMissing.length > 0" class="mt-3 text-xs text-red-600" data-testid="ai-missing">
+          {{
+            $t('business-orders.createOrder.aiMissingRequired', {
+              fields: aiMissing.map(aiFieldLabel).join('、'),
+            })
+          }}
+        </p>
+
+        <p v-if="aiOverwrites.length > 0" class="mt-1 text-xs text-orange-600" data-testid="ai-overwrite">
+          {{
+            $t('business-orders.createOrder.aiOverwriteWarning', {
+              fields: aiOverwrites.map(aiPatchFieldLabel).join('、'),
+            })
+          }}
+        </p>
+
+        <div
+          v-if="aiCustomerOptions.length > 0"
+          class="mt-3 rounded border p-2"
+          data-testid="ai-customer-matches"
+        >
+          <p class="mb-1 text-xs font-semibold">
+            {{ $t('business-orders.createOrder.aiCustomerMatches') }}
+          </p>
+          <div
+            v-for="item in aiResult.customerMatches"
+            :key="item.id"
+            class="flex items-center justify-between gap-2 py-0.5 text-xs"
+          >
+            <span>{{ item.name }}（{{ item.phoneMasked }}）</span>
+            <Button size="small" type="link" @click="useCustomerMatch(item.id, item.name)">
+              {{ $t('business-orders.createOrder.aiUseCustomer') }}
+            </Button>
+          </div>
+        </div>
+
+        <div
+          v-if="aiRouteOptions.length > 0"
+          class="mt-3 rounded border p-2"
+          data-testid="ai-route-matches"
+        >
+          <p class="mb-1 text-xs font-semibold">
+            {{ $t('business-orders.createOrder.aiRouteMatches') }}
+          </p>
+          <div
+            v-for="item in aiRouteOptions"
+            :key="item.value"
+            class="flex items-center justify-between gap-2 py-0.5 text-xs"
+          >
+            <span>{{ item.label }}</span>
+            <Button size="small" type="link" @click="useRouteMatch(item.value)">
+              {{ $t('business-orders.createOrder.aiUseRoute') }}
+            </Button>
+          </div>
+        </div>
+
+        <div class="mt-3">
+          <Button :disabled="!canWrite" data-testid="ai-apply" type="primary" @click="applySuggestion">
+            {{ $t('business-orders.createOrder.aiApply') }}
+          </Button>
+        </div>
+      </template>
+    </Card>
 
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <Card>
