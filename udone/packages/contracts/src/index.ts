@@ -21,6 +21,7 @@ export * from './members';
 export * from './notifications';
 export * from './order-ai';
 export * from './orders';
+export * from './order-calendar';
 export * from './order-itinerary';
 export * from './ops';
 export * from './organizations';

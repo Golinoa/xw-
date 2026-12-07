@@ -16,6 +16,7 @@ import { balanceRoutes } from './modules/balances/routes';
 import { reportRoutes } from './modules/reports/routes';
 import { leadRoutes } from './modules/crm/routes';
 import { customerRoutes } from './modules/customers/routes';
+import { orderCalendarRoutes } from './modules/orders/calendar-routes';
 import { orderRoutes } from './modules/orders/routes';
 import { orderAiRoutes } from './modules/order-ai/routes';
 import { supplierRoutes } from './modules/suppliers/routes';
@@ -69,6 +70,9 @@ app.route('/', balanceRoutes);
 app.route('/', reportRoutes);
 app.route('/', leadRoutes);
 app.route('/', customerRoutes);
+// 日历必须先于订单挂上：Hono 按注册顺序匹配，`/api/orders/calendar` 落在
+// `/api/orders/:orderId` 之后就永远命中不到（会被当成 orderId="calendar"）。
+app.route('/', orderCalendarRoutes);
 app.route('/', orderRoutes);
 // AI 辅助下单接在订单之后：它产出的就是新建订单表单的内容，只读不写。
 app.route('/', orderAiRoutes);

@@ -341,6 +341,7 @@ import {
   updateOrderRequestSchema,
   upsertResourceArrangementRequestSchema,
 } from './orders';
+import { orderCalendarQuerySchema, orderCalendarResponseSchema } from './order-calendar';
 import {
   createSupplierRequestSchema,
   supplierDeletedResponseSchema,
@@ -743,6 +744,22 @@ export const ROUTES = {
     path: '/api/orders',
     request: orderListQuerySchema,
     response: orderListResponseSchema,
+  }),
+  /**
+   * 订单日历（复刻目标站 `GET /orders/calendar-data`，§7 第 17 条）。
+   *
+   * 路径同样不能带参数：`/api/orders/calendar` 一旦挂在 `/api/orders/:orderId` 之后，
+   * Hono 会把它当成 orderId = "calendar" 的详情请求。契约表里排在 getOrder 之前，
+   * 后端挂载顺序也必须一致。
+   *
+   * 返回按日期升序的天数组而不是「日期 → {dep, ret}」的 map：JSON 键顺序不是语义、
+   * 空日期表达不出来，前端还得再转一次。
+   */
+  getOrderCalendar: defineRoute({
+    method: 'GET',
+    path: '/api/orders/calendar',
+    request: orderCalendarQuerySchema,
+    response: orderCalendarResponseSchema,
   }),
   createOrder: defineRoute({
     method: 'POST',
