@@ -20,6 +20,7 @@
     "orders": "Orders",
     "orderRecycle": "Order Recycle Bin",
     "createOrder": "New Order",
+    "orderCalendar": "Order Calendar",
     "customerPayments": "Customer Payments",
     "supplierPayments": "Supplier Payments",
     "batchSettle": "Batch Settlement",

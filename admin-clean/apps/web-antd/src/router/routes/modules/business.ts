@@ -41,11 +41,21 @@ const routes: RouteRecordRaw[] = [
         path: '/orders/create',
       },
       {
+        component: () => import('#/views/order-calendar/index.vue'),
+        meta: {
+          icon: 'lucide:calendar-days',
+          order: 3,
+          title: $t('shell.menu.orderCalendar'),
+        },
+        name: 'OrderCalendar',
+        path: '/calendar',
+      },
+      {
         component: () => import('#/views/local-tours/index.vue'),
         meta: {
           fullPathKey: false,
           icon: 'lucide:bus',
-          order: 3,
+          order: 4,
           title: $t('shell.menu.localTours'),
         },
         name: 'LocalTours',
@@ -56,7 +66,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:user-check',
-          order: 4,
+          order: 5,
           title: $t('shell.menu.registrations'),
         },
         name: 'LocalTourRegistrations',
@@ -67,7 +77,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:package-search',
-          order: 5,
+          order: 6,
           title: $t('shell.menu.travelResources'),
         },
         name: 'TravelResources',
@@ -77,7 +87,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('#/views/guide-schedule/index.vue'),
         meta: {
           icon: 'lucide:calendar-clock',
-          order: 6,
+          order: 7,
           title: $t('shell.menu.guideSchedule'),
         },
         name: 'GuideSchedule',
@@ -88,7 +98,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:wallet-cards',
-          order: 7,
+          order: 8,
           title: $t('shell.menu.guideFundRecords'),
         },
         name: 'GuideFundRecords',
@@ -99,7 +109,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:hand-coins',
-          order: 8,
+          order: 9,
           title: $t('shell.menu.customerPayments'),
         },
         name: 'CustomerPayments',
@@ -111,7 +121,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:receipt',
-          order: 9,
+          order: 10,
           title: $t('shell.menu.supplierPayments'),
         },
         name: 'SupplierPayments',
@@ -123,7 +133,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:scale',
-          order: 10,
+          order: 11,
           title: $t('shell.menu.batchSettle'),
         },
         name: 'BatchSettle',
@@ -133,7 +143,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('#/views/finance/balances/index.vue'),
         meta: {
           icon: 'lucide:banknote',
-          order: 11,
+          order: 12,
           title: $t('shell.menu.accountBalances'),
         },
         name: 'AccountBalances',
@@ -144,7 +154,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:clipboard-check',
-          order: 12,
+          order: 13,
           title: $t('shell.menu.review'),
         },
         name: 'Review',
@@ -154,7 +164,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('#/views/operations/reports/index.vue'),
         meta: {
           icon: 'lucide:bar-chart-3',
-          order: 13,
+          order: 14,
           title: $t('shell.menu.reports'),
         },
         name: 'Reports',
@@ -165,7 +175,7 @@ const routes: RouteRecordRaw[] = [
         meta: {
           fullPathKey: false,
           icon: 'lucide:trophy',
-          order: 14,
+          order: 15,
           title: $t('shell.menu.statistics'),
         },
         name: 'Statistics',
@@ -178,7 +188,7 @@ const routes: RouteRecordRaw[] = [
           hideInMenu: true,
           hideInTab: true,
           icon: 'lucide:trash-2',
-          order: 15,
+          order: 16,
           title: $t('shell.menu.orderRecycle'),
         },
         name: 'OrderRecycle',

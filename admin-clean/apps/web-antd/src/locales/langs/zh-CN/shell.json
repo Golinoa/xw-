@@ -20,6 +20,7 @@
     "orders": "订单管理",
     "orderRecycle": "订单回收站",
     "createOrder": "新建订单",
+    "orderCalendar": "订单日历",
     "customerPayments": "收款管理",
     "supplierPayments": "付款管理",
     "batchSettle": "批量结算",
