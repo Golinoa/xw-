@@ -34,6 +34,17 @@ import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import {
+  BUSINESS_DICTIONARY_PREFIXES,
+  createDictionaryGroup,
+  dictionaryGroups,
+  flattenDictionaryGroups,
+  groupBusinessDictionary,
+  type BusinessDictionaryGroup,
+  type GroupedDictionary,
+  updateDictionaryGroup,
+} from './company-settings-display';
+
 defineOptions({ name: 'ConfigCompany' });
 
 /** 表单自己的形状：契约里每个字段都是可选的，界面上一律按「已填」处理，避免到处判空。 */
@@ -45,7 +56,8 @@ interface SettingsForm {
     maxPerEntity: number;
   };
   approvalRules: { minApprovalSteps: number; selfApproval: boolean };
-  businessDictionary: { key: string; label: string }[];
+  /** 分组后的业务字典；保存时经 flattenDictionaryGroups 还原成契约的扁平数组。 */
+  businessDictionary: GroupedDictionary[];
   companyName: string;
   contactPhone: string;
   fontSize: 'large' | 'medium' | 'small';
@@ -103,7 +115,7 @@ function fill(settings: CompanySettings) {
   form.address = data.address ?? '';
   form.theme = data.theme ?? 'light';
   form.fontSize = data.fontSize ?? 'medium';
-  form.businessDictionary = data.businessDictionary ? [...data.businessDictionary] : [];
+  form.businessDictionary = groupBusinessDictionary(data);
   form.attachmentPolicy = {
     allowedTypes: data.attachmentPolicy?.allowedTypes
       ? [...data.attachmentPolicy.allowedTypes]
@@ -150,9 +162,7 @@ async function load() {
 
 function payload(): CompanySettingsData {
   // 空字典项在契约里非法（key/label 都必须非空），提交前就地剔掉，不让用户先删空行才能保存。
-  const dictionary = form.businessDictionary
-    .map((item) => ({ key: item.key.trim(), label: item.label.trim() }))
-    .filter((item) => item.key && item.label);
+  const dictionary = flattenDictionaryGroups(form.businessDictionary);
   return {
     address: form.address.trim() || undefined,
     approvalRules: form.approvalRules,
@@ -182,11 +192,21 @@ async function savePaymentMethods() {
     );
     message.success($t('shell.companySettings.saved'));
   } catch (error) {
-    errorText.value =
-      error instanceof ApiClientError ? error.message : $t('shell.companySettings.saveFailed');
+    errorText.value = isVersionConflict(error)
+      ? $t('shell.companySettings.versionConflict')
+      : error instanceof ApiClientError
+        ? error.message
+        : $t('shell.companySettings.saveFailed');
   } finally {
     saving.value = false;
   }
+}
+
+/** 与后端 details.reason 对齐；错误文案被 ErrorCode 映射后只剩通用中文，必须读 details。 */
+function isVersionConflict(error: unknown): boolean {
+  if (!(error instanceof ApiClientError) || error.status !== 409) return false;
+  const details = error.details as { reason?: string } | null | undefined;
+  return details?.reason === 'VERSION_MISMATCH';
 }
 
 async function save(confirmed = false) {
@@ -214,6 +234,10 @@ async function save(confirmed = false) {
       confirmOpen.value = true;
       return;
     }
+    if (isVersionConflict(error)) {
+      errorText.value = $t('shell.companySettings.versionConflict');
+      return;
+    }
     errorText.value =
       error instanceof ApiClientError ? error.message : $t('shell.companySettings.saveFailed');
   } finally {
@@ -221,12 +245,47 @@ async function save(confirmed = false) {
   }
 }
 
-function addDictionaryItem() {
-  form.businessDictionary = [...form.businessDictionary, { key: '', label: '' }];
+const dictionaryLabels: Record<BusinessDictionaryGroup, string> = {
+  routeType: $t('shell.companySettings.dictionaryRouteType'),
+  customerSource: $t('shell.companySettings.dictionaryCustomerSource'),
+  departureCity: $t('shell.companySettings.dictionaryDepartureCity'),
+  other: $t('shell.companySettings.dictionaryOther'),
+};
+
+const DICTIONARY_GROUPS = dictionaryGroups();
+
+function rowsForGroup(group: BusinessDictionaryGroup): GroupedDictionary[] {
+  return form.businessDictionary.filter((row) => row.group === group);
 }
 
-function removeDictionaryItem(index: number) {
-  form.businessDictionary = form.businessDictionary.filter((_, position) => position !== index);
+function addDictionaryItem(group: BusinessDictionaryGroup) {
+  form.businessDictionary = [...form.businessDictionary, createDictionaryGroup(group)];
+}
+
+function removeDictionaryItem(group: BusinessDictionaryGroup, index: number) {
+  let groupIndex = -1;
+  form.businessDictionary = form.businessDictionary.filter((row) => {
+    if (row.group !== group) return true;
+    groupIndex += 1;
+    return groupIndex !== index;
+  });
+}
+
+function updateDictionaryValue(target: GroupedDictionary, value: string) {
+  form.businessDictionary = form.businessDictionary.map((row) =>
+    row === target ? updateDictionaryGroup(row, { value }) : row,
+  );
+}
+
+function updateDictionaryLabel(target: GroupedDictionary, label: string) {
+  form.businessDictionary = form.businessDictionary.map((row) =>
+    row === target ? updateDictionaryGroup(row, { label }) : row,
+  );
+}
+
+/** 展示前缀常量，让运维知道输入框里填的是哪一类键。 */
+function prefixOf(group: BusinessDictionaryGroup): string {
+  return group === 'other' ? '' : BUSINESS_DICTIONARY_PREFIXES[group];
 }
 
 /**
@@ -368,20 +427,42 @@ onMounted(async () => {
             </FormItem>
 
             <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.dictionaryTitle') }}</h3>
-            <div
-              v-for="(item, index) in form.businessDictionary"
-              :key="index"
-              class="mb-2 flex gap-2"
-            >
-              <Input v-model:value="item.key" :disabled="!canManage" :placeholder="$t('shell.companySettings.dictKey')" />
-              <Input v-model:value="item.label" :disabled="!canManage" :placeholder="$t('shell.companySettings.dictLabel')" />
-              <Button v-if="canManage" danger @click="removeDictionaryItem(index)">
-                {{ $t('shell.companySettings.remove') }}
+            <p class="mb-3 text-sm text-muted-foreground">
+              {{ $t('shell.companySettings.dictionaryHint') }}
+            </p>
+            <div v-for="group in DICTIONARY_GROUPS" :key="group" class="mb-4">
+              <div class="mb-2 flex items-center gap-2">
+                <span class="font-medium">{{ dictionaryLabels[group] }}</span>
+                <code v-if="prefixOf(group)" class="text-xs text-muted-foreground">{{ prefixOf(group) }}</code>
+              </div>
+              <div
+                v-for="(row, index) in rowsForGroup(group)"
+                :key="row.entries[0]?.key || index"
+                class="mb-2 flex gap-2"
+              >
+                <Input
+                  :value="row.value"
+                  :disabled="!canManage"
+                  :placeholder="$t('shell.companySettings.dictKey')"
+                  @update:value="updateDictionaryValue(row, $event)"
+                />
+                <Input
+                  :value="row.entries[0]?.label ?? ''"
+                  :disabled="!canManage"
+                  :placeholder="$t('shell.companySettings.dictLabel')"
+                  @update:value="updateDictionaryLabel(row, $event)"
+                />
+                <Button v-if="canManage" danger @click="removeDictionaryItem(group, index)">
+                  {{ $t('shell.companySettings.remove') }}
+                </Button>
+              </div>
+              <p v-if="rowsForGroup(group).length === 0" class="mb-2 text-sm text-muted-foreground">
+                {{ $t('shell.companySettings.dictionaryEmpty') }}
+              </p>
+              <Button v-if="canManage" @click="addDictionaryItem(group)">
+                {{ $t('shell.companySettings.dictionaryAdd') }}
               </Button>
             </div>
-            <Button v-if="canManage" class="mb-4" @click="addDictionaryItem">
-              {{ $t('shell.companySettings.addDictionary') }}
-            </Button>
 
             <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.attachmentPolicyTitle') }}</h3>
             <FormItem :label="$t('shell.companySettings.maxBytes')">
