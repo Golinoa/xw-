@@ -81,6 +81,7 @@ export async function installAuthStub(
   await page.route('**/api/notifications/unread-count', (route) =>
     fulfillJson(route, { count: 0 }),
   );
+
 }
 
 /** 统一的 JSON 回放。响应体建议先过契约再传进来（见文件头说明）。 */
@@ -93,7 +94,7 @@ export async function fulfillJson(route: Route, body: unknown, status = 200) {
 }
 
 /**
- * 走完一次登录：填邮箱密码 → 提交。返回时页面已跳走。
+ * 走完一次登录：填登录标识（用户名/手机号/邮箱）与密码 → 提交。返回时页面已跳走。
  *
  * 两个选择器都不是随手写的：
  * - 输入框用 placeholder：Vben 的输入组件会附带「显示密码」之类的图标按钮，
@@ -102,8 +103,8 @@ export async function fulfillJson(route: Route, body: unknown, status = 200) {
  *   给它写死了 `aria-label="login"`（packages/effects/common-ui/src/ui/authentication/login.vue）。
  *   按文案找会一直等到超时，页面看起来却完全正常。
  */
-export async function signIn(page: Page) {
-  await page.getByPlaceholder('用户名或手机号').fill('staff@example.test');
+export async function signIn(page: Page, identifier = 'staff@example.test') {
+  await page.getByPlaceholder('用户名或手机号').fill(identifier);
   await page.getByPlaceholder('请输入密码').fill('fixture-password');
   await page.getByRole('button', { name: 'login' }).click();
 }

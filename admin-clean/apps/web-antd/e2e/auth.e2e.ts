@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { fulfillJson, installAuthStub, signIn } from './support/session';
+import { fixtureSession, fulfillJson, installAuthStub, signIn } from './support/session';
 
 /**
  * 认证骨架的回归用例。
@@ -72,6 +72,41 @@ test('刷新后会话仍有效，访问登录页会被送回首页', async ({ pa
   await page.goto('/auth/login');
 
   await expect(page).toHaveURL('/');
+});
+
+test('用户名登录先解析成邮箱再调用 signIn，并落到首页', async ({ page }) => {
+  await installAuthStub(page);
+
+  const rpcRequests: string[] = [];
+  await page.route('**/rest/v1/rpc/resolve_login_identifier', async (route) => {
+    let identifier = '';
+    try {
+      identifier = String(JSON.parse(route.request().postData() ?? '{}').p_identifier ?? '');
+    } catch {
+      identifier = '';
+    }
+    rpcRequests.push(identifier);
+    await fulfillJson(route, identifier === 'admin_55' ? 'staff@example.test' : null);
+  });
+  const signInRequests: string[] = [];
+  await page.route('**/auth/v1/token*', async (route) => {
+    const body = JSON.parse(route.request().postData() ?? '{}');
+    signInRequests.push(String(body.email ?? ''));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(fixtureSession),
+    });
+  });
+
+  await page.goto('/auth/login');
+  await signIn(page, 'admin_55');
+
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { name: 'Alpha Travel' })).toBeVisible();
+  expect(rpcRequests).toContain('admin_55');
+  expect(signInRequests).toContain('staff@example.test');
+  expect(signInRequests).not.toContain('admin_55');
 });
 
 test('登出后清空本地会话，业务页再次被拦回登录页', async ({ page }) => {
