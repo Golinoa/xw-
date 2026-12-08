@@ -187,15 +187,15 @@ jobs:
         working-directory: udone
         run: pnpm install --frozen-lockfile
 
-      # 版本与 scripts/db/local-db.mjs 下载的 Windows 包保持一致，避免两套环境跑不同 schema cache。
+      # 固定版本，避免 API 限流或上游改名使发版门禁突然变红；需要升级时同时改这里与发版说明。
       - name: 准备 PostgREST 静态二进制
+        env:
+          POSTGREST_VERSION: v16.7
         run: |
           set -euo pipefail
           mkdir -p "$(dirname "$UDONE_PG_REST_BIN")"
-          API="https://api.github.com/repos/PostgREST/postgrest/releases/latest"
-          ASSET=$(curl -fsSL "$API" | python3 -c \
-            'import json,sys; print(next(a["browser_download_url"] for a in json.load(sys.stdin)["assets"] if "linux-static-x86-64.tar.xz" in a["name"]))')
-          curl -fsSL "$ASSET" -o "${RUNNER_TEMP}/postgrest.tar.xz"
+          ASSET="https://github.com/PostgREST/postgrest/releases/download/${POSTGREST_VERSION}/postgrest-${POSTGREST_VERSION}-linux-static-x86-64.tar.xz"
+          curl -fsSL --retry 3 "$ASSET" -o "${RUNNER_TEMP}/postgrest.tar.xz"
           tar -xJf "${RUNNER_TEMP}/postgrest.tar.xz" -C "$(dirname "$UDONE_PG_REST_BIN")"
           test -x "$UDONE_PG_REST_BIN"
           "$UDONE_PG_REST_BIN" --version
