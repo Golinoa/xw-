@@ -154,12 +154,13 @@ jobs:
           exit "$code"
 
       # admin-clean 的 1:1 parity 用例验证登录/仪表盘目标 DOM 与截图，不能只在本地跑：
-      # 依赖由 udone workspace 的锁文件安装，Playwright browser 上一步已装好。
+      # admin-clean 锁文件由 pnpm 10.33.4 管理（与 web-antd-deploy.yml 一致），
+      # 不能用上面 setup 的 11.24.0，否则 frozen-lockfile 会失败。
       - name: 安装 admin-clean 依赖与 Chromium
         working-directory: admin-clean
         run: |
-          pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          npx --yes pnpm@10.33.4 install --frozen-lockfile
+          npx --yes pnpm@10.33.4 exec playwright install --with-deps chromium
 
       - name: 运行 1:1 parity E2E
         working-directory: admin-clean/apps/web-antd
