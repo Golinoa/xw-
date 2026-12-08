@@ -160,7 +160,7 @@ jobs:
         working-directory: admin-clean
         shell: bash
         run: |
-          set -o pipefail
+          set +e
           npx --yes pnpm@10.33.4 install --frozen-lockfile > admin-install.log 2>&1
           ir=$?
           if [ "$ir" -ne 0 ]; then
