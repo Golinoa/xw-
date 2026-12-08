@@ -10,7 +10,7 @@
   "description": "线索相关配置只读视图：数据来自公司设置端点，线索侧没有独立字典。",
   "loadFailed": "公司设置加载失败",
   "minApprovalSteps": "最少审批级数",
-  "noLeadDict": "契约里的公司设置没有任何线索字典字段（线索来源、出行类型、意向等级都是线索表上的自由文本）。这里只展示真实存在的配置，不编造线索字典。",
+  "noLeadDict": "线索配置来自公司设置；线索侧没有独立字典。",
   "noPermission": "当前角色没有组织信息的查看权限。",
   "paymentMethodsTitle": "收款方式",
   "selfApproval": "允许自审",

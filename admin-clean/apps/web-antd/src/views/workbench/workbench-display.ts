@@ -1,4 +1,68 @@
 import type { AuditEvent, ReportResponse } from '@erp/contracts';
+import type { DashboardDailyFlow, DashboardOverviewResponse, DashboardStatusSlice } from '@erp/contracts';
+
+export interface FlowPoint {
+  date: string;
+  paid: number;
+  received: number;
+}
+
+export interface StatusSlice extends DashboardStatusSlice {
+  ratio: number;
+}
+
+function clampMoney(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(0, value);
+}
+
+export function flowPoints(daily: DashboardDailyFlow[] | undefined): FlowPoint[] {
+  return (daily ?? []).map((day) => ({
+    date: day.date,
+    paid: clampMoney(day.paid),
+    received: clampMoney(day.received),
+  }));
+}
+
+export function statusSlices(byStatus: DashboardStatusSlice[] | undefined): StatusSlice[] {
+  const rows = (byStatus ?? [])
+    .map((row) => ({ ...row, count: clampMoney(row.count) }))
+    .filter((row) => row.count > 0);
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  return rows.map((row) => ({ ...row, ratio: total > 0 ? row.count / total : 0 }));
+}
+
+/** SVG 折线坐标：按日索引均匀铺开，金额最大值映射到图表上沿。 */
+export function linePathOf(points: FlowPoint[], width: number, height: number, selected: 'paid' | 'received') {
+  if (points.length === 0) return '';
+  const max = Math.max(...points.map((point) => Math.max(point.paid, point.received)), 1);
+  const step = points.length === 1 ? 0 : width / (points.length - 1);
+  const inset = 6;
+  return points
+    .map((point, index) => {
+      const x = inset + index * step;
+      const y = height - inset - (clampMoney(point[selected]) / max) * (height - inset * 2);
+      return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+/** SVG 甜甜圈弧段：用 stroke-dasharray 拼出每段占比，避开引入图表库。 */
+export function donutArcs(slices: StatusSlice[], radius: number) {
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  return slices.map((slice) => {
+    const length = slice.ratio * circumference;
+    const arc = { dash: `${length.toFixed(2)} ${(circumference - length).toFixed(2)}`, offset: (-offset).toFixed(2), status: slice.status };
+    offset += length;
+    return arc;
+  });
+}
+
+export function overviewIsEmpty(overview: null | DashboardOverviewResponse | undefined): boolean {
+  return !overview || (flowPoints(overview.daily).length === 0 && statusSlices(overview.byStatus).length === 0);
+}
+
 
 /**
  * 仪表盘纯逻辑：KPI 取值、待办项路由、最近动态排序与截断。

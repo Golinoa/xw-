@@ -18,6 +18,7 @@ import {
 } from './crm';
 import { orderAiSuggestRequestSchema, orderAiSuggestResponseSchema } from './order-ai';
 import { reportQuerySchema, reportResponseSchema, supplierReportResponseSchema } from './reports';
+import { dashboardOverviewQuerySchema, dashboardOverviewResponseSchema } from './dashboard';
 import {
   accountBalanceListResponseSchema,
   adjustBalanceRequestSchema,
@@ -505,6 +506,12 @@ export const ROUTES = {
     path: '/api/reports/tenant',
     request: reportQuerySchema,
     response: reportResponseSchema,
+  }),
+  getDashboardOverview: defineRoute({
+    method: 'GET',
+    path: '/api/dashboard/overview',
+    request: dashboardOverviewQuerySchema,
+    response: dashboardOverviewResponseSchema,
   }),
   getSupplierReport: defineRoute({
     method: 'GET',

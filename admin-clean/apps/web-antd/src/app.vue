@@ -10,13 +10,19 @@ import {
   SERVER_ERROR_EVENT,
   type ServerErrorDetail,
 } from '#/lib/api-client';
+import { createToastDeduplicator } from '#/lib/server-error-dedupe';
 import { antdLocale } from '#/locales';
 
 defineOptions({ name: 'App' });
 
+/** 同一句服务错误 5s 内只弹一次，避免并发请求把页面盖满 toast。 */
+const shouldShowServerError = createToastDeduplicator(5000);
+
 function onServerError(event: Event) {
   const detail = (event as CustomEvent<ServerErrorDetail>).detail;
-  message.error(detail?.message ?? '服务暂时不可用，请稍后重试', 4);
+  const text = detail?.message ?? '服务暂时不可用，请稍后重试';
+  if (!shouldShowServerError(text)) return;
+  message.error(text, 4);
 }
 
 onMounted(() => window.addEventListener(SERVER_ERROR_EVENT, onServerError));

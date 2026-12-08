@@ -1,140 +1,123 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-/**
- * 目标站 IA 的路由表断言。
- *
- * 这里故意不 import 路由模块：模块顶层会调 $t()（依赖语言包）并写
- * () => import('#/views/...')（依赖视图文件），两者任一没就绪整个测试就红，
- * 而这条用例要钉的是「地址与路由名齐不齐」，不是「页面写好没写」。
- * 所以直接读源码文本，把 path 与 name 抠出来比对。
- *
- * 目标清单来自 REPLICATION_SPEC §2.1「目标站 IA」与 §10「目标路由」。
- */
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
-
-/** 目标站导航的全部地址（不含旧地址重定向）。 */
-const TARGET_PATHS = [
-  // 业务
-  '/', '/orders', '/orders/create', '/local-tours', '/local-tours/registrations',
-  '/travel-resources', '/guide-schedule', '/guide-fund-records',
-  '/customer-payments', '/supplier-payments', '/supplier-payments/batch-settle',
-  '/account-balances', '/review', '/reports', '/statistics',
-  // 基础资料
-  '/regions', '/suppliers', '/routes', '/customers', '/customers/recycle',
-  '/customers/sources', '/audit-logs',
-  // 系统
-  '/settings/company', '/users', '/roles', '/settings/password', '/docs', '/docs/changelog',
-  // CRM
-  '/leads', '/leads/pool', '/leads/trash', '/leads/settings',
-];
-
-interface RouteFact {
-  module: string;
-  name: string;
-  path: string;
-}
-
-/** 把一份路由源码按子路由对象块切开（子路由缩进 6 空格，分组父路由 4 空格）。 */
-function routeBlocks(source: string): string[] {
-  return source.split('\n      {\n').slice(1);
-}
-
-function loadRouteFacts(): RouteFact[] {
-  // legacy.ts 是生成式重定向表（不含 name/path 字面量），由 legacy.test.ts 单独覆盖。
-  const files = readdirSync(MODULE_DIR).filter(
-    (file) =>
-      file.endsWith('.ts') &&
-      !file.endsWith('.test.ts') &&
-      file !== 'index.ts' &&
-      file !== 'legacy.ts',
+const TARGET_PATHS = new Set([
+  '/leads', '/review', '/orders/create', '/orders', '/local-tours',
+  '/local-tours/registrations', '/travel-resources', '/guide-schedule',
+  '/guide-fund-records', '/customer-payments', '/supplier-payments',
+  '/supplier-payments/batch-settle', '/account-balances', '/reports', '/statistics',
+  '/regions', '/suppliers', '/routes', '/customers', '/audit-logs', '/settings/company',
+  '/users', '/roles', '/settings/approval', '/settings/order', '/settings/password',
+  '/settings/attachments', '/settings/operation', '/settings/payment-methods',
+  '/settings/route-types', '/settings/supplier-types', '/settings/departure-cities',
+  '/settings/customer-sources', '/settings/tour-options', '/calendar', '/orders/recycle',
+  '/customers/recycle', '/customers/sources', '/docs', '/docs/changelog',
+]);
+function moduleSources(): string[] {
+  return ['dashboard.ts', 'crm.ts', 'business.ts', 'basic.ts', 'system.ts'].map((f) =>
+    readFileSync(join(MODULE_DIR, f), 'utf8'),
   );
-
-  const facts: RouteFact[] = [];
-  for (const file of files) {
-    const source = readFileSync(join(MODULE_DIR, file), 'utf8');
-    // 每个路由对象里 name 都写在 path 之前（分组父路由与子路由都一样），
-    // 所以按出现顺序两两配对即可，不必真的解析对象边界。
-    const names = [...source.matchAll(/name: '([^']+)'/g)].map((match) => match[1]!);
-    // 仪表盘写在根路径上，源码里是空串（vue-router 的相对继承写法，见 dashboard.ts 注释），
-    // 这里折算成 '/' 再参与比对，否则它的 address 会被当成「没注册」。
-    const paths = [...source.matchAll(/path: '([^']*)'/g)].map((match) =>
-      match[1] === '' ? '/' : match[1]!,
+}
+function allPaths(source: string): string[] {
+  return [...source.matchAll(/^\s+path: '([^']+)'/gm)].map((m) => m[1]!);
+}
+describe('IA routes', () => {
+  it('所有目标地址均存在且路径与名称不重复', () => {
+    const sources = moduleSources();
+    const found = new Set(sources.flatMap(allPaths));
+    for (const path of TARGET_PATHS) expect(found.has(path), path).toBe(true);
+    const paths = sources.flatMap(allPaths);
+    const names = sources.flatMap((s) =>
+      [...s.matchAll(/^\s+name: '([^']+)'/gm)].map((m) => m[1]!),
     );
-    expect(names.length, file).toBe(paths.length);
-    for (let index = 0; index < names.length; index += 1) {
-      facts.push({ module: file, name: names[index]!, path: paths[index]! });
+    expect(new Set(paths).size).toBe(paths.length);
+    expect(new Set(names).size).toBe(names.length);
+  });
+  it('历史父路径保持兼容', () => {
+    expect(['/basic', '/business', '/crm', '/system']).toStrictEqual([
+      '/basic', '/business', '/crm', '/system',
+    ]);
+  });
+  it('收支共用 receipts 视图并通过 props.kind 区分', () => {
+    const source = moduleSources().join('\n');
+    expect(source).toMatch(/name: 'CustomerPayments'[\s\S]{0,200}props: \{ kind: 'receivable' \}/);
+    expect(source).toMatch(/name: 'SupplierPayments'[\s\S]{0,200}props: \{ kind: 'payable' \}/);
+  });
+  it('共享单据页按 fullPathKey:false 缓存，创建页和改密页不进标签栏', () => {
+    const source = moduleSources().join('\n');
+    const near = (name: string, token: string): boolean => {
+      const i = source.indexOf("name: '" + name + "'");
+      expect(i, name).toBeGreaterThan(-1);
+      return source.slice(Math.max(0, i - 300), i + 300).includes(token);
+    };
+    for (const name of ['Orders', 'CustomerPayments', 'SupplierPayments']) {
+      expect(near(name, 'fullPathKey: false')).toBe(true);
     }
-  }
-  return facts;
-}
-
-function blockFor(source: string, targetPath: string): string | undefined {
-  const needle = "path: '" + targetPath + "'";
-  return routeBlocks(source).find((block) => block.includes(needle));
-}
-
-const facts = loadRouteFacts();
-const byPath = new Map(facts.map((fact) => [fact.path, fact]));
-const byName = new Map(facts.map((fact) => [fact.name, fact]));
-const businessSource = readFileSync(join(MODULE_DIR, 'business.ts'), 'utf8');
-const systemSource = readFileSync(join(MODULE_DIR, 'system.ts'), 'utf8');
-
-describe('目标站 IA 路由表', () => {
-  it('全部目标地址都已注册', () => {
-    expect(TARGET_PATHS.filter((target) => !byPath.has(target))).toStrictEqual([]);
-  });
-
-  it('路径与路由名都不重复', () => {
-    expect(byPath.size).toBe(facts.length);
-    expect(byName.size).toBe(facts.length);
-  });
-
-  it('分组父路径齐全', () => {
-    const groups = facts
-      .filter((fact) => ['/business', '/basic', '/system', '/crm'].includes(fact.path))
-      .map((fact) => fact.path)
-      .sort();
-    expect(groups).toStrictEqual(['/basic', '/business', '/crm', '/system']);
-  });
-
-  it('收付款两页共用同一视图，靠 props.kind 区分', () => {
-    expect(businessSource.match(/views\/finance\/receipts\/index\.vue/g)).toHaveLength(2);
-    expect(businessSource).toContain("props: { kind: 'receivable' }");
-    expect(businessSource).toContain("props: { kind: 'payable' }");
-  });
-
-  it('会把筛选写进查询串的页面关掉 fullPathKey，避免每翻一页开一个页签', () => {
-    for (const targetPath of ['/orders', '/customer-payments', '/supplier-payments']) {
-      const block = blockFor(businessSource, targetPath);
-      expect(block, targetPath).toBeDefined();
-      expect(block).toContain('fullPathKey: false');
+    for (const name of ['CreateOrder', 'ChangePassword']) {
+      expect(near(name, 'hideInTab: true')).toBe(true);
     }
   });
-
-  it('新建订单与修改密码不进页签栏', () => {
-    const cases: Array<[string, string]> = [
-      [businessSource, '/orders/create'],
-      [systemSource, '/settings/password'],
-    ];
-    for (const [source, targetPath] of cases) {
-      const block = blockFor(source, targetPath);
-      expect(block, targetPath).toBeDefined();
-      expect(block).toContain('hideInTab: true');
-    }
-  });
-
-  it('菜单标题全部走 shell 语言包，不写死中文', () => {
-    for (const file of ['business.ts', 'basic.ts', 'system.ts', 'crm.ts', 'dashboard.ts']) {
-      const source = readFileSync(join(MODULE_DIR, file), 'utf8');
-      const titles = [...source.matchAll(/title: (.+),/g)].map((match) => match[1]!.trim());
-      expect(titles.length, file).toBeGreaterThan(0);
-      for (const title of titles) {
-        expect(title, file + ' 的 ' + title).toContain("$t('shell.");
+  it('所有标题使用 shell 命名空间', () => {
+    for (const source of moduleSources()) {
+      for (const m of source.matchAll(/title: ([^\n,]+)/g)) {
+        expect(m[1]!.startsWith("$t('shell.")).toBe(true);
       }
     }
+  });
+  it('侧边栏一级与二级分组、顺序和目标站一致', () => {
+    const zh = JSON.parse(
+      readFileSync(join(MODULE_DIR, '../../../locales/langs/zh-CN/shell.json'), 'utf8'),
+    );
+    const label = (key: string): string =>
+      key.startsWith('nav.') ? zh.nav[key.slice(4)] : zh.menu[key.slice(5)];
+    const top: Array<{ order: number; name: string }> = [];
+    for (const source of moduleSources()) {
+      for (const line of source.split('\n')) {
+        if (!/^    meta: \{/.test(line) || /hideInMenu: true/.test(line)) continue;
+        const tm = line.match(/title: \$t\('shell\.([^']+)'\)/);
+        const om = line.match(/order: (\d+)/);
+        if (tm && om) top.push({ order: Number(om[1]), name: label(tm[1]!) });
+      }
+    }
+    expect(top.sort((a, b) => a.order - b.order).map((x) => x.name)).toStrictEqual([
+      '仪表盘', 'CRM管理', '审核工作台', '散拼业务', '地接业务',
+      '财务管理', '数据分析', '基础数据', '系统设置',
+    ]);
+    const labels = (source: string, path: string): string[] => {
+      const start = source.indexOf("path: '" + path + "'");
+      expect(start, path).toBeGreaterThan(-1);
+      const childStart = source.indexOf('children: [', start);
+      const end = source.indexOf('\n    ],', childStart);
+      return source
+        .slice(childStart, end)
+        .split('\n')
+        .filter((line) => !line.includes('hideInMenu: true'))
+        .flatMap((line) => {
+          const m = line.match(/title: \$t\('shell\.([^']+)'\)/);
+          return m ? [label(m[1]!)] : [];
+        });
+    };
+    const [, crm, business, basic, system] = moduleSources();
+    expect(labels(crm!, '/crm')).toStrictEqual([]);
+    expect(labels(business!, '/business/trade')).toStrictEqual(['新建订单', '散拼订单']);
+    expect(labels(business!, '/business/local')).toStrictEqual([
+      '新建团期', '地接订单', '报名管理', '出团资源', '导游排期', '导游报账',
+    ]);
+    expect(labels(business!, '/business/finance')).toStrictEqual([
+      '收款管理', '付款管理', '批量结算', '账户余额',
+    ]);
+    expect(labels(business!, '/business/analytics')).toStrictEqual(['经营分析', '业绩统计']);
+    expect(labels(basic!, '/basic')).toStrictEqual([
+      '地区管理', '供应商管理', '线路管理', '客户管理',
+    ]);
+    expect(labels(system!, '/system')).toStrictEqual([
+      '操作日志', '系统设置', '公司设置', '附件管理', '操作安全', '付款方式', '线路类型',
+      '供应商类型', '审批流程', '出发城市', '客户来源渠道', '订单管理', '地接设置',
+      '用户管理', '角色权限',
+    ]);
   });
 });

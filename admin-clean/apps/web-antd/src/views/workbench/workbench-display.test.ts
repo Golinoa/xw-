@@ -4,11 +4,15 @@ import { describe, expect, it } from 'vitest';
 import {
   activityObjectOf,
   buildKpiCards,
+  donutArcs,
+  flowPoints,
+  linePathOf,
   EMPTY_REPORT_KPI,
   kpiFromReport,
   monthRangeOf,
   recentActivities,
   RECENT_ACTIVITY_LIMIT,
+  statusSlices,
   sumTotals,
   TODO_LEAD_STAGES,
   todayIso,
@@ -256,5 +260,23 @@ describe('recentActivities', () => {
     expect(row?.actor).toBe('张三');
     expect(row?.object).toBe('order order-1');
     expect(row?.summary).toBe('订单 SO20261120001');
+  });
+});
+
+describe('dashboard chart helpers', () => {
+  it('按日收支钳制非法金额并保留日期', () => {
+    expect(flowPoints([{ date: '2026-11-01', received: 100, paid: 40 }])).toEqual([
+      { date: '2026-11-01', received: 100, paid: 40 },
+    ]);
+  });
+
+  it('状态切片过滤零值并算占比', () => {
+    const slices = statusSlices([{ status: 'active', count: 3 }, { status: 'completed', count: 1 }]);
+    expect(slices.map((slice) => slice.ratio)).toEqual([0.75, 0.25]);
+  });
+
+  it('折线和甜甜圈弧段在没有数据时返回空', () => {
+    expect(linePathOf([], 520, 140, 'received')).toBe('');
+    expect(donutArcs([], 54)).toEqual([]);
   });
 });

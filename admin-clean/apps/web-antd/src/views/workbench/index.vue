@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { AuditEvent, ReportResponse } from '@erp/contracts';
+import type { AuditEvent, DashboardOverviewResponse, ReportResponse } from '@erp/contracts';
 
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -19,6 +19,7 @@ import { formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import DashboardCharts from './dashboard-charts.vue';
 import MemberManagementPanel from './member-management-panel.vue';
 import {
   buildKpiCards,
@@ -63,6 +64,7 @@ const canReadAudit = computed(() => permissions.value.includes(PERMISSIONS.AUDIT
 const loading = ref(true);
 const errorText = ref('');
 const report = ref<null | ReportResponse>(null);
+const overview = ref<null | DashboardOverviewResponse>(null);
 const pendingApplications = ref<null | number>(null);
 const todoLeadTotal = ref<null | number>(null);
 const departuresToday = ref<null | number>(null);
@@ -135,6 +137,15 @@ async function loadReport() {
     return;
   }
   report.value = await authStore.api.call('getTenantReport', { body: monthRangeOf() });
+}
+
+async function loadOverview() {
+  if (!canReadOrders.value) {
+    overview.value = null;
+    return;
+  }
+  const range = monthRangeOf();
+  overview.value = await authStore.api.call('getDashboardOverview', { body: range });
 }
 
 async function loadPendingApplications() {
@@ -216,6 +227,7 @@ async function load() {
   errorText.value = '';
   const results = await Promise.allSettled([
     loadReport(),
+    loadOverview(),
     loadPendingApplications(),
     loadTodoLeads(),
     loadDepartures(),
@@ -326,6 +338,10 @@ onMounted(() => {
         {{ $t('workbench.kpiNoteScope', { from: monthRangeOf().from, to: monthRangeOf().to }) }} ·
         {{ $t('workbench.kpiOrders') }} {{ reportKpi.orderCount ?? $t('workbench.metricUnavailable') }}
       </p>
+    </Card>
+
+    <Card class="mt-4" :title="$t('workbench.chartsTitle')">
+      <DashboardCharts :overview="overview" />
     </Card>
 
     <Card class="mt-4" :title="$t('workbench.todoTitle')">

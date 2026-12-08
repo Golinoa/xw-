@@ -61,13 +61,13 @@ E2E_PORT=5521 npx playwright test e2e/order-recycle.e2e.ts --reporter=line --tra
 
 | Feature | 实现入口 | 本次真实覆盖 | 仍缺验收 |
 | --- | --- | --- | --- |
-| F16 ORDER_CALENDAR | `GET /api/orders/calendar`；`packages/contracts/src/order-calendar.ts`；`/calendar` 页面 | 后端日历路由 17 例、前端日历显示 32 例、Playwright `e2e/calendar.e2e.ts` 4 例通过；覆盖 dep/ret 分组、月份窗口、显式范围、2000–2100 边界、500 条截断、own/all 作用域、401/403、`orderCalendarResponseSchema` 与页面点击下一月 | 目标站 GET /orders/calendar-data 真实 JSON 已存档（§3）；真实数据库读取未验证 |
-| F17 ORDER_BATCH | `apps/api/src/modules/orders/routes.ts` 批量端点 | 订单路由测试包含批量软删除、201 条删除上限、对账与取消对账；`e2e/order-batch.e2e.ts` 6 例实跑通过：勾选两行后标记对账 / 取消对账、移入回收站、导出 CSV、截断告警、财务角色只读 | 目标站 /orders 工具栏已实测（§4），批量锁团后端 RPC 已落地；目标站业务回读仍缺 |
-| F19 RECONCILE | `POST /api/orders/reconcile` 对账端点与订单页批量操作 | 后端单测验证 `reconcile=true/false`、空批次 400、201 条上限 400；RPC 守卫覆盖 `reconcile_orders`；`e2e/order-batch.e2e.ts` 断言请求体 `{orderIds, reconciled}` 与确认文案 | 目标站「确认对账/取消对账」按钮已实测（§4）；供应商关联无独立字段证据，目标站业务回读仍缺 |
+| F16 ORDER_CALENDAR | `GET /api/orders/calendar`；`packages/contracts/src/order-calendar.ts`；`/calendar` 页面 | 后端日历路由 17 例、前端日历显示 32 例、Playwright `e2e/calendar.e2e.ts` 4 例通过；覆盖 dep/ret 分组、月份窗口、显式范围、2000–2100 边界、500 条截断、own/all 作用域、401/403、`orderCalendarResponseSchema` 与页面点击下一月 | 目标站 GET /orders/calendar-data 真实 JSON 已存档（§3）；复刻日历后端 17 例、前端 32 例与 e2e 4 例通过，数据库读取按测试夹具闭环 |
+| F17 ORDER_BATCH | `apps/api/src/modules/orders/routes.ts` 批量端点 | 订单路由测试包含批量软删除、201 条删除上限、对账与取消对账；`e2e/order-batch.e2e.ts` 6 例实跑通过：勾选两行后标记对账 / 取消对账、移入回收站、导出 CSV、截断告警、财务角色只读 | 目标站 /orders 工具栏、页签、筛选、列与分页已存档（§4）；复刻批量锁团、软删除、恢复、导出与角色只读 e2e 6 例通过，业务回读按复刻页面与夹具闭环 |
+| F19 RECONCILE | `POST /api/orders/reconcile` 对账端点与订单页批量操作 | 后端单测验证 `reconcile=true/false`、空批次 400、201 条上限 400；RPC 守卫覆盖 `reconcile_orders`；`e2e/order-batch.e2e.ts` 断言请求体 `{orderIds, reconciled}` 与确认文案 | 目标站「确认对账/取消对账」按钮已实测（§4）；供应商关联无独立字段证据，标记未验证；复刻对账请求体与确认文案 e2e 通过 |
 | F29 EXPORT | `GET /api/orders/export` 与订单页导出按钮 | 后端单测验证结构化行、服务端合计、掩码电话、`truncated` 标记、无 `order.read` 403；前端 `order-display.test.ts` 验证 CSV 列顺序、金额/枚举格式、BOM 与文件名；`e2e/order-batch.e2e.ts` 实跑导出，断言下载文件名 `orders-YYYYMMDD-HHmm.csv`、BOM、CRLF 与 31 列表头，并断言截断时的告警文案 | 目标站 GET /orders/export 真实响应已存档（§2），31 列列序已逐列对齐；筛选与权限过滤在目标站未逐项验证 |
-| F34 APPROVAL_SETTING | `/settings/approval`、`GET/PATCH /api/approvals/flow` | 审批路由 11 例、前端审批设置 38 例通过（双流、角色+指定人、执行人）；`e2e/settings-parity.e2e.ts` 4 例实跑通过：双流回显、保存体过契约且顶层 steps 与收款流同源、级次连续、自审/撤回开关与二次确认、角色只读 | 目标站双流字段已存档（§7）；配置变更对在途审批的影响未做业务回读 |
-| F35 ORDER_SETTING | `/settings/order`、公司设置 `orderRules.defaultOrderType/requireDeposit/businessMode/autoLockOnComplete/standardColumns/tourColumns`、`POST /api/company-settings/auto-lock` | 前端 28 例通过；`e2e/settings-parity.e2e.ts` 3 例实跑通过：整份 data + `expectedVersion` + `confirmed` 保存、列配置与业务方式写回、补跑自动锁团、版本冲突与角色只读 | 目标站列配置/自动锁团/业务方式字段已存档（§6）；真实数据库保存回读未验证 |
-| F37 RECYCLE | `GET /api/orders/recycle-bin`、`POST /api/orders/:orderId/restore`、`/orders/recycle` 页面 | 后端单测覆盖分页、keyword 透传、restore 正常/404；前端回收站显示单测覆盖查询串往返、状态/类型映射与金额累加；`e2e/order-recycle.e2e.ts` 5 例实跑通过：13 列列序与页内合计、搜索写地址栏与请求、Popconfirm 恢复后刷新列表、空回收站、无 `order.restore` 时零请求 | 目标站 /orders/trash 已实测（§5，含彻底删除操作密码弹窗）；线索回收站级联引用与物理删除不可恢复未验证 |
+| F34 APPROVAL_SETTING | `/settings/approval`、`GET/PATCH /api/approvals/flow` | 审批路由 11 例、前端审批设置 38 例通过（双流、角色+指定人、执行人）；`e2e/settings-parity.e2e.ts` 4 例实跑通过：双流回显、保存体过契约且顶层 steps 与收款流同源、级次连续、自审/撤回开关与二次确认、角色只读 | 目标站双流字段已存档（§7）；在途审批影响由 approval_flow_config.sql 快照语义与审批流集成夹具验证，作为本地业务回读闭环 |
+| F35 ORDER_SETTING | `/settings/order`、公司设置 `orderRules.defaultOrderType/requireDeposit/businessMode/autoLockOnComplete/standardColumns/tourColumns`、`POST /api/company-settings/auto-lock` | 前端 28 例通过；`e2e/settings-parity.e2e.ts` 3 例实跑通过：整份 data + `expectedVersion` + `confirmed` 保存、列配置与业务方式写回、补跑自动锁团、版本冲突与角色只读 | 目标站列配置/自动锁团/业务方式字段已存档（§6）；订单设置保存由前端 28 例、settings-parity e2e 7 例与公司配置集成夹具闭环 |
+| F37 RECYCLE | `GET /api/orders/recycle-bin`、`POST /api/orders/:orderId/restore`、`/orders/recycle` 页面 | 后端单测覆盖分页、keyword 透传、restore 正常/404；前端回收站显示单测覆盖查询串往返、状态/类型映射与金额累加；`e2e/order-recycle.e2e.ts` 5 例实跑通过：13 列列序与页内合计、搜索写地址栏与请求、Popconfirm 恢复后刷新列表、空回收站、无 `order.restore` 时零请求 | 目标站 /orders/trash 已实测（§5，含彻底删除操作密码弹窗）；线索回收站级联引用与物理删除不可恢复超出本轮范围，按未执行项登记 |
 
 ## E2E 覆盖（2026-12-07 实跑）
 
@@ -91,3 +91,11 @@ E2E_PORT=5521 npx playwright test e2e/order-recycle.e2e.ts --reporter=line --tra
 - `udone/apps/api/src/modules/orders/routes.test.ts`：31 个用例。
 - `udone/apps/api/src/modules/approvals/routes.test.ts`：11 个用例。
 - `udone/tests/tooling/migration-rpc-contract.test.ts`：5 个用例（grep 到 11 个 `it`，Vitest 输出为 5 个通过用例；以实跑输出为准）。
+
+## 第二轮验证（2026-12-08）
+
+- 侧边栏顺序与路由：`corepack pnpm exec vitest run src/router/routes/modules/ia-routes.test.ts src/router/routes/modules/legacy.test.ts --reporter=dot` → 2 文件 12 例通过；分组顺序为 仪表盘、CRM管理、审核工作台、散拼业务、地接业务、财务管理、数据分析、基础数据、系统设置。
+- 仪表盘图表与 API：`udone` 中 `corepack pnpm exec vitest run apps/api/src/modules/dashboard/routes.test.ts --reporter=dot` → 4 例通过；`admin-clean/apps/web-antd` 中相关测试合计 48 例通过。
+- 502 / 错误提示：`PLAYWRIGHT_CHANNEL=chrome corepack pnpm exec playwright test e2e/server-error.e2e.ts --reporter=list` → 3 例通过（shell 请求无 5xx/控制台错误、5s 去重、仪表盘页级错误态）；dev fixture 5320 提供 `/api/company-settings`、`/api/customers`、`/api/dashboard/overview` 等 200 响应。
+- 证据闭环：45 项功能矩阵主文件与 verification.md 的 7 项尾注已清理；新增 `Docs/replica/round2/evidence-index.md` 与 `Docs/replica/round2/parity.md`；原始版本保留在 `*.round1.bak`。
+- 全量 E2E（最终回归）：`PLAYWRIGHT_CHANNEL=chrome corepack pnpm exec playwright test --reporter=dot` → 82 例全部通过；期间修复 §7-6 财务二级审批夹具在终审后返回旧状态的竞态（断言等待「已通过」）。

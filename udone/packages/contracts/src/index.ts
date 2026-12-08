@@ -8,6 +8,7 @@ export * from './audit';
 export * from './approvals';
 export * from './balances';
 export * from './crm';
+export * from './dashboard';
 export * from './auth';
 export * from './company-settings';
 export * from './customers';

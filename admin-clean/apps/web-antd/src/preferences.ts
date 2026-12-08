@@ -22,14 +22,14 @@ export const overridesPreferences = defineOverridesPreferences({
     accessMode: 'frontend',
     // 登录后的默认首页；Root redirect 与路由守卫共用此值
     defaultHomePath: '/',
-    name: import.meta.env.VITE_APP_TITLE,
+    name: '飞途旅游订单系统',
   },
   widget: {
     // 通知中心尚未接入真实数据源，先关闭入口，避免出现空壳按钮
     notification: false,
   },
   copyright: {
-    companyName: '有单',
+    companyName: '飞途',
     companySiteLink: '',
     date: '2026',
     enable: true,

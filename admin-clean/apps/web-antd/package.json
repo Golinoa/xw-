@@ -19,6 +19,7 @@
     "build": "pnpm vite build --mode production",
     "build:analyze": "pnpm vite build --mode analyze",
     "dev": "pnpm vite --mode development",
+    "dev:api": "node scripts/dev-api.mjs",
     "preview": "vite preview",
     "test:unit": "vitest run --dom",
     "test:coverage": "vitest run --dom --coverage",

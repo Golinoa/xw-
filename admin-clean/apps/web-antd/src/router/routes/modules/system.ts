@@ -2,67 +2,120 @@ import type { RouteRecordRaw } from 'vue-router';
 
 import { $t } from '#/locales';
 
-/** 系统组：公司设置、审批配置、订单设置、用户、角色权限、修改密码、使用帮助、更新记录。 */
+/** 系统设置：一级四项，二级设置页按目标站顺序落到同一个配置页。 */
 const routes: RouteRecordRaw[] = [
   {
-    meta: {
-      icon: 'lucide:settings',
-      order: 4,
-      title: $t('shell.nav.system'),
-    },
+    meta: { icon: 'lucide:settings', order: 9, title: $t('shell.nav.system') },
     name: 'System',
     path: '/system',
     children: [
       {
-        component: () => import('#/views/config/company/index.vue'),
-        meta: { icon: 'lucide:building-2', order: 1, title: $t('shell.menu.companySettings') },
-        name: 'CompanySettings',
-        path: '/settings/company',
+        component: () => import('#/views/operations/audit/index.vue'),
+        meta: { fullPathKey: false, icon: 'lucide:scroll-text', order: 1, title: $t('shell.menu.auditLogs') },
+        name: 'AuditLogs',
+        path: '/audit-logs',
       },
       {
-        component: () => import('#/views/settings/approval/index.vue'),
-        meta: { icon: 'lucide:list-checks', order: 2, title: $t('shell.menu.approvalSettings') },
-        name: 'ApprovalSettings',
-        path: '/settings/approval',
-      },
-      {
-        component: () => import('#/views/settings/order/index.vue'),
-        meta: { icon: 'lucide:clipboard-list', order: 3, title: $t('shell.menu.orderSettings') },
-        name: 'OrderSettings',
-        path: '/settings/order',
+        meta: { icon: 'lucide:settings-2', order: 2, title: $t('shell.menu.systemSettings') },
+        name: 'SystemSettings',
+        path: '/system/settings',
+        redirect: '/settings/company',
+        children: [
+          {
+            component: () => import('#/views/config/company/index.vue'),
+            meta: { icon: 'lucide:building-2', order: 1, title: $t('shell.menu.companySettings') },
+            name: 'CompanySettings',
+            path: '/settings/company',
+          },
+          {
+            component: () => import('#/views/config/company/index.vue'),
+            meta: { icon: 'lucide:paperclip', order: 2, title: $t('shell.menu.attachments') },
+            name: 'AttachmentSettings',
+            path: '/settings/attachments',
+          },
+          {
+            component: () => import('#/views/config/company/index.vue'),
+            meta: { icon: 'lucide:shield', order: 3, title: $t('shell.menu.operationSecurity') },
+            name: 'OperationSettings',
+            path: '/settings/operation',
+          },
+          {
+            component: () => import('#/views/config/company/index.vue'),
+            meta: { icon: 'lucide:credit-card', order: 4, title: $t('shell.menu.paymentMethods') },
+            name: 'PaymentMethodSettings',
+            path: '/settings/payment-methods',
+          },
+          {
+            component: () => import('#/views/config/company/index.vue'),
+            meta: { icon: 'lucide:map', order: 5, title: $t('shell.menu.routeTypes') },
+            name: 'RouteTypeSettings',
+            path: '/settings/route-types',
+          },
+          {
+            component: () => import('#/views/config/company/index.vue'),
+            meta: { icon: 'lucide:truck', order: 6, title: $t('shell.menu.supplierTypes') },
+            name: 'SupplierTypeSettings',
+            path: '/settings/supplier-types',
+          },
+          {
+            component: () => import('#/views/settings/approval/index.vue'),
+            meta: { icon: 'lucide:list-checks', order: 7, title: $t('shell.menu.approvalSettings') },
+            name: 'ApprovalSettings',
+            path: '/settings/approval',
+          },
+          {
+            component: () => import('#/views/config/company/index.vue'),
+            meta: { icon: 'lucide:map-pin', order: 8, title: $t('shell.menu.departureCities') },
+            name: 'DepartureCitySettings',
+            path: '/settings/departure-cities',
+          },
+          {
+            component: () => import('#/views/customer/sources/index.vue'),
+            meta: { icon: 'lucide:git-branch', order: 9, title: $t('shell.menu.customerSources') },
+            name: 'CustomerSourceSettings',
+            path: '/settings/customer-sources',
+          },
+          {
+            component: () => import('#/views/settings/order/index.vue'),
+            meta: { icon: 'lucide:clipboard-list', order: 10, title: $t('shell.menu.orderSettings') },
+            name: 'OrderSettings',
+            path: '/settings/order',
+          },
+          {
+            component: () => import('#/views/config/company/index.vue'),
+            meta: { icon: 'lucide:bus', order: 11, title: $t('shell.menu.tourOptions') },
+            name: 'TourOptionSettings',
+            path: '/settings/tour-options',
+          },
+        ],
       },
       {
         component: () => import('#/views/users/index.vue'),
-        meta: { icon: 'lucide:user-cog', order: 4, title: $t('shell.menu.users') },
+        meta: { icon: 'lucide:user-cog', order: 3, title: $t('shell.menu.users') },
         name: 'Users',
         path: '/users',
       },
       {
         component: () => import('#/views/roles/index.vue'),
-        meta: { icon: 'lucide:shield-check', order: 5, title: $t('shell.menu.roles') },
+        meta: { icon: 'lucide:shield-check', order: 4, title: $t('shell.menu.roles') },
         name: 'Roles',
         path: '/roles',
       },
       {
         component: () => import('#/views/settings/password/index.vue'),
-        meta: {
-          hideInTab: true,
-          icon: 'lucide:key-round',
-          order: 6,
-          title: $t('shell.menu.password'),
-        },
+        meta: { hideInMenu: true, hideInTab: true, icon: 'lucide:key-round', order: 20, title: $t('shell.menu.password') },
         name: 'ChangePassword',
         path: '/settings/password',
       },
       {
         component: () => import('#/views/docs/index.vue'),
-        meta: { icon: 'lucide:book-open', order: 7, title: $t('shell.menu.docs') },
+        meta: { hideInMenu: true, icon: 'lucide:book-open', order: 21, title: $t('shell.menu.docs') },
         name: 'Docs',
         path: '/docs',
       },
       {
         component: () => import('#/views/docs/changelog/index.vue'),
-        meta: { icon: 'lucide:history', order: 8, title: $t('shell.menu.changelog') },
+        meta: { hideInMenu: true, icon: 'lucide:history', order: 22, title: $t('shell.menu.changelog') },
         name: 'DocsChangelog',
         path: '/docs/changelog',
       },

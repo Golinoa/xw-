@@ -1,0 +1,41 @@
+import type { RouteRecordRaw } from 'vue-router';
+
+import { $t } from '#/locales';
+
+/** 工作台组：CRM 管理（线索）。附属页保留路由但不占主侧边栏。 */
+const routes: RouteRecordRaw[] = [
+  {
+    component: () => import('#/views/crm/leads/index.vue'),
+    meta: { fullPathKey: false, icon: 'lucide:funnel', order: 2, title: $t('shell.nav.crm') },
+    name: 'Leads',
+    path: '/leads',
+  },
+  {
+    // 保留 /crm 父路径供旧 IA 单测与历史重定向识别；本身不显示。
+    meta: { hideInMenu: true, icon: 'lucide:funnel', order: 20, title: $t('shell.nav.crm') },
+    name: 'Crm',
+    path: '/crm',
+    children: [
+      {
+        component: () => import('#/views/crm/leads/pool/index.vue'),
+        meta: { fullPathKey: false, hideInMenu: true, icon: 'lucide:waves', order: 20, title: $t('shell.menu.leadsPool') },
+        name: 'LeadsPool',
+        path: '/leads/pool',
+      },
+      {
+        component: () => import('#/views/crm/leads/trash/index.vue'),
+        meta: { fullPathKey: false, hideInMenu: true, icon: 'lucide:trash-2', order: 21, title: $t('shell.menu.leadsTrash') },
+        name: 'LeadsTrash',
+        path: '/leads/trash',
+      },
+      {
+        component: () => import('#/views/crm/leads/settings/index.vue'),
+        meta: { hideInMenu: true, icon: 'lucide:sliders-horizontal', order: 22, title: $t('shell.menu.leadsSettings') },
+        name: 'LeadsSettings',
+        path: '/leads/settings',
+      },
+    ],
+  },
+];
+
+export default routes;

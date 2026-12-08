@@ -14,6 +14,7 @@ import { auditRoutes } from './modules/audit/routes';
 import { notificationRoutes } from './modules/notifications/routes';
 import { balanceRoutes } from './modules/balances/routes';
 import { reportRoutes } from './modules/reports/routes';
+import { dashboardRoutes } from './modules/dashboard/routes';
 import { leadRoutes } from './modules/crm/routes';
 import { customerRoutes } from './modules/customers/routes';
 import { orderCalendarRoutes } from './modules/orders/calendar-routes';
@@ -68,6 +69,7 @@ app.route('/', auditRoutes);
 app.route('/', notificationRoutes);
 app.route('/', balanceRoutes);
 app.route('/', reportRoutes);
+app.route('/', dashboardRoutes);
 app.route('/', leadRoutes);
 app.route('/', customerRoutes);
 // 日历必须先于订单挂上：Hono 按注册顺序匹配，`/api/orders/calendar` 落在

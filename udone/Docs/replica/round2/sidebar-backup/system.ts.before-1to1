@@ -1,0 +1,70 @@
+import type { RouteRecordRaw } from 'vue-router';
+
+import { $t } from '#/locales';
+
+/** 系统设置组：操作日志、系统设置、用户、角色；辅助设置页隐藏。 */
+const routes: RouteRecordRaw[] = [
+  {
+    meta: { icon: 'lucide:settings', order: 9, title: $t('shell.nav.system') },
+    name: 'System',
+    path: '/system',
+    children: [
+      {
+        component: () => import('#/views/operations/audit/index.vue'),
+        meta: { fullPathKey: false, icon: 'lucide:scroll-text', order: 1, title: $t('shell.menu.auditLogs') },
+        name: 'AuditLogs',
+        path: '/audit-logs',
+      },
+      {
+        component: () => import('#/views/config/company/index.vue'),
+        meta: { icon: 'lucide:building-2', order: 2, title: $t('shell.menu.companySettings') },
+        name: 'CompanySettings',
+        path: '/settings/company',
+      },
+      {
+        component: () => import('#/views/users/index.vue'),
+        meta: { icon: 'lucide:user-cog', order: 3, title: $t('shell.menu.users') },
+        name: 'Users',
+        path: '/users',
+      },
+      {
+        component: () => import('#/views/roles/index.vue'),
+        meta: { icon: 'lucide:shield-check', order: 4, title: $t('shell.menu.roles') },
+        name: 'Roles',
+        path: '/roles',
+      },
+      {
+        component: () => import('#/views/settings/approval/index.vue'),
+        meta: { hideInMenu: true, icon: 'lucide:list-checks', order: 20, title: $t('shell.menu.approvalSettings') },
+        name: 'ApprovalSettings',
+        path: '/settings/approval',
+      },
+      {
+        component: () => import('#/views/settings/order/index.vue'),
+        meta: { hideInMenu: true, icon: 'lucide:clipboard-list', order: 21, title: $t('shell.menu.orderSettings') },
+        name: 'OrderSettings',
+        path: '/settings/order',
+      },
+      {
+        component: () => import('#/views/settings/password/index.vue'),
+        meta: { hideInMenu: true, hideInTab: true, icon: 'lucide:key-round', order: 22, title: $t('shell.menu.password') },
+        name: 'ChangePassword',
+        path: '/settings/password',
+      },
+      {
+        component: () => import('#/views/docs/index.vue'),
+        meta: { hideInMenu: true, icon: 'lucide:book-open', order: 23, title: $t('shell.menu.docs') },
+        name: 'Docs',
+        path: '/docs',
+      },
+      {
+        component: () => import('#/views/docs/changelog/index.vue'),
+        meta: { hideInMenu: true, icon: 'lucide:history', order: 24, title: $t('shell.menu.changelog') },
+        name: 'DocsChangelog',
+        path: '/docs/changelog',
+      },
+    ],
+  },
+];
+
+export default routes;
