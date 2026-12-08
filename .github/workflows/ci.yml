@@ -158,9 +158,32 @@ jobs:
       # 不能用上面 setup 的 11.24.0，否则 frozen-lockfile 会失败。
       - name: 安装 admin-clean 依赖与 Chromium
         working-directory: admin-clean
+        shell: bash
         run: |
-          npx --yes pnpm@10.33.4 install --frozen-lockfile
-          npx --yes pnpm@10.33.4 exec playwright install --with-deps chromium
+          set -o pipefail
+          npx --yes pnpm@10.33.4 install --frozen-lockfile > admin-install.log 2>&1
+          ir=$?
+          if [ "$ir" -ne 0 ]; then
+            echo "::error::admin-clean pnpm install 失败，详见日志尾部：$(tail -n 40 admin-install.log | tr '\n' '|')"
+            exit "$ir"
+          fi
+          npx --yes pnpm@10.33.4 exec playwright install chromium > admin-browser.log 2>&1
+          br=$?
+          if [ "$br" -ne 0 ]; then
+            echo "::error::admin-clean Playwright 浏览器安装失败，详见日志尾部：$(tail -n 40 admin-browser.log | tr '\n' '|')"
+            exit "$br"
+          fi
+
+      - name: 上传 admin-clean 安装日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-clean-install-logs
+          path: |
+            admin-clean/admin-install.log
+            admin-clean/admin-browser.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: 运行 1:1 parity E2E
         working-directory: admin-clean/apps/web-antd
