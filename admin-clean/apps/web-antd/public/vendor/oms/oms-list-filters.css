@@ -1,0 +1,212 @@
+.oms-list-filter-bar { --oms-filter-control-height: 32px; align-items: center !important; }
+.oms-order-filter-form { container: order-filters / inline-size; }
+:is(.oms-list-filter-bar, .oms-list-filter-extra) :is(.form-control-sm, .form-select-sm, .searchable-trigger, .oms-filter-actions > .btn) {
+    height: var(--oms-filter-control-height);
+    min-height: var(--oms-filter-control-height);
+}
+:is(.oms-list-filter-form, .oms-list-filter-bar) .searchable-text.has-value[data-oms-filter-prefix]::before {
+    color: var(--muted, #64748b);
+    content: attr(data-oms-filter-prefix) ' · ';
+}
+.oms-list-filter-date-range {
+    display: flex;
+    align-items: center;
+    flex: 0 1 auto;
+    grid-column: span 2;
+    gap: .5rem;
+    min-width: 0;
+}
+.oms-list-filter-date-range > div { flex: 0 1 7.25rem; width: 7.25rem; min-width: 0; max-width: 100%; margin: 0; padding: 0; }
+.oms-list-filter-date-range > .oms-list-filter-date-type { flex-basis: 6.75rem; width: 6.75rem; }
+.oms-list-filter-date-range :is(.form-control, .form-select) { width: 100%; text-overflow: ellipsis; }
+.oms-list-filter-date-range input.datepicker { padding-inline: .5rem 1.6rem !important; background-position: right .4rem center; }
+.oms-list-filter-date-caption { flex-shrink: 0; padding-inline: .125rem; color: var(--muted, #64748b); font-size: .78rem; white-space: nowrap; }
+
+.oms-list-filter-form.oms-list-filter-bar, .oms-list-filter-form .oms-list-filter-bar {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+.oms-list-filter-bar.row {
+    --bs-gutter-x: 0;
+    --bs-gutter-y: 0;
+    margin: 0;
+}
+.oms-list-filter-bar.row > :not(input, select, button, .modal) { padding-inline: 0; }
+.oms-list-filter-bar > :is(.oms-list-filter-action-slot, .oms-list-filter-date-range, .col-auto, :has(.seg-btn)) {
+    width: fit-content !important;
+    flex: 0 0 auto;
+    max-width: 100%;
+}
+.oms-list-filter-bar :is(.oms-list-filter-action-slot, .oms-filter-actions) { align-items: center; }
+.oms-list-filter-bar :is(.oms-list-filter-action-slot, .oms-list-filter-date-range) { margin-inline-start: 0 !important; }
+.oms-list-filter-bar > [data-filter-field], .oms-list-filter-extra-fields > [data-filter-field] {
+    --field-width: 8rem;
+    width: var(--field-width) !important;
+    flex: 0 0 var(--field-width);
+    min-width: 0;
+    max-width: 100%;
+}
+:is(.oms-list-filter-bar, .oms-list-filter-extra) [data-filter-field]:is(
+    [data-filter-field=supplier_id], [data-filter-field=supplier], [data-filter-field=partner_store_id],
+    [data-filter-field=route_id], [data-filter-field=agency], [data-filter-field=group_id],
+    [data-filter-field=month], [data-filter-field=commission_month], [data-filter-field=birthday]
+) { --field-width: 10rem; }
+.oms-list-filter-bar [data-filter-field].oms-list-filter-keyword { --field-width: 15rem; }
+.oms-list-filter-keyword :is(input, .form-control), input.oms-list-filter-keyword { text-overflow: ellipsis; }
+:is(.oms-list-filter-bar, .oms-list-filter-extra) [data-filter-field] :is(.form-control, .form-select, .searchable-select) { width: 100%; min-width: 0; max-width: 100%; }
+/* The gap is part of the animated panel, so hiding it leaves no empty flex/grid row. */
+.oms-list-filter-extra {
+    --oms-filter-control-height: 32px;
+    padding-top: .5rem;
+}
+html:not(.oms-filter-interactive) .oms-list-filter-extra { display: block !important; }
+html:not(.oms-filter-interactive) .oms-list-filter-more { display: none !important; }
+.oms-list-filter-extra-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+.oms-advanced-chevron { transition: transform var(--oms-disclosure-duration, 280ms); }
+.oms-list-filter-more[aria-expanded="true"] .oms-advanced-chevron { transform: rotate(180deg); }
+.oms-list-filter-more .oms-list-filter-count:not([hidden]) + .oms-advanced-chevron { display: none; }
+/* The applied count replaces the arrow without changing the row width. */
+.oms-list-filter-more :is(.oms-list-filter-count, .oms-advanced-chevron) {
+    display: inline-block;
+    width: 1.15rem;
+    margin-inline-start: .25rem;
+    padding-inline: 0;
+    text-align: center;
+}
+.oms-list-filter-more .oms-list-filter-count[hidden] { display: none; }
+.oms-batch-filter-total { margin-inline-start: auto; white-space: nowrap; }
+.oms-list-filter-bar > .oms-list-filter-trigger, .oms-filter-sheet .oms-list-filter-more { display: none !important; }
+.oms-list-filter-form > .modal.oms-filter-sheet { width: 100% !important; padding: 0 !important; }
+.oms-filter-sheet .modal-dialog { margin: 0; position: absolute; bottom: 0; width: 100%; max-width: none; height: auto; }
+.oms-filter-sheet .modal-content { max-height: 85dvh; border-radius: var(--oms-radius-dialog, 12px) var(--oms-radius-dialog, 12px) 0 0; }
+.oms-filter-sheet .modal-header { padding: .625rem .875rem; }
+.oms-filter-sheet .modal-title { font-size: .9375rem; }
+.oms-filter-sheet .modal-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; padding: .75rem .875rem; align-items: end; overscroll-behavior: contain; }
+.oms-filter-sheet .modal-body > * { width: auto; max-width: 100%; min-width: 0; margin: 0; }
+.oms-filter-sheet .modal-body > [hidden] { display: none !important; }
+.oms-filter-sheet .modal-body > :is(.oms-list-filter-date-range, .oms-order-filter-status, .oms-batch-filter-supplier) { grid-column: 1 / -1; }
+.oms-filter-sheet .oms-list-filter-date-range > div { flex: 1 1 0; }
+.oms-filter-sheet .modal-body :is(.form-select, .form-control, .searchable-select, .searchable-trigger) { width: 100% !important; min-width: 0; max-width: 100%; }
+.oms-filter-sheet .modal-footer { padding: .625rem .875rem max(.625rem, env(safe-area-inset-bottom)); }
+.oms-filter-sheet .modal-footer .oms-filter-actions { display: flex; flex-wrap: nowrap; width: 100%; margin: 0; }
+.oms-filter-sheet .modal-footer .oms-filter-actions > .btn { flex: 1; }
+.oms-filter-sheet .modal-footer .oms-filter-actions > a { order: -1; }
+body.modal-open:has(.oms-filter-sheet.show) { overflow: hidden !important; }
+.oms-list-filter-count { margin-inline-start: .35rem; border-radius: 1rem; padding: .05rem .4rem; background: var(--blue-light, #eaf2ff); }
+
+@media (min-width: 768px) and (max-width: 1639.98px) {
+    .oms-list-filter-bar [data-filter-field].oms-list-filter-keyword { --field-width: 13.25rem; }
+    .oms-list-filter-bar [data-filter-field]:is([data-filter-field=seller_id], [data-filter-field=status], [data-filter-field=booking_status]),
+    .oms-order-list-filters [data-filter-field=creator_id],
+    .sv-filter-bar [data-filter-field=creator_id] { --field-width: 6.5rem; }
+    :is(.oms-list-filter-bar, .oms-list-filter-extra) [data-filter-field]:is([data-filter-field=supplier_id], [data-filter-field=partner_store_id]) { --field-width: 8.25rem; }
+    .oms-list-filter-bar [data-filter-field=tour_state] { --field-width: 7.5rem; }
+    .oms-list-filter-bar .oms-filter-actions > .btn { padding-inline: .425rem; }
+    .oms-batch-list-filters [data-filter-field].oms-list-filter-keyword { --field-width: 15rem; }
+    .oms-order-list-filters.oms-list-filter-bar { gap: .375rem; }
+    .oms-order-list-filters .oms-list-filter-date-range > div { flex-basis: 6.875rem; width: 6.875rem; }
+    .oms-order-list-filters .oms-list-filter-date-range > .oms-list-filter-date-type { flex-basis: 6.25rem; width: 6.25rem; }
+    .oms-order-list-filters .oms-list-filter-date-range input.datepicker { padding-right: 1.35rem !important; }
+    .oms-order-list-filters .oms-filter-actions { gap: .375rem; }
+}
+
+/* Use the space inside the order card, including when the sidebar is open. */
+@container order-filters (max-width: 70rem) {
+  @media (min-width: 768px) {
+    .oms-order-filter-form .oms-order-list-filters.oms-list-filter-bar {
+        display: grid !important;
+        grid-template-columns: min(15rem, 29%) 8rem minmax(0, 1fr);
+        gap: .5rem;
+    }
+    .oms-order-list-filters.oms-list-filter-bar > [data-filter-field] { width: 100% !important; }
+    .oms-order-list-filters.oms-list-filter-bar > .oms-list-filter-date-range { grid-column: 3; width: 100% !important; }
+    .oms-order-list-filters.oms-list-filter-bar > .oms-filter-actions { grid-column: 3; justify-content: flex-start; }
+    .oms-order-list-filters > .oms-list-filter-date-range + [data-filter-field=creator_id] { grid-column: 1; }
+  }
+}
+
+@media (max-width: 767.98px) {
+    .oms-list-filter-form.oms-list-filter-bar, .oms-list-filter-form .oms-list-filter-bar {
+        --oms-filter-control-height: 34px;
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .5rem;
+    }
+    :is(form, div).oms-list-filter-bar > [data-filter-field] {
+        width: 100% !important;
+        min-width: 0;
+        margin: 0;
+        grid-column: auto;
+    }
+    .oms-list-filter-bar > :is(.oms-list-filter-keyword, .oms-list-filter-wide, .oms-list-filter-date-range, .oms-list-filter-action-slot, :has(.seg-btn)) {
+        grid-column: 1 / -1 !important;
+        width: 100% !important;
+    }
+    .oms-filter-sheet { --oms-filter-control-height: 36px; }
+    :is(.oms-list-filter-bar, .oms-filter-sheet) :is(.form-control, .form-select, .searchable-trigger, .seg-btn, .btn-sm) {
+        min-height: var(--oms-filter-control-height) !important;
+        height: var(--oms-filter-control-height) !important;
+        font-size: .8125rem !important;
+    }
+    :is(.oms-list-filter-bar, .oms-filter-sheet) .btn-sm { display: inline-flex; align-items: center; justify-content: center; }
+    .oms-list-filter-bar .seg-btn { flex: 1; white-space: nowrap; padding-inline: .15rem; }
+    .oms-list-filter-bar .oms-filter-actions { width: 100%; flex-wrap: nowrap; }
+    .oms-list-filter-bar .oms-filter-actions > .btn { flex: 1; }
+    .oms-list-filter-bar .oms-filter-actions > a { order: -1; }
+    .oms-filter-interactive .oms-list-filter-compact > :is(
+        [data-filter-field]:not(.oms-list-filter-keyword), .oms-list-filter-date-range,
+        .oms-list-filter-action-slot, .oms-batch-filter-total
+    ) { display: none !important; }
+    .oms-filter-interactive .oms-list-filter-compact + .oms-list-filter-extra { display: none !important; }
+    .oms-filter-interactive .oms-list-filter-bar.oms-list-filter-compact { grid-template-columns: minmax(0, 1fr) auto; }
+    .oms-filter-interactive .oms-list-filter-bar.oms-list-filter-compact > .oms-list-filter-keyword { grid-column: 1 !important; }
+    .oms-list-filter-compact > .oms-list-filter-keyword:not(:has(button)) > input.form-control { padding-inline: .5rem; }
+    .oms-filter-interactive .oms-list-filter-bar.oms-list-filter-compact > .oms-list-filter-trigger {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: center;
+        width: max(74px, 4.75rem) !important;
+        min-width: 0 !important;
+        padding: 0 .5rem;
+        margin: 0;
+        white-space: nowrap;
+    }
+    .oms-filter-interactive .oms-list-filter-bar.oms-list-filter-compact > .oms-list-filter-trigger:has(.oms-list-filter-count:not([hidden])) {
+        padding-inline: .2rem;
+    }
+    .oms-list-filter-trigger .oms-list-filter-count { margin-inline-start: .15rem; padding-inline: .25rem; }
+    .oms-filter-interactive .oms-list-filter-bar.oms-list-filter-compact:not(:has(> .oms-list-filter-keyword)) > .oms-list-filter-trigger { grid-column: 1 / -1; width: 100% !important; }
+    .oms-filter-interactive .oms-list-filter-compact:has(> .oms-list-filter-export) > .oms-list-filter-keyword {
+        grid-column: 1 / -1 !important;
+    }
+    .oms-filter-interactive .oms-list-filter-bar.oms-list-filter-compact:has(> .oms-list-filter-export) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .oms-filter-interactive .oms-list-filter-compact > .oms-list-filter-export {
+        grid-column: 2;
+        width: 100% !important;
+    }
+    .oms-filter-interactive .oms-list-filter-compact:has(> .oms-list-filter-export) > .oms-list-filter-trigger {
+        width: 100% !important;
+    }
+    .oms-list-filter-export > .btn { width: 100%; }
+    .oms-list-filter-form.oms-guide-schedule-filters {
+        grid-template-columns: minmax(7rem, 1fr) minmax(0, 1.35fr);
+    }
+    .oms-guide-schedule-filters.oms-list-filter-bar > .oms-list-filter-keyword {
+        grid-column: 2 !important;
+    }
+    :is(.oms-list-filter-bar, .oms-filter-sheet) .oms-list-filter-date-range { flex-wrap: wrap; gap: .625rem; }
+    :is(.oms-list-filter-bar, .oms-filter-sheet) .oms-list-filter-date-range > div { flex: 1 1 0; min-width: 0; }
+    :is(.oms-list-filter-bar, .oms-filter-sheet) .oms-list-filter-date-range > :is(.oms-list-filter-date-type, .oms-list-filter-date-caption) {
+        flex: 0 0 100%;
+        padding: 0;
+        border: 0;
+    }
+}

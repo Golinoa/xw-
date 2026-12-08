@@ -1,0 +1,30 @@
+{
+  "title": "登录 - 旅行社订单管理系统",
+  "bodyBg": "rgba(0, 0, 0, 0)",
+  "text": "旅行社订单管理系统\n\nTravel Agency OMS\n\n✓ 订单全流程管理\n✓ 收支清晰可追溯\n✓ 数据统计一目了然\n欢迎回来\n\n请输入用户名和密码登录系统\n\n用户名或手机号\n♙\n密码\n♙\n 记住我\n登 录\nCopyright © 2026 飞途",
+  "placeholders": [
+    "用户名或手机号",
+    "请输入密码",
+    ""
+  ],
+  "buttons": [
+    {
+      "text": "登 录",
+      "aria": "login"
+    }
+  ],
+  "imgs": [
+    {
+      "src": "/login/feituoms.png",
+      "w": 520,
+      "h": 237,
+      "alt": "飞途旅游订单系统"
+    },
+    {
+      "src": "/login/feitu-ico.png",
+      "w": 72,
+      "h": 80,
+      "alt": "飞途"
+    }
+  ]
+}

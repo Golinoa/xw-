@@ -1,0 +1,18 @@
+html body{font-family:var(--oms-font-family,-apple-system,"Microsoft YaHei","PingFang SC",sans-serif)}
+@media print{html body{font-family:var(--oms-print-font-family,var(--oms-font-family))}html.oms-font-pending body{visibility:visible}.oms-font-loading,.oms-font-notice{display:none!important}}
+.oms-font-loading{position:fixed;inset:0;z-index:2000;visibility:visible;display:flex;align-items:center;justify-content:center;gap:.75rem;background:var(--bg,#f5f7fb);color:#64748b;font:400 .875rem/1.5 -apple-system,"Microsoft YaHei","PingFang SC",sans-serif}
+.oms-font-loading .spinner-border{color:var(--primary,#3b82f6)}
+.oms-font-notice{position:fixed;right:1rem;bottom:1rem;z-index:2000;display:flex;align-items:center;gap:.75rem;max-width:calc(100vw - 2rem);padding:.75rem 1rem;border:1px solid #fde68a;border-radius:.65rem;background:#fffbeb;color:#92400e;box-shadow:0 3px 14px #0f172a12;font:400 .8125rem/1.5 -apple-system,"Microsoft YaHei","PingFang SC",sans-serif}
+.oms-font-notice-close{flex-shrink:0;width:1.75rem;height:1.75rem;border:0;background:transparent;color:inherit;font:inherit;font-size:1.2rem;cursor:pointer;border-radius:.25rem}
+.oms-font-notice-close:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.oms-font-loading .spinner-border{animation:none}}
+.oms-font-preview{border:1px solid var(--border);border-radius:var(--oms-radius-panel);padding:1rem;background:var(--bg,#f5f7fb);font-family:var(--oms-preview-font,var(--oms-font-family));overflow-wrap:anywhere}
+.oms-font-preview-title{font-size:1rem;font-weight:600;margin-bottom:.5rem}
+.oms-font-preview-text{margin:0 0 .5rem;line-height:1.7}
+.oms-font-preview-table{width:100%;margin-top:.75rem;font-size:.875rem}
+.oms-font-preview-table :is(th,td){padding:.5rem;border-bottom:1px solid var(--border);text-align:left}
+.oms-font-preview-table th{font-weight:500}
+.oms-font-preview-table :is(th,td):last-child{text-align:right;font-variant-numeric:tabular-nums}
+.oms-font-picker{max-width:360px}
+.oms-font-status{min-height:1.5em;margin-top:.4rem;font-size:.75rem;color:var(--muted)}
+@media(max-width:575.98px){.oms-font-picker{max-width:none}.oms-font-preview{padding:.75rem}}

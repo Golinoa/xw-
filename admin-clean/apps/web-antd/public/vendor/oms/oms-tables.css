@@ -1,0 +1,49 @@
+/* Shared data tables: readable columns, scrolling confined to the table. */
+@media screen{
+ html.oms-tables-pending table.table:has(> thead):not([data-oms-table-layout="custom"],[data-oms-table-layout="custom"] *,.oms-guide-schedule,.oms-guide-schedule *){visibility:hidden}
+}
+.oms-table-scroll{min-width:0;max-width:100%;overflow:auto;border-radius:var(--oms-radius-table);overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#b8c8dc #f1f5fa}
+/* A table directly below a card header joins it flush; the card owns the outer corners. */
+.card>.card-header+.card-body.p-0{border-top-left-radius:0;border-top-right-radius:0}
+.card>.card-header+.card-body.p-0> :is(.table-responsive,.oms-table-scroll){border-top-left-radius:0;border-top-right-radius:0;border-bottom-left-radius:inherit;border-bottom-right-radius:inherit}
+.card:has(> .card-footer) > .card-body.p-0,
+.card:has(> .card-body > .card-footer) > .card-body.p-0 > :is(.table-responsive,.oms-table-scroll),
+.card:has(> .card-footer) > .card-body.p-0 > :is(.table-responsive,.oms-table-scroll) {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+.card > .card-body > .card-footer:last-child {
+    border-bottom-left-radius: var(--bs-card-inner-border-radius);
+    border-bottom-right-radius: var(--bs-card-inner-border-radius);
+}
+.oms-table-scroll::-webkit-scrollbar{height:8px;width:8px}
+.oms-table-scroll::-webkit-scrollbar-track{background:#f1f5fa;border-radius:8px}
+.oms-table-scroll::-webkit-scrollbar-thumb{background:#b8c8dc;border:2px solid #f1f5fa;border-radius:8px}
+.oms-table-scroll:hover::-webkit-scrollbar-thumb,.oms-table-scroll:focus-within::-webkit-scrollbar-thumb{background:#829dbd}
+.oms-table-scroll:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+table.oms-data-table:not(#ordersTable){width:100%;table-layout:auto!important}
+table.oms-data-table:not(#ordersTable)> :is(thead,tbody,tfoot)>tr> :is(th,td)[data-oms-width]{min-width:var(--oms-cell-width)!important}
+table.oms-data-table>thead>tr>th{white-space:nowrap}
+table.oms-data-table> :is(tbody,tfoot)>tr>td.oms-cell-atomic{white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important}
+table.oms-data-table> :is(tbody,tfoot)>tr>td.oms-cell-description{white-space:normal;overflow-wrap:break-word}
+@media(max-width:1199.98px){
+ .oms-table-scroll .ov-orders-table .ov-sticky-right{position:static}
+ .oms-table-scroll:has(> table:not(.oms-mobile-cards) > tbody > tr > td[colspan]:only-child > .empty-state){container-type:inline-size}
+ .oms-table-scroll > table:not(.oms-mobile-cards) > tbody > tr > td[colspan]:only-child:has(> .empty-state){padding-inline:0}
+ .oms-table-scroll > table:not(.oms-mobile-cards) > tbody > tr > td[colspan]:only-child > .empty-state{
+  position:sticky;inset-inline-start:0;width:100cqi;max-width:100%;padding:1.5rem .75rem;white-space:normal
+ }
+ table.oms-data-table:not(#ordersTable,.oms-mobile-cards)>thead>tr>th:has(input[type="checkbox"]){
+  width:1%;min-width:2.5rem!important
+ }
+}
+/* Existing cards remain available on phones; a complete table still scrolls. */
+@media(max-width:767.98px){
+ html.oms-tables-fallback :has(> table.table:is([data-oms-mobile],.oms-mobile-comparison)){min-width:0;max-width:100%;overflow-x:auto}
+ .oms-table-scroll > :where(table.oms-data-table:not(#ordersTable,.oms-mobile-comparison,.account-balance-table)){min-width:0}
+ table.oms-data-table.oms-mobile-cards>tbody>tr>td[data-oms-width]{min-width:0!important}
+ table.oms-data-table.oms-mobile-cards>tbody>tr>td.oms-cell-atomic{white-space:normal!important}
+ /* Sticky ends must not cover the entire viewport on small screens. */
+ .oms-table-scroll table.oms-data-table:not(.oms-mobile-cards)> :is(thead,tbody,tfoot)>tr> :is(th,td){position:static!important}
+}
+@media(forced-colors:active){.oms-table-scroll{scrollbar-color:auto}}

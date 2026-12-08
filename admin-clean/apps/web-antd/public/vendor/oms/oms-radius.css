@@ -1,0 +1,58 @@
+/* Shared shape scale for OMS application surfaces. */
+:root {
+    --oms-radius-control: 6px;
+    --oms-radius-table: 8px;
+    --oms-radius-panel: 10px;
+    --oms-radius-dialog: 12px;
+
+    --radius-sm: var(--oms-radius-control);
+    --radius: var(--oms-radius-panel);
+    --radius-lg: var(--oms-radius-panel);
+}
+
+/* Bootstrap utilities resolve on the component, including legacy rounded-* markup. */
+.btn,
+.form-control,
+.form-select,
+.oms-upload-area,
+.oms-upload-area-lg {
+    --bs-border-radius: var(--oms-radius-control);
+    --bs-border-radius-sm: var(--oms-radius-control);
+    --bs-border-radius-lg: var(--oms-radius-control);
+    --bs-btn-border-radius: var(--oms-radius-control);
+}
+
+.modal {
+    --bs-modal-border-radius: var(--oms-radius-dialog);
+    --bs-modal-inner-border-radius: var(--oms-radius-dialog);
+}
+
+.modal-content {
+    --bs-border-radius-lg: var(--bs-modal-border-radius);
+    --bs-border-radius-xl: var(--bs-modal-border-radius);
+}
+
+.offcanvas-start {
+    border-radius: 0 var(--oms-radius-dialog) var(--oms-radius-dialog) 0;
+}
+
+.offcanvas-end {
+    border-radius: var(--oms-radius-dialog) 0 0 var(--oms-radius-dialog);
+}
+
+.offcanvas-top {
+    border-radius: 0 0 var(--oms-radius-dialog) var(--oms-radius-dialog);
+}
+
+.offcanvas-bottom {
+    border-radius: var(--oms-radius-dialog) var(--oms-radius-dialog) 0 0;
+}
+
+@media (max-width: 575.98px) {
+    .offcanvas-start,
+    .offcanvas-end,
+    .offcanvas-top,
+    .offcanvas-bottom {
+        border-radius: 0;
+    }
+}

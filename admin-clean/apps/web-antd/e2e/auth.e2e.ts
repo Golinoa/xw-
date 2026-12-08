@@ -19,9 +19,7 @@ test('未登录访问业务页 → 登录页并带上回跳目标', async ({ pag
   await page.goto('/customers');
 
   await expect(page).toHaveURL(/\/auth\/login\?/);
-  await expect
-    .poll(() => new URL(page.url()).searchParams.get('redirect'))
-    .toBe('/customers');
+  await expect.poll(() => new URL(page.url()).searchParams.get('redirect')).toBe('/customers');
   await expect(page.getByRole('button', { name: 'login' })).toBeVisible();
 });
 
@@ -57,8 +55,9 @@ test('没有回跳目标时落到首页', async ({ page }) => {
   await signIn(page);
 
   await expect(page).toHaveURL('/');
-  // 工作台已是真实页面（阶段 3.1），不再是占位页。
-  await expect(page.getByRole('heading', { name: 'Alpha Travel' })).toBeVisible();
+  // 工作台已换成目标站 1:1 页面。
+  await expect(page.locator('.ov-page-title h5')).toHaveText('仪表盘');
+  await expect(page.locator('.oms-navbar-user-name')).toHaveText('温');
 });
 
 test('刷新后会话仍有效，访问登录页会被送回首页', async ({ page }) => {
@@ -103,7 +102,7 @@ test('用户名登录先解析成邮箱再调用 signIn，并落到首页', asyn
   await signIn(page, 'admin_55');
 
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading', { name: 'Alpha Travel' })).toBeVisible();
+  await expect(page.locator('.ov-page-title h5')).toHaveText('仪表盘');
   expect(rpcRequests).toContain('admin_55');
   expect(signInRequests).toContain('staff@example.test');
   expect(signInRequests).not.toContain('admin_55');
@@ -116,10 +115,9 @@ test('登出后清空本地会话，业务页再次被拦回登录页', async ({
   await signIn(page);
   await expect(page).toHaveURL('/');
 
-  // 用户菜单的登出带二次确认；Alt+Q 是 Vben 内置的登出快捷键，直接打开确认框。
-  // 按钮可访问名是「确 认」（antd 会在两个汉字之间插空格），必须用正则匹配。
-  await page.keyboard.press('Alt+q');
-  await page.getByRole('button', { name: /确\s*认/ }).click();
+  // 目标站账户下拉里是「退出登录」，不是 Vben 的 Alt+Q + antd 确认框。
+  await page.getByTestId('account-menu').click();
+  await page.getByTestId('logout').click();
 
   // `logout(false)`：不写回跳参数，登录页就是干净的一页。
   await expect(page).toHaveURL(/\/auth\/login$/);

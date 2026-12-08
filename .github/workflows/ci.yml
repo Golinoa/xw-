@@ -153,12 +153,32 @@ jobs:
           fi
           exit "$code"
 
+      # admin-clean 的 1:1 parity 用例验证登录/仪表盘目标 DOM 与截图，不能只在本地跑：
+      # 依赖由 udone workspace 的锁文件安装，Playwright browser 上一步已装好。
+      - name: 运行 1:1 parity E2E
+        working-directory: admin-clean/apps/web-antd
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout --signal=INT 10m pnpm test:e2e -- e2e/parity-login.e2e.ts e2e/parity-dashboard.e2e.ts 2>&1 | tee parity-e2e.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -eq 124 ]; then
+            echo "::warning::Playwright 收尾未退出（124），按日志判定测试结果"
+            if grep -Eq '[0-9]+ passed' parity-e2e.log && ! grep -Eq '[1-9][0-9]* failed' parity-e2e.log; then
+              exit 0
+            fi
+            exit 1
+          fi
+          exit "$code"
+
       - name: 上传失败现场
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-results
-          path: udone/test-results/
+          path: |
+            udone/test-results/
+            admin-clean/apps/web-antd/test-results/
           retention-days: 7
 
   # HTTP 集成：本机 Windows 的 PostgREST 会在加载 schema cache 后 Heap exhausted，

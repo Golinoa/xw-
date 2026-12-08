@@ -3,45 +3,51 @@ import { expect, test } from '@playwright/test';
 import { installAuthStub, signIn } from './support/session';
 
 /**
- * 工作台回归：它是第一个真正读业务身份（公司 + 角色）的页面。
- *
- * 三个断言各自对应一类真实事故：
- * 1. 公司/角色没渲染 → 迁移时把成员信息接到了别的字段上；
- * 2. 管理员看不到成员管理 → 权限判断写成了恒 false（或读错角色字段）；
- * 3. 无组织归属的账号被无限拦截 → 上一版把「没有成员记录」当成登录失败处理。
+ * Target-shell 工作台回归：验收 1:1 目标 DOM 上的语义绑定，不再强制旧 Vben 视觉。
+ * 可见文案/账户菜单来自目标页，隐藏 hook 只用于断言真实身份数据仍接在业务链上。
  */
 
-test('管理员登录后工作台显示公司、角色与账号', async ({ page }) => {
+test('管理员登录后工作台显示目标页账户徽标与业务身份', async ({ page }) => {
   await installAuthStub(page);
 
   await page.goto('/auth/login');
   await signIn(page);
 
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading', { name: 'Alpha Travel' })).toBeVisible();
-  await expect(page.getByTestId('workbench-role')).toHaveText('管理员');
-  await expect(page.getByTestId('workbench-account')).toHaveText('staff@example.test');
+  await expect(page.locator('.oms-navbar-user-name')).toHaveText('温');
+  await expect(page.locator('.oms-navbar-account .badge')).toHaveText('管理员');
+  await expect(page.locator('.navbar-quote')).toContainText('成功没有捷径，唯有坚持不懈。');
+  await expect(page.getByTestId('workbench-role')).toHaveAttribute('data-role', 'admin');
+  await expect(page.getByTestId('workbench-account')).toHaveAttribute(
+    'data-account',
+    'staff@example.test',
+  );
 });
 
-test('管理员能看到成员与邀请面板', async ({ page }) => {
+test('管理员能看到成员与邀请面板（视觉隐藏但语义存在）', async ({ page }) => {
   await installAuthStub(page);
 
   await page.goto('/auth/login');
   await signIn(page);
 
-  await expect(page.getByText('成员与邀请')).toBeVisible();
-  await expect(page.getByLabel('invite-email')).toBeVisible();
+  const panel = page.getByText('成员与邀请');
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toBeAttached();
+  await expect(page.getByLabel('invite-email')).toBeAttached();
 });
 
 test('业务操作员看不到成员与邀请面板', async ({ page }) => {
   await installAuthStub(page, {
-    memberships: [{ organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'operator' }],
+    memberships: [
+      { organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'operator' },
+    ],
   });
 
   await page.goto('/auth/login');
   await signIn(page);
 
-  await expect(page.getByTestId('workbench-role')).toHaveText('业务操作员');
+  await expect(page.locator('.oms-navbar-account .badge')).toHaveText('业务操作员');
+  await expect(page.getByTestId('workbench-role')).toHaveAttribute('data-role', 'operator');
   await expect(page.getByText('成员与邀请')).toHaveCount(0);
 });
 

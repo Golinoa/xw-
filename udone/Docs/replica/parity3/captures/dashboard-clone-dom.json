@@ -1,0 +1,559 @@
+{
+  "title": "仪表盘 - 飞途旅游订单系统",
+  "text": "飞途旅游订单系统\n工作台\n仪表盘\nCRM管理\n审核工作台\n散拼业务\n新建订单\n散拼订单\n地接业务\n新建团期\n地接订单\n报名管理\n出团资源\n导游排期\n导游报账\n财务管理\n收款管理\n付款管理\n批量结算\n账户余额\n数据分析\n经营分析\n业绩统计\n基础数据\n地区管理\n供应商管理\n线路管理\n客户管理\n系统设置\n操作日志\n系统设置\n用户管理\n角色权限\n飞途OMS v3.8.18 © 2026\n成功没有捷径，唯有坚持不懈。\n有效期至 2026-12-14\n标签\n温\n管理员\n仪表盘\n\n查看今日业务、待办事项与需要关注的订单 · 2026年12月07日\n\n去审核\n查看经营分析\n今日有效订单\n0\n进行中订单\n0\n待我审核事项\n0\n本月已收款\n¥0.00\n待我审核收款\n0\n暂无待审核收款\n待我审核付款\n0\n暂无待审核付款\n待收款订单\n0 单\n¥0.00\n待付款订单\n0 单\n¥0.00\n本月资金收付趋势\n已审核收付款\n有效订单状态\nCRM\n全部\n我的线索\n0\n今日待跟进\n0\n逾期未跟\n0\n风险提醒\n当前暂无风险提醒\n近期出发订单\n近7天\n暂无近期出发订单\n最近有效订单\n查看全部 →\n暂无订单\n查看完整经营分析\n成员与邀请\n\n邀请新成员加入当前公司，或调整已有成员的角色与启停状态。\n\n邀请邮箱\n分配角色\n业务操作员\n发送邀请\n成员用户 ID\n成员角色\n业务操作员\n成员状态\n启用\n更新成员",
+  "headings": [],
+  "kpis": [],
+  "metrics": {
+    "scrollHeight": 1144,
+    "clientWidth": 1440,
+    "bodyHeight": 1144
+  },
+  "boxes": [
+    {
+      "cls": "sidebar sidebar-light",
+      "id": "sidebar",
+      "x": 0,
+      "y": 0,
+      "w": 182,
+      "h": 900
+    },
+    {
+      "cls": "brand",
+      "id": "",
+      "x": 0,
+      "y": 0,
+      "w": 181,
+      "h": 124
+    },
+    {
+      "cls": "sidebar-logo",
+      "id": "",
+      "x": 33,
+      "y": 27,
+      "w": 115,
+      "h": 52
+    },
+    {
+      "cls": "nav-section",
+      "id": "",
+      "x": 0,
+      "y": 132,
+      "w": 173,
+      "h": 34
+    },
+    {
+      "cls": "nav-link active",
+      "id": "",
+      "x": 6,
+      "y": 167,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 207,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 246,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-section",
+      "id": "",
+      "x": 0,
+      "y": 286,
+      "w": 173,
+      "h": 34
+    },
+    {
+      "cls": "nav-link nav-create",
+      "id": "",
+      "x": 6,
+      "y": 321,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 361,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-section",
+      "id": "",
+      "x": 0,
+      "y": 401,
+      "w": 173,
+      "h": 34
+    },
+    {
+      "cls": "nav-link nav-create",
+      "id": "",
+      "x": 6,
+      "y": 436,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 475,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 515,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 555,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 594,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 634,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-section",
+      "id": "",
+      "x": 0,
+      "y": 674,
+      "w": 173,
+      "h": 34
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 709,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 748,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 788,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 828,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-section",
+      "id": "",
+      "x": 0,
+      "y": 867,
+      "w": 173,
+      "h": 34
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 903,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 942,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-section",
+      "id": "",
+      "x": 0,
+      "y": 982,
+      "w": 173,
+      "h": 34
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 1017,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 1057,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 1096,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 1136,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-section",
+      "id": "",
+      "x": 0,
+      "y": 1176,
+      "w": 173,
+      "h": 34
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 1211,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 1250,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 1290,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "nav-link",
+      "id": "",
+      "x": 6,
+      "y": 1330,
+      "w": 162,
+      "h": 39
+    },
+    {
+      "cls": "sidebar-footer",
+      "id": "",
+      "x": 0,
+      "y": 863,
+      "w": 181,
+      "h": 37
+    },
+    {
+      "cls": "navbar-top d-flex justify-content-between align-items-center flex-wrap",
+      "id": "",
+      "x": 182,
+      "y": 0,
+      "w": 1258,
+      "h": 48
+    },
+    {
+      "cls": "content",
+      "id": "",
+      "x": 182,
+      "y": 48,
+      "w": 1258,
+      "h": 1096
+    },
+    {
+      "cls": "card stat-card dash-panel h-100",
+      "id": "",
+      "x": 202,
+      "y": 124,
+      "w": 293,
+      "h": 65
+    },
+    {
+      "cls": "card stat-card dash-panel h-100",
+      "id": "",
+      "x": 511,
+      "y": 124,
+      "w": 293,
+      "h": 65
+    },
+    {
+      "cls": "card stat-card dash-panel h-100",
+      "id": "",
+      "x": 819,
+      "y": 124,
+      "w": 293,
+      "h": 65
+    },
+    {
+      "cls": "card stat-card dash-panel h-100",
+      "id": "",
+      "x": 1128,
+      "y": 124,
+      "w": 293,
+      "h": 65
+    },
+    {
+      "cls": "card dash-panel h-100",
+      "id": "",
+      "x": 202,
+      "y": 204,
+      "w": 601,
+      "h": 91
+    },
+    {
+      "cls": "card dash-panel h-100",
+      "id": "",
+      "x": 819,
+      "y": 204,
+      "w": 601,
+      "h": 91
+    },
+    {
+      "cls": "card dash-panel h-100",
+      "id": "",
+      "x": 202,
+      "y": 311,
+      "w": 601,
+      "h": 75
+    },
+    {
+      "cls": "card dash-panel h-100",
+      "id": "",
+      "x": 819,
+      "y": 311,
+      "w": 601,
+      "h": 75
+    },
+    {
+      "cls": "card dash-panel h-100",
+      "id": "",
+      "x": 202,
+      "y": 402,
+      "w": 807,
+      "h": 312
+    },
+    {
+      "cls": "",
+      "id": "trendChart",
+      "x": 210,
+      "y": 443,
+      "w": 790,
+      "h": 240
+    },
+    {
+      "cls": "card dash-panel h-100",
+      "id": "",
+      "x": 1025,
+      "y": 402,
+      "w": 395,
+      "h": 312
+    },
+    {
+      "cls": "",
+      "id": "statusChart",
+      "x": 1033,
+      "y": 444,
+      "w": 379,
+      "h": 260
+    },
+    {
+      "cls": "oms-dashboard-surface dash-panel p-3",
+      "id": "",
+      "x": 202,
+      "y": 730,
+      "w": 1218,
+      "h": 127
+    },
+    {
+      "cls": "card dash-panel border-start border-warning border-3",
+      "id": "",
+      "x": 202,
+      "y": 872,
+      "w": 1218,
+      "h": 90
+    },
+    {
+      "cls": "card dash-panel h-100",
+      "id": "",
+      "x": 202,
+      "y": 978,
+      "w": 601,
+      "h": 89
+    },
+    {
+      "cls": "card dash-panel h-100",
+      "id": "",
+      "x": 819,
+      "y": 978,
+      "w": 601,
+      "h": 89
+    }
+  ],
+  "links": [
+    {
+      "href": "javascript:void(0)",
+      "text": "仪表盘"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "CRM管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "审核工作台"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "新建订单"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "散拼订单"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "新建团期"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "地接订单"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "报名管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "出团资源"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "导游排期"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "导游报账"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "收款管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "付款管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "批量结算"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "账户余额"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "经营分析"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "业绩统计"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "地区管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "供应商管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "线路管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "客户管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "操作日志"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "系统设置"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "用户管理"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "角色权限"
+    },
+    {
+      "href": "javascript:void(0)",
+      "text": "修改密码"
+    },
+    {
+      "href": "/docs",
+      "text": "使用帮助"
+    },
+    {
+      "href": "/docs/changelog",
+      "text": "更新记录"
+    }
+  ]
+}

@@ -6,16 +6,46 @@ import { describe, expect, it } from 'vitest';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const TARGET_PATHS = new Set([
-  '/leads', '/review', '/orders/create', '/orders', '/local-tours',
-  '/local-tours/registrations', '/travel-resources', '/guide-schedule',
-  '/guide-fund-records', '/customer-payments', '/supplier-payments',
-  '/supplier-payments/batch-settle', '/account-balances', '/reports', '/statistics',
-  '/regions', '/suppliers', '/routes', '/customers', '/audit-logs', '/settings/company',
-  '/users', '/roles', '/settings/approval', '/settings/order', '/settings/password',
-  '/settings/attachments', '/settings/operation', '/settings/payment-methods',
-  '/settings/route-types', '/settings/supplier-types', '/settings/departure-cities',
-  '/settings/customer-sources', '/settings/tour-options', '/calendar', '/orders/recycle',
-  '/customers/recycle', '/customers/sources', '/docs', '/docs/changelog',
+  '/leads',
+  '/review',
+  '/orders/create',
+  '/orders',
+  '/local-tours',
+  '/local-tours/registrations',
+  '/travel-resources',
+  '/guide-schedule',
+  '/guide-fund-records',
+  '/customer-payments',
+  '/supplier-payments',
+  '/supplier-payments/batch-settle',
+  '/account-balances',
+  '/reports',
+  '/statistics',
+  '/regions',
+  '/suppliers',
+  '/routes',
+  '/customers',
+  '/audit-logs',
+  '/settings/company',
+  '/users',
+  '/roles',
+  '/settings/approval',
+  '/settings/order',
+  '/settings/password',
+  '/settings/attachments',
+  '/settings/operation',
+  '/settings/payment-methods',
+  '/settings/route-types',
+  '/settings/supplier-types',
+  '/settings/departure-cities',
+  '/settings/customer-sources',
+  '/settings/tour-options',
+  '/calendar',
+  '/orders/recycle',
+  '/customers/recycle',
+  '/customers/sources',
+  '/docs',
+  '/docs/changelog',
 ]);
 function moduleSources(): string[] {
   return ['dashboard.ts', 'crm.ts', 'business.ts', 'basic.ts', 'system.ts'].map((f) =>
@@ -39,7 +69,10 @@ describe('IA routes', () => {
   });
   it('历史父路径保持兼容', () => {
     expect(['/basic', '/business', '/crm', '/system']).toStrictEqual([
-      '/basic', '/business', '/crm', '/system',
+      '/basic',
+      '/business',
+      '/crm',
+      '/system',
     ]);
   });
   it('收支共用 receipts 视图并通过 props.kind 区分', () => {
@@ -84,8 +117,15 @@ describe('IA routes', () => {
       }
     }
     expect(top.sort((a, b) => a.order - b.order).map((x) => x.name)).toStrictEqual([
-      '仪表盘', 'CRM管理', '审核工作台', '散拼业务', '地接业务',
-      '财务管理', '数据分析', '基础数据', '系统设置',
+      '仪表盘',
+      'CRM管理',
+      '审核工作台',
+      '散拼业务',
+      '地接业务',
+      '财务管理',
+      '数据分析',
+      '基础数据',
+      '系统设置',
     ]);
     const labels = (source: string, path: string): string[] => {
       const start = source.indexOf("path: '" + path + "'");
@@ -105,19 +145,42 @@ describe('IA routes', () => {
     expect(labels(crm!, '/crm')).toStrictEqual([]);
     expect(labels(business!, '/business/trade')).toStrictEqual(['新建订单', '散拼订单']);
     expect(labels(business!, '/business/local')).toStrictEqual([
-      '新建团期', '地接订单', '报名管理', '出团资源', '导游排期', '导游报账',
+      '新建团期',
+      '地接订单',
+      '报名管理',
+      '出团资源',
+      '导游排期',
+      '导游报账',
     ]);
     expect(labels(business!, '/business/finance')).toStrictEqual([
-      '收款管理', '付款管理', '批量结算', '账户余额',
+      '收款管理',
+      '付款管理',
+      '批量结算',
+      '账户余额',
     ]);
     expect(labels(business!, '/business/analytics')).toStrictEqual(['经营分析', '业绩统计']);
     expect(labels(basic!, '/basic')).toStrictEqual([
-      '地区管理', '供应商管理', '线路管理', '客户管理',
+      '地区管理',
+      '供应商管理',
+      '线路管理',
+      '客户管理',
     ]);
     expect(labels(system!, '/system')).toStrictEqual([
-      '操作日志', '系统设置', '公司设置', '附件管理', '操作安全', '付款方式', '线路类型',
-      '供应商类型', '审批流程', '出发城市', '客户来源渠道', '订单管理', '地接设置',
-      '用户管理', '角色权限',
+      '操作日志',
+      '系统设置',
+      '公司设置',
+      '附件管理',
+      '操作安全',
+      '付款方式',
+      '线路类型',
+      '供应商类型',
+      '审批流程',
+      '出发城市',
+      '客户来源渠道',
+      '订单管理',
+      '地接设置',
+      '用户管理',
+      '角色权限',
     ]);
   });
 });

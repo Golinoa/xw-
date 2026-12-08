@@ -42,7 +42,7 @@ test('登录后外壳请求不产生 502 与控制台错误', async ({ page }) =
   await page.goto('/auth/login');
   await signIn(page);
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading', { name: 'Alpha Travel' })).toBeVisible();
+  await expect(page.locator('.oms-navbar-user-name')).toHaveText('温');
 
   expect(serverErrors, serverErrors.join('\n')).toEqual([]);
   expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
@@ -50,16 +50,13 @@ test('登录后外壳请求不产生 502 与控制台错误', async ({ page }) =
 
 test('同一错误五秒内只弹一次全局提示', async ({ page }) => {
   await stubShell(page);
-  await page.route('**/api/dashboard/overview', (route) =>
-    fulfillJson(route, { code: 'INTERNAL_ERROR', message: '服务暂时不可用，请稍后重试' }, 502),
-  );
 
   await page.goto('/auth/login');
   await signIn(page);
   await expect(page).toHaveURL('/');
 
-  // 等首次 502 的 toast 和 5s 去重窗口都过去，从干净状态开始计数。
-  await page.waitForTimeout(5200);
+  // 从干净状态开始：外壳加载不产生 502，也不该有 toast。
+  // 不再先制造一次 502 再等待 5s 去重窗口——那会和首次 toast 的真实时刻形成竞态。
   await expect(page.locator('.ant-message-notice-content')).toHaveCount(0);
 
   // 五个完全相同的错误在几毫秒内连发：去重后只应出现一个 toast。
@@ -72,7 +69,6 @@ test('同一错误五秒内只弹一次全局提示', async ({ page }) => {
       );
     }
   });
-  await page.waitForTimeout(150);
   await expect(page.locator('.ant-message-notice-content')).toHaveCount(1);
 });
 

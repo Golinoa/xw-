@@ -1,0 +1,92 @@
+/* ===== 自定义日期选择器 ===== */
+.dtp-calendar {
+    display: none; position: absolute; z-index: 9999;
+    background: #fff; border-radius: var(--oms-radius-table);
+    box-shadow: 0 8px 30px rgba(0,0,0,.15);
+    border: 1px solid #e2e8f0;
+    width: 296px; max-width: calc(100vw - 16px); padding: .5rem;
+    font-size: .82rem; user-select: none;
+}
+.dtp-calendar.show { display: block; }
+/* Header: arrows + month/year labels */
+.dtp-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: .3rem .2rem .5rem; gap: 2px;
+}
+.dtp-header .dtp-arrow {
+    width: 30px; height: 30px; border: none; background: transparent;
+    border-radius: var(--oms-radius-control); cursor: pointer; color: #64748b;
+    font-size: 1rem; display: flex; align-items: center; justify-content: center;
+    transition: all .15s; flex-shrink: 0;
+}
+.dtp-header .dtp-arrow:hover { background: #f1f5f9; color:var(--text, #374151); }
+.dtp-header .dtp-arrow.dtp-double { font-size: .85rem; color: #94a3b8; }
+.dtp-header .dtp-label-area { display: flex; align-items: center; gap: .3rem; }
+.dtp-header .dtp-label {
+    padding: .25rem .4rem; border-radius: var(--oms-radius-control); cursor: pointer;
+    font-weight: 600; font-size: .9rem; color:var(--text, #374151);
+    transition: all .15s; white-space: nowrap;
+}
+.dtp-header .dtp-label:hover { background: #f1f5f9; }
+/* Month/Year select panel */
+.dtp-select-panel {
+    display: none; position: absolute; top: 44px; left: .5rem; right: .5rem;
+    background: #fff; border-radius: var(--oms-radius-table); z-index: 2;
+    padding: .5rem; border: 1px solid #e2e8f0;
+    box-shadow: 0 4px 12px rgba(0,0,0,.08);
+}
+.dtp-select-panel.show { display: block; }
+.dtp-select-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem;
+}
+.dtp-select-grid.months { grid-template-columns: repeat(4, 1fr); }
+.dtp-select-grid.years { grid-template-columns: repeat(3, 1fr); }
+.dtp-select-grid button {
+    padding: .45rem .3rem; border: none; background: transparent;
+    border-radius: var(--oms-radius-control); cursor: pointer; font-size: .8rem;
+    color: #475569; transition: all .12s; text-align: center;
+}
+.dtp-select-grid button:hover { background: #eff6ff; color:var(--text, #374151); }
+.dtp-select-grid button.active { background: #3b82f6; color: #fff; font-weight: 600; }
+/* Weekday header */
+.dtp-weekdays {
+    display: grid; grid-template-columns: repeat(7, 1fr);
+    padding: .3rem 0; color: #94a3b8; font-size: .7rem; font-weight: 600;
+    text-align: center; border-top: 1px solid #f1f5f9;
+}
+/* Day cells */
+.dtp-days {
+    display: grid; grid-template-columns: repeat(7, 1fr);
+}
+.dtp-days button {
+    width: 100%; aspect-ratio: 1; border: none; background: transparent;
+    border-radius: var(--oms-radius-control); cursor: pointer; font-size: .8rem;
+    color: #334155; transition: all .12s;
+    display: flex; align-items: center; justify-content: center;
+}
+.dtp-days button:hover { background: #eff6ff; }
+.dtp-days button.other-month { color: #cbd5e1; }
+.dtp-days button.today { border: 1.5px solid #3b82f6; color: #3b82f6; font-weight: 600; }
+.dtp-days button.selected { background: #3b82f6; color: #fff; font-weight: 600; }
+.dtp-days button.selected.today { background: #3b82f6; color: #fff; }
+/* Footer */
+.dtp-footer {
+    display: flex; gap: .3rem; padding-top: .4rem;
+    border-top: 1px solid #f1f5f9; margin-top: .2rem;
+}
+.dtp-footer button {
+    flex: 1; padding: .3rem; border: 1px solid #e2e8f0;
+    background: #fff; border-radius: var(--oms-radius-control); cursor: pointer;
+    font-size: .75rem; color: #475569; transition: all .15s;
+}
+.dtp-footer button:hover { background: #f1f5f9; }
+.dtp-footer button.dtp-today { border-color: #3b82f6; color: #3b82f6; font-weight: 500; }
+.dtp-footer button.dtp-today:hover { background: #eff6ff; }
+/* Input icon */
+.datepicker {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='%2394a3b8' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 0a.5.5 0 0 1 .5.5V1h8V.5a.5.5 0 0 1 1 0V1h1a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h1V.5a.5.5 0 0 1 .5-.5zM1 4v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V4H1z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right .6rem center;
+    padding-right: 2rem !important;
+    cursor: pointer;
+}

@@ -5,7 +5,7 @@ import { preferences } from '@vben/preferences';
 
 import { $t } from '#/locales';
 
-const BasicLayout = () => import('#/layouts/basic.vue');
+const TargetShell = () => import('#/layouts/target-shell.vue');
 const AuthPageLayout = () => import('#/layouts/auth.vue');
 
 /**
@@ -35,7 +35,7 @@ const coreRoutes: RouteRecordRaw[] = [
    * 此路由必须存在，且不应修改
    */
   {
-    component: BasicLayout,
+    component: TargetShell,
     meta: {
       hideInBreadcrumb: true,
       title: 'Root',
@@ -50,10 +50,7 @@ const coreRoutes: RouteRecordRaw[] = [
      * RangeError: Maximum call stack size exceeded（整站白屏，只剩启动页）。
      * 只有首页不是根路径时才需要这个容器级重定向。
      */
-    redirect:
-      preferences.app.defaultHomePath === '/'
-        ? undefined
-        : preferences.app.defaultHomePath,
+    redirect: preferences.app.defaultHomePath === '/' ? undefined : preferences.app.defaultHomePath,
     children: [],
   },
   {
@@ -66,14 +63,6 @@ const coreRoutes: RouteRecordRaw[] = [
     path: '/auth',
     redirect: LOGIN_PATH,
     children: [
-      {
-        name: 'Login',
-        path: 'login',
-        component: () => import('#/views/_core/authentication/login.vue'),
-        meta: {
-          title: $t('page.auth.login'),
-        },
-      },
       /**
        * 忘记密码：只发重置邮件，不发业务请求。
        *
@@ -89,6 +78,15 @@ const coreRoutes: RouteRecordRaw[] = [
         },
       },
     ],
+  },
+  {
+    name: 'Login',
+    path: LOGIN_PATH,
+    component: () => import('#/views/_core/authentication/target-login.vue'),
+    meta: {
+      title: '登录 - 旅行社订单管理系统',
+      hideInTab: true,
+    },
   },
   /**
    * 403 拒绝页。

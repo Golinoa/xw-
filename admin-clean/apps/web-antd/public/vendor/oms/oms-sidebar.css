@@ -1,0 +1,171 @@
+.oms-sidebar-scroll {
+    --sidebar-scroll-thumb: #91a4bd;
+    --sidebar-scroll-visible: var(--sidebar-scroll-thumb);
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--sidebar-scroll-visible) transparent;
+}
+
+.sidebar:not(.sidebar-light) .sidebar-nav-wrap {
+    --sidebar-scroll-thumb: #647995;
+}
+
+.oms-sidebar-scroll::-webkit-scrollbar {
+    width: 8px;
+}
+
+.oms-sidebar-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.oms-sidebar-scroll::-webkit-scrollbar-thumb {
+    background: var(--sidebar-scroll-visible);
+    background-clip: padding-box;
+    border: 1px solid transparent;
+    border-radius: 999px;
+}
+
+.oms-sidebar-scroll::-webkit-scrollbar-button {
+    display: none;
+}
+
+/* Let the rounded WebKit thumb paint without native end buttons. */
+@supports selector(::-webkit-scrollbar) {
+    .oms-sidebar-scroll {
+        scrollbar-width: auto;
+        scrollbar-color: auto;
+    }
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .oms-sidebar-scroll {
+        --sidebar-scroll-visible: transparent;
+    }
+
+    .oms-sidebar-scroll:is(:hover, :focus-visible, :has(:focus-visible)),
+    .sidebar:hover .sidebar-nav-wrap {
+        --sidebar-scroll-visible: var(--sidebar-scroll-thumb);
+    }
+}
+
+@media (forced-colors: active) {
+    .oms-sidebar-scroll {
+        --sidebar-scroll-visible: ButtonText;
+        scrollbar-color: auto;
+    }
+}
+
+.help-page {
+    background: #f5f7fb;
+    color: #1e293b;
+    font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+    line-height: 1.65;
+}
+
+.docs-layout {
+    --help-sidebar-width: 248px;
+    display: flex;
+    min-height: 100vh;
+}
+
+.help-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: var(--help-sidebar-width);
+    padding: 1rem 0;
+    overflow-y: auto;
+    background: #fff;
+    border-right: 1px solid #e2e8f0;
+}
+
+.help-sidebar .sidebar-header {
+    padding: .55rem 1.15rem 1rem;
+    margin-bottom: .4rem;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.help-sidebar .sidebar-header a {
+    color: #1e293b;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.help-sidebar .sidebar-header i {
+    margin-right: .45rem;
+    color: #2563eb;
+}
+
+.help-sidebar .sidebar-group {
+    margin: 0 .45rem .45rem;
+}
+
+.help-sidebar .sidebar-group-title {
+    padding: .45rem .65rem .25rem;
+    color: #475569;
+    font-size: .77rem;
+    font-weight: 650;
+}
+
+.help-sidebar summary.sidebar-group-title {
+    padding-block: .4rem;
+    cursor: pointer;
+}
+
+.help-sidebar .sidebar-link {
+    display: block;
+    padding: .35rem .65rem;
+    border-inline-start: 2px solid transparent;
+    border-radius: 6px;
+    color: #475569;
+    font-size: .88rem;
+    text-decoration: none;
+}
+
+.help-sidebar .sidebar-link:hover,
+.help-sidebar .sidebar-link.active {
+    border-inline-start-color: #3b82f6;
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+
+.help-directory-toggle {
+    display: none;
+    position: fixed;
+    top: .55rem;
+    left: .85rem;
+    z-index: 100;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: #1e293b;
+    font-size: 1.2rem;
+}
+
+.help-reading-panel {
+    min-width: 0;
+    padding: clamp(1rem, 3vw, 2rem);
+    border: 1px solid #e2e8f0;
+    border-radius: var(--oms-radius-panel);
+    background: #fff;
+}
+
+@media (max-width: 768px) {
+    .help-sidebar {
+        visibility: hidden;
+        transform: translateX(-100%);
+        padding-top: 3.6rem;
+    }
+
+    .help-sidebar.open {
+        visibility: visible;
+        transform: none;
+        box-shadow: 4px 0 20px rgba(15, 23, 42, .12);
+    }
+
+    .help-directory-toggle {
+        display: block;
+    }
+}
