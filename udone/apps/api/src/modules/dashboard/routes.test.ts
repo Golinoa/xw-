@@ -51,9 +51,11 @@ const headers = { Authorization: 'Bearer valid-token', 'X-Organization-ID': ORG 
 
 describe('dashboard overview routes', () => {
   it('逐日使用真实 tenant_report，状态分布来自整段真实报表', async () => {
-    const tenant = vi.fn().mockImplementation(async (input: { from: string; to: string }) =>
-      report({ from: input.from, to: input.to }),
-    );
+    const tenant = vi
+      .fn()
+      .mockImplementation(async (input: { from: string; to: string }) =>
+        report({ from: input.from, to: input.to }),
+      );
     const { testApp, env } = setup(repositoryStub(tenant));
     const response = await testApp.request(
       '/api/dashboard/overview?from=2026-11-01&to=2026-11-03',

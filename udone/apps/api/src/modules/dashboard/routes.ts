@@ -54,10 +54,7 @@ dashboardRoutes.get(
           return { date, received: report.finance.confirmedIn, paid: report.finance.confirmedOut };
         }),
       ),
-      repo.tenant(
-        { from: query.from, to: query.to, includeCancelled: false },
-        organizationId,
-      ),
+      repo.tenant({ from: query.from, to: query.to, includeCancelled: false }, organizationId),
     ]);
 
     const byStatus = Object.entries(summary.byStatus)
