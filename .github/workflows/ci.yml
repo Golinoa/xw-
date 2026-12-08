@@ -161,7 +161,10 @@ jobs:
         shell: bash
         run: |
           set +e
-          npx --yes pnpm@10.33.4 install --frozen-lockfile > admin-install.log 2>&1
+          # CI e2e job 的 setup-node "24" 会浮到 24.22.3，而 admin-clean 的
+          # package.json engines.node 精确要求 24.20.0（deploy workflow 已固定该版本）。
+          # 关闭 engine-strict，让依赖安装不受 CI 浮动补丁版本影响；parity 只校验 DOM/截图。
+          npm_config_engine_strict=false npx --yes pnpm@10.33.4 install --frozen-lockfile > admin-install.log 2>&1
           ir=$?
           if [ "$ir" -ne 0 ]; then
             echo "::error::admin-clean pnpm install 失败，详见日志尾部：$(tail -n 40 admin-install.log | tr '\n' '|')"
