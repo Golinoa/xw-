@@ -3,10 +3,13 @@ import type { AuditEvent, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
-import { authorizationForRole, DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, PERMISSIONS } from '@erp/contracts';
-import { Alert, Button, Card, Pagination, Select, SelectOption, Table, Tag, Tooltip } from 'ant-design-vue';
+import {
+  authorizationForRole,
+  DEFAULT_PAGE_SIZE,
+  PAGE_SIZE_OPTIONS,
+  PERMISSIONS,
+} from '@erp/contracts';
+import { Pagination, Select, SelectOption } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime } from '#/lib/format';
@@ -205,127 +208,132 @@ onMounted(() => {
 </script>
 
 <template>
-  <Page :description="$t('audit.description')" :title="$t('shell.menu.audit')">
-    <Card>
-      <Alert
-        v-if="!canRead"
-        class="mb-4"
-        data-testid="audit-no-permission"
-        show-icon
-        type="warning"
-        :message="$t('audit.noPermission')"
-      />
-      <template v-else>
-        <p class="mb-4 text-sm text-muted-foreground">{{ $t('audit.note') }}</p>
-        <Alert
-          v-if="errorText"
-          class="mb-4"
-          data-testid="audit-error"
-          show-icon
-          type="warning"
-          :message="errorText"
+  <div class="target-page audit-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-shield-check"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.audit') }}</h5>
+        <p>{{ $t('audit.description') }}</p>
+      </div>
+    </div>
+
+    <div class="card oms-card">
+      <div class="card-body">
+        <div
+          v-if="!canRead"
+          class="alert alert-warning"
+          role="alert"
+          data-testid="audit-no-permission"
         >
-          <template #action>
-            <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
-          </template>
-        </Alert>
-        <Alert
-          v-if="facetsError"
-          class="mb-4"
-          data-testid="audit-facets-error"
-          show-icon
-          type="info"
-          :message="facetsError"
-        />
-
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <Select
-            v-model:value="filters.action"
-            allow-clear
-            aria-label="audit-action-filter"
-            class="w-[240px]"
-            :placeholder="$t('audit.actionPlaceholder')"
-            @change="applyFilters"
-          >
-            <SelectOption v-for="action in actions" :key="action" :value="action">
-              {{ action }}
-            </SelectOption>
-          </Select>
-          <Select
-            v-model:value="filters.entityType"
-            allow-clear
-            aria-label="audit-entity-filter"
-            class="w-[200px]"
-            :placeholder="$t('audit.entityPlaceholder')"
-            @change="applyFilters"
-          >
-            <SelectOption v-for="type in entityTypes" :key="type" :value="type">
-              {{ type }}
-            </SelectOption>
-          </Select>
-          <Button
-            :disabled="total === 0"
-            :loading="exporting"
-            data-testid="audit-export"
-            @click="exportCsv"
-          >
-            {{ $t('audit.export') }}
-          </Button>
-          <span class="ml-auto text-sm text-muted-foreground">
-            {{ $t('audit.total', { total }) }}
-          </span>
+          {{ $t('audit.noPermission') }}
         </div>
+        <template v-else>
+          <p class="mb-3 text-muted small">{{ $t('audit.note') }}</p>
+          <div
+            v-if="errorText"
+            class="alert alert-warning d-flex justify-content-between align-items-center"
+            role="alert"
+            data-testid="audit-error"
+          >
+            <span>{{ errorText }}</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @click="load">
+              {{ $t('common.reload') }}
+            </button>
+          </div>
+          <div
+            v-if="facetsError"
+            class="alert alert-info"
+            role="alert"
+            data-testid="audit-facets-error"
+          >
+            {{ facetsError }}
+          </div>
 
-        <Table
-          :columns="columns"
-          :data-source="items"
-          :loading="loading"
-          :locale="{ emptyText: $t('audit.empty') }"
-          :pagination="false"
-          row-key="id"
-          size="small"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'createdAt'">
-              {{ formatDateTime((record as AuditEvent).createdAt) }}
-            </template>
-            <template v-else-if="column.key === 'actorName'">
-              {{ displayText(actorOf(record as AuditEvent)) }}
-            </template>
-            <template v-else-if="column.key === 'object'">
-              <span v-if="objectOf(record as AuditEvent)">
-                {{ objectOf(record as AuditEvent) }}
-              </span>
-              <span v-else class="text-muted-foreground">{{ $t('audit.objectEmpty') }}</span>
-            </template>
-            <template v-else-if="column.key === 'action'">
-              <Tooltip :title="(record as AuditEvent).action ?? ''">
-                <code class="text-sm">{{ displayText((record as AuditEvent).action) }}</code>
-              </Tooltip>
-            </template>
-            <template v-else-if="column.key === 'level'">
-              <Tag>{{ levelTextOf(record as AuditEvent) }}</Tag>
-            </template>
-            <template v-else-if="column.key === 'summary'">
-              <span v-if="(record as AuditEvent).summary">
-                {{ (record as AuditEvent).summary }}
-              </span>
-              <span v-else class="text-muted-foreground">{{ $t('audit.unknownAction') }}</span>
-            </template>
-          </template>
-        </Table>
+          <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+            <Select
+              v-model:value="filters.action"
+              allow-clear
+              aria-label="audit-action-filter"
+              class="w-240"
+              :placeholder="$t('audit.actionPlaceholder')"
+              @change="applyFilters"
+            >
+              <SelectOption v-for="action in actions" :key="action" :value="action">{{
+                action
+              }}</SelectOption>
+            </Select>
+            <Select
+              v-model:value="filters.entityType"
+              allow-clear
+              aria-label="audit-entity-filter"
+              class="w-200"
+              :placeholder="$t('audit.entityPlaceholder')"
+              @change="applyFilters"
+            >
+              <SelectOption v-for="type in entityTypes" :key="type" :value="type">{{
+                type
+              }}</SelectOption>
+            </Select>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="total === 0"
+              :class="{ disabled: exporting }"
+              data-testid="audit-export"
+              @click="exportCsv"
+            >
+              {{ $t('audit.export') }}
+            </button>
+            <span class="ms-auto text-muted small">{{ $t('audit.total', { total }) }}</span>
+          </div>
 
-        <div v-if="total > 0" class="mt-4 flex justify-end">
-          <Pagination
-            :current="filters.page"
-            :page-size="filters.pageSize"
-            :page-size-options="pageSizeOptions"
-            :total="total"
-            show-size-changer
-            @change="onPageChange"
-          />
-        </div>
-      </template>
-    </Card>
-  </Page>
+          <div class="oms-table-scroll">
+            <table class="oms-data-table">
+              <thead>
+                <tr>
+                  <th v-for="column in columns" :key="column.key">{{ column.title }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="event in items" :key="event.id">
+                  <td>{{ formatDateTime(event.createdAt) }}</td>
+                  <td>{{ displayText(actorOf(event)) }}</td>
+                  <td>
+                    <span v-if="objectOf(event)">{{ objectOf(event) }}</span>
+                    <span v-else class="text-muted">{{ $t('audit.objectEmpty') }}</span>
+                  </td>
+                  <td>
+                    <code :title="event.action ?? ''">{{ displayText(event.action) }}</code>
+                  </td>
+                  <td>
+                    <span class="badge bg-light text-dark border">{{ levelTextOf(event) }}</span>
+                  </td>
+                  <td>
+                    <span v-if="event.summary">{{ event.summary }}</span>
+                    <span v-else class="text-muted">{{ $t('audit.unknownAction') }}</span>
+                  </td>
+                </tr>
+                <tr v-if="items.length === 0 && !loading">
+                  <td :colspan="columns.length" class="text-center text-muted">
+                    {{ $t('audit.empty') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-if="total > 0" class="d-flex justify-content-end mt-3">
+            <Pagination
+              :current="filters.page"
+              :page-size="filters.pageSize"
+              :page-size-options="pageSizeOptions"
+              :total="total"
+              show-size-changer
+              @change="onPageChange"
+            />
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
 </template>

@@ -9,8 +9,6 @@ import type {
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   PAGE_SIZE_OPTIONS,
@@ -18,21 +16,7 @@ import {
   SETTLEMENT_SORT_FIELDS,
   type SortOrder,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  Descriptions,
-  DescriptionsItem,
-  Drawer,
-  message,
-  Modal,
-  Pagination,
-  Select,
-  Table,
-  Tag,
-  Textarea,
-} from 'ant-design-vue';
+import { Drawer, message, Modal, Pagination, Select, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
@@ -48,7 +32,6 @@ import {
   formatPeriodMonth,
   isSettlementSortField,
   readSettlementQuery,
-  SETTLEMENT_STATUS_COLORS,
   SETTLEMENT_STATUS_LABEL_KEYS,
   SETTLEMENT_STATUSES_ORDER,
   type SettlementQueryState,
@@ -73,7 +56,9 @@ const permissions = computed(() => {
 });
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.FINANCE_WRITE));
 
-const state = ref<SettlementQueryState>(readSettlementQuery(route.query as Record<string, unknown>));
+const state = ref<SettlementQueryState>(
+  readSettlementQuery(route.query as Record<string, unknown>),
+);
 const items = ref<SettlementBatch[]>([]);
 const total = ref(0);
 const viewState = ref<'error' | 'forbidden' | 'loading' | 'ready'>('loading');
@@ -154,7 +139,9 @@ async function load(): Promise<void> {
     total.value = 0;
     viewState.value = 'error';
     errorText.value =
-      error_ instanceof ApiClientError ? error_.message : $t('finance-pages.settlements.loadFailed');
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('finance-pages.settlements.loadFailed');
   }
 }
 
@@ -401,7 +388,12 @@ interface DetailColumnSpec {
 }
 
 const detailColumns: DetailColumnSpec[] = [
-  { dataIndex: 'orderNumber', key: 'orderNumber', title: $t('finance-pages.settlements.itemOrder'), width: 160 },
+  {
+    dataIndex: 'orderNumber',
+    key: 'orderNumber',
+    title: $t('finance-pages.settlements.itemOrder'),
+    width: 160,
+  },
   { dataIndex: 'payableName', key: 'payableName', title: $t('finance-pages.settlements.itemName') },
   {
     align: 'right',
@@ -426,162 +418,181 @@ function methodLabel(method: PaymentMethod | string): string {
 function statusLabel(status: SettlementStatus): string {
   return $t(SETTLEMENT_STATUS_LABEL_KEYS[status]);
 }
-
-function statusColor(status: SettlementStatus): string {
-  return SETTLEMENT_STATUS_COLORS[status];
-}
 </script>
 
 <template>
-  <Page
-    :description="$t('finance-pages.settlements.description')"
-    :title="$t('finance-pages.menu.batchSettle')"
-  >
-    <Alert
-      v-if="!canRead || viewState === 'forbidden'"
-      :message="$t('finance-pages.settlements.forbidden')"
-      show-icon
-      type="warning"
-    />
+  <div class="target-page settlements-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-journal-check"></i></span>
+      <div>
+        <h5>{{ $t('finance-pages.menu.batchSettle') }}</h5>
+        <p>{{ $t('finance-pages.settlements.description') }}</p>
+      </div>
+    </div>
 
-    <Card v-else>
-      <Alert
-        v-if="viewState === 'error'"
-        :message="errorText || $t('finance-pages.settlements.loadFailed')"
-        closable
-        show-icon
-        type="error"
-        @close="load"
-      >
-        <template #action>
-          <Button size="small" @click="load">{{ $t('finance-pages.common.retry') }}</Button>
-        </template>
-      </Alert>
+    <div v-if="!canRead || viewState === 'forbidden'" class="alert alert-warning" role="alert">
+      {{ $t('finance-pages.settlements.forbidden') }}
+    </div>
 
-      <Alert
-        v-if="hasPresetSupplier"
-        class="mb-3"
-        :message="
-          $t('finance-pages.settlements.fromPayableHint', {
-            filter: presetSupplierName || state.supplierId,
-          })
-        "
-        show-icon
-        type="info"
-      >
-        <template #action>
-          <Button size="small" type="link" @click="clearPresetSupplier">
+    <div v-else class="card oms-card">
+      <div class="card-body">
+        <div
+          v-if="viewState === 'error'"
+          class="alert alert-danger d-flex justify-content-between align-items-center"
+          role="alert"
+        >
+          <span>{{ errorText || $t('finance-pages.settlements.loadFailed') }}</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" @click="load">
+            {{ $t('finance-pages.common.retry') }}
+          </button>
+        </div>
+        <div
+          v-if="hasPresetSupplier"
+          class="alert alert-info d-flex justify-content-between align-items-center mb-3"
+        >
+          <span>{{
+            $t('finance-pages.settlements.fromPayableHint', {
+              filter: presetSupplierName || state.supplierId,
+            })
+          }}</span>
+          <button type="button" class="btn btn-sm btn-link p-0" @click="clearPresetSupplier">
             {{ $t('finance-pages.settlements.clearFilter') }}
-          </Button>
-        </template>
-      </Alert>
+          </button>
+        </div>
 
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <Select
-          v-model:value="state.supplierId"
-          allow-clear
-          class="w-52"
-          :options="supplierOptions"
-          :placeholder="$t('finance-pages.settlements.supplierPlaceholder')"
-          show-search
-          option-filter-prop="label"
-          @change="onSupplierChange"
-        />
-        <Select
-          :value="state.status === 'all' ? undefined : state.status"
-          allow-clear
-          class="w-40"
-          :options="statusOptions"
-          :placeholder="$t('finance-pages.settlements.statusPlaceholder')"
-          @change="onStatusSelect"
-        />
-        <span class="text-sm text-muted-foreground">
-          {{ $t('finance-pages.settlements.total', { total }) }}
-        </span>
-        <Button size="small" type="primary" @click="createOpen = true">
-          {{ $t('finance-pages.settlements.create') }}
-        </Button>
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+          <Select
+            v-model:value="state.supplierId"
+            allow-clear
+            class="w-208"
+            :options="supplierOptions"
+            :placeholder="$t('finance-pages.settlements.supplierPlaceholder')"
+            show-search
+            option-filter-prop="label"
+            @change="onSupplierChange"
+          />
+          <Select
+            :value="state.status === 'all' ? undefined : state.status"
+            allow-clear
+            class="w-160"
+            :options="statusOptions"
+            :placeholder="$t('finance-pages.settlements.statusPlaceholder')"
+            @change="onStatusSelect"
+          />
+          <span class="text-muted small">{{
+            $t('finance-pages.settlements.total', { total })
+          }}</span>
+          <button type="button" class="btn btn-primary btn-sm ms-auto" @click="createOpen = true">
+            {{ $t('finance-pages.settlements.create') }}
+          </button>
+        </div>
+
+        <div class="oms-table-scroll">
+          <table class="oms-data-table">
+            <thead>
+              <tr>
+                <th v-for="column in columns" :key="column.key">
+                  <button
+                    v-if="column.sorter"
+                    type="button"
+                    class="btn btn-link btn-sm p-0 text-decoration-none"
+                    @click="
+                      onTableChange(null, null, {
+                        columnKey: column.key,
+                        order: column.sortOrder === 'ascend' ? 'descend' : 'ascend',
+                      })
+                    "
+                  >
+                    {{ column.title }}
+                    {{
+                      column.sortOrder === 'ascend'
+                        ? '▲'
+                        : column.sortOrder === 'descend'
+                          ? '▼'
+                          : '↕'
+                    }}
+                  </button>
+                  <span v-else>{{ column.title }}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in items" :key="row.id">
+                <td v-for="column in columns" :key="column.key">
+                  <a
+                    v-if="column.key === 'supplierName'"
+                    class="text-primary"
+                    href="javascript:void(0)"
+                    @click="openDetail(row.id)"
+                    >{{ row.supplierName }}</a
+                  >
+                  <span v-else-if="column.key === 'periodMonth'">{{
+                    formatPeriodMonth(row.periodMonth)
+                  }}</span>
+                  <span v-else-if="column.key === 'totalAmount'" class="fw-semibold">{{
+                    formatMoney(row.totalAmount)
+                  }}</span>
+                  <span v-else-if="column.key === 'method'">{{ methodLabel(row.method) }}</span>
+                  <span
+                    v-else-if="column.key === 'status'"
+                    class="badge bg-light text-dark border"
+                    >{{ statusLabel(row.status) }}</span
+                  >
+                  <span v-else-if="column.key === 'createdAt'">{{
+                    formatDateTime(row.createdAt)
+                  }}</span>
+                  <span v-else-if="column.key === 'action'" class="d-flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-link p-0"
+                      @click="openDetail(row.id)"
+                    >
+                      {{ $t('finance-pages.settlements.detail') }}
+                    </button>
+                    <button
+                      v-if="canConfirmSettlement(row.status)"
+                      type="button"
+                      class="btn btn-sm btn-link p-0"
+                      @click="askConfirm(asSettlementBatch(row))"
+                    >
+                      {{ $t('finance-pages.settlements.confirm') }}
+                    </button>
+                    <button
+                      v-if="canCancelSettlement(row.status)"
+                      type="button"
+                      class="btn btn-sm btn-link p-0 text-danger"
+                      @click="askCancel(asSettlementBatch(row))"
+                    >
+                      {{ $t('finance-pages.settlements.cancel') }}
+                    </button>
+                  </span>
+                  <span v-else>{{ row[column.dataIndex as keyof SettlementBatch] }}</span>
+                </td>
+              </tr>
+              <tr v-if="items.length === 0">
+                <td :colspan="columns.length" class="text-center text-muted py-4">
+                  <p class="mb-2">{{ $t('finance-pages.settlements.empty') }}</p>
+                  <button type="button" class="btn btn-primary btn-sm" @click="createOpen = true">
+                    {{ $t('finance-pages.settlements.create') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-if="total > 0" class="d-flex justify-content-end mt-3">
+          <Pagination
+            :current="state.page"
+            :page-size="state.pageSize"
+            :page-size-options="pageSizeOptions"
+            :total="total"
+            show-size-changer
+            @change="onPageChange"
+          />
+        </div>
       </div>
-
-      <Table
-        :columns="columns"
-        :data-source="items"
-        :loading="viewState === 'loading'"
-        :pagination="false"
-        row-key="id"
-        size="small"
-        @change="onTableChange"
-      >
-        <template #emptyText>
-          <div class="py-6 text-center text-sm text-muted-foreground">
-            <p>{{ $t('finance-pages.settlements.empty') }}</p>
-            <Button class="mt-3" size="small" type="primary" @click="createOpen = true">
-              {{ $t('finance-pages.settlements.create') }}
-            </Button>
-          </div>
-        </template>
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'supplierName'">
-            <a class="text-primary" @click="openDetail(record.id)">{{ record.supplierName }}</a>
-          </template>
-          <template v-else-if="column.key === 'periodMonth'">
-            {{ formatPeriodMonth(record.periodMonth) }}
-          </template>
-          <template v-else-if="column.key === 'totalAmount'">
-            <span class="font-medium">{{ formatMoney(record.totalAmount) }}</span>
-          </template>
-          <template v-else-if="column.key === 'method'">
-            {{ methodLabel(record.method) }}
-          </template>
-          <template v-else-if="column.key === 'status'">
-            <Tag :color="statusColor(record.status)">{{ statusLabel(record.status) }}</Tag>
-          </template>
-          <template v-else-if="column.key === 'createdAt'">
-            {{ formatDateTime(record.createdAt) }}
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <div class="flex flex-wrap gap-1">
-              <Button size="small" type="link" @click="openDetail(record.id)">
-                {{ $t('finance-pages.settlements.detail') }}
-              </Button>
-              <Button
-                v-if="canConfirmSettlement(record.status)"
-                :loading="actingId === record.id"
-                size="small"
-                type="link"
-                @click="askConfirm(asSettlementBatch(record))"
-              >
-                {{ $t('finance-pages.settlements.confirm') }}
-              </Button>
-              <Button
-                v-if="canCancelSettlement(record.status)"
-                danger
-                :loading="actingId === record.id"
-                size="small"
-                type="link"
-                @click="askCancel(asSettlementBatch(record))"
-              >
-                {{ $t('finance-pages.settlements.cancel') }}
-              </Button>
-            </div>
-          </template>
-          <template v-else-if="column.key === 'cancelReason'">
-            {{ record.cancelReason || $t('finance-pages.common.none') }}
-          </template>
-        </template>
-      </Table>
-
-      <div v-if="total > 0" class="mt-4 flex justify-end">
-        <Pagination
-          :current="state.page"
-          :page-size="state.pageSize"
-          :page-size-options="pageSizeOptions"
-          :total="total"
-          show-size-changer
-          @change="onPageChange"
-        />
-      </div>
-    </Card>
+    </div>
 
     <SettlementCreateModal
       v-model:open="createOpen"
@@ -596,80 +607,95 @@ function statusColor(status: SettlementStatus): string {
       :title="$t('finance-pages.settlements.detailTitle')"
       :width="760"
     >
-      <p v-if="detailLoading" class="text-sm text-muted-foreground">
+      <p v-if="detailLoading" class="text-muted small">
         {{ $t('finance-pages.settlements.detailLoading') }}
       </p>
-      <Alert
-        v-else-if="detailError"
-        :message="detailError"
-        show-icon
-        type="error"
-      />
+      <div v-else-if="detailError" class="alert alert-danger" role="alert">{{ detailError }}</div>
       <template v-else-if="detail">
-        <Descriptions bordered :column="2" size="small">
-          <DescriptionsItem :label="$t('finance-pages.settlements.colSupplier')">
-            {{ detail.supplierName }}
-          </DescriptionsItem>
-          <DescriptionsItem :label="$t('finance-pages.settlements.colPeriod')">
-            {{ formatPeriodMonth(detail.periodMonth) }}
-          </DescriptionsItem>
-          <DescriptionsItem :label="$t('finance-pages.settlements.colMethod')">
-            {{ methodLabel(detail.method) }}
-          </DescriptionsItem>
-          <DescriptionsItem :label="$t('finance-pages.settlements.colStatus')">
-            <Tag :color="statusColor(detail.status)">{{ statusLabel(detail.status) }}</Tag>
-          </DescriptionsItem>
-          <DescriptionsItem :label="$t('finance-pages.settlements.colAmount')">
-            {{ formatMoney(detail.totalAmount) }}
-          </DescriptionsItem>
-          <DescriptionsItem :label="$t('finance-pages.settlements.colItems')">
-            {{ detail.itemCount }}
-          </DescriptionsItem>
-          <DescriptionsItem :label="$t('finance-pages.settlements.colCreatedAt')">
-            {{ formatDateTime(detail.createdAt) }}
-          </DescriptionsItem>
-          <DescriptionsItem :label="$t('finance-pages.settlements.colCancelReason')">
-            {{ detail.cancelReason || $t('finance-pages.common.none') }}
-          </DescriptionsItem>
-        </Descriptions>
-
-        <p class="mt-4 mb-2 text-sm font-medium">
-          {{ $t('finance-pages.settlements.itemsSection') }}
-        </p>
-        <Table
-          :columns="detailColumns"
-          :data-source="detailItems"
-          :pagination="false"
-          row-key="id"
-          size="small"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'amount'">
-              {{ formatMoney(record.amount) }}
-            </template>
-            <template v-else-if="column.key === 'confirmed'">
-              {{ record.confirmed ? $t('finance-pages.settlements.itemYes') : $t('finance-pages.settlements.itemNo') }}
-            </template>
-          </template>
-        </Table>
-
-        <div class="mt-4 flex gap-2">
-          <Button
+        <div class="row g-2 mb-3">
+          <div class="col-md-6">
+            <span class="text-muted small">{{ $t('finance-pages.settlements.colSupplier') }}</span>
+            <div>{{ detail.supplierName }}</div>
+          </div>
+          <div class="col-md-6">
+            <span class="text-muted small">{{ $t('finance-pages.settlements.colPeriod') }}</span>
+            <div>{{ formatPeriodMonth(detail.periodMonth) }}</div>
+          </div>
+          <div class="col-md-6">
+            <span class="text-muted small">{{ $t('finance-pages.settlements.colMethod') }}</span>
+            <div>{{ methodLabel(detail.method) }}</div>
+          </div>
+          <div class="col-md-6">
+            <span class="text-muted small">{{ $t('finance-pages.settlements.colStatus') }}</span>
+            <div>
+              <span class="badge bg-light text-dark border">{{ statusLabel(detail.status) }}</span>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <span class="text-muted small">{{ $t('finance-pages.settlements.colAmount') }}</span>
+            <div class="fw-semibold">{{ formatMoney(detail.totalAmount) }}</div>
+          </div>
+          <div class="col-md-6">
+            <span class="text-muted small">{{ $t('finance-pages.settlements.colItems') }}</span>
+            <div>{{ detail.itemCount }}</div>
+          </div>
+          <div class="col-md-6">
+            <span class="text-muted small">{{ $t('finance-pages.settlements.colCreatedAt') }}</span>
+            <div>{{ formatDateTime(detail.createdAt) }}</div>
+          </div>
+          <div class="col-md-6">
+            <span class="text-muted small">{{
+              $t('finance-pages.settlements.colCancelReason')
+            }}</span>
+            <div>{{ detail.cancelReason || $t('finance-pages.common.none') }}</div>
+          </div>
+        </div>
+        <h3 class="h6 fw-semibold mb-2">{{ $t('finance-pages.settlements.itemsSection') }}</h3>
+        <div class="oms-table-scroll">
+          <table class="oms-data-table">
+            <thead>
+              <tr>
+                <th v-for="column in detailColumns" :key="column.key">{{ column.title }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in detailItems" :key="item.id">
+                <td>{{ item.orderNumber }}</td>
+                <td>{{ item.payableName }}</td>
+                <td class="text-end">{{ formatMoney(item.amount) }}</td>
+                <td>
+                  {{
+                    item.confirmed
+                      ? $t('finance-pages.settlements.itemYes')
+                      : $t('finance-pages.settlements.itemNo')
+                  }}
+                </td>
+              </tr>
+              <tr v-if="detailItems.length === 0">
+                <td :colspan="detailColumns.length" class="text-center text-muted">
+                  {{ $t('finance-pages.common.none') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="d-flex gap-2 mt-3">
+          <button
             v-if="canConfirmSettlement(detail.status)"
-            :loading="actingId === detail.id"
-            type="primary"
+            type="button"
+            class="btn btn-primary btn-sm"
             @click="askConfirm(detail)"
           >
             {{ $t('finance-pages.settlements.confirm') }}
-          </Button>
-          <Button
+          </button>
+          <button
             v-if="canCancelSettlement(detail.status)"
-            danger
-            :loading="actingId === detail.id"
+            type="button"
+            class="btn btn-outline-danger btn-sm"
             @click="askCancel(detail)"
           >
             {{ $t('finance-pages.settlements.cancel') }}
-          </Button>
+          </button>
         </div>
       </template>
     </Drawer>
@@ -685,9 +711,7 @@ function statusColor(status: SettlementStatus): string {
       @cancel="cancelOpen = false"
       @ok="submitCancel"
     >
-      <p class="mb-3 text-sm text-muted-foreground">
-        {{ $t('finance-pages.settlements.cancelHint') }}
-      </p>
+      <p class="text-muted small mb-3">{{ $t('finance-pages.settlements.cancelHint') }}</p>
       <Textarea
         v-model:value="cancelReason"
         :maxlength="500"
@@ -695,7 +719,7 @@ function statusColor(status: SettlementStatus): string {
         :rows="3"
         show-count
       />
-      <Alert v-if="cancelError" class="mt-3" :message="cancelError" show-icon type="error" />
+      <div v-if="cancelError" class="alert alert-danger mt-3" role="alert">{{ cancelError }}</div>
     </Modal>
-  </Page>
+  </div>
 </template>

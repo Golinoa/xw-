@@ -3,10 +3,8 @@ import type { Permission, ReportResponse, SupplierReportResponse } from '@erp/co
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Alert, Button, Card, Checkbox, Input, Spin, Table, Tag } from 'ant-design-vue';
+import { Checkbox, Input } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney, formatRatio } from '#/lib/format';
@@ -124,7 +122,9 @@ const metrics = computed<null | ReportMetrics>(() => {
 });
 
 const metricRows = computed(() => (metrics.value ? reportMetricRows(metrics.value) : []));
-const statusEntries = computed(() => (report.value ? orderedStatusEntries(report.value.byStatus) : []));
+const statusEntries = computed(() =>
+  report.value ? orderedStatusEntries(report.value.byStatus) : [],
+);
 const statusDrift = computed(() => {
   const current = report.value;
   if (!current) return null;
@@ -135,9 +135,24 @@ const statusDrift = computed(() => {
 
 const supplierColumns = computed(() => [
   { dataIndex: 'supplierName', key: 'supplierName', title: $t('reports.colSupplier') },
-  { align: 'right' as const, dataIndex: 'orderCount', key: 'orderCount', title: $t('reports.colOrderCount') },
-  { align: 'right' as const, dataIndex: 'payableAmount', key: 'payableAmount', title: $t('reports.colPayable') },
-  { align: 'right' as const, dataIndex: 'confirmedAmount', key: 'confirmedAmount', title: $t('reports.colConfirmed') },
+  {
+    align: 'right' as const,
+    dataIndex: 'orderCount',
+    key: 'orderCount',
+    title: $t('reports.colOrderCount'),
+  },
+  {
+    align: 'right' as const,
+    dataIndex: 'payableAmount',
+    key: 'payableAmount',
+    title: $t('reports.colPayable'),
+  },
+  {
+    align: 'right' as const,
+    dataIndex: 'confirmedAmount',
+    key: 'confirmedAmount',
+    title: $t('reports.colConfirmed'),
+  },
 ]);
 
 function metricText(key: ReportMetricKey, value: null | number): string {
@@ -197,7 +212,9 @@ function exportCsv() {
   );
   lines.push([csvCell($t('reports.csvFrom')), csvCell(current.from)].join(','));
   lines.push([csvCell($t('reports.csvTo')), csvCell(current.to)].join(','));
-  lines.push([csvCell($t('reports.csvRange')), csvCell(describeRange(current.from, current.to))].join(','));
+  lines.push(
+    [csvCell($t('reports.csvRange')), csvCell(describeRange(current.from, current.to))].join(','),
+  );
   for (const row of reportMetricRows(currentMetrics)) {
     const label = $t(METRIC_LABEL_KEYS[row.key]);
     const value =
@@ -241,127 +258,156 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('reports.description')" :title="$t('shell.menu.reports')">
-    <Card>
-      <Alert
-        v-if="!canRead"
-        class="mb-4"
-        data-testid="reports-no-permission"
-        show-icon
-        type="warning"
-        :message="$t('reports.noPermission')"
-      />
-      <template v-else>
-        <p class="mb-4 text-sm text-muted-foreground">{{ $t('reports.note') }}</p>
+  <div class="target-page reports-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-graph-up"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.reports') }}</h5>
+        <p>{{ $t('reports.description') }}</p>
+      </div>
+    </div>
 
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <Input
-            v-model:value="dates.from"
-            aria-label="report-from"
-            class="w-[160px]"
-            type="date"
-            @change="load"
-          />
-          <span class="text-muted-foreground">{{ $t('reports.to') }}</span>
-          <Input
-            v-model:value="dates.to"
-            aria-label="report-to"
-            class="w-[160px]"
-            type="date"
-            @change="load"
-          />
-          <Checkbox v-model:checked="dates.includeCancelled" @change="load">
-            {{ $t('reports.includeCancelled') }}
-          </Checkbox>
-          <Button
-            class="ml-auto"
-            :disabled="!report"
-            data-testid="reports-export"
-            @click="exportCsv"
-          >
-            {{ $t('reports.export') }}
-          </Button>
-        </div>
-
-        <Alert
-          v-if="errorText"
-          class="mb-4"
-          data-testid="reports-error"
-          show-icon
-          type="warning"
-          :message="errorText"
+    <div class="card oms-card">
+      <div class="card-body">
+        <div
+          v-if="!canRead"
+          class="alert alert-warning"
+          role="alert"
+          data-testid="reports-no-permission"
         >
-          <template #action>
-            <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
-          </template>
-        </Alert>
+          {{ $t('reports.noPermission') }}
+        </div>
+        <template v-else>
+          <p class="mb-3 text-muted small">{{ $t('reports.note') }}</p>
 
-        <Alert
-          v-if="statusDrift"
-          class="mb-4"
-          data-testid="reports-basis-mismatch"
-          show-icon
-          type="info"
-          :message="$t('reports.basisMismatch', { basis: statusDrift.basis, orders: statusDrift.orders })"
-        />
+          <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+            <Input
+              v-model:value="dates.from"
+              aria-label="report-from"
+              class="w-160"
+              type="date"
+              @change="load"
+            />
+            <span class="text-muted small">{{ $t('reports.to') }}</span>
+            <Input
+              v-model:value="dates.to"
+              aria-label="report-to"
+              class="w-160"
+              type="date"
+              @change="load"
+            />
+            <label class="form-check mb-0">
+              <Checkbox v-model:checked="dates.includeCancelled" class="me-1" @change="load" />
+              {{ $t('reports.includeCancelled') }}
+            </label>
+            <button
+              type="button"
+              class="btn btn-primary ms-auto"
+              :disabled="!report"
+              data-testid="reports-export"
+              @click="exportCsv"
+            >
+              {{ $t('reports.export') }}
+            </button>
+          </div>
 
-        <Spin :spinning="loading">
-          <p v-if="!loading && !report && !errorText" class="py-8 text-center text-muted-foreground">
-            {{ $t('reports.noData') }}
-          </p>
+          <div
+            v-if="errorText"
+            class="alert alert-warning d-flex justify-content-between align-items-center"
+            role="alert"
+            data-testid="reports-error"
+          >
+            <span>{{ errorText }}</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @click="load">
+              {{ $t('common.reload') }}
+            </button>
+          </div>
+          <div
+            v-if="statusDrift"
+            class="alert alert-info"
+            role="alert"
+            data-testid="reports-basis-mismatch"
+          >
+            {{
+              $t('reports.basisMismatch', { basis: statusDrift.basis, orders: statusDrift.orders })
+            }}
+          </div>
+
+          <div v-if="loading" class="text-center text-muted py-5">{{ $t('common.loading') }}</div>
+          <p v-else-if="!report" class="text-center text-muted py-5">{{ $t('reports.noData') }}</p>
 
           <template v-if="report && metrics">
-            <div v-for="section in METRIC_SECTIONS" :key="section.titleKey" class="mb-6">
-              <div class="mb-2 font-medium">{{ $t(section.titleKey) }}</div>
-              <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div v-for="section in METRIC_SECTIONS" :key="section.titleKey" class="mb-4">
+              <h3 class="h6 fw-semibold mb-2">{{ $t(section.titleKey) }}</h3>
+              <div class="row g-3">
                 <div
                   v-for="row in metricRows.filter((item) => section.keys.includes(item.key))"
                   :key="row.key"
-                  class="rounded border border-border bg-muted/40 p-4"
-                  :data-testid="`report-metric-${row.key}`"
+                  class="col-6 col-md-4 col-xl-2"
+                  :data-testid="'report-metric-' + row.key"
                 >
-                  <div class="font-mono text-xl font-semibold">{{ metricText(row.key, row.value) }}</div>
-                  <div class="mt-1 text-sm text-muted-foreground">{{ $t(METRIC_LABEL_KEYS[row.key]) }}</div>
+                  <div class="card oms-card h-100">
+                    <div class="card-body">
+                      <div class="fs-5 fw-semibold">{{ metricText(row.key, row.value) }}</div>
+                      <div class="text-muted small mt-1">{{ $t(METRIC_LABEL_KEYS[row.key]) }}</div>
+                    </div>
+                  </div>
                 </div>
               </div>
               <p
                 v-if="section.keys.includes('avgTicket')"
-                class="mt-2 text-xs text-muted-foreground"
+                class="text-muted small mt-2 mb-0"
                 data-testid="reports-avg-ticket-note"
               >
                 {{ $t('reports.avgTicketUnavailable') }}
               </p>
             </div>
 
-            <div class="mb-6 flex flex-wrap items-center gap-2">
-              <span class="text-sm text-muted-foreground">{{ $t('reports.statusTitle') }}</span>
-              <Tag v-for="entry in statusEntries" :key="entry.status">
-                {{ STATUS_LABEL_KEYS[entry.status] ? $t(STATUS_LABEL_KEYS[entry.status] as string) : entry.status }}
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+              <span class="text-muted small">{{ $t('reports.statusTitle') }}</span>
+              <span
+                v-for="entry in statusEntries"
+                :key="entry.status"
+                class="badge bg-light text-dark border"
+              >
+                {{
+                  STATUS_LABEL_KEYS[entry.status]
+                    ? $t(STATUS_LABEL_KEYS[entry.status] as string)
+                    : entry.status
+                }}
                 · {{ entry.count }}
-              </Tag>
-              <span v-if="statusEntries.length === 0" class="text-sm text-muted-foreground">
-                {{ $t('reports.noData') }}
               </span>
+              <span v-if="statusEntries.length === 0" class="text-muted small">{{
+                $t('reports.noData')
+              }}</span>
             </div>
           </template>
 
-          <div class="mb-1 font-medium">{{ $t('reports.supplierTitle') }}</div>
-          <Table
-            :columns="supplierColumns"
-            :data-source="suppliers"
-            :locale="{ emptyText: $t('reports.emptySuppliers') }"
-            :pagination="false"
-            row-key="supplierId"
-            size="small"
-          >
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'payableAmount' || column.key === 'confirmedAmount'">
-                {{ formatMoney((record as unknown as Record<string, number>)[String(column.key)]) }}
-              </template>
-            </template>
-          </Table>
-        </Spin>
-      </template>
-    </Card>
-  </Page>
+          <h3 class="h6 fw-semibold mb-2">{{ $t('reports.supplierTitle') }}</h3>
+          <div class="oms-table-scroll">
+            <table class="oms-data-table">
+              <thead>
+                <tr>
+                  <th v-for="column in supplierColumns" :key="column.key">{{ column.title }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in suppliers" :key="item.supplierId">
+                  <td>{{ item.supplierName }}</td>
+                  <td class="text-end">{{ item.orderCount }}</td>
+                  <td class="text-end">{{ formatMoney(item.payableAmount) }}</td>
+                  <td class="text-end">{{ formatMoney(item.confirmedAmount) }}</td>
+                </tr>
+                <tr v-if="suppliers.length === 0">
+                  <td :colspan="supplierColumns.length" class="text-center text-muted">
+                    {{ $t('reports.emptySuppliers') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
 </template>

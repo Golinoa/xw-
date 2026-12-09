@@ -3,19 +3,8 @@ import type { Permission, ReportResponse } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  Checkbox,
-  DatePicker,
-  message,
-  Spin,
-  Table,
-} from 'ant-design-vue';
+import { Checkbox, DatePicker, message } from 'ant-design-vue';
 import dayjs, { type Dayjs } from 'dayjs';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -57,7 +46,8 @@ const permissions = computed<readonly Permission[]>(() => {
 });
 /** 报表需要公司上下文；成员身份本身（能看到本页）即足够，服务端按 RLS 限制数据范围。 */
 const canRead = computed(
-  () => permissions.value.includes(PERMISSIONS.ORDER_READ) && Boolean(authStore.currentOrganization),
+  () =>
+    permissions.value.includes(PERMISSIONS.ORDER_READ) && Boolean(authStore.currentOrganization),
 );
 
 const statusRowsComputed = computed(() => (report.value ? statusRows(report.value) : []));
@@ -65,8 +55,20 @@ const empty = computed(() => (report.value ? isEmptyReport(report.value) : false
 
 const statusColumns = [
   { dataIndex: 'key', key: 'key', title: $t('basic-system.statistics.colStatus') },
-  { align: 'right' as const, dataIndex: 'count', key: 'count', title: $t('basic-system.statistics.colCount'), width: 110 },
-  { align: 'right' as const, dataIndex: 'share', key: 'share', title: $t('basic-system.statistics.colShare'), width: 110 },
+  {
+    align: 'right' as const,
+    dataIndex: 'count',
+    key: 'count',
+    title: $t('basic-system.statistics.colCount'),
+    width: 110,
+  },
+  {
+    align: 'right' as const,
+    dataIndex: 'share',
+    key: 'share',
+    title: $t('basic-system.statistics.colShare'),
+    width: 110,
+  },
 ];
 
 function statusLabel(status: string): string {
@@ -114,9 +116,7 @@ async function load() {
   } catch (error) {
     report.value = null;
     loadFailed.value =
-      error instanceof ApiClientError
-        ? error.message
-        : $t('basic-system.statistics.loadFailed');
+      error instanceof ApiClientError ? error.message : $t('basic-system.statistics.loadFailed');
   } finally {
     loading.value = false;
   }
@@ -154,113 +154,201 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('basic-system.statistics.description')" :title="$t('shell.menu.statistics')">
-    <Alert v-if="!canRead" :message="$t('basic-system.statistics.forbidden')" show-icon type="warning" />
-
-    <Card v-else>
-      <p class="mb-2 text-sm text-muted-foreground">{{ $t('basic-system.statistics.note') }}</p>
-      <p class="mb-4 text-sm text-muted-foreground">{{ $t('basic-system.statistics.dateBasis') }}</p>
-
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <DatePicker.RangePicker
-          :allow-clear="false"
-          :value="range"
-          @change="onRangeChange"
-          @update:value="(value: unknown) => (range = value as [Dayjs, Dayjs])"
-        />
-        <Checkbox v-model:checked="filters.includeCancelled" @change="load">
-          {{ $t('basic-system.statistics.includeCancelled') }}
-        </Checkbox>
-        <Button :disabled="!report" class="ml-auto" @click="exportCsv">
-          {{ $t('common.export') }}
-        </Button>
+  <div class="target-page statistics-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-bar-chart-line"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.statistics') }}</h5>
+        <p>{{ $t('basic-system.statistics.description') }}</p>
       </div>
+    </div>
 
-      <p v-if="rangeError" class="mb-4 text-sm text-red-600" role="alert">{{ rangeError }}</p>
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
+    <div v-if="!canRead" class="alert alert-warning" role="alert">
+      {{ $t('basic-system.statistics.forbidden') }}
+    </div>
 
-      <Spin :spinning="loading">
-        <div v-if="empty" class="py-12 text-center text-muted-foreground">
+    <div v-else class="card oms-card">
+      <div class="card-body">
+        <p class="mb-2 text-muted small">{{ $t('basic-system.statistics.note') }}</p>
+        <p class="mb-3 text-muted small">{{ $t('basic-system.statistics.dateBasis') }}</p>
+
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+          <DatePicker.RangePicker
+            :allow-clear="false"
+            :value="range"
+            @change="onRangeChange"
+            @update:value="(value: unknown) => (range = value as [Dayjs, Dayjs])"
+          />
+          <label class="form-check mb-0">
+            <Checkbox v-model:checked="filters.includeCancelled" class="me-1" @change="load" />
+            {{ $t('basic-system.statistics.includeCancelled') }}
+          </label>
+          <button
+            type="button"
+            class="btn btn-primary ms-auto"
+            :disabled="!report"
+            @click="exportCsv"
+          >
+            {{ $t('common.export') }}
+          </button>
+        </div>
+
+        <p v-if="rangeError" class="text-danger small mb-3" role="alert">{{ rangeError }}</p>
+        <p v-if="loadFailed" class="text-danger small mb-3" role="alert">{{ loadFailed }}</p>
+
+        <div v-if="loading" class="text-center text-muted py-5">{{ $t('common.loading') }}</div>
+        <div v-else-if="empty" class="text-center text-muted py-5">
           {{ $t('basic-system.statistics.empty') }}
         </div>
 
         <template v-else-if="report">
-          <div class="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricOrders') }}</div>
-              <div class="mt-1 text-2xl font-semibold">{{ report.overview.orderCount }}</div>
-            </Card>
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricReceivable') }}</div>
-              <div class="mt-1 text-2xl font-semibold">{{ formatMoney(report.overview.receivableTotal) }}</div>
-            </Card>
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricPayable') }}</div>
-              <div class="mt-1 text-2xl font-semibold">{{ formatMoney(report.overview.payableTotal) }}</div>
-            </Card>
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricProfit') }}</div>
-              <div class="mt-1 text-2xl font-semibold">{{ formatMoney(report.overview.profit) }}</div>
-            </Card>
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricProfitRatio') }}</div>
-              <div class="mt-1 text-2xl font-semibold">
-                {{
-                  profitRatio(report.overview.receivableTotal, report.overview.profit) === null
-                    ? $t('basic-system.statistics.ratioUnavailable')
-                    : formatRatio(profitRatio(report.overview.receivableTotal, report.overview.profit))
-                }}
+          <div class="row g-3 mb-4">
+            <div class="col-6 col-md-4 col-xl-2">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricOrders') }}
+                  </div>
+                  <div class="fs-4 fw-semibold mt-1">{{ report.overview.orderCount }}</div>
+                </div>
               </div>
-            </Card>
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricAvgProfit') }}</div>
-              <div class="mt-1 text-2xl font-semibold">
-                {{ formatMoney(averageProfit(report.overview.profit, report.overview.orderCount)) }}
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricReceivable') }}
+                  </div>
+                  <div class="fs-4 fw-semibold mt-1">
+                    {{ formatMoney(report.overview.receivableTotal) }}
+                  </div>
+                </div>
               </div>
-            </Card>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricPayable') }}
+                  </div>
+                  <div class="fs-4 fw-semibold mt-1">
+                    {{ formatMoney(report.overview.payableTotal) }}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricProfit') }}
+                  </div>
+                  <div class="fs-4 fw-semibold mt-1">{{ formatMoney(report.overview.profit) }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricProfitRatio') }}
+                  </div>
+                  <div class="fs-4 fw-semibold mt-1">
+                    {{
+                      profitRatio(report.overview.receivableTotal, report.overview.profit) === null
+                        ? $t('basic-system.statistics.ratioUnavailable')
+                        : formatRatio(
+                            profitRatio(report.overview.receivableTotal, report.overview.profit),
+                          )
+                    }}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-md-4 col-xl-2">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricAvgProfit') }}
+                  </div>
+                  <div class="fs-4 fw-semibold mt-1">
+                    {{
+                      formatMoney(averageProfit(report.overview.profit, report.overview.orderCount))
+                    }}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <h3 class="mb-3 text-base font-medium">{{ $t('basic-system.statistics.financeTitle') }}</h3>
-          <div class="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricConfirmedIn') }}</div>
-              <div class="mt-1 text-lg">{{ formatMoney(report.finance.confirmedIn) }}</div>
-            </Card>
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricPendingIn') }}</div>
-              <div class="mt-1 text-lg">{{ formatMoney(report.finance.pendingIn) }}</div>
-            </Card>
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricConfirmedOut') }}</div>
-              <div class="mt-1 text-lg">{{ formatMoney(report.finance.confirmedOut) }}</div>
-            </Card>
-            <Card size="small">
-              <div class="text-sm text-muted-foreground">{{ $t('basic-system.statistics.metricPendingOut') }}</div>
-              <div class="mt-1 text-lg">{{ formatMoney(report.finance.pendingOut) }}</div>
-            </Card>
+          <h3 class="h6 fw-semibold mb-3">{{ $t('basic-system.statistics.financeTitle') }}</h3>
+          <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricConfirmedIn') }}
+                  </div>
+                  <div class="fs-5 mt-1">{{ formatMoney(report.finance.confirmedIn) }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricPendingIn') }}
+                  </div>
+                  <div class="fs-5 mt-1">{{ formatMoney(report.finance.pendingIn) }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricConfirmedOut') }}
+                  </div>
+                  <div class="fs-5 mt-1">{{ formatMoney(report.finance.confirmedOut) }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="col-6 col-md-3">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="text-muted small">
+                    {{ $t('basic-system.statistics.metricPendingOut') }}
+                  </div>
+                  <div class="fs-5 mt-1">{{ formatMoney(report.finance.pendingOut) }}</div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <h3 class="mb-3 text-base font-medium">{{ $t('basic-system.statistics.statusTitle') }}</h3>
-          <Table
-            :columns="statusColumns"
-            :data-source="statusRowsComputed"
-            :pagination="false"
-            row-key="key"
-            size="small"
-          >
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'key'">{{ statusLabel((record as { key: string }).key) }}</template>
-              <template v-else-if="column.key === 'share'">
-                {{
-                  (record as { share: null | number }).share === null
-                    ? '—'
-                    : formatRatio((record as { share: null | number }).share)
-                }}
-              </template>
-            </template>
-          </Table>
+          <h3 class="h6 fw-semibold mb-3">{{ $t('basic-system.statistics.statusTitle') }}</h3>
+          <div class="oms-table-scroll">
+            <table class="oms-data-table">
+              <thead>
+                <tr>
+                  <th v-for="column in statusColumns" :key="column.key">{{ column.title }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in statusRowsComputed" :key="row.key">
+                  <td>{{ statusLabel(row.key) }}</td>
+                  <td class="text-end">{{ row.count }}</td>
+                  <td class="text-end">{{ row.share === null ? '—' : formatRatio(row.share) }}</td>
+                </tr>
+                <tr v-if="statusRowsComputed.length === 0">
+                  <td :colspan="statusColumns.length" class="text-center text-muted">
+                    {{ $t('basic-system.statistics.empty') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </template>
-      </Spin>
-    </Card>
-  </Page>
+      </div>
+    </div>
+  </div>
 </template>

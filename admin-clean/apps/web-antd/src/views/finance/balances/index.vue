@@ -1,30 +1,13 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import {
   type AccountBalance,
   authorizationForRole,
   type FundMethod,
   PERMISSIONS,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  Form,
-  FormItem,
-  Input,
-  InputNumber,
-  message,
-  Modal,
-  Select,
-  Table,
-  TableSummaryCell,
-  TableSummaryRow,
-  Tag,
-} from 'ant-design-vue';
+import { Form, FormItem, Input, InputNumber, message, Modal, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
@@ -196,7 +179,10 @@ async function submitCreate(): Promise<void> {
 /* ---------------- 调整余额：填表 → 确认 → 提交 ---------------- */
 const adjustTarget = ref<AccountBalance | null>(null);
 const adjustOpen = ref(false);
-const adjustForm = ref<{ amount: number | undefined; reason: string }>({ amount: undefined, reason: '' });
+const adjustForm = ref<{ amount: number | undefined; reason: string }>({
+  amount: undefined,
+  reason: '',
+});
 const adjustError = ref('');
 const confirmModel = ref<AdjustConfirmModel | null>(null);
 const adjustConfirmOpen = ref(false);
@@ -270,124 +256,114 @@ onMounted(() => {
 </script>
 
 <template>
-  <Page
-    :description="$t('finance-pages.balances.description')"
-    :title="$t('finance-pages.menu.accountBalances')"
-  >
-    <Alert
-      v-if="!canRead || viewState === 'forbidden'"
-      :message="$t('finance-pages.balances.forbidden')"
-      show-icon
-      type="warning"
-    />
-
-    <Card v-else>
-      <Alert
-        v-if="viewState === 'error'"
-        :message="errorText || $t('finance-pages.balances.loadFailed')"
-        closable
-        show-icon
-        type="error"
-        @close="load"
-      >
-        <template #action>
-          <Button size="small" @click="load">{{ $t('finance-pages.common.retry') }}</Button>
-        </template>
-      </Alert>
-
-      <p class="mb-3 text-sm text-muted-foreground">
-        {{ $t('finance-pages.balances.formulaNote') }}
-      </p>
-
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <span class="text-sm text-muted-foreground">
-          {{ $t('finance-pages.balances.count', { total: totals.count }) }}
-        </span>
-        <Button v-if="canManage" size="small" type="primary" @click="openCreate">
-          {{ $t('finance-pages.balances.create') }}
-        </Button>
+  <div class="target-page balances-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-wallet2"></i></span>
+      <div>
+        <h5>{{ $t('finance-pages.menu.accountBalances') }}</h5>
+        <p>{{ $t('finance-pages.balances.description') }}</p>
       </div>
+    </div>
 
-      <Table
-        :columns="columns"
-        :data-source="rows"
-        :loading="viewState === 'loading'"
-        :pagination="false"
-        row-key="accountId"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'method'">
-            <Tag>{{ $t(record.methodLabelKey) }}</Tag>
-          </template>
-          <template v-else-if="column.key === 'openingBalance'">
-            {{ formatMoney(record.openingBalance) }}
-          </template>
-          <template v-else-if="column.key === 'confirmedIn'">
-            {{ formatMoney(record.confirmedIn) }}
-          </template>
-          <template v-else-if="column.key === 'confirmedOut'">
-            {{ formatMoney(record.confirmedOut) }}
-          </template>
-          <template v-else-if="column.key === 'adjustments'">
-            <span :class="record.hasAdjustment ? '' : 'text-muted-foreground'">
-              {{ formatMoney(record.adjustments) }}
-            </span>
-          </template>
-          <template v-else-if="column.key === 'balance'">
-            <span class="font-medium">{{ formatMoney(record.balance) }}</span>
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <Button v-if="canAdjust" size="small" type="link" @click="openAdjust(asBalanceRow(record))">
-              {{ $t('finance-pages.balances.adjust') }}
-            </Button>
-            <span v-else class="text-xs text-muted-foreground">
-              {{ $t('finance-pages.common.none') }}
-            </span>
-          </template>
-        </template>
+    <div v-if="!canRead || viewState === 'forbidden'" class="alert alert-warning" role="alert">
+      {{ $t('finance-pages.balances.forbidden') }}
+    </div>
 
-        <template #emptyText>
-          <div class="py-6 text-center text-sm text-muted-foreground">
-            <p>{{ $t('finance-pages.balances.empty') }}</p>
-            <p class="mt-1 text-xs">{{ $t('finance-pages.balances.emptyActionHint') }}</p>
-            <Button v-if="canManage" class="mt-3" size="small" type="primary" @click="openCreate">
-              {{ $t('finance-pages.balances.create') }}
-            </Button>
-          </div>
-        </template>
+    <div v-else class="card oms-card">
+      <div class="card-body">
+        <div
+          v-if="viewState === 'error'"
+          class="alert alert-danger d-flex justify-content-between align-items-center"
+          role="alert"
+        >
+          <span>{{ errorText || $t('finance-pages.balances.loadFailed') }}</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" @click="load">
+            {{ $t('finance-pages.common.retry') }}
+          </button>
+        </div>
+        <p class="text-muted small mb-3">{{ $t('finance-pages.balances.formulaNote') }}</p>
 
-        <template #summary>
-          <TableSummaryRow v-if="totals.count > 0">
-            <TableSummaryCell :col-span="2">
-              <span class="font-medium">
-                {{ $t('finance-pages.balances.totalRow', { count: totals.count }) }}
-              </span>
-            </TableSummaryCell>
-            <TableSummaryCell align="right">
-              {{ formatMoney(totals.openingTotal) }}
-            </TableSummaryCell>
-            <TableSummaryCell align="right">
-              {{ formatMoney(totals.confirmedInTotal) }}
-            </TableSummaryCell>
-            <TableSummaryCell align="right">
-              {{ formatMoney(totals.confirmedOutTotal) }}
-            </TableSummaryCell>
-            <TableSummaryCell align="right">
-              {{ formatMoney(totals.adjustmentTotal) }}
-            </TableSummaryCell>
-            <TableSummaryCell align="right">
-              <span class="font-medium">{{ formatMoney(totals.balanceTotal) }}</span>
-            </TableSummaryCell>
-            <TableSummaryCell />
-          </TableSummaryRow>
-        </template>
-      </Table>
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+          <span class="text-muted small">{{
+            $t('finance-pages.balances.count', { total: totals.count })
+          }}</span>
+          <button
+            v-if="canManage"
+            type="button"
+            class="btn btn-primary btn-sm ms-auto"
+            @click="openCreate"
+          >
+            {{ $t('finance-pages.balances.create') }}
+          </button>
+        </div>
 
-      <p class="mt-3 text-xs text-muted-foreground">
-        {{ $t('finance-pages.balances.serverComputedHint') }}
-      </p>
-    </Card>
+        <div class="oms-table-scroll">
+          <table class="oms-data-table">
+            <thead>
+              <tr>
+                <th v-for="column in columns" :key="column.key">{{ column.title }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in rows" :key="row.accountId">
+                <td>{{ row.accountName }}</td>
+                <td>
+                  <span class="badge bg-light text-dark border">{{ $t(row.methodLabelKey) }}</span>
+                </td>
+                <td class="text-end">{{ formatMoney(row.openingBalance) }}</td>
+                <td class="text-end">{{ formatMoney(row.confirmedIn) }}</td>
+                <td class="text-end">{{ formatMoney(row.confirmedOut) }}</td>
+                <td class="text-end" :class="{ 'text-muted': !row.hasAdjustment }">
+                  {{ formatMoney(row.adjustments) }}
+                </td>
+                <td class="text-end fw-semibold">{{ formatMoney(row.balance) }}</td>
+                <td>
+                  <button
+                    v-if="canAdjust"
+                    type="button"
+                    class="btn btn-sm btn-link p-0"
+                    @click="openAdjust(asBalanceRow(row))"
+                  >
+                    {{ $t('finance-pages.balances.adjust') }}
+                  </button>
+                  <span v-else class="text-muted small">{{ $t('finance-pages.common.none') }}</span>
+                </td>
+              </tr>
+              <tr v-if="rows.length === 0">
+                <td :colspan="columns.length" class="text-center text-muted py-4">
+                  <p class="mb-1">{{ $t('finance-pages.balances.empty') }}</p>
+                  <p class="small mb-2">{{ $t('finance-pages.balances.emptyActionHint') }}</p>
+                  <button
+                    v-if="canManage"
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    @click="openCreate"
+                  >
+                    {{ $t('finance-pages.balances.create') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot v-if="totals.count > 0">
+              <tr>
+                <td colspan="2" class="fw-semibold">
+                  {{ $t('finance-pages.balances.totalRow', { count: totals.count }) }}
+                </td>
+                <td class="text-end">{{ formatMoney(totals.openingTotal) }}</td>
+                <td class="text-end">{{ formatMoney(totals.confirmedInTotal) }}</td>
+                <td class="text-end">{{ formatMoney(totals.confirmedOutTotal) }}</td>
+                <td class="text-end">{{ formatMoney(totals.adjustmentTotal) }}</td>
+                <td class="text-end fw-semibold">{{ formatMoney(totals.balanceTotal) }}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <p class="text-muted small mt-3 mb-0">
+          {{ $t('finance-pages.balances.serverComputedHint') }}
+        </p>
+      </div>
+    </div>
 
     <Modal
       :cancel-text="$t('finance-pages.common.cancel')"
@@ -407,7 +383,11 @@ onMounted(() => {
         <FormItem html-for="bal-method" :label="$t('finance-pages.balances.method')" required>
           <Select id="bal-method" v-model:value="createForm.method" :options="methodOptions" />
         </FormItem>
-        <FormItem html-for="bal-opening" :label="$t('finance-pages.balances.openingBalance')" required>
+        <FormItem
+          html-for="bal-opening"
+          :label="$t('finance-pages.balances.openingBalance')"
+          required
+        >
           <InputNumber
             id="bal-opening"
             v-model:value="createForm.openingBalance"
@@ -421,7 +401,7 @@ onMounted(() => {
           <Input id="bal-remark" v-model:value="createForm.remark" :maxlength="200" />
         </FormItem>
       </Form>
-      <Alert v-if="createError" show-icon type="error" :message="createError" role="alert" />
+      <div v-if="createError" class="alert alert-danger mt-2" role="alert">{{ createError }}</div>
     </Modal>
 
     <Modal
@@ -434,14 +414,10 @@ onMounted(() => {
       @cancel="adjustOpen = false"
       @ok="askAdjustConfirm"
     >
-      <Alert
-        v-if="adjustTarget"
-        class="mb-3"
-        show-icon
-        type="info"
-        :message="formatMoney(adjustTarget.balance)"
-        :description="$t('finance-pages.balances.formulaNote')"
-      />
+      <div v-if="adjustTarget" class="alert alert-info mb-3">
+        <div class="fw-semibold">{{ formatMoney(adjustTarget.balance) }}</div>
+        <div class="small">{{ $t('finance-pages.balances.formulaNote') }}</div>
+      </div>
       <Form layout="vertical">
         <FormItem html-for="adj-amount" :label="$t('finance-pages.balances.adjustAmount')" required>
           <InputNumber
@@ -461,7 +437,7 @@ onMounted(() => {
           />
         </FormItem>
       </Form>
-      <Alert v-if="adjustError" show-icon type="error" :message="adjustError" role="alert" />
+      <div v-if="adjustError" class="alert alert-danger mt-2" role="alert">{{ adjustError }}</div>
     </Modal>
 
     <Modal
@@ -474,7 +450,7 @@ onMounted(() => {
       @cancel="adjustConfirmOpen = false"
       @ok="submitAdjust"
     >
-      <p v-if="confirmModel" class="text-sm">
+      <p v-if="confirmModel" class="small mb-0">
         {{
           $t('finance-pages.balances.adjustConfirmContent', {
             amount: formatMoney(confirmModel.amount),
@@ -484,5 +460,5 @@ onMounted(() => {
         }}
       </p>
     </Modal>
-  </Page>
+  </div>
 </template>

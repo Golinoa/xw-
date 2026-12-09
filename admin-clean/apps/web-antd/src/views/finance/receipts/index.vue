@@ -2,8 +2,6 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   PAGE_SIZE_OPTIONS,
@@ -11,7 +9,7 @@ import {
   PERMISSIONS,
   type SortOrder,
 } from '@erp/contracts';
-import { Alert, Button, Card, InputSearch, Pagination, Select, Table, Tag } from 'ant-design-vue';
+import { InputSearch, Pagination, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
@@ -20,7 +18,6 @@ import { useAuthStore } from '#/store';
 
 import {
   batchSettleQuery,
-  FINANCE_ROW_STATUS_TAG_COLORS,
   type FinanceKind,
   financeDescriptionKey,
   type FinanceQueryState,
@@ -44,11 +41,6 @@ import {
 } from './finance-display';
 
 defineOptions({ name: 'FinanceReceipts' });
-
-/** 表格槽位的 record 是宽类型，只在模板边界收窄一次；业务函数签名保持严格。 */
-function asFinanceRow(record: unknown): FinanceRow {
-  return record as FinanceRow;
-}
 
 /**
  * 应收与应付共用一套视图，靠路由 props 的 kind 决定列与文案。
@@ -149,7 +141,9 @@ function onPageChange(page: number, pageSize: number): void {
 function onTableChange(
   _pagination: unknown,
   _filters: unknown,
-  sorter: { columnKey?: number | string; order?: null | string } | { columnKey?: number | string; order?: null | string }[],
+  sorter:
+    | { columnKey?: number | string; order?: null | string }
+    | { columnKey?: number | string; order?: null | string }[],
 ): void {
   const next = readFinanceSort(sorter);
   void applyState({ order: next.order, page: 1, sort: next.sort });
@@ -315,155 +309,207 @@ const columns = computed<ColumnSpec[]>(() => {
 </script>
 
 <template>
-  <Page :description="$t(financeDescriptionKey(kind))" :title="$t(financeTitleKey(kind))">
-    <Alert
-      v-if="!canRead || viewState === 'forbidden'"
-      :message="$t('finance-pages.receipts.forbidden')"
-      show-icon
-      type="warning"
-    />
-
-    <Card v-else>
-      <Alert
-        v-if="viewState === 'error'"
-        :message="errorText || $t('finance-pages.receipts.loadFailed')"
-        closable
-        show-icon
-        type="error"
-        @close="load"
-      >
-        <template #action>
-          <Button size="small" @click="load">{{ $t('finance-pages.common.retry') }}</Button>
-        </template>
-      </Alert>
-
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <InputSearch
-          v-model:value="keywordInput"
-          allow-clear
-          class="w-60"
-          :maxlength="100"
-          :placeholder="$t('finance-pages.receipts.keywordPlaceholder')"
-          @search="submitKeyword"
-        />
-        <Select
-          v-model:value="outstandingSelect"
-          class="w-40"
-          :options="outstandingOptions"
-          @change="onOutstandingChange"
-        />
-        <span class="text-sm text-muted-foreground">
-          {{ $t('finance-pages.receipts.totalLabel', { total }) }}
-        </span>
+  <div class="target-page receipts-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-cash-coin"></i></span>
+      <div>
+        <h5>{{ $t(financeTitleKey(kind)) }}</h5>
+        <p>{{ $t(financeDescriptionKey(kind)) }}</p>
       </div>
+    </div>
 
-      <div class="mb-4 grid gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <div class="text-xs text-muted-foreground">
-            {{ $t(summaryLabels.amount) }}（{{ $t('finance-pages.common.pageTotal') }}）
-          </div>
-          <div class="text-lg font-semibold">{{ formatMoney(summary.amountTotal) }}</div>
-        </div>
-        <div>
-          <div class="text-xs text-muted-foreground">
-            {{ $t(summaryLabels.confirmed) }}（{{ $t('finance-pages.common.pageTotal') }}）
-          </div>
-          <div class="text-lg font-semibold">{{ formatMoney(summary.confirmedTotal) }}</div>
-        </div>
-        <div>
-          <div class="text-xs text-muted-foreground">
-            {{ $t(summaryLabels.outstanding) }}（{{ $t('finance-pages.common.pageTotal') }}）
-          </div>
-          <div class="text-lg font-semibold">{{ formatMoney(summary.outstandingTotal) }}</div>
-        </div>
-        <div>
-          <div class="text-xs text-muted-foreground">
-            {{ $t('finance-pages.receipts.colPending') }}（{{ $t('finance-pages.common.pageTotal') }}）
-          </div>
-          <div class="text-lg font-semibold">{{ formatMoney(summary.pendingTotal) }}</div>
-        </div>
-      </div>
+    <div v-if="!canRead || viewState === 'forbidden'" class="alert alert-warning" role="alert">
+      {{ $t('finance-pages.receipts.forbidden') }}
+    </div>
 
-      <Table
-        :columns="columns"
-        :data-source="rows"
-        :loading="viewState === 'loading'"
-        :pagination="false"
-        row-key="id"
-        size="small"
-        @change="onTableChange"
-      >
-        <template #emptyText>
-          <div class="py-6 text-center text-sm text-muted-foreground">
-            <p>{{ $t('finance-pages.receipts.empty') }}</p>
-            <p class="mt-1 text-xs">{{ $t('finance-pages.receipts.emptyActionHint') }}</p>
-            <Button class="mt-3" size="small" type="primary" @click="router.push({ path: '/orders' })">
-              {{ $t('finance-pages.receipts.actionViewOrder') }}
-            </Button>
-          </div>
-        </template>
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'orderNumber'">
-            <a class="text-primary" @click="openOrder(asFinanceRow(record))">{{ record.orderNumber }}</a>
-          </template>
-          <template v-else-if="column.key === 'supplierName'">
-            {{ record.supplierName ?? $t('finance-pages.common.none') }}
-          </template>
-          <template v-else-if="column.key === 'customerName'">
-            {{ record.customerName || $t('finance-pages.common.none') }}
-          </template>
-          <template v-else-if="column.key === 'name'">
-            {{ record.name || $t('finance-pages.common.none') }}
-          </template>
-          <template v-else-if="column.key === 'outstanding'">
-            {{ formatMoney(rowOutstanding(asFinanceRow(record))) }}
-          </template>
-          <template
-            v-else-if="
-              column.key === 'amount' ||
-                column.key === 'confirmedAmount' ||
-                column.key === 'pendingAmount' ||
-                column.key === 'availableAmount'
-            "
-          >
-            {{ formatMoney(record[column.key as 'amount' | 'availableAmount' | 'confirmedAmount' | 'pendingAmount']) }}
-          </template>
-          <template v-else-if="column.key === 'status'">
-            <Tag :color="FINANCE_ROW_STATUS_TAG_COLORS[financeRowStatusOf(asFinanceRow(record))]">
-              {{ $t(financeRowStatusLabelKey(financeRowStatusOf(asFinanceRow(record)))) }}
-            </Tag>
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <div class="flex gap-2">
-              <Button size="small" type="link" @click="openOrder(asFinanceRow(record))">
-                {{ $t('finance-pages.receipts.actionViewOrder') }}
-              </Button>
-              <Button
-                v-if="kind === 'payable' && batchSettleQuery(asFinanceRow(record))"
-                size="small"
-                type="link"
-                @click="openBatchSettle(asFinanceRow(record))"
-              >
-                {{ $t('finance-pages.receipts.actionBatchSettle') }}
-              </Button>
+    <div v-else class="card oms-card">
+      <div class="card-body">
+        <div
+          v-if="viewState === 'error'"
+          class="alert alert-danger d-flex justify-content-between align-items-center"
+          role="alert"
+        >
+          <span>{{ errorText || $t('finance-pages.receipts.loadFailed') }}</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" @click="load">
+            {{ $t('finance-pages.common.retry') }}
+          </button>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+          <InputSearch
+            v-model:value="keywordInput"
+            allow-clear
+            class="w-240"
+            :maxlength="100"
+            :placeholder="$t('finance-pages.receipts.keywordPlaceholder')"
+            @search="submitKeyword"
+          />
+          <Select
+            v-model:value="outstandingSelect"
+            class="w-160"
+            :options="outstandingOptions"
+            @change="onOutstandingChange"
+          />
+          <span class="text-muted small ms-auto">{{
+            $t('finance-pages.receipts.totalLabel', { total })
+          }}</span>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-6 col-lg-3">
+            <div class="card oms-card h-100">
+              <div class="card-body">
+                <div class="text-muted small">
+                  {{ $t(summaryLabels.amount) }}（{{ $t('finance-pages.common.pageTotal') }}）
+                </div>
+                <div class="fs-5 fw-semibold mt-1">{{ formatMoney(summary.amountTotal) }}</div>
+              </div>
             </div>
-          </template>
-        </template>
-      </Table>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card oms-card h-100">
+              <div class="card-body">
+                <div class="text-muted small">
+                  {{ $t(summaryLabels.confirmed) }}（{{ $t('finance-pages.common.pageTotal') }}）
+                </div>
+                <div class="fs-5 fw-semibold mt-1">{{ formatMoney(summary.confirmedTotal) }}</div>
+              </div>
+            </div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card oms-card h-100">
+              <div class="card-body">
+                <div class="text-muted small">
+                  {{ $t(summaryLabels.outstanding) }}（{{ $t('finance-pages.common.pageTotal') }}）
+                </div>
+                <div class="fs-5 fw-semibold mt-1">{{ formatMoney(summary.outstandingTotal) }}</div>
+              </div>
+            </div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card oms-card h-100">
+              <div class="card-body">
+                <div class="text-muted small">
+                  {{ $t('finance-pages.receipts.colPending') }}（{{
+                    $t('finance-pages.common.pageTotal')
+                  }}）
+                </div>
+                <div class="fs-5 fw-semibold mt-1">{{ formatMoney(summary.pendingTotal) }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
 
-      <div v-if="total > 0" class="mt-4 flex justify-end">
-        <Pagination
-          :current="state.page"
-          :page-size="state.pageSize"
-          :page-size-options="pageSizeOptions"
-          :total="total"
-          show-size-changer
-          @change="onPageChange"
-        />
+        <div class="oms-table-scroll">
+          <table class="oms-data-table">
+            <thead>
+              <tr>
+                <th v-for="column in columns" :key="column.key">
+                  <button
+                    v-if="column.sorter"
+                    type="button"
+                    class="btn btn-link btn-sm p-0 text-decoration-none"
+                    @click="
+                      onTableChange(null, null, {
+                        columnKey: column.key,
+                        order: column.sortOrder === 'ascend' ? 'descend' : 'ascend',
+                      })
+                    "
+                  >
+                    {{ column.title }}
+                    {{
+                      column.sortOrder === 'ascend'
+                        ? '▲'
+                        : column.sortOrder === 'descend'
+                          ? '▼'
+                          : '↕'
+                    }}
+                  </button>
+                  <span v-else>{{ column.title }}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in rows" :key="row.id">
+                <td v-for="column in columns" :key="column.key">
+                  <a
+                    v-if="column.key === 'orderNumber'"
+                    class="text-primary"
+                    href="javascript:void(0)"
+                    @click="openOrder(row)"
+                    >{{ row.orderNumber }}</a
+                  >
+                  <span v-else-if="column.key === 'supplierName'">{{
+                    row.supplierName ?? $t('finance-pages.common.none')
+                  }}</span>
+                  <span v-else-if="column.key === 'customerName'">{{
+                    row.customerName || $t('finance-pages.common.none')
+                  }}</span>
+                  <span v-else-if="column.key === 'name'">{{
+                    row.name || $t('finance-pages.common.none')
+                  }}</span>
+                  <span v-else-if="column.key === 'outstanding'">{{
+                    formatMoney(rowOutstanding(row))
+                  }}</span>
+                  <span
+                    v-else-if="
+                      column.key === 'amount' ||
+                      column.key === 'confirmedAmount' ||
+                      column.key === 'pendingAmount' ||
+                      column.key === 'availableAmount'
+                    "
+                    >{{ formatMoney(row[column.key]) }}</span
+                  >
+                  <span v-else-if="column.key === 'status'" class="badge bg-light text-dark border">
+                    {{ $t(financeRowStatusLabelKey(financeRowStatusOf(row))) }}
+                  </span>
+                  <span v-else-if="column.key === 'action'" class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-link p-0" @click="openOrder(row)">
+                      {{ $t('finance-pages.receipts.actionViewOrder') }}
+                    </button>
+                    <button
+                      v-if="kind === 'payable' && batchSettleQuery(row)"
+                      type="button"
+                      class="btn btn-sm btn-link p-0"
+                      @click="openBatchSettle(row)"
+                    >
+                      {{ $t('finance-pages.receipts.actionBatchSettle') }}
+                    </button>
+                  </span>
+                  <span v-else>{{ row[column.dataIndex as keyof FinanceRow] }}</span>
+                </td>
+              </tr>
+              <tr v-if="rows.length === 0">
+                <td :colspan="columns.length" class="text-center text-muted py-4">
+                  <p class="mb-1">{{ $t('finance-pages.receipts.empty') }}</p>
+                  <p class="small mb-2">{{ $t('finance-pages.receipts.emptyActionHint') }}</p>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    @click="router.push({ path: '/orders' })"
+                  >
+                    {{ $t('finance-pages.receipts.actionViewOrder') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-if="total > 0" class="d-flex justify-content-end mt-3">
+          <Pagination
+            :current="state.page"
+            :page-size="state.pageSize"
+            :page-size-options="pageSizeOptions"
+            :total="total"
+            show-size-changer
+            @change="onPageChange"
+          />
+        </div>
+        <p class="text-muted small mt-3 mb-1">{{ $t('finance-pages.receipts.pageSummaryHint') }}</p>
+        <p class="text-muted small mb-1">{{ $t('finance-pages.receipts.fullTotalGap') }}</p>
+        <p class="text-muted small mb-0">{{ $t('finance-pages.receipts.serverComputedHint') }}</p>
       </div>
-      <p class="mt-3 text-xs text-muted-foreground">{{ $t('finance-pages.receipts.pageSummaryHint') }}</p>
-      <p class="mt-1 text-xs text-muted-foreground">{{ $t('finance-pages.receipts.fullTotalGap') }}</p>
-      <p class="mt-1 text-xs text-muted-foreground">{{ $t('finance-pages.receipts.serverComputedHint') }}</p>
-    </Card>
-  </Page>
+    </div>
+  </div>
 </template>
