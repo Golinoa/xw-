@@ -21,3 +21,11 @@
 ## 待执行
 
 - 推送后通过 GitHub Actions `Apply database migrations` dispatch（`mode=apply`）把迁移应用到生产；随后 `mode=verify` 并抽样生产审计 `request_id` 确认为纯请求 ID。
+## 验证结果（2026-12-09，Asia/Shanghai）
+
+- 提交 `dc30a9614ffbb7aafab57eab6152d96c3ca131a6` 已推 github(Golinoa/xw-) 与 gitee(rainy_morningh/ERP) 的 main 和 replica/udone-oms。
+- 全量门禁：vitest 88 files/1082 tests passed；format:check / typecheck / schema:check(79 migrations) / git diff --check 全绿。
+- apply run 48212546232 报「接口返回成功但线上迁移历史仍缺：20261209000003」——与上次 finance 迁移同款版本号对齐假失败，DDL 与历史数据清理实际已生效。
+- history-apply run 48212715232 success，把执行时刻版本号对齐到 20261209000003；verify run 48212774254 success。
+- 生产直查 `public.audit_events`：2 条记录 request_id 均已是纯 sb-request-id（`01a22d6a-...` / `01a22d69-...`），LEAKED=0 / JSONISH=0。
+- 生产 `GET /api/audit-events` 实测 HTTP 200，响应体 LEAK_IN_RESPONSE=false，requestId 为纯请求 ID，无 authorization/Bearer/JWT 残留。
