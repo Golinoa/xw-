@@ -42,8 +42,11 @@ POST /rest/v1/rpc/get_company_settings → 403 {"code":"42501","message":"permis
 - schema:generate → 80 migrations，schema:check 一致
 - udone build 成功
 
-## 待执行
+## 发版与生产验证（已完成）
 
-1. 提交并推送本修复。
-2. dispatch Apply database migrations（apply → history-apply → verify），确认 80/80。
-3. 发版 0.1.11 后浏览器复验两页无 500、无红 toast。
+- commit 07d8810「fix(api): repair production company-settings and group-tours 500s」与 0f02fb9「chore(release): bump udone to 0.1.11」，已推 github 与 gitee 的 main + replica/udone-oms。
+- CI run 48270120379（0f02fb9）success；tag udone-v0.1.11 推两远端；Release run 48272390752 success。
+- 迁移 apply run 48272076467 报同款版本号对齐假失败（DDL 已生效）；history-apply run 48272273144 success、verify run 48272394545 success。
+- 生产直查：company_settings 表 200、get_company_settings RPC 200；group_tour_departures 关系嵌入查询 200。
+- 生产 release.json = 0.1.11 / udone-v0.1.11 / 0f02fb9 / releasedAt 2026-12-09T09:40:08.523Z。
+- 浏览器实测（运营账号）：/local-tours heads=[散拼团产品] bodyBg rgb(245,247,251) omsTables=1 antTables=0 err=0 loadFail=0；/local-tours/registrations heads=[报名管理] 同浅色 omsTables=1 err=0 loadFail=0；BAD_500=[]。红 toast 消失。
