@@ -22,11 +22,16 @@ type ProductRow = {
   route_summary: string | null;
 };
 
-type DepartureRow = ProductRow & {
+type DepartureProduct = Pick<ProductRow, 'name' | 'route_summary' | 'price' | 'is_active'>;
+
+type DepartureRow = {
   departure_date: string;
+  /** 团期行本身没有产品字段；名称/线路/价格/启用状态来自嵌入的 group_tour_products。 */
+  group_tour_products: DepartureProduct | null;
   id: string;
   max_participants: number | null;
   min_participants: number;
+  product_id: string;
   registration_deadline: string | null;
   status: string;
 };
@@ -43,7 +48,7 @@ async function load(
       { organizationId },
     ),
     client.rest<DepartureRow[]>(
-      `group_tour_departures?organization_id=eq.${encodeURIComponent(organizationId)}&select=id,product_id,departure_date,min_participants,max_participants,registration_deadline,status,name,route_summary,price,is_active&order=departure_date.asc`,
+      `group_tour_departures?organization_id=eq.${encodeURIComponent(organizationId)}&select=id,product_id,departure_date,min_participants,max_participants,registration_deadline,status,group_tour_products(name,route_summary,price,is_active)&order=departure_date.asc`,
       { organizationId },
     ),
   ]);
@@ -55,18 +60,21 @@ async function load(
       price: row.price,
       ...(row.route_summary ? { routeSummary: row.route_summary } : {}),
     })),
-    departures: departures.map((row) => ({
-      departureDate: row.departure_date,
-      id: row.id,
-      isActive: row.is_active,
-      minParticipants: row.min_participants,
-      name: row.name,
-      price: row.price,
-      status: row.status as 'open' | 'confirmed' | 'full' | 'cancelled',
-      ...(row.max_participants !== null ? { maxParticipants: row.max_participants } : {}),
-      ...(row.registration_deadline ? { registrationDeadline: row.registration_deadline } : {}),
-      ...(row.route_summary ? { routeSummary: row.route_summary } : {}),
-    })),
+    departures: departures.map((row) => {
+      const product = row.group_tour_products;
+      return {
+        departureDate: row.departure_date,
+        id: row.id,
+        isActive: product?.is_active ?? false,
+        minParticipants: row.min_participants,
+        name: product?.name ?? '',
+        price: product?.price ?? 0,
+        status: row.status as 'open' | 'confirmed' | 'full' | 'cancelled',
+        ...(row.max_participants !== null ? { maxParticipants: row.max_participants } : {}),
+        ...(row.registration_deadline ? { registrationDeadline: row.registration_deadline } : {}),
+        ...(product?.route_summary ? { routeSummary: product.route_summary } : {}),
+      };
+    }),
   };
 }
 
