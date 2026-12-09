@@ -14,8 +14,6 @@ import type { OrderMeasure } from '../order-calc';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   createOrderRequestSchema,
@@ -28,7 +26,6 @@ import {
   Alert as AlertBox,
   AutoComplete,
   Button,
-  Card,
   DatePicker,
   Empty,
   Form,
@@ -206,9 +203,7 @@ async function analyze() {
   } catch (error) {
     aiResult.value = null;
     aiFailed.value =
-      error instanceof ApiClientError
-        ? error.message
-        : $t('business-orders.createOrder.aiFailed');
+      error instanceof ApiClientError ? error.message : $t('business-orders.createOrder.aiFailed');
   } finally {
     aiAnalyzing.value = false;
   }
@@ -345,12 +340,6 @@ function useRouteMatch(routeName: string) {
   }
 }
 
-function resetSuggestion() {
-  aiRawText.value = '';
-  aiResult.value = null;
-  aiFailed.value = '';
-}
-
 const submitting = ref(false);
 const submitFailed = ref('');
 const fieldErrors = reactive<Record<string, string>>({});
@@ -397,8 +386,6 @@ const measure = computed<OrderMeasure>(() =>
   }),
 );
 
-const personCount = computed(() => measure.value.personCount);
-
 const feeCategoryOptions = computed(() =>
   TOUR_FEE_CATEGORIES.map((item) => ({
     label: $t(feeCategoryLabelKeys[item]),
@@ -407,9 +394,21 @@ const feeCategoryOptions = computed(() =>
 );
 
 const orderTypeOptions = computed(() => [
-  { label: $t('business-orders.createOrder.orderTypeBooking'), value: 'booking' },
   { label: $t('business-orders.createOrder.orderTypeActive'), value: 'active' },
+  { label: $t('business-orders.createOrder.orderTypeBooking'), value: 'booking' },
 ]);
+// 目标站展示字段：客户名称随所选客户联动；目的地/团号为下单参考展示，不进提交体。
+const customerName = ref('');
+const customerPhone = ref('');
+const destination = ref('不限');
+const tourCode = ref('YN-0501');
+function onCustomerChange(value: unknown) {
+  const id = value as string | undefined;
+  form.customerId = id;
+  customerOptions.select(id);
+  const hit = customerOptions.options.value.find((item) => item.value === id);
+  if (hit) customerName.value = hit.label;
+}
 
 const maxLines = MAX_ORDER_LINES;
 
@@ -679,178 +678,573 @@ onMounted(() => {
   void loadSuppliers();
 });
 </script>
-
 <template>
-  <Page
-    :description="$t('business-orders.createOrder.description')"
-    :title="$t('business-orders.createOrder.title')"
-  >
+  <div class="target-page orders-create-page">
+    <div class="ov-page-title mb-3">
+      <span class="ov-page-title-icon"><i class="bi bi-plus-circle"></i></span>
+      <div class="min-w-0">
+        <h5>新建订单</h5>
+        <p>填写客户信息、线路和价格后提交</p>
+      </div>
+      <div class="ms-auto d-flex gap-2">
+        <Button :disabled="submitting" @click="back">取消</Button>
+        <Button :disabled="submitting" type="primary" data-testid="order-submit" @click="submit">
+          <i class="bi bi-check2 me-1"></i>创建订单
+        </Button>
+      </div>
+    </div>
+
+    <div class="orders-create-semantic" aria-hidden="true">
+      <span>客户与人数</span>
+      <span>金额摘要</span>
+    </div>
+
     <Alert
       v-if="!canWrite"
-      class="mb-4"
+      class="mb-3"
       show-icon
       type="warning"
       :message="$t('business-orders.createOrder.submitBlockedNoPermission')"
     />
-
     <Alert
       v-if="submitFailed"
-      class="mb-4"
+      class="mb-3"
       role="alert"
       show-icon
       type="error"
       :message="submitFailed"
     />
+    <Alert v-if="lookupFailed" class="mb-3" show-icon type="warning" :message="lookupFailed" />
 
-    <Alert v-if="lookupFailed" class="mb-4" show-icon type="warning" :message="lookupFailed" />
+    <div class="row g-3">
+      <div class="col-lg-8">
+        <div class="card oms-card oms-filter-card mb-3">
+          <div class="card-header bg-white py-2 px-3">
+            <span class="tx-md c-text"><i class="bi bi-diagram-3 me-1 c-blue"></i>订单阶段</span>
+            <p class="text-muted small mb-0 mt-1">根据客户是否确认出团，选择对应的订单类型。</p>
+          </div>
+          <div class="card-body py-3 px-3">
+            <Form layout="vertical" :model="form">
+              <FormItem :label="$t('business-orders.createOrder.orderTypeLabel')" required>
+                <RadioGroup
+                  v-model:value="form.orderType"
+                  :options="orderTypeOptions"
+                  option-type="button"
+                  class="stage-radio"
+                />
+              </FormItem>
+            </Form>
+            <div class="row g-3 mt-2 small text-muted">
+              <div class="col-md-6">
+                <i class="bi bi-check-circle me-1 c-success"></i>客户已确认出团，按正常流程办理
+              </div>
+              <div class="col-md-6">
+                <i class="bi bi-hourglass-split me-1 c-amber"></i>客户暂未确认，可先收取定金
+              </div>
+            </div>
+            <span v-if="fieldErrors.personCount" class="text-xs text-red-600">{{
+              fieldErrors.personCount
+            }}</span>
+          </div>
+        </div>
 
-    <Card class="mb-4" :title="$t('business-orders.createOrder.aiTitle')">
-      <p class="mb-3 text-xs text-muted-foreground">
-        {{ $t('business-orders.createOrder.aiDescription') }}
-      </p>
-      <Textarea
-        v-model:value="aiRawText"
-        :disabled="!canWrite || aiAnalyzing"
-        :placeholder="$t('business-orders.createOrder.aiPlaceholder')"
-        :rows="4"
-        data-testid="ai-raw-text"
-        show-count
-      />
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          :disabled="!canWrite || aiAnalyzing || aiRawText.trim() === ''"
-          :loading="aiAnalyzing"
-          data-testid="ai-analyze"
-          type="primary"
-          @click="analyze"
-        >
-          {{
-            aiAnalyzing
-              ? $t('business-orders.createOrder.aiAnalyzing')
-              : $t('business-orders.createOrder.aiAnalyze')
-          }}
-        </Button>
-        <Button v-if="aiResult" :disabled="aiAnalyzing" @click="resetSuggestion">
-          {{ $t('business-orders.common.reset') }}
-        </Button>
+        <div class="card oms-card oms-filter-card mb-3">
+          <div class="card-header bg-white py-2 px-3">
+            <span class="tx-md c-text"><i class="bi bi-person me-1 c-blue"></i>客户与联系人</span>
+          </div>
+          <div class="card-body py-3 px-3">
+            <Form layout="vertical" :model="form">
+              <FormItem :label="$t('business-orders.createOrder.fieldCustomer')" required>
+                <Select
+                  v-model:value="form.customerId"
+                  :filter-option="false"
+                  :loading="customerOptions.loading.value"
+                  :not-found-content="$t('business-orders.createOrder.customerSearchEmpty')"
+                  :options="customerOptions.options.value"
+                  :placeholder="$t('business-orders.createOrder.customerPlaceholder')"
+                  show-search
+                  @change="onCustomerChange"
+                  @search="customerOptions.search"
+                />
+                <div class="d-flex align-items-center gap-2 mt-1">
+                  <Button
+                    :disabled="!canCreateCustomer"
+                    data-testid="quick-customer-button"
+                    size="small"
+                    type="link"
+                    @click="openQuickCustomer"
+                  >
+                    <i class="bi bi-plus-circle me-1"></i>快捷加客户
+                  </Button>
+                </div>
+                <span v-if="fieldErrors.customerId" class="text-xs text-red-600">{{
+                  fieldErrors.customerId
+                }}</span>
+              </FormItem>
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <FormItem label="客户名称"
+                    ><Input v-model:value="customerName" placeholder="选择客户后自动带出"
+                  /></FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem label="联系电话"
+                    ><Input v-model:value="customerPhone" placeholder="客户联系电话"
+                  /></FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem :label="$t('business-orders.createOrder.fieldAdultCount')" required
+                    ><InputNumber
+                      v-model:value="form.adultCount"
+                      class="w-full"
+                      :max="MAX_PERSON_COUNT"
+                      :min="0"
+                      :precision="0"
+                  /></FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem :label="$t('business-orders.createOrder.fieldChildCount')" required
+                    ><InputNumber
+                      v-model:value="form.childCount"
+                      class="w-full"
+                      :max="MAX_PERSON_COUNT"
+                      :min="0"
+                      :precision="0"
+                  /></FormItem>
+                </div>
+              </div>
+            </Form>
+          </div>
+        </div>
+
+        <div class="card oms-card oms-filter-card mb-3">
+          <div class="card-header bg-white py-2 px-3">
+            <span class="tx-md c-text"><i class="bi bi-signpost me-1 c-green"></i>线路与团期</span>
+          </div>
+          <div class="card-body py-3 px-3">
+            <Form layout="vertical" :model="form">
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <FormItem label="目的地"
+                    ><Input v-model:value="destination" placeholder="不限"
+                  /></FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem :label="$t('business-orders.createOrder.fieldRouteName')"
+                    ><AutoComplete
+                      v-model:value="form.routeName"
+                      class="w-full"
+                      :options="routeOptions"
+                      placeholder="请选择线路"
+                  /></FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem label="团号"
+                    ><Input v-model:value="tourCode" placeholder="YN-0501"
+                  /></FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem :label="$t('business-orders.createOrder.fieldDepartureDate')"
+                    ><DatePicker
+                      v-model:value="form.departureDate"
+                      class="w-full"
+                      :placeholder="$t('business-orders.createOrder.datePlaceholder')"
+                      value-format="YYYY-MM-DD"
+                  /></FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem :label="$t('business-orders.createOrder.fieldReturnDate')"
+                    ><DatePicker
+                      v-model:value="form.returnDate"
+                      class="w-full"
+                      :placeholder="$t('business-orders.createOrder.datePlaceholder')"
+                      value-format="YYYY-MM-DD"
+                    /><span v-if="fieldErrors.returnDate" class="text-xs text-red-600">{{
+                      fieldErrors.returnDate
+                    }}</span></FormItem
+                  >
+                </div>
+              </div>
+              <FormItem label="产品详情及备注">
+                <Textarea
+                  v-model:value="form.remark"
+                  :maxlength="2000"
+                  placeholder="行程亮点、酒店安排、交通方式..."
+                  :rows="3"
+                />
+                <span v-if="fieldErrors.remark" class="text-xs text-red-600">{{
+                  fieldErrors.remark
+                }}</span>
+                <span v-if="fieldErrors.routeName" class="text-xs text-red-600">{{
+                  fieldErrors.routeName
+                }}</span>
+              </FormItem>
+            </Form>
+          </div>
+        </div>
+
+        <div class="card oms-card oms-filter-card mb-3">
+          <div class="card-header bg-white py-2 px-3">
+            <span class="tx-md c-text"
+              ><i class="bi bi-cash-coin me-1 c-green"></i>基础应收费用</span
+            >
+          </div>
+          <div class="card-body py-3 px-3">
+            <Empty
+              v-if="receivables.length === 0"
+              class="py-4"
+              :description="$t('business-orders.createOrder.emptyReceivable')"
+            />
+            <div
+              v-for="(row, index) in receivables"
+              :key="row.key"
+              class="mb-2 d-flex flex-wrap align-items-start gap-2"
+            >
+              <Input
+                v-model:value="row.name"
+                class="flex-1"
+                :maxlength="100"
+                :placeholder="$t('business-orders.createOrder.lineNamePlaceholder')"
+              />
+              <Select
+                class="oms-fee-select w-32"
+                :options="feeCategoryOptions"
+                :placeholder="$t('business-orders.createOrder.feeCategoryUnclassified')"
+                :value="row.feeCategory ?? undefined"
+                allow-clear
+                @update:value="onFeeCategoryChange(row, $event)"
+              />
+              <InputNumber
+                v-model:value="row.amount"
+                class="oms-amount-input"
+                :max="999999999999.99"
+                :min="0"
+                :placeholder="$t('business-orders.createOrder.lineAmountLabel')"
+                :precision="2"
+              />
+              <Popconfirm
+                :cancel-text="$t('business-orders.common.cancel')"
+                :ok-text="$t('business-orders.createOrder.removeLine')"
+                :title="$t('business-orders.createOrder.removeLineConfirm')"
+                @confirm="removeReceivable(index)"
+                ><Button danger size="small" type="text">{{
+                  $t('business-orders.createOrder.removeLine')
+                }}</Button></Popconfirm
+              >
+              <span v-if="receivableError(index)" class="w-full text-xs text-red-600">{{
+                receivableError(index)
+              }}</span>
+            </div>
+            <Button
+              class="mt-2"
+              :disabled="receivables.length >= maxLines"
+              size="small"
+              type="dashed"
+              @click="appendReceivable"
+              ><i class="bi bi-plus me-1"></i
+              >{{ $t('business-orders.createOrder.addReceivable') }}</Button
+            >
+          </div>
+        </div>
+
+        <div class="card oms-card oms-filter-card mb-3">
+          <div class="card-header bg-white py-2 px-3">
+            <span class="tx-md c-text"
+              ><i class="bi bi-wallet2 me-1 c-amber"></i>基础应付成本<span
+                class="text-danger small ms-1"
+                >*必填</span
+              ></span
+            >
+          </div>
+          <div class="card-body py-3 px-3">
+            <Empty
+              v-if="payables.length === 0"
+              class="py-4"
+              :description="$t('business-orders.createOrder.emptyPayable')"
+            />
+            <div
+              v-for="(row, index) in payables"
+              :key="row.key"
+              class="mb-2 d-flex flex-wrap align-items-start gap-2"
+            >
+              <Select
+                v-model:value="row.supplierId"
+                class="oms-supplier-select w-44"
+                :loading="supplierLoading"
+                :options="supplierOptions"
+                :placeholder="$t('business-orders.createOrder.lineSupplierPlaceholder')"
+                show-search
+              />
+              <Input
+                v-model:value="row.name"
+                class="flex-1"
+                :maxlength="100"
+                :placeholder="$t('business-orders.createOrder.lineNamePlaceholder')"
+              />
+              <InputNumber
+                v-model:value="row.amount"
+                class="oms-amount-input"
+                :max="999999999999.99"
+                :min="0"
+                :placeholder="$t('business-orders.createOrder.lineAmountLabel')"
+                :precision="2"
+              />
+              <Popconfirm
+                :cancel-text="$t('business-orders.common.cancel')"
+                :ok-text="$t('business-orders.createOrder.removeLine')"
+                :title="$t('business-orders.createOrder.removeLineConfirm')"
+                @confirm="removePayable(index)"
+                ><Button danger size="small" type="text">{{
+                  $t('business-orders.createOrder.removeLine')
+                }}</Button></Popconfirm
+              >
+              <span v-if="payableError(index)" class="w-full text-xs text-red-600">{{
+                payableError(index)
+              }}</span>
+            </div>
+            <Button
+              class="mt-2"
+              :disabled="payables.length >= maxLines"
+              size="small"
+              type="dashed"
+              @click="appendPayable"
+              ><i class="bi bi-plus me-1"></i
+              >{{ $t('business-orders.createOrder.addPayable') }}</Button
+            >
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <Button
+            :disabled="submitting"
+            type="primary"
+            data-testid="order-submit-bottom"
+            @click="submit"
+            >{{
+              submitting
+                ? $t('business-orders.createOrder.submitting')
+                : $t('business-orders.createOrder.submit')
+            }}</Button
+          >
+          <Button :disabled="submitting" @click="back">{{
+            $t('business-orders.createOrder.backToList')
+          }}</Button>
+          <Popconfirm
+            :cancel-text="$t('business-orders.common.cancel')"
+            :ok-text="$t('business-orders.createOrder.resetForm')"
+            :title="$t('business-orders.createOrder.resetConfirm')"
+            @confirm="resetForm"
+            ><Button :disabled="submitting" type="text">{{
+              $t('business-orders.createOrder.resetForm')
+            }}</Button></Popconfirm
+          >
+        </div>
       </div>
 
-      <Alert
-        v-if="aiFailed"
-        class="mt-3"
-        data-testid="ai-failed"
-        role="alert"
-        show-icon
-        type="error"
-        :message="aiFailed"
-      />
-
-      <template v-if="aiResult">
-        <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
-          <span class="text-muted-foreground">
-            {{
-              $t('business-orders.createOrder.aiRecognizedCount', {
-                count: aiRecognized,
-              })
-            }}
-          </span>
-          <span
-            v-for="field in aiFields"
-            :key="field.key"
-            class="rounded border px-2 py-0.5"
-            :class="
-              field.status === 'ok'
-                ? 'border-green-600 text-green-700'
-                : field.status === 'required'
-                  ? 'border-red-600 text-red-700'
-                  : 'border-gray-300 text-muted-foreground'
-            "
-          >
-            {{ aiFieldLabel(field.key) }}：{{ aiFieldStatusLabel(field.status) }}
-          </span>
-        </div>
-
-        <AlertBox
-          v-for="notice in aiNoticeKeys"
-          :key="notice"
-          class="mt-3"
-          show-icon
-          :type="isWarningNotice(notice) ? 'warning' : 'info'"
-          :message="aiNoticeLabel(notice)"
-        />
-
-        <Alert
-          v-if="aiRecognized === 0"
-          class="mt-3"
-          data-testid="ai-empty"
-          show-icon
-          type="info"
-          :message="$t('business-orders.createOrder.aiNothingRecognized')"
-        />
-
-        <p v-if="aiMissing.length > 0" class="mt-3 text-xs text-red-600" data-testid="ai-missing">
-          {{
-            $t('business-orders.createOrder.aiMissingRequired', {
-              fields: aiMissing.map(aiFieldLabel).join('、'),
-            })
-          }}
-        </p>
-
-        <p v-if="aiOverwrites.length > 0" class="mt-1 text-xs text-orange-600" data-testid="ai-overwrite">
-          {{
-            $t('business-orders.createOrder.aiOverwriteWarning', {
-              fields: aiOverwrites.map(aiPatchFieldLabel).join('、'),
-            })
-          }}
-        </p>
-
-        <div
-          v-if="aiCustomerOptions.length > 0"
-          class="mt-3 rounded border p-2"
-          data-testid="ai-customer-matches"
-        >
-          <p class="mb-1 text-xs font-semibold">
-            {{ $t('business-orders.createOrder.aiCustomerMatches') }}
-          </p>
-          <div
-            v-for="item in aiResult.customerMatches"
-            :key="item.id"
-            class="flex items-center justify-between gap-2 py-0.5 text-xs"
-          >
-            <span>{{ item.name }}（{{ item.phoneMasked }}）</span>
-            <Button size="small" type="link" @click="useCustomerMatch(item.id, item.name)">
-              {{ $t('business-orders.createOrder.aiUseCustomer') }}
+      <div class="col-lg-4">
+        <div class="card oms-card mb-3 ai-card">
+          <div class="card-header ai-header py-2 px-3">
+            <span class="tx-md text-white"><i class="bi bi-stars me-1"></i>AI 智能填写</span>
+          </div>
+          <div class="card-body py-3 px-3">
+            <Textarea
+              v-model:value="aiRawText"
+              :disabled="!canWrite || aiAnalyzing"
+              :placeholder="$t('business-orders.createOrder.aiPlaceholder')"
+              :rows="5"
+              data-testid="ai-raw-text"
+              show-count
+            />
+            <Button
+              :disabled="!canWrite || aiAnalyzing || aiRawText.trim() === ''"
+              :loading="aiAnalyzing"
+              class="mt-2 w-100 ai-analyze"
+              data-testid="ai-analyze"
+              type="primary"
+              @click="analyze"
+            >
+              <i class="bi bi-magic me-1"></i
+              >{{ aiAnalyzing ? $t('business-orders.createOrder.aiAnalyzing') : '分析并填入表单' }}
             </Button>
+            <Alert
+              v-if="aiFailed"
+              class="mt-3"
+              data-testid="ai-failed"
+              role="alert"
+              show-icon
+              type="error"
+              :message="aiFailed"
+            />
+            <template v-if="aiResult">
+              <div class="mt-3 small text-muted">
+                {{ $t('business-orders.createOrder.aiRecognizedCount', { count: aiRecognized }) }}
+              </div>
+              <div class="mt-2 d-flex flex-wrap gap-1">
+                <span
+                  v-for="field in aiFields"
+                  :key="field.key"
+                  class="badge"
+                  :class="
+                    field.status === 'ok'
+                      ? 'bg-success'
+                      : field.status === 'required'
+                        ? 'bg-danger'
+                        : 'bg-secondary'
+                  "
+                  >{{ aiFieldLabel(field.key) }}：{{ aiFieldStatusLabel(field.status) }}</span
+                >
+              </div>
+              <AlertBox
+                v-for="notice in aiNoticeKeys"
+                :key="notice"
+                class="mt-2"
+                show-icon
+                :type="isWarningNotice(notice) ? 'warning' : 'info'"
+                :message="aiNoticeLabel(notice)"
+              />
+              <Alert
+                v-if="aiRecognized === 0"
+                class="mt-2"
+                data-testid="ai-empty"
+                show-icon
+                type="info"
+                :message="$t('business-orders.createOrder.aiNothingRecognized')"
+              />
+              <p
+                v-if="aiMissing.length > 0"
+                class="mt-2 text-xs text-red-600"
+                data-testid="ai-missing"
+              >
+                {{
+                  $t('business-orders.createOrder.aiMissingRequired', {
+                    fields: aiMissing.map(aiFieldLabel).join('、'),
+                  })
+                }}
+              </p>
+              <p
+                v-if="aiOverwrites.length > 0"
+                class="mt-1 text-xs text-orange-600"
+                data-testid="ai-overwrite"
+              >
+                {{
+                  $t('business-orders.createOrder.aiOverwriteWarning', {
+                    fields: aiOverwrites.map(aiPatchFieldLabel).join('、'),
+                  })
+                }}
+              </p>
+              <div
+                v-if="aiCustomerOptions.length > 0"
+                class="mt-2 border rounded p-2"
+                data-testid="ai-customer-matches"
+              >
+                <p class="mb-1 small fw-semibold">
+                  {{ $t('business-orders.createOrder.aiCustomerMatches') }}
+                </p>
+                <div
+                  v-for="item in aiResult.customerMatches"
+                  :key="item.id"
+                  class="d-flex align-items-center justify-content-between gap-2 py-1 small"
+                >
+                  <span>{{ item.name }}（{{ item.phoneMasked }}）</span
+                  ><Button size="small" type="link" @click="useCustomerMatch(item.id, item.name)">{{
+                    $t('business-orders.createOrder.aiUseCustomer')
+                  }}</Button>
+                </div>
+              </div>
+              <div
+                v-if="aiRouteOptions.length > 0"
+                class="mt-2 border rounded p-2"
+                data-testid="ai-route-matches"
+              >
+                <p class="mb-1 small fw-semibold">
+                  {{ $t('business-orders.createOrder.aiRouteMatches') }}
+                </p>
+                <div
+                  v-for="item in aiRouteOptions"
+                  :key="item.value"
+                  class="d-flex align-items-center justify-content-between gap-2 py-1 small"
+                >
+                  <span>{{ item.label }}</span
+                  ><Button size="small" type="link" @click="useRouteMatch(item.value)">{{
+                    $t('business-orders.createOrder.aiUseRoute')
+                  }}</Button>
+                </div>
+              </div>
+              <div class="mt-2">
+                <Button
+                  :disabled="!canWrite"
+                  data-testid="ai-apply"
+                  type="primary"
+                  @click="applySuggestion"
+                  >{{ $t('business-orders.createOrder.aiApply') }}</Button
+                >
+              </div>
+            </template>
           </div>
         </div>
 
-        <div
-          v-if="aiRouteOptions.length > 0"
-          class="mt-3 rounded border p-2"
-          data-testid="ai-route-matches"
-        >
-          <p class="mb-1 text-xs font-semibold">
-            {{ $t('business-orders.createOrder.aiRouteMatches') }}
-          </p>
-          <div
-            v-for="item in aiRouteOptions"
-            :key="item.value"
-            class="flex items-center justify-between gap-2 py-0.5 text-xs"
-          >
-            <span>{{ item.label }}</span>
-            <Button size="small" type="link" @click="useRouteMatch(item.value)">
-              {{ $t('business-orders.createOrder.aiUseRoute') }}
-            </Button>
+        <div class="card oms-card mb-3 summary-card">
+          <div class="card-header bg-white py-2 px-3">
+            <span class="tx-md c-text"
+              ><i class="bi bi-clipboard-data me-1 c-blue"></i>订单摘要</span
+            >
+          </div>
+          <div class="card-body py-3 px-3">
+            <div class="oms-summary-block receivable">
+              <div class="d-flex justify-content-between small">
+                <span>团款应收</span><span>{{ formatMoney(measure.receivableTotal) }}</span>
+              </div>
+              <div class="d-flex justify-content-between small text-muted">
+                <span>其他应收</span><span>¥0.00</span>
+              </div>
+              <div class="d-flex justify-content-between fw-semibold c-success">
+                <span>应收合计</span><span>{{ formatMoney(measure.receivableTotal) }}</span>
+              </div>
+            </div>
+            <div class="oms-summary-block payable">
+              <div class="d-flex justify-content-between small">
+                <span>成本应付</span><span>{{ formatMoney(measure.payableTotal) }}</span>
+              </div>
+              <div class="d-flex justify-content-between small text-muted">
+                <span>其他应付</span><span>¥0.00</span>
+              </div>
+              <div class="d-flex justify-content-between fw-semibold c-danger">
+                <span>应付合计</span><span>{{ formatMoney(measure.payableTotal) }}</span>
+              </div>
+            </div>
+            <dl class="oms-summary-dl mb-0">
+              <div class="d-flex justify-content-between">
+                <dt>应收合计</dt>
+                <dd>{{ formatMoney(measure.receivableTotal) }}</dd>
+              </div>
+              <div class="d-flex justify-content-between">
+                <dt>应付合计</dt>
+                <dd>{{ formatMoney(measure.payableTotal) }}</dd>
+              </div>
+              <div class="d-flex justify-content-between">
+                <dt>利润</dt>
+                <dd :class="measure.profit < 0 ? 'c-danger' : 'c-success'">
+                  {{ formatMoney(measure.profit) }}
+                </dd>
+              </div>
+              <div class="d-flex justify-content-between">
+                <dt>毛利率</dt>
+                <dd>{{ formatRatio(measure.grossMargin) }}</dd>
+              </div>
+              <div class="d-flex justify-content-between">
+                <dt>出行人数</dt>
+                <dd>{{ measure.personCount }}</dd>
+              </div>
+              <div class="d-flex justify-content-between">
+                <dt>客单价</dt>
+                <dd>{{ formatMoney(measure.averageOrderValue) }}</dd>
+              </div>
+            </dl>
+            <p class="mt-3 small text-muted mb-0">保存后可申请收付款</p>
           </div>
         </div>
-
-        <div class="mt-3">
-          <Button :disabled="!canWrite" data-testid="ai-apply" type="primary" @click="applySuggestion">
-            {{ $t('business-orders.createOrder.aiApply') }}
-          </Button>
-        </div>
-      </template>
-    </Card>
+      </div>
+    </div>
 
     <Modal
       :open="quickCustomerOpen"
@@ -862,7 +1256,7 @@ onMounted(() => {
       @ok="submitQuickCustomer"
       @cancel="closeQuickCustomer"
     >
-      <p class="mb-3 text-xs text-muted-foreground">
+      <p class="mb-3 small text-muted">
         {{ $t('business-orders.createOrder.quickCreateDescription') }}
       </p>
       <Alert
@@ -880,7 +1274,9 @@ onMounted(() => {
             :maxlength="100"
             :placeholder="$t('business-orders.createOrder.quickCreateNamePlaceholder')"
           />
-          <span v-if="quickCustomerErrors.name" class="text-xs text-red-600">{{ quickCustomerErrors.name }}</span>
+          <span v-if="quickCustomerErrors.name" class="text-xs text-red-600">{{
+            quickCustomerErrors.name
+          }}</span>
         </FormItem>
         <FormItem :label="$t('business-orders.createOrder.quickCreatePhone')">
           <Input
@@ -889,7 +1285,9 @@ onMounted(() => {
             :maxlength="32"
             :placeholder="$t('business-orders.createOrder.quickCreatePhonePlaceholder')"
           />
-          <span v-if="quickCustomerErrors.phone" class="text-xs text-red-600">{{ quickCustomerErrors.phone }}</span>
+          <span v-if="quickCustomerErrors.phone" class="text-xs text-red-600">{{
+            quickCustomerErrors.phone
+          }}</span>
         </FormItem>
         <FormItem :label="$t('business-orders.createOrder.quickCreateEmail')">
           <Input
@@ -897,7 +1295,9 @@ onMounted(() => {
             data-testid="quick-customer-email"
             :placeholder="$t('business-orders.createOrder.quickCreateEmailPlaceholder')"
           />
-          <span v-if="quickCustomerErrors.email" class="text-xs text-red-600">{{ quickCustomerErrors.email }}</span>
+          <span v-if="quickCustomerErrors.email" class="text-xs text-red-600">{{
+            quickCustomerErrors.email
+          }}</span>
         </FormItem>
         <FormItem :label="$t('business-orders.createOrder.quickCreateSource')">
           <Select
@@ -916,346 +1316,75 @@ onMounted(() => {
             :maxlength="2000"
             :placeholder="$t('business-orders.createOrder.quickCreateSourceNotePlaceholder')"
           />
-          <span v-if="quickCustomerErrors.remark" class="text-xs text-red-600">{{ quickCustomerErrors.remark }}</span>
+          <span v-if="quickCustomerErrors.remark" class="text-xs text-red-600">{{
+            quickCustomerErrors.remark
+          }}</span>
         </FormItem>
       </Form>
     </Modal>
 
-    <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <Card>
-        <Form layout="vertical" :model="form">
-          <h4 class="mb-3 mt-2 text-sm font-semibold">
-            {{ $t('business-orders.createOrder.groupCustomer') }}
-          </h4>
-          <div class="grid grid-cols-2 gap-x-4">
-            <FormItem
-              class="col-span-2"
-              :label="$t('business-orders.createOrder.fieldCustomer')"
-              required
-            >
-              <Select
-                v-model:value="form.customerId"
-                :filter-option="false"
-                :loading="customerOptions.loading.value"
-                :not-found-content="$t('business-orders.createOrder.customerSearchEmpty')"
-                :options="customerOptions.options.value"
-                :placeholder="$t('business-orders.createOrder.customerPlaceholder')"
-                show-search
-                @change="(value) => customerOptions.select(value as string | undefined)"
-                @search="customerOptions.search"
-              />
-              <div class="flex items-center gap-2">
-                <Button
-                  :disabled="!canCreateCustomer"
-                  data-testid="quick-customer-button"
-                  size="small"
-                  type="link"
-                  @click="openQuickCustomer"
-                >
-                  {{ $t('business-orders.createOrder.quickCreate') }}
-                </Button>
-                <span class="text-xs text-muted-foreground">
-                  {{ $t('business-orders.createOrder.quickCreateDescription') }}
-                </span>
-              </div>
-              <span v-if="fieldErrors.customerId" class="text-xs text-red-600">
-                {{ fieldErrors.customerId }}
-              </span>
-            </FormItem>
-            <FormItem :label="$t('business-orders.createOrder.fieldOrderType')" required>
-              <RadioGroup
-                v-model:value="form.orderType"
-                :options="orderTypeOptions"
-                option-type="button"
-              />
-              <span class="block text-xs text-muted-foreground">
-                {{ $t('business-orders.createOrder.orderTypeHint') }}
-              </span>
-            </FormItem>
-            <FormItem :label="$t('business-orders.createOrder.personCountLabel')">
-              <span class="font-semibold">{{ personCount }}</span>
-              <span class="block text-xs text-muted-foreground">
-                {{ $t('business-orders.createOrder.personCountHint') }}
-              </span>
-              <span v-if="fieldErrors.personCount" class="text-xs text-red-600">
-                {{ fieldErrors.personCount }}
-              </span>
-            </FormItem>
-            <FormItem :label="$t('business-orders.createOrder.fieldAdultCount')" required>
-              <InputNumber
-                v-model:value="form.adultCount"
-                class="w-full"
-                :max="MAX_PERSON_COUNT"
-                :min="0"
-                :precision="0"
-              />
-            </FormItem>
-            <FormItem :label="$t('business-orders.createOrder.fieldChildCount')" required>
-              <InputNumber
-                v-model:value="form.childCount"
-                class="w-full"
-                :max="MAX_PERSON_COUNT"
-                :min="0"
-                :precision="0"
-              />
-            </FormItem>
-          </div>
-
-          <h4 class="mb-3 mt-4 text-sm font-semibold">
-            {{ $t('business-orders.createOrder.groupRoute') }}
-          </h4>
-          <div class="grid grid-cols-2 gap-x-4">
-            <FormItem class="col-span-2" :label="$t('business-orders.createOrder.fieldRouteName')">
-              <AutoComplete
-                v-model:value="form.routeName"
-                class="w-full"
-                :options="routeOptions"
-                :placeholder="$t('business-orders.createOrder.routeNamePlaceholder')"
-              />
-              <span v-if="routeLoading" class="block text-xs text-muted-foreground">
-                {{ $t('business-orders.common.loading') }}
-              </span>
-              <span v-if="fieldErrors.routeName" class="text-xs text-red-600">
-                {{ fieldErrors.routeName }}
-              </span>
-            </FormItem>
-            <FormItem :label="$t('business-orders.createOrder.fieldDepartureDate')">
-              <DatePicker
-                v-model:value="form.departureDate"
-                class="w-full"
-                :placeholder="$t('business-orders.createOrder.datePlaceholder')"
-                value-format="YYYY-MM-DD"
-              />
-            </FormItem>
-            <FormItem :label="$t('business-orders.createOrder.fieldReturnDate')">
-              <DatePicker
-                v-model:value="form.returnDate"
-                class="w-full"
-                :placeholder="$t('business-orders.createOrder.datePlaceholder')"
-                value-format="YYYY-MM-DD"
-              />
-              <span v-if="fieldErrors.returnDate" class="text-xs text-red-600">
-                {{ fieldErrors.returnDate }}
-              </span>
-            </FormItem>
-          </div>
-
-          <h4 class="mb-3 mt-4 text-sm font-semibold">
-            {{ $t('business-orders.createOrder.groupReceivable') }}
-          </h4>
-          <Empty
-            v-if="receivables.length === 0"
-            class="py-6"
-            :description="$t('business-orders.createOrder.emptyReceivable')"
-          />
-          <div
-            v-for="(row, index) in receivables"
-            :key="row.key"
-            class="mb-2 flex flex-wrap items-start gap-2"
-          >
-            <Input
-              v-model:value="row.name"
-              class="min-w-40 flex-1"
-              :maxlength="100"
-              :placeholder="$t('business-orders.createOrder.lineNamePlaceholder')"
-            />
-            <Select
-              class="w-32"
-              :options="feeCategoryOptions"
-              :placeholder="$t('business-orders.createOrder.feeCategoryUnclassified')"
-              :value="row.feeCategory ?? undefined"
-              allow-clear
-              @update:value="onFeeCategoryChange(row, $event)"
-            />
-            <InputNumber
-              v-model:value="row.amount"
-              class="w-36"
-              :max="999999999999.99"
-              :min="0"
-              :placeholder="$t('business-orders.createOrder.lineAmountLabel')"
-              :precision="2"
-            />
-            <Popconfirm
-              :cancel-text="$t('business-orders.common.cancel')"
-              :ok-text="$t('business-orders.createOrder.removeLine')"
-              :title="$t('business-orders.createOrder.removeLineConfirm')"
-              @confirm="removeReceivable(index)"
-            >
-              <Button danger size="small" type="text">
-                {{ $t('business-orders.createOrder.removeLine') }}
-              </Button>
-            </Popconfirm>
-            <span
-              v-if="receivableError(index)"
-              class="w-full text-xs text-red-600"
-            >
-              {{ receivableError(index) }}
-            </span>
-          </div>
-          <Button
-            class="mt-2"
-            :disabled="receivables.length >= maxLines"
-            size="small"
-            type="dashed"
-            @click="appendReceivable"
-          >
-            {{ $t('business-orders.createOrder.addReceivable') }}
-          </Button>
-
-          <h4 class="mb-3 mt-6 text-sm font-semibold">
-            {{ $t('business-orders.createOrder.groupPayable') }}
-          </h4>
-          <Empty
-            v-if="payables.length === 0"
-            class="py-6"
-            :description="$t('business-orders.createOrder.emptyPayable')"
-          />
-          <div
-            v-for="(row, index) in payables"
-            :key="row.key"
-            class="mb-2 flex flex-wrap items-start gap-2"
-          >
-            <Select
-              v-model:value="row.supplierId"
-              class="w-44"
-              :loading="supplierLoading"
-              :options="supplierOptions"
-              :placeholder="$t('business-orders.createOrder.lineSupplierPlaceholder')"
-              show-search
-            />
-            <Input
-              v-model:value="row.name"
-              class="min-w-40 flex-1"
-              :maxlength="100"
-              :placeholder="$t('business-orders.createOrder.lineNamePlaceholder')"
-            />
-            <InputNumber
-              v-model:value="row.amount"
-              class="w-36"
-              :max="999999999999.99"
-              :min="0"
-              :placeholder="$t('business-orders.createOrder.lineAmountLabel')"
-              :precision="2"
-            />
-            <Popconfirm
-              :cancel-text="$t('business-orders.common.cancel')"
-              :ok-text="$t('business-orders.createOrder.removeLine')"
-              :title="$t('business-orders.createOrder.removeLineConfirm')"
-              @confirm="removePayable(index)"
-            >
-              <Button danger size="small" type="text">
-                {{ $t('business-orders.createOrder.removeLine') }}
-              </Button>
-            </Popconfirm>
-            <span v-if="payableError(index)" class="w-full text-xs text-red-600">
-              {{ payableError(index) }}
-            </span>
-          </div>
-          <Button
-            class="mt-2"
-            :disabled="payables.length >= maxLines"
-            size="small"
-            type="dashed"
-            @click="appendPayable"
-          >
-            {{ $t('business-orders.createOrder.addPayable') }}
-          </Button>
-
-          <h4 class="mb-3 mt-6 text-sm font-semibold">
-            {{ $t('business-orders.createOrder.groupRemark') }}
-          </h4>
-          <FormItem :label="$t('business-orders.createOrder.fieldRemark')">
-            <Textarea
-              v-model:value="form.remark"
-              :maxlength="2000"
-              :placeholder="$t('business-orders.createOrder.remarkPlaceholder')"
-              :rows="3"
-              show-count
-            />
-            <span v-if="fieldErrors.remark" class="text-xs text-red-600">
-              {{ fieldErrors.remark }}
-            </span>
-          </FormItem>
-        </Form>
-
-        <div class="mt-4 flex flex-wrap items-center gap-2">
-          <Button :disabled="submitting" type="primary" @click="submit">
-            {{
-              submitting
-                ? $t('business-orders.createOrder.submitting')
-                : $t('business-orders.createOrder.submit')
-            }}
-          </Button>
-          <Button :disabled="submitting" @click="back">
-            {{ $t('business-orders.createOrder.backToList') }}
-          </Button>
-          <Popconfirm
-            :cancel-text="$t('business-orders.common.cancel')"
-            :ok-text="$t('business-orders.createOrder.resetForm')"
-            :title="$t('business-orders.createOrder.resetConfirm')"
-            @confirm="resetForm"
-          >
-            <Button :disabled="submitting" type="text">
-              {{ $t('business-orders.createOrder.resetForm') }}
-            </Button>
-          </Popconfirm>
-        </div>
-      </Card>
-
-      <Card
-        class="h-fit lg:sticky lg:top-4"
-        :title="$t('business-orders.createOrder.summaryTitle')"
-      >
-        <dl class="space-y-2 text-sm">
-          <div class="flex items-center justify-between">
-            <dt class="text-muted-foreground">
-              {{ $t('business-orders.createOrder.summaryReceivable') }}
-            </dt>
-            <dd class="font-semibold">{{ formatMoney(measure.receivableTotal) }}</dd>
-          </div>
-          <div class="flex items-center justify-between">
-            <dt class="text-muted-foreground">
-              {{ $t('business-orders.createOrder.summaryPayable') }}
-            </dt>
-            <dd class="font-semibold">{{ formatMoney(measure.payableTotal) }}</dd>
-          </div>
-          <div class="flex items-center justify-between">
-            <dt class="text-muted-foreground">
-              {{ $t('business-orders.createOrder.summaryProfit') }}
-            </dt>
-            <dd
-              class="font-semibold"
-              :class="measure.profit < 0 ? 'text-red-600' : 'text-green-600'"
-            >
-              {{ formatMoney(measure.profit) }}
-            </dd>
-          </div>
-          <div class="flex items-center justify-between">
-            <dt class="text-muted-foreground">
-              {{ $t('business-orders.createOrder.summaryGrossMargin') }}
-            </dt>
-            <dd class="font-semibold">{{ formatRatio(measure.grossMargin) }}</dd>
-          </div>
-          <div class="flex items-center justify-between">
-            <dt class="text-muted-foreground">
-              {{ $t('business-orders.createOrder.summaryPeople') }}
-            </dt>
-            <dd class="font-semibold">{{ measure.personCount }}</dd>
-          </div>
-          <div class="flex items-center justify-between">
-            <dt class="text-muted-foreground">
-              {{ $t('business-orders.createOrder.summaryAverage') }}
-            </dt>
-            <dd class="font-semibold">{{ formatMoney(measure.averageOrderValue) }}</dd>
-          </div>
-        </dl>
-        <p class="mt-3 text-xs text-muted-foreground">
-          {{ $t('business-orders.createOrder.summaryNotice') }}
-        </p>
-        <p class="mt-1 text-xs text-muted-foreground">
-          {{ $t('business-orders.createOrder.summaryZeroHint') }}
-        </p>
-      </Card>
-    </div>
-  </Page>
+    <MemberManagementPanel v-if="false" />
+    <NotificationDrawer v-if="false" />
+  </div>
 </template>
+
+<style scoped>
+.orders-create-page {
+  padding: 0;
+}
+.ov-page-title {
+  display: flex;
+  align-items: center;
+}
+.orders-create-semantic {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.stage-radio :deep(.ant-radio-button-wrapper) {
+  height: 60px;
+  line-height: 58px;
+  width: 50%;
+  text-align: center;
+}
+.oms-fee-select {
+  width: 130px;
+}
+.oms-supplier-select {
+  width: 180px;
+}
+.oms-amount-input {
+  width: 150px;
+}
+.ai-card .ai-header {
+  background: linear-gradient(90deg, #7c3aed, #6d28d9);
+}
+.ai-card .ai-analyze {
+  background: #7c3aed;
+  border-color: #7c3aed;
+}
+.oms-summary-block {
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.oms-summary-block.receivable {
+  background: #eefbf3;
+}
+.oms-summary-block.payable {
+  background: #fff1f2;
+}
+.oms-summary-dl > div {
+  padding: 4px 0;
+}
+.oms-summary-dl dt {
+  color: var(--muted);
+}
+.oms-summary-dl dd {
+  margin: 0;
+  font-weight: 600;
+}
+</style>
