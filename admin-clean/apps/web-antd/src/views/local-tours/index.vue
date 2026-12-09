@@ -3,8 +3,6 @@ import type { GroupTourDeparture, GroupTourProduct } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   GROUP_TOUR_STATUSES,
@@ -13,22 +11,14 @@ import {
 } from '@erp/contracts';
 import {
   Alert,
-  Button,
-  Card,
   DatePicker,
-  Empty,
   Form,
   FormItem,
   Input,
   InputNumber,
   message,
   Modal,
-  Pagination,
-  Popconfirm,
   Select,
-  Space,
-  Table,
-  Tag,
 } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -244,7 +234,10 @@ async function load() {
       page.value = 1;
     }
   } catch (error) {
-    if (error instanceof ApiClientError && (error.code === 'FORBIDDEN' || error.code === 'TENANT_SCOPE_DENIED')) {
+    if (
+      error instanceof ApiClientError &&
+      (error.code === 'FORBIDDEN' || error.code === 'TENANT_SCOPE_DENIED')
+    ) {
       forbidden.value = true;
     }
     loadFailed.value = describeError(error, 'business-orders.localTours.loadFailed');
@@ -253,7 +246,10 @@ async function load() {
   }
 }
 
-function applyGroupTourResult(result: { departures: GroupTourDeparture[]; products: GroupTourProduct[] }) {
+function applyGroupTourResult(result: {
+  departures: GroupTourDeparture[];
+  products: GroupTourProduct[];
+}) {
   products.value = result.products;
   departures.value = result.departures;
 }
@@ -493,7 +489,12 @@ function toggleExpand(product: GroupTourProduct) {
 const productColumns = computed(() => [
   { key: 'name', title: $t('business-orders.localTours.colName'), width: 240 },
   { key: 'route', title: $t('business-orders.localTours.colRoute') },
-  { align: 'right' as const, key: 'price', title: $t('business-orders.localTours.colPrice'), width: 140 },
+  {
+    align: 'right' as const,
+    key: 'price',
+    title: $t('business-orders.localTours.colPrice'),
+    width: 140,
+  },
   { key: 'active', title: $t('business-orders.localTours.colActive'), width: 100 },
   { key: 'departureCount', title: $t('business-orders.localTours.departuresTitle'), width: 160 },
   { key: 'action', title: $t('business-orders.localTours.colAction'), width: 220 },
@@ -511,281 +512,337 @@ onMounted(load);
 </script>
 
 <template>
-  <Page
-    :description="$t('business-orders.localTours.description')"
-    :title="$t('business-orders.localTours.title')"
-  >
-    <Alert
-      v-if="!canRead || forbidden"
-      class="mb-4"
-      show-icon
-      type="warning"
-      :message="$t('business-orders.localTours.forbidden')"
-    />
+  <div class="target-page local-tours-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-calendar2-week"></i></span>
+      <div>
+        <h5 class="mb-0">{{ $t('business-orders.localTours.title') }}</h5>
+        <p class="mb-0">{{ $t('business-orders.localTours.description') }}</p>
+      </div>
+    </div>
+
+    <div v-if="!canRead || forbidden" class="alert alert-warning" role="alert">
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('business-orders.localTours.forbidden') }}
+    </div>
 
     <template v-else>
-      <Alert
-        v-if="loadFailed"
-        class="mb-4"
-        role="alert"
-        show-icon
-        type="error"
-        :message="loadFailed"
-      />
+      <div v-if="loadFailed" class="alert alert-danger" role="alert">{{ loadFailed }}</div>
 
-      <Card>
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <Input
-            :value="keyword"
-            allow-clear
-            class="w-64"
-            :placeholder="$t('business-orders.localTours.productSearch')"
-            @update:value="(value) => { keyword = String(value ?? ''); onFilterChange(); }"
-          />
-          <Select
-            v-model:value="activeFilter"
-            class="w-40"
-            @change="onFilterChange"
-            :options="[
-              { label: $t('business-orders.localTours.activeLabel'), value: 'all' },
-              { label: $t('business-orders.localTours.deactivate'), value: 'inactive' },
-              { label: $t('business-orders.localTours.reactivate'), value: 'active' },
-            ]"
-          />
-          <span class="text-xs text-muted-foreground">
-            {{ $t('business-orders.localTours.activeHint') }}
-          </span>
-          <div class="ml-auto flex items-center gap-2">
-            <Button :loading="loading" @click="load">
-              {{ $t('business-orders.common.refresh') }}
-            </Button>
-            <Button v-if="canWrite" type="primary" @click="openProductCreate">
-              {{ $t('business-orders.localTours.addProduct') }}
-            </Button>
+      <div class="card oms-filter-card mb-3">
+        <div class="card-body py-2 px-3">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <Input
+              :value="keyword"
+              allow-clear
+              class="w-64"
+              :placeholder="$t('business-orders.localTours.productSearch')"
+              @update:value="
+                (value) => {
+                  keyword = String(value ?? '');
+                  onFilterChange();
+                }
+              "
+            />
+            <Select
+              v-model:value="activeFilter"
+              class="w-40"
+              @change="onFilterChange"
+              :options="[
+                { label: $t('business-orders.localTours.activeLabel'), value: 'all' },
+                { label: $t('business-orders.localTours.deactivate'), value: 'inactive' },
+                { label: $t('business-orders.localTours.reactivate'), value: 'active' },
+              ]"
+            />
+            <span class="text-muted tx-sm">{{ $t('business-orders.localTours.activeHint') }}</span>
+            <div class="ms-auto d-flex align-items-center gap-2">
+              <button class="btn btn-sm btn-light" type="button" :disabled="loading" @click="load">
+                <i class="bi bi-arrow-clockwise me-1"></i>{{ $t('business-orders.common.refresh') }}
+              </button>
+              <button
+                v-if="canWrite"
+                class="btn btn-sm btn-primary"
+                type="button"
+                @click="openProductCreate"
+              >
+                <i class="bi bi-plus-lg me-1"></i>{{ $t('business-orders.localTours.addProduct') }}
+              </button>
+            </div>
           </div>
         </div>
+      </div>
 
-        <Empty
-          v-if="!loading && filteredProducts.length === 0"
-          class="py-10"
-          :description="
-            keyword || activeFilter !== 'all'
-              ? $t('business-orders.localTours.emptyProducts')
-              : canWrite
-                ? $t('business-orders.localTours.emptyProductsWritable')
-                : $t('business-orders.localTours.emptyCantWrite')
-          "
-        >
-          <Button v-if="canWrite" type="primary" @click="openProductCreate">
-            {{ $t('business-orders.localTours.addProduct') }}
-          </Button>
-        </Empty>
-
-        <Table
-          v-else
-          :columns="productColumns"
-          :data-source="pagedProducts"
-          :expanded-row-keys="expandedKeys"
-          :loading="loading"
-          :pagination="false"
-          row-key="id"
-          size="small"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <span class="font-medium">{{ (record as GroupTourProduct).name }}</span>
-            </template>
-            <template v-else-if="column.key === 'route'">
-              {{ (record as GroupTourProduct).routeSummary ?? $t('business-orders.localTours.noDepartures') }}
-            </template>
-            <template v-else-if="column.key === 'price'">
-              {{ formatMoney((record as GroupTourProduct).price) }}
-            </template>
-            <template v-else-if="column.key === 'active'">
-              <Tag :color="(record as GroupTourProduct).isActive ? 'green' : 'default'">
-                {{
-                  (record as GroupTourProduct).isActive
-                    ? $t('business-orders.localTours.activeLabel')
-                    : $t('business-orders.localTours.deactivate')
-                }}
-              </Tag>
-            </template>
-            <template v-else-if="column.key === 'departureCount'">
-              {{ departuresOf(record as GroupTourProduct).length }}
-            </template>
-            <template v-else-if="column.key === 'action'">
-              <Space>
-                <Button size="small" type="link" @click="toggleExpand(record as GroupTourProduct)">
-                  {{
-                    expandedKeys.includes((record as GroupTourProduct).id)
-                      ? $t('business-orders.localTours.collapse')
-                      : $t('business-orders.localTours.expand')
-                  }}
-                </Button>
-                <Button
-                  v-if="canWrite"
-                  size="small"
-                  type="link"
-                  @click="openProductEdit(record as GroupTourProduct)"
-                >
-                  {{ $t('business-orders.localTours.editProduct') }}
-                </Button>
-                <Popconfirm
-                  v-if="canWrite && (record as GroupTourProduct).isActive"
-                  :cancel-text="$t('business-orders.common.cancel')"
-                  :ok-text="$t('business-orders.localTours.deactivate')"
-                  :title="$t('business-orders.localTours.deactivateConfirm', { name: (record as GroupTourProduct).name })"
-                  @confirm="toggleProductActive(record as GroupTourProduct)"
-                >
-                  <Button danger size="small" type="link">
-                    {{ $t('business-orders.localTours.deactivate') }}
-                  </Button>
-                </Popconfirm>
-                <Button
-                  v-else-if="canWrite"
-                  size="small"
-                  type="link"
-                  @click="toggleProductActive(record as GroupTourProduct)"
-                >
-                  {{ $t('business-orders.localTours.reactivate') }}
-                </Button>
-              </Space>
-            </template>
-          </template>
-        </Table>
-
-        <div v-if="filteredProducts.length > 0" class="mt-4 flex justify-end">
-          <span class="mr-3 text-xs text-muted-foreground">
-            {{ $t('business-orders.common.total', { total: filteredProducts.length }) }}
-          </span>
-          <Pagination
-            :current="page"
-            :page-size="pageSize"
-            :page-size-options="PAGE_SIZE_OPTIONS.map(String)"
-            :total="filteredProducts.length"
-            show-size-changer
-            @change="onPageChange"
-          />
-        </div>
-      </Card>
-
-      <Card class="mt-4" :title="$t('business-orders.localTours.departuresTitle')">
-        <template #extra>
-          <Button v-if="canWrite" type="primary" @click="openDepartureCreate()">
-            {{ $t('business-orders.localTours.addDeparture') }}
-          </Button>
-        </template>
-
-        <Alert
-          class="mb-3"
-          show-icon
-          type="info"
-          :message="$t('business-orders.registrations.gapTitle')"
-          :description="$t('business-orders.registrations.gapBody')"
-        />
-
-        <div v-for="product in pagedProducts" :key="product.id" class="mb-6">
-          <div class="mb-2 flex items-center justify-between">
-            <span class="text-sm font-semibold">{{ product.name }}</span>
-            <Button
-              v-if="canWrite"
-              size="small"
-              type="link"
-              @click="openDepartureCreate(product)"
+      <div class="card oms-list-card mb-3">
+        <div class="card-body py-2 px-3">
+          <div class="table-responsive oms-table-scroll">
+            <table class="table oms-data-table table-hover align-middle mb-0">
+              <thead>
+                <tr>
+                  <th
+                    v-for="col in productColumns"
+                    :key="col.key"
+                    :style="col.width ? { width: col.width + 'px' } : undefined"
+                  >
+                    {{ col.title }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <template v-for="product in pagedProducts" :key="product.id">
+                  <tr>
+                    <td class="fw-600">{{ product.name }}</td>
+                    <td>
+                      {{ product.routeSummary ?? $t('business-orders.localTours.noDepartures') }}
+                    </td>
+                    <td>{{ formatMoney(product.price) }}</td>
+                    <td>
+                      <span class="badge" :class="product.isActive ? 'bg-success' : 'bg-secondary'">
+                        {{
+                          product.isActive
+                            ? $t('business-orders.localTours.activeLabel')
+                            : $t('business-orders.localTours.deactivate')
+                        }}
+                      </span>
+                    </td>
+                    <td>{{ departuresOf(product).length }}</td>
+                    <td>
+                      <div class="d-flex flex-wrap gap-1">
+                        <button
+                          class="btn btn-sm btn-outline-primary oms-action"
+                          type="button"
+                          @click="toggleExpand(product)"
+                        >
+                          {{
+                            expandedKeys.includes(product.id)
+                              ? $t('business-orders.localTours.collapse')
+                              : $t('business-orders.localTours.expand')
+                          }}
+                        </button>
+                        <button
+                          v-if="canWrite"
+                          class="btn btn-sm btn-outline-secondary oms-action"
+                          type="button"
+                          @click="openProductEdit(product)"
+                        >
+                          {{ $t('business-orders.localTours.editProduct') }}
+                        </button>
+                        <button
+                          v-if="canWrite && product.isActive"
+                          class="btn btn-sm btn-outline-warning oms-action"
+                          type="button"
+                          @click="toggleProductActive(product)"
+                        >
+                          {{ $t('business-orders.localTours.deactivate') }}
+                        </button>
+                        <button
+                          v-else-if="canWrite"
+                          class="btn btn-sm btn-outline-success oms-action"
+                          type="button"
+                          @click="toggleProductActive(product)"
+                        >
+                          {{ $t('business-orders.localTours.reactivate') }}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr v-if="expandedKeys.includes(product.id)">
+                    <td :colspan="productColumns.length" class="bg-light">
+                      <div v-if="canWrite" class="d-flex justify-content-end mb-2">
+                        <button
+                          class="btn btn-sm btn-outline-primary oms-action"
+                          type="button"
+                          @click="openDepartureCreate(product)"
+                        >
+                          {{ $t('business-orders.localTours.addDeparture') }}
+                        </button>
+                      </div>
+                      <div
+                        v-if="departuresOf(product).length === 0"
+                        class="text-muted text-center py-3 tx-sm"
+                      >
+                        {{
+                          canWrite
+                            ? $t('business-orders.localTours.departureEmptyWritable')
+                            : $t('business-orders.localTours.departureEmpty')
+                        }}
+                      </div>
+                      <table v-else class="table oms-data-table table-sm align-middle mb-0">
+                        <thead>
+                          <tr>
+                            <th
+                              v-for="col in departureColumns"
+                              :key="col.key"
+                              :style="col.width ? { width: col.width + 'px' } : undefined"
+                            >
+                              {{ col.title }}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="departure in departuresOf(product)" :key="departure.id">
+                            <td>{{ departure.departureDate }}</td>
+                            <td>
+                              <span
+                                class="badge"
+                                :class="
+                                  statusColors[departure.status] === 'green'
+                                    ? 'bg-success'
+                                    : statusColors[departure.status] === 'red'
+                                      ? 'bg-danger'
+                                      : statusColors[departure.status] === 'blue'
+                                        ? 'bg-primary'
+                                        : 'bg-secondary'
+                                "
+                              >
+                                {{ $t(statusLabelKeys[departure.status]) }}
+                              </span>
+                            </td>
+                            <td>{{ capacityText(departure) }}</td>
+                            <td>
+                              {{
+                                departure.registrationDeadline
+                                  ? toLocalInput(departure.registrationDeadline)
+                                  : $t('business-orders.localTours.noDepartures')
+                              }}
+                            </td>
+                            <td>
+                              <div class="d-flex flex-wrap gap-1">
+                                <button
+                                  class="btn btn-sm btn-outline-primary oms-action"
+                                  type="button"
+                                  :disabled="!isBookable(departure)"
+                                  @click="openBooking(product, departure)"
+                                >
+                                  {{ $t('business-orders.localTours.book') }}
+                                </button>
+                                <button
+                                  v-if="canWrite"
+                                  class="btn btn-sm btn-outline-secondary oms-action"
+                                  type="button"
+                                  @click="openDepartureEdit(product, departure)"
+                                >
+                                  {{ $t('business-orders.localTours.editDeparture') }}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                </template>
+                <tr v-if="!loading && filteredProducts.length === 0">
+                  <td :colspan="productColumns.length" class="text-center text-muted py-4">
+                    <i class="bi bi-inbox me-2"></i>
+                    {{
+                      keyword || activeFilter !== 'all'
+                        ? $t('business-orders.localTours.emptyProducts')
+                        : canWrite
+                          ? $t('business-orders.localTours.emptyProductsWritable')
+                          : $t('business-orders.localTours.emptyCantWrite')
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div
+            v-if="filteredProducts.length > 0"
+            class="d-flex justify-content-end align-items-center gap-2 mt-3"
+          >
+            <span class="text-muted tx-sm">{{
+              $t('business-orders.common.total', { total: filteredProducts.length })
+            }}</span>
+            <select
+              class="form-select form-select-sm oms-filter-select"
+              :value="pageSize"
+              @change="onPageChange(page, Number(($event.target as HTMLSelectElement).value))"
             >
-              {{ $t('business-orders.localTours.addDeparture') }}
-            </Button>
+              <option v-for="size in PAGE_SIZE_OPTIONS" :key="size" :value="size">
+                {{ size }}
+              </option>
+            </select>
+            <div class="btn-group btn-group-sm">
+              <button
+                class="btn btn-light"
+                type="button"
+                :disabled="page <= 1"
+                @click="onPageChange(page - 1, pageSize)"
+              >
+                <i class="bi bi-chevron-left"></i>
+              </button>
+              <button
+                v-for="n in Math.ceil(filteredProducts.length / pageSize)"
+                :key="n"
+                class="btn"
+                :class="n === page ? 'btn-primary' : 'btn-light'"
+                type="button"
+                @click="onPageChange(n, pageSize)"
+              >
+                {{ n }}
+              </button>
+              <button
+                class="btn btn-light"
+                type="button"
+                :disabled="page >= Math.ceil(filteredProducts.length / pageSize)"
+                @click="onPageChange(page + 1, pageSize)"
+              >
+                <i class="bi bi-chevron-right"></i>
+              </button>
+            </div>
           </div>
-          <Empty
-            v-if="departuresOf(product).length === 0"
-            class="py-4"
-            :description="
-              canWrite
-                ? $t('business-orders.localTours.departureEmptyWritable')
-                : $t('business-orders.localTours.departureEmpty')
-            "
-          />
-          <Table
-            v-else
-            :columns="departureColumns"
-            :data-source="departuresOf(product)"
-            :loading="loading"
-            :pagination="false"
-            row-key="id"
-            size="small"
-          >
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'status'">
-                <Tag :color="statusColors[(record as GroupTourDeparture).status]">
-                  {{ $t(statusLabelKeys[(record as GroupTourDeparture).status]) }}
-                </Tag>
-              </template>
-              <template v-else-if="column.key === 'capacity'">
-                {{ capacityText(record as GroupTourDeparture) }}
-              </template>
-              <template v-else-if="column.key === 'deadline'">
-                {{
-                  (record as GroupTourDeparture).registrationDeadline
-                    ? toLocalInput((record as GroupTourDeparture).registrationDeadline)
-                    : $t('business-orders.localTours.noDepartures')
-                }}
-              </template>
-              <template v-else-if="column.key === 'action'">
-                <Space>
-                  <Button
-                    size="small"
-                    type="link"
-                    :disabled="!isBookable(record as GroupTourDeparture)"
-                    @click="openBooking(product, record as GroupTourDeparture)"
-                  >
-                    {{ $t('business-orders.localTours.book') }}
-                  </Button>
-                  <Button
-                    v-if="canWrite"
-                    size="small"
-                    type="link"
-                    @click="openDepartureEdit(product, record as GroupTourDeparture)"
-                  >
-                    {{ $t('business-orders.localTours.editDeparture') }}
-                  </Button>
-                </Space>
-              </template>
-            </template>
-          </Table>
         </div>
+      </div>
 
-        <div v-if="unassignedDepartures.length > 0" class="mt-4">
-          <p class="mb-2 text-sm font-semibold">
-            {{ $t('business-orders.localTours.departureEmpty') }}
-          </p>
-          <Table
-            :columns="departureColumns"
-            :data-source="unassignedDepartures"
-            :loading="loading"
-            :pagination="false"
-            row-key="id"
-            size="small"
-          >
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'status'">
-                <Tag :color="statusColors[(record as GroupTourDeparture).status]">
-                  {{ $t(statusLabelKeys[(record as GroupTourDeparture).status]) }}
-                </Tag>
-              </template>
-              <template v-else-if="column.key === 'capacity'">
-                {{ capacityText(record as GroupTourDeparture) }}
-              </template>
-              <template v-else-if="column.key === 'deadline'">
-                {{
-                  (record as GroupTourDeparture).registrationDeadline
-                    ? toLocalInput((record as GroupTourDeparture).registrationDeadline)
-                    : $t('business-orders.localTours.noDepartures')
-                }}
-              </template>
-            </template>
-          </Table>
+      <div v-if="unassignedDepartures.length > 0" class="card oms-list-card">
+        <div class="card-body py-2 px-3">
+          <p class="fw-600 mb-2">{{ $t('business-orders.localTours.departureEmpty') }}</p>
+          <div class="table-responsive oms-table-scroll">
+            <table class="table oms-data-table align-middle mb-0">
+              <thead>
+                <tr>
+                  <th
+                    v-for="col in departureColumns"
+                    :key="col.key"
+                    :style="col.width ? { width: col.width + 'px' } : undefined"
+                  >
+                    {{ col.title }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="departure in unassignedDepartures" :key="departure.id">
+                  <td>{{ departure.departureDate }}</td>
+                  <td>
+                    <span
+                      class="badge"
+                      :class="
+                        statusColors[departure.status] === 'green'
+                          ? 'bg-success'
+                          : statusColors[departure.status] === 'red'
+                            ? 'bg-danger'
+                            : statusColors[departure.status] === 'blue'
+                              ? 'bg-primary'
+                              : 'bg-secondary'
+                      "
+                    >
+                      {{ $t(statusLabelKeys[departure.status]) }}
+                    </span>
+                  </td>
+                  <td>{{ capacityText(departure) }}</td>
+                  <td>
+                    {{
+                      departure.registrationDeadline
+                        ? toLocalInput(departure.registrationDeadline)
+                        : $t('business-orders.localTours.noDepartures')
+                    }}
+                  </td>
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-      </Card>
+      </div>
     </template>
 
     <Modal
@@ -811,24 +868,28 @@ onMounted(load);
         :message="productError"
       />
       <Form layout="vertical">
-        <FormItem :label="$t('business-orders.localTours.nameLabel')" required>
-          <Input v-model:value="productForm.name" :maxlength="100" />
-        </FormItem>
-        <FormItem :label="$t('business-orders.localTours.routeSummaryLabel')">
-          <Input v-model:value="productForm.routeSummary" :maxlength="500" />
-        </FormItem>
-        <FormItem :label="$t('business-orders.localTours.priceLabel')" required>
-          <InputNumber v-model:value="productForm.price" class="w-full" :min="0" :precision="2" />
-        </FormItem>
+        <FormItem :label="$t('business-orders.localTours.nameLabel')" required
+          ><Input v-model:value="productForm.name" :maxlength="100"
+        /></FormItem>
+        <FormItem :label="$t('business-orders.localTours.routeSummaryLabel')"
+          ><Input v-model:value="productForm.routeSummary" :maxlength="500"
+        /></FormItem>
+        <FormItem :label="$t('business-orders.localTours.priceLabel')" required
+          ><InputNumber v-model:value="productForm.price" class="w-full" :min="0" :precision="2"
+        /></FormItem>
         <FormItem :label="$t('business-orders.localTours.activeLabel')">
           <Select
             :options="activeSelectOptions"
             :value="productForm.isActive ? 'active' : 'inactive'"
-            @update:value="(value) => { productForm.isActive = value === 'active'; }"
+            @update:value="
+              (value) => {
+                productForm.isActive = value === 'active';
+              }
+            "
           />
-          <span class="block text-xs text-muted-foreground">
-            {{ $t('business-orders.localTours.activeHint') }}
-          </span>
+          <span class="block text-xs text-muted">{{
+            $t('business-orders.localTours.activeHint')
+          }}</span>
         </FormItem>
       </Form>
     </Modal>
@@ -873,33 +934,30 @@ onMounted(load);
             value-format="YYYY-MM-DD"
           />
         </FormItem>
-        <FormItem :label="$t('business-orders.localTours.minPeopleLabel')" required>
-          <InputNumber
+        <FormItem :label="$t('business-orders.localTours.minPeopleLabel')" required
+          ><InputNumber
             v-model:value="departureForm.minParticipants"
             class="w-full"
             :min="1"
             :precision="0"
-          />
-        </FormItem>
-        <FormItem :label="$t('business-orders.localTours.maxPeopleLabel')">
-          <InputNumber
+        /></FormItem>
+        <FormItem :label="$t('business-orders.localTours.maxPeopleLabel')"
+          ><InputNumber
             v-model:value="departureForm.maxParticipants"
             class="w-full"
             :min="1"
             :precision="0"
-          />
-        </FormItem>
-        <FormItem :label="$t('business-orders.localTours.deadlineLabel')">
-          <DatePicker
+        /></FormItem>
+        <FormItem :label="$t('business-orders.localTours.deadlineLabel')"
+          ><DatePicker
             v-model:value="departureForm.deadlineInput"
             class="w-full"
             show-time
             value-format="YYYY-MM-DD HH:mm:ss"
-          />
-        </FormItem>
-        <FormItem :label="$t('business-orders.localTours.statusLabel')" required>
-          <Select v-model:value="departureForm.status" :options="statusOptions" />
-        </FormItem>
+        /></FormItem>
+        <FormItem :label="$t('business-orders.localTours.statusLabel')" required
+          ><Select v-model:value="departureForm.status" :options="statusOptions"
+        /></FormItem>
       </Form>
     </Modal>
 
@@ -921,26 +979,25 @@ onMounted(load);
         type="error"
         :message="bookingError"
       />
-      <p class="mb-3 text-sm text-muted-foreground">{{ bookingForm.departureLabel }}</p>
+      <p class="mb-3 text-sm text-muted">{{ bookingForm.departureLabel }}</p>
       <Form layout="vertical">
-        <FormItem :label="$t('business-orders.localTours.customerNameLabel')" required>
-          <Input v-model:value="bookingForm.customerName" :maxlength="100" />
-        </FormItem>
-        <FormItem :label="$t('business-orders.localTours.phoneLabel')">
-          <Input v-model:value="bookingForm.phone" :maxlength="20" />
-        </FormItem>
-        <FormItem :label="$t('business-orders.localTours.peopleLabel')" required>
-          <InputNumber
+        <FormItem :label="$t('business-orders.localTours.customerNameLabel')" required
+          ><Input v-model:value="bookingForm.customerName" :maxlength="100"
+        /></FormItem>
+        <FormItem :label="$t('business-orders.localTours.phoneLabel')"
+          ><Input v-model:value="bookingForm.phone" :maxlength="20"
+        /></FormItem>
+        <FormItem :label="$t('business-orders.localTours.peopleLabel')" required
+          ><InputNumber
             v-model:value="bookingForm.participantCount"
             class="w-full"
             :min="1"
             :precision="0"
-          />
-        </FormItem>
-        <FormItem :label="$t('business-orders.localTours.noteLabel')">
-          <Input v-model:value="bookingForm.note" :maxlength="500" />
-        </FormItem>
+        /></FormItem>
+        <FormItem :label="$t('business-orders.localTours.noteLabel')"
+          ><Input v-model:value="bookingForm.note" :maxlength="500"
+        /></FormItem>
       </Form>
     </Modal>
-  </Page>
+  </div>
 </template>

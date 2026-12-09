@@ -4,24 +4,8 @@ import type { GroupTourDeparture, GroupTourProduct } from '@erp/contracts';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, GROUP_TOUR_STATUSES, PERMISSIONS } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Form,
-  FormItem,
-  Input,
-  InputNumber,
-  message,
-  Modal,
-  Select,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Alert, Form, FormItem, Input, InputNumber, message, Modal, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
@@ -226,125 +210,141 @@ onMounted(load);
 </script>
 
 <template>
-  <Page
-    :description="$t('business-orders.registrations.description')"
-    :title="$t('business-orders.registrations.title')"
-  >
-    <Alert
-      v-if="!canRead || forbidden"
-      class="mb-4"
-      show-icon
-      type="warning"
-      :message="$t('business-orders.registrations.forbidden')"
-    />
+  <div class="target-page registrations-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-person-plus"></i></span>
+      <div>
+        <h5 class="mb-0">{{ $t('business-orders.registrations.title') }}</h5>
+        <p class="mb-0">{{ $t('business-orders.registrations.description') }}</p>
+      </div>
+    </div>
+
+    <div v-if="!canRead || forbidden" class="alert alert-warning" role="alert">
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('business-orders.registrations.forbidden') }}
+    </div>
 
     <template v-else>
-      <Alert
-        v-if="loadFailed"
-        class="mb-4"
-        role="alert"
-        show-icon
-        type="error"
-        :message="loadFailed"
-      />
+      <div v-if="loadFailed" class="alert alert-danger" role="alert">{{ loadFailed }}</div>
 
-      <Alert
-        class="mb-4"
-        show-icon
-        type="info"
-        :description="$t('business-orders.registrations.gapBody')"
-        :message="$t('business-orders.registrations.gapTitle')"
-      />
+      <div class="alert alert-info d-flex align-items-start gap-2" role="alert">
+        <i class="bi bi-info-circle-fill mt-1"></i>
+        <div>
+          <strong class="d-block">{{ $t('business-orders.registrations.gapTitle') }}</strong>
+          <span>{{ $t('business-orders.registrations.gapBody') }}</span>
+        </div>
+      </div>
 
-      <Card>
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <Select
-            v-model:value="productFilter"
-            allow-clear
-            class="w-56"
-            :options="productOptions"
-            :placeholder="$t('business-orders.registrations.productLabel')"
-            show-search
-            option-filter-prop="label"
-          />
-          <Select
-            v-model:value="statusFilter"
-            allow-clear
-            class="w-40"
-            :options="statusOptions"
-            :placeholder="$t('business-orders.registrations.colStatus')"
-          />
-          <Button @click="resetFilters">
-            {{ $t('business-orders.registrations.resetFilters') }}
-          </Button>
-          <div class="ml-auto flex items-center gap-2">
-            <Button :loading="loading" @click="load">
-              {{ $t('business-orders.registrations.refresh') }}
-            </Button>
+      <div class="card oms-filter-card mb-3">
+        <div class="card-body py-2 px-3">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <Select
+              v-model:value="productFilter"
+              allow-clear
+              class="w-56"
+              :options="productOptions"
+              :placeholder="$t('business-orders.registrations.productLabel')"
+              show-search
+              option-filter-prop="label"
+            />
+            <Select
+              v-model:value="statusFilter"
+              allow-clear
+              class="w-40"
+              :options="statusOptions"
+              :placeholder="$t('business-orders.registrations.colStatus')"
+            />
+            <button class="btn btn-sm btn-light" type="button" @click="resetFilters">
+              {{ $t('business-orders.registrations.resetFilters') }}
+            </button>
+            <button
+              class="btn btn-sm btn-light ms-auto"
+              type="button"
+              :disabled="loading"
+              @click="load"
+            >
+              <i class="bi bi-arrow-clockwise me-1"></i
+              >{{ $t('business-orders.registrations.refresh') }}
+            </button>
           </div>
         </div>
+      </div>
 
-        <Empty
-          v-if="!loading && rows.length === 0"
-          class="py-10"
-          :description="
-            canWrite
-              ? $t('business-orders.registrations.emptyDeparturesWritable')
-              : $t('business-orders.registrations.emptyDepartures')
-          "
-        >
-          <Button v-if="canWrite" type="primary" @click="router.push('/local-tours')">
-            {{ $t('business-orders.localTours.title') }}
-          </Button>
-        </Empty>
-
-        <Table
-          v-else
-          :columns="columns"
-          :data-source="rows"
-          :loading="loading"
-          :pagination="false"
-          row-key="departure.id"
-          size="small"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'product'">
-              {{ (record as DepartureRow).productName }}
-            </template>
-            <template v-else-if="column.key === 'date'">
-              {{ (record as DepartureRow).departure.departureDate }}
-            </template>
-            <template v-else-if="column.key === 'status'">
-              <Tag :color="statusColors[(record as DepartureRow).departure.status]">
-                {{ $t(statusLabelKeys[(record as DepartureRow).departure.status]) }}
-              </Tag>
-            </template>
-            <template v-else-if="column.key === 'min'">
-              {{ (record as DepartureRow).departure.minParticipants }}
-            </template>
-            <template v-else-if="column.key === 'max'">
-              {{ (record as DepartureRow).departure.maxParticipants ?? $t('business-orders.common.none') }}
-            </template>
-            <template v-else-if="column.key === 'deadline'">
-              {{ formatDeadline((record as DepartureRow).departure.registrationDeadline) }}
-            </template>
-            <template v-else-if="column.key === 'action'">
-              <Button
-                :disabled="!isBookable((record as DepartureRow).departure)"
-                size="small"
-                type="link"
-                @click="openBooking(record as DepartureRow)"
-              >
-                {{ $t('business-orders.registrations.actionBook') }}
-              </Button>
-            </template>
-          </template>
-        </Table>
-
-        <p v-if="rows.length > 0" class="mt-4 text-xs text-muted-foreground">
-          {{ $t('business-orders.registrations.unbookable') }}
-        </p>
-      </Card>
+      <div class="card oms-list-card">
+        <div class="table-responsive oms-table-scroll">
+          <table class="table oms-data-table table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th
+                  v-for="col in columns"
+                  :key="col.key"
+                  :style="col.width ? { width: col.width + 'px' } : undefined"
+                >
+                  {{ col.title }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in rows" :key="row.departure.id">
+                <td class="fw-600">{{ row.productName }}</td>
+                <td>{{ row.departure.departureDate }}</td>
+                <td>
+                  <span
+                    class="badge"
+                    :class="
+                      statusColors[row.departure.status] === 'green'
+                        ? 'bg-success'
+                        : statusColors[row.departure.status] === 'red'
+                          ? 'bg-danger'
+                          : statusColors[row.departure.status] === 'blue'
+                            ? 'bg-primary'
+                            : 'bg-secondary'
+                    "
+                  >
+                    {{ $t(statusLabelKeys[row.departure.status]) }}
+                  </span>
+                </td>
+                <td>{{ row.departure.minParticipants }}</td>
+                <td>{{ row.departure.maxParticipants ?? $t('business-orders.common.none') }}</td>
+                <td>{{ formatDeadline(row.departure.registrationDeadline) }}</td>
+                <td>
+                  <button
+                    class="btn btn-sm btn-outline-primary oms-action"
+                    type="button"
+                    :disabled="!isBookable(row.departure)"
+                    @click="openBooking(row)"
+                  >
+                    {{ $t('business-orders.registrations.actionBook') }}
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="!loading && rows.length === 0">
+                <td :colspan="columns.length" class="text-center text-muted py-4">
+                  <i class="bi bi-inbox me-2"></i>
+                  {{
+                    canWrite
+                      ? $t('business-orders.registrations.emptyDeparturesWritable')
+                      : $t('business-orders.registrations.emptyDepartures')
+                  }}
+                  <button
+                    v-if="canWrite"
+                    class="btn btn-sm btn-primary ms-3"
+                    type="button"
+                    @click="router.push('/local-tours')"
+                  >
+                    {{ $t('business-orders.localTours.title') }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card-body py-2 px-3">
+          <p v-if="rows.length > 0" class="text-muted tx-sm mb-0">
+            <i class="bi bi-info-circle me-1"></i
+            >{{ $t('business-orders.registrations.unbookable') }}
+          </p>
+        </div>
+      </div>
     </template>
 
     <Modal
@@ -365,26 +365,25 @@ onMounted(load);
         type="error"
         :message="bookingError"
       />
-      <p class="mb-3 text-sm text-muted-foreground">{{ bookingForm.departureLabel }}</p>
+      <p class="mb-3 text-sm text-muted">{{ bookingForm.departureLabel }}</p>
       <Form layout="vertical">
-        <FormItem :label="$t('business-orders.registrations.customerNameLabel')" required>
-          <Input v-model:value="bookingForm.customerName" :maxlength="100" />
-        </FormItem>
-        <FormItem :label="$t('business-orders.registrations.phoneLabel')">
-          <Input v-model:value="bookingForm.phone" :maxlength="20" />
-        </FormItem>
-        <FormItem :label="$t('business-orders.registrations.peopleLabel')" required>
-          <InputNumber
+        <FormItem :label="$t('business-orders.registrations.customerNameLabel')" required
+          ><Input v-model:value="bookingForm.customerName" :maxlength="100"
+        /></FormItem>
+        <FormItem :label="$t('business-orders.registrations.phoneLabel')"
+          ><Input v-model:value="bookingForm.phone" :maxlength="20"
+        /></FormItem>
+        <FormItem :label="$t('business-orders.registrations.peopleLabel')" required
+          ><InputNumber
             v-model:value="bookingForm.participantCount"
             class="w-full"
             :min="1"
             :precision="0"
-          />
-        </FormItem>
-        <FormItem :label="$t('business-orders.registrations.noteLabel')">
-          <Input v-model:value="bookingForm.note" :maxlength="500" />
-        </FormItem>
+        /></FormItem>
+        <FormItem :label="$t('business-orders.registrations.noteLabel')"
+          ><Input v-model:value="bookingForm.note" :maxlength="500"
+        /></FormItem>
       </Form>
     </Modal>
-  </Page>
+  </div>
 </template>
