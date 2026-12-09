@@ -9,20 +9,12 @@ import type {
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
-import {
-  APPROVAL_STEP_PERMISSIONS,
-  authorizationForRole,
-  PERMISSIONS,
-} from '@erp/contracts';
+import { APPROVAL_STEP_PERMISSIONS, authorizationForRole, PERMISSIONS } from '@erp/contracts';
 import {
   Button,
-  Card,
   Checkbox,
-  Form,
-  FormItem,
   Input,
+  InputNumber,
   message,
   Modal,
   Select,
@@ -226,9 +218,7 @@ async function save(confirmed = false) {
      * 按文案匹配永远不命中（旧前端就是这么写的，于是这个改法从来存不进去）。
      */
     const details = (error instanceof ApiClientError ? error.details : null) as
-      | null
-      | undefined
-      | { field?: string };
+      null | undefined | { field?: string };
     if (error instanceof ApiClientError && error.status === 400 && details?.field === 'confirmed') {
       pendingSensitiveKey.value = $t('shell.companySettings.sensitiveKeys');
       confirmOpen.value = true;
@@ -330,10 +320,7 @@ function renumber() {
 
 function addFlowStep() {
   if (flow.steps.length >= 3) return;
-  flow.steps = [
-    ...flow.steps,
-    { permission: 'settings.manage', step: flow.steps.length + 1 },
-  ];
+  flow.steps = [...flow.steps, { permission: 'settings.manage', step: flow.steps.length + 1 }];
   renumber();
 }
 
@@ -377,189 +364,411 @@ onMounted(async () => {
 </script>
 
 <template>
-  <Page :description="$t('shell.companySettings.description')" :title="$t('shell.menu.companySettings')">
-    <div class="flex flex-col gap-4">
-      <Card :title="$t('shell.companySettings.sectionTitle')">
-        <p class="mb-4 text-sm text-muted-foreground">
+  <div class="target-page company-settings-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-buildings"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.companySettings') }}</h5>
+        <p>{{ $t('shell.companySettings.description') }}</p>
+      </div>
+    </div>
+
+    <div class="card oms-card">
+      <div class="card-body">
+        <p class="text-muted small mb-1">
           {{ $t('shell.companySettings.versionNote', { version }) }}
         </p>
-        <p v-if="errorText" class="mb-4 text-sm text-red-600" role="alert">{{ errorText }}</p>
+        <p v-if="errorText" class="text-danger small mb-3" role="alert">{{ errorText }}</p>
 
         <Spin :spinning="loading">
-          <Form layout="vertical" class="max-w-[520px]">
-            <FormItem :label="$t('shell.companySettings.companyName')" html-for="company-name">
+          <h6 class="mb-3">{{ $t('shell.companySettings.sectionTitle') }}</h6>
+
+          <div class="row g-3">
+            <div class="col-12 col-xl-6">
+              <label class="form-label small text-muted mb-1" for="company-name">
+                {{ $t('shell.companySettings.companyName') }}
+              </label>
               <Input
                 id="company-name"
                 v-model:value="form.companyName"
                 :disabled="!canManage"
                 :maxlength="80"
               />
-            </FormItem>
-            <FormItem :label="$t('shell.companySettings.contactPhone')" html-for="contact-phone">
+            </div>
+            <div class="col-12 col-xl-6">
+              <label class="form-label small text-muted mb-1" for="contact-phone">
+                {{ $t('shell.companySettings.contactPhone') }}
+              </label>
               <Input
                 id="contact-phone"
                 v-model:value="form.contactPhone"
                 :disabled="!canManage"
                 :maxlength="20"
               />
-            </FormItem>
-            <FormItem :label="$t('shell.companySettings.address')" html-for="company-address">
+            </div>
+            <div class="col-12">
+              <label class="form-label small text-muted mb-1" for="company-address">
+                {{ $t('shell.companySettings.address') }}
+              </label>
               <Input
                 id="company-address"
                 v-model:value="form.address"
                 :disabled="!canManage"
                 :maxlength="200"
               />
-            </FormItem>
-            <FormItem :label="$t('shell.companySettings.theme')">
-              <Select v-model:value="form.theme" :disabled="!canManage">
-                <SelectOption value="light">{{ $t('shell.companySettings.themeLight') }}</SelectOption>
-                <SelectOption value="dark">{{ $t('shell.companySettings.themeDark') }}</SelectOption>
-                <SelectOption value="system">{{ $t('shell.companySettings.themeSystem') }}</SelectOption>
-              </Select>
-            </FormItem>
-            <FormItem :label="$t('shell.companySettings.fontSize')">
-              <Select v-model:value="form.fontSize" :disabled="!canManage">
-                <SelectOption value="small">{{ $t('shell.companySettings.fontSmall') }}</SelectOption>
-                <SelectOption value="medium">{{ $t('shell.companySettings.fontMedium') }}</SelectOption>
-                <SelectOption value="large">{{ $t('shell.companySettings.fontLarge') }}</SelectOption>
-              </Select>
-            </FormItem>
-
-            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.dictionaryTitle') }}</h3>
-            <p class="mb-3 text-sm text-muted-foreground">
-              {{ $t('shell.companySettings.dictionaryHint') }}
-            </p>
-            <div v-for="group in DICTIONARY_GROUPS" :key="group" class="mb-4">
-              <div class="mb-2 flex items-center gap-2">
-                <span class="font-medium">{{ dictionaryLabels[group] }}</span>
-                <code v-if="prefixOf(group)" class="text-xs text-muted-foreground">{{ prefixOf(group) }}</code>
-              </div>
-              <div
-                v-for="(row, index) in rowsForGroup(group)"
-                :key="row.entries[0]?.key || index"
-                class="mb-2 flex gap-2"
+            </div>
+            <div class="col-12 col-xl-6">
+              <label class="form-label small text-muted mb-1" for="company-theme">
+                {{ $t('shell.companySettings.theme') }}
+              </label>
+              <Select
+                id="company-theme"
+                v-model:value="form.theme"
+                class="w-100"
+                :disabled="!canManage"
               >
+                <SelectOption value="light">
+                  {{ $t('shell.companySettings.themeLight') }}
+                </SelectOption>
+                <SelectOption value="dark">
+                  {{ $t('shell.companySettings.themeDark') }}
+                </SelectOption>
+                <SelectOption value="system">
+                  {{ $t('shell.companySettings.themeSystem') }}
+                </SelectOption>
+              </Select>
+            </div>
+            <div class="col-12 col-xl-6">
+              <label class="form-label small text-muted mb-1" for="company-font-size">
+                {{ $t('shell.companySettings.fontSize') }}
+              </label>
+              <Select
+                id="company-font-size"
+                v-model:value="form.fontSize"
+                class="w-100"
+                :disabled="!canManage"
+              >
+                <SelectOption value="small">
+                  {{ $t('shell.companySettings.fontSmall') }}
+                </SelectOption>
+                <SelectOption value="medium">
+                  {{ $t('shell.companySettings.fontMedium') }}
+                </SelectOption>
+                <SelectOption value="large">
+                  {{ $t('shell.companySettings.fontLarge') }}
+                </SelectOption>
+              </Select>
+            </div>
+          </div>
+
+          <hr class="my-4" />
+
+          <h6 class="mb-2">{{ $t('shell.companySettings.dictionaryTitle') }}</h6>
+          <p class="text-muted small mb-3">
+            {{ $t('shell.companySettings.dictionaryHint') }}
+          </p>
+          <div v-for="group in DICTIONARY_GROUPS" :key="group" class="mb-3">
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <span class="fw-medium">{{ dictionaryLabels[group] }}</span>
+              <code v-if="prefixOf(group)" class="text-muted small">{{ prefixOf(group) }}</code>
+            </div>
+            <div
+              v-for="(row, index) in rowsForGroup(group)"
+              :key="row.entries[0]?.key || index"
+              class="row g-2 align-items-center mb-2"
+            >
+              <div class="col-12 col-md-5">
                 <Input
+                  class="w-100"
                   :value="row.value"
                   :disabled="!canManage"
                   :placeholder="$t('shell.companySettings.dictKey')"
                   @update:value="updateDictionaryValue(row, $event)"
                 />
+              </div>
+              <div class="col-12 col-md-5">
                 <Input
+                  class="w-100"
                   :value="row.entries[0]?.label ?? ''"
                   :disabled="!canManage"
                   :placeholder="$t('shell.companySettings.dictLabel')"
                   @update:value="updateDictionaryLabel(row, $event)"
                 />
-                <Button v-if="canManage" danger @click="removeDictionaryItem(group, index)">
+              </div>
+              <div class="col-12 col-md-2">
+                <Button v-if="canManage" danger block @click="removeDictionaryItem(group, index)">
                   {{ $t('shell.companySettings.remove') }}
                 </Button>
               </div>
-              <p v-if="rowsForGroup(group).length === 0" class="mb-2 text-sm text-muted-foreground">
-                {{ $t('shell.companySettings.dictionaryEmpty') }}
-              </p>
-              <Button v-if="canManage" @click="addDictionaryItem(group)">
-                {{ $t('shell.companySettings.dictionaryAdd') }}
-              </Button>
             </div>
+            <p v-if="rowsForGroup(group).length === 0" class="text-muted small mb-2">
+              {{ $t('shell.companySettings.dictionaryEmpty') }}
+            </p>
+            <Button v-if="canManage" size="small" @click="addDictionaryItem(group)">
+              {{ $t('shell.companySettings.dictionaryAdd') }}
+            </Button>
+          </div>
 
-            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.attachmentPolicyTitle') }}</h3>
-            <FormItem :label="$t('shell.companySettings.maxBytes')">
-              <InputNumber v-model:value="form.attachmentPolicy.maxBytes" :min="1024" :max="26214400" :step="1048576" :disabled="!canManage" class="w-full" />
-            </FormItem>
-            <FormItem :label="$t('shell.companySettings.maxPerEntity')">
-              <InputNumber v-model:value="form.attachmentPolicy.maxPerEntity" :min="1" :max="50" :disabled="!canManage" class="w-full" />
-            </FormItem>
-            <FormItem :label="$t('shell.companySettings.allowedTypes')">
-              <Select v-model:value="form.attachmentPolicy.allowedTypes" mode="multiple" :disabled="!canManage" class="w-full">
+          <hr class="my-4" />
+
+          <h6 class="mb-3">{{ $t('shell.companySettings.attachmentPolicyTitle') }}</h6>
+          <div class="row g-3">
+            <div class="col-12 col-xl-6">
+              <label class="form-label small text-muted mb-1">
+                {{ $t('shell.companySettings.maxBytes') }}
+              </label>
+              <InputNumber
+                v-model:value="form.attachmentPolicy.maxBytes"
+                class="w-100"
+                :disabled="!canManage"
+                :max="26214400"
+                :min="1024"
+                :step="1048576"
+              />
+            </div>
+            <div class="col-12 col-xl-6">
+              <label class="form-label small text-muted mb-1">
+                {{ $t('shell.companySettings.maxPerEntity') }}
+              </label>
+              <InputNumber
+                v-model:value="form.attachmentPolicy.maxPerEntity"
+                class="w-100"
+                :disabled="!canManage"
+                :max="50"
+                :min="1"
+              />
+            </div>
+            <div class="col-12">
+              <label class="form-label small text-muted mb-1">
+                {{ $t('shell.companySettings.allowedTypes') }}
+              </label>
+              <Select
+                v-model:value="form.attachmentPolicy.allowedTypes"
+                class="w-100"
+                mode="multiple"
+                :disabled="!canManage"
+              >
                 <SelectOption value="image/png">PNG</SelectOption>
                 <SelectOption value="image/jpeg">JPEG</SelectOption>
                 <SelectOption value="image/webp">WebP</SelectOption>
                 <SelectOption value="application/pdf">PDF</SelectOption>
               </Select>
-            </FormItem>
-
-            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.supplierTypesTitle') }}</h3>
-            <div v-for="(item, index) in form.supplierTypes" :key="index" class="mb-2 flex gap-2">
-              <Input v-model:value="item.key" :disabled="!canManage" :placeholder="$t('shell.companySettings.dictKey')" />
-              <Input v-model:value="item.label" :disabled="!canManage" :placeholder="$t('shell.companySettings.dictLabel')" />
-              <Button v-if="canManage" danger @click="form.supplierTypes.splice(index, 1)">{{ $t('shell.companySettings.remove') }}</Button>
             </div>
-            <Button v-if="canManage" class="mb-4" @click="form.supplierTypes.push({ key: '', label: '' })">
-              {{ $t('shell.companySettings.addSupplierType') }}
-            </Button>
+          </div>
 
-            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.paymentMethodsTitle') }}</h3>
-            <div v-for="(method, methodIndex) in form.paymentMethods" :key="methodIndex" class="mb-3 rounded border p-3">
-              <div class="mb-2 flex gap-2">
-                <Input v-model:value="method.key" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.dictKey')" />
-                <Input v-model:value="method.label" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.dictLabel')" />
-                <Button v-if="canManagePayments" danger @click="form.paymentMethods.splice(methodIndex, 1)">{{ $t('shell.companySettings.remove') }}</Button>
+          <hr class="my-4" />
+
+          <h6 class="mb-3">{{ $t('shell.companySettings.supplierTypesTitle') }}</h6>
+          <div
+            v-for="(item, index) in form.supplierTypes"
+            :key="index"
+            class="row g-2 align-items-center mb-2"
+          >
+            <div class="col-12 col-md-4">
+              <Input
+                v-model:value="item.key"
+                class="w-100"
+                :disabled="!canManage"
+                :placeholder="$t('shell.companySettings.dictKey')"
+              />
+            </div>
+            <div class="col-12 col-md-5">
+              <Input
+                v-model:value="item.label"
+                class="w-100"
+                :disabled="!canManage"
+                :placeholder="$t('shell.companySettings.dictLabel')"
+              />
+            </div>
+            <div class="col-12 col-md-3">
+              <Button v-if="canManage" danger block @click="form.supplierTypes.splice(index, 1)">
+                {{ $t('shell.companySettings.remove') }}
+              </Button>
+            </div>
+          </div>
+          <Button
+            v-if="canManage"
+            class="mb-2"
+            size="small"
+            @click="form.supplierTypes.push({ key: '', label: '' })"
+          >
+            {{ $t('shell.companySettings.addSupplierType') }}
+          </Button>
+
+          <hr class="my-4" />
+
+          <h6 class="mb-3">{{ $t('shell.companySettings.paymentMethodsTitle') }}</h6>
+          <div
+            v-for="(method, methodIndex) in form.paymentMethods"
+            :key="methodIndex"
+            class="card oms-card mb-3"
+          >
+            <div class="card-body">
+              <div class="row g-2 align-items-center mb-2">
+                <div class="col-12 col-md-4">
+                  <Input
+                    v-model:value="method.key"
+                    class="w-100"
+                    :disabled="!canManagePayments"
+                    :placeholder="$t('shell.companySettings.dictKey')"
+                  />
+                </div>
+                <div class="col-12 col-md-5">
+                  <Input
+                    v-model:value="method.label"
+                    class="w-100"
+                    :disabled="!canManagePayments"
+                    :placeholder="$t('shell.companySettings.dictLabel')"
+                  />
+                </div>
+                <div class="col-12 col-md-3">
+                  <Button
+                    v-if="canManagePayments"
+                    danger
+                    block
+                    @click="form.paymentMethods.splice(methodIndex, 1)"
+                  >
+                    {{ $t('shell.companySettings.remove') }}
+                  </Button>
+                </div>
               </div>
-              <div v-for="(field, fieldIndex) in method.customFields" :key="fieldIndex" class="mb-2 flex gap-2">
-                <Input v-model:value="field.key" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.dictKey')" />
-                <Input v-model:value="field.label" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.dictLabel')" />
-                <Input v-model:value="field.value" :disabled="!canManagePayments" :placeholder="$t('shell.companySettings.fieldValue')" />
-                <Button v-if="canManagePayments" danger @click="method.customFields.splice(fieldIndex, 1)">{{ $t('shell.companySettings.remove') }}</Button>
+              <div
+                v-for="(field, fieldIndex) in method.customFields"
+                :key="fieldIndex"
+                class="row g-2 align-items-center mb-2"
+              >
+                <div class="col-12 col-md-3">
+                  <Input
+                    v-model:value="field.key"
+                    class="w-100"
+                    :disabled="!canManagePayments"
+                    :placeholder="$t('shell.companySettings.dictKey')"
+                  />
+                </div>
+                <div class="col-12 col-md-3">
+                  <Input
+                    v-model:value="field.label"
+                    class="w-100"
+                    :disabled="!canManagePayments"
+                    :placeholder="$t('shell.companySettings.dictLabel')"
+                  />
+                </div>
+                <div class="col-12 col-md-4">
+                  <Input
+                    v-model:value="field.value"
+                    class="w-100"
+                    :disabled="!canManagePayments"
+                    :placeholder="$t('shell.companySettings.fieldValue')"
+                  />
+                </div>
+                <div class="col-12 col-md-2">
+                  <Button
+                    v-if="canManagePayments"
+                    danger
+                    block
+                    @click="method.customFields.splice(fieldIndex, 1)"
+                  >
+                    {{ $t('shell.companySettings.remove') }}
+                  </Button>
+                </div>
               </div>
-              <Button v-if="canManagePayments" @click="method.customFields.push({ key: '', label: '', value: '' })">
+              <Button
+                v-if="canManagePayments"
+                size="small"
+                @click="method.customFields.push({ key: '', label: '', value: '' })"
+              >
                 {{ $t('shell.companySettings.addCustomField') }}
               </Button>
             </div>
-            <Button v-if="canManagePayments" class="mb-4" @click="form.paymentMethods.push({ key: '', label: '', customFields: [] })">
-              {{ $t('shell.companySettings.addPaymentMethod') }}
-            </Button>
+          </div>
+          <Button
+            v-if="canManagePayments"
+            class="mb-2"
+            size="small"
+            @click="form.paymentMethods.push({ key: '', label: '', customFields: [] })"
+          >
+            {{ $t('shell.companySettings.addPaymentMethod') }}
+          </Button>
 
-            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.approvalRulesTitle') }}</h3>
-            <FormItem>
-              <Checkbox v-model:checked="form.approvalRules.selfApproval" :disabled="!canManage">
-                {{ $t('shell.companySettings.selfApproval') }}
-              </Checkbox>
-            </FormItem>
-            <FormItem :label="$t('shell.companySettings.minApprovalSteps')">
-              <Select v-model:value="form.approvalRules.minApprovalSteps" :disabled="!canManage">
-                <SelectOption :value="1">{{ $t('shell.companySettings.stepsOne') }}</SelectOption>
-                <SelectOption :value="2">{{ $t('shell.companySettings.stepsTwo') }}</SelectOption>
-                <SelectOption :value="3">{{ $t('shell.companySettings.stepsThree') }}</SelectOption>
-              </Select>
-            </FormItem>
+          <hr class="my-4" />
 
-            <h3 class="mb-2 font-medium">{{ $t('shell.companySettings.orderRulesTitle') }}</h3>
-            <FormItem :label="$t('shell.companySettings.defaultOrderType')">
-              <Select v-model:value="form.orderRules.defaultOrderType" :disabled="!canManage">
-                <SelectOption value="active">{{ $t('shell.companySettings.orderTypeActive') }}</SelectOption>
-                <SelectOption value="booking">{{ $t('shell.companySettings.orderTypeBooking') }}</SelectOption>
-              </Select>
-            </FormItem>
-            <FormItem>
-              <Checkbox v-model:checked="form.orderRules.requireDeposit" :disabled="!canManage">
-                {{ $t('shell.companySettings.requireDeposit') }}
-              </Checkbox>
-            </FormItem>
+          <h6 class="mb-3">{{ $t('shell.companySettings.approvalRulesTitle') }}</h6>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <Checkbox v-model:checked="form.approvalRules.selfApproval" :disabled="!canManage">
+              {{ $t('shell.companySettings.selfApproval') }}
+            </Checkbox>
+          </div>
+          <div class="mb-3" style="max-width: 320px">
+            <label class="form-label small text-muted mb-1" for="company-min-steps">
+              {{ $t('shell.companySettings.minApprovalSteps') }}
+            </label>
+            <Select
+              id="company-min-steps"
+              v-model:value="form.approvalRules.minApprovalSteps"
+              class="w-100"
+              :disabled="!canManage"
+            >
+              <SelectOption :value="1">{{ $t('shell.companySettings.stepsOne') }}</SelectOption>
+              <SelectOption :value="2">{{ $t('shell.companySettings.stepsTwo') }}</SelectOption>
+              <SelectOption :value="3">{{ $t('shell.companySettings.stepsThree') }}</SelectOption>
+            </Select>
+          </div>
 
-            <Button v-if="canManagePayments" class="mr-2" :loading="saving" @click="savePaymentMethods()">
+          <h6 class="mb-3">{{ $t('shell.companySettings.orderRulesTitle') }}</h6>
+          <div class="mb-3" style="max-width: 320px">
+            <label class="form-label small text-muted mb-1" for="company-order-type">
+              {{ $t('shell.companySettings.defaultOrderType') }}
+            </label>
+            <Select
+              id="company-order-type"
+              v-model:value="form.orderRules.defaultOrderType"
+              class="w-100"
+              :disabled="!canManage"
+            >
+              <SelectOption value="active">
+                {{ $t('shell.companySettings.orderTypeActive') }}
+              </SelectOption>
+              <SelectOption value="booking">
+                {{ $t('shell.companySettings.orderTypeBooking') }}
+              </SelectOption>
+            </Select>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+            <Checkbox v-model:checked="form.orderRules.requireDeposit" :disabled="!canManage">
+              {{ $t('shell.companySettings.requireDeposit') }}
+            </Checkbox>
+          </div>
+
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <Button v-if="canManagePayments" :loading="saving" @click="savePaymentMethods()">
               {{ $t('shell.companySettings.savePaymentMethods') }}
             </Button>
             <Button v-if="canManage" type="primary" :loading="saving" @click="save()">
               {{ $t('shell.companySettings.save') }}
             </Button>
-          </Form>
+          </div>
         </Spin>
-      </Card>
+      </div>
+    </div>
 
-      <Card :title="$t('shell.companySettings.flowTitle')">
-        <p class="mb-4 text-sm text-muted-foreground">
+    <div class="card oms-card mt-3">
+      <div class="card-body">
+        <h6 class="mb-2">{{ $t('shell.companySettings.flowTitle') }}</h6>
+        <p class="text-muted small mb-3">
           {{ $t('shell.companySettings.flowHint') }}
         </p>
-        <p v-if="flowError" class="mb-4 text-sm text-red-600" role="alert">{{ flowError }}</p>
+        <p v-if="flowError" class="text-danger small mb-3" role="alert">{{ flowError }}</p>
 
         <Spin :spinning="flowLoading">
-          <div v-for="(step, index) in flow.steps" :key="index" class="mb-2 flex items-center gap-2">
-            <span class="w-14 text-sm text-muted-foreground">
+          <div
+            v-for="(step, index) in flow.steps"
+            :key="index"
+            class="d-flex flex-wrap align-items-center gap-2 mb-2"
+          >
+            <span class="text-muted small" style="min-width: 56px">
               {{ $t('shell.companySettings.stepIndex', { index: index + 1 }) }}
             </span>
-            <Select v-model:value="step.permission" class="w-[220px]" :disabled="!canManage">
+            <Select v-model:value="step.permission" class="w-56" :disabled="!canManage">
               <SelectOption
                 v-for="permission in APPROVAL_STEP_PERMISSIONS"
                 :key="permission"
@@ -571,44 +780,48 @@ onMounted(async () => {
             <Button
               v-if="canManage && flow.steps.length > 1"
               danger
+              size="small"
               @click="removeFlowStep(index)"
             >
               {{ $t('shell.companySettings.remove') }}
             </Button>
           </div>
 
-          <Button v-if="canManage && flow.steps.length < 3" class="mb-4" @click="addFlowStep">
+          <Button
+            v-if="canManage && flow.steps.length < 3"
+            class="mb-3"
+            size="small"
+            @click="addFlowStep"
+          >
             {{ $t('shell.companySettings.addStep') }}
           </Button>
 
-          <Form class="mb-4 mt-4 max-w-[520px]" layout="vertical">
-            <FormItem>
-              <Checkbox v-model:checked="flow.allowSelfApproval" :disabled="!canManage">
-                {{ $t('shell.companySettings.flowSelfApproval') }}
-              </Checkbox>
-            </FormItem>
-            <FormItem>
-              <Checkbox v-model:checked="flow.allowWithdraw" :disabled="!canManage">
-                {{ $t('shell.companySettings.flowWithdraw') }}
-              </Checkbox>
-            </FormItem>
-          </Form>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <Checkbox v-model:checked="flow.allowSelfApproval" :disabled="!canManage">
+              {{ $t('shell.companySettings.flowSelfApproval') }}
+            </Checkbox>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+            <Checkbox v-model:checked="flow.allowWithdraw" :disabled="!canManage">
+              {{ $t('shell.companySettings.flowWithdraw') }}
+            </Checkbox>
+          </div>
 
           <Button v-if="canManage" type="primary" :loading="flowSaving" @click="saveFlow">
             {{ $t('shell.companySettings.saveFlow') }}
           </Button>
         </Spin>
-      </Card>
-
-      <Modal
-        v-model:open="confirmOpen"
-        :cancel-text="$t('shell.companySettings.confirmBack')"
-        :ok-text="$t('shell.companySettings.confirmOk')"
-        :title="$t('shell.companySettings.confirmTitle')"
-        @ok="confirmSave"
-      >
-        <p>{{ $t('shell.companySettings.confirmBody', { keys: pendingSensitiveKey }) }}</p>
-      </Modal>
+      </div>
     </div>
-  </Page>
+
+    <Modal
+      v-model:open="confirmOpen"
+      :cancel-text="$t('shell.companySettings.confirmBack')"
+      :ok-text="$t('shell.companySettings.confirmOk')"
+      :title="$t('shell.companySettings.confirmTitle')"
+      @ok="confirmSave"
+    >
+      <p>{{ $t('shell.companySettings.confirmBody', { keys: pendingSensitiveKey }) }}</p>
+    </Modal>
+  </div>
 </template>

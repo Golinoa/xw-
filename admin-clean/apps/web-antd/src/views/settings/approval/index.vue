@@ -11,8 +11,6 @@ import type {
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import {
   APPROVAL_ROLES,
   APPROVAL_ROLE_PERMISSION,
@@ -20,17 +18,7 @@ import {
   authorizationForRole,
   PERMISSIONS,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  message,
-  Modal,
-  Select,
-  SelectOption,
-  Spin,
-  Switch,
-} from 'ant-design-vue';
+import { Button, message, Modal, Select, SelectOption, Spin, Switch } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
@@ -161,9 +149,7 @@ async function load(): Promise<void> {
     fill(await authStore.api.call('getApprovalFlow'));
   } catch (error_) {
     errorText.value =
-      error_ instanceof ApiClientError
-        ? error_.message
-        : $t('settings-pages.approval.loadFailed');
+      error_ instanceof ApiClientError ? error_.message : $t('settings-pages.approval.loadFailed');
   } finally {
     loading.value = false;
   }
@@ -270,9 +256,7 @@ async function submit(): Promise<void> {
     message.success($t('settings-pages.approval.saved'));
   } catch (error_) {
     errorText.value =
-      error_ instanceof ApiClientError
-        ? error_.message
-        : $t('settings-pages.approval.saveFailed');
+      error_ instanceof ApiClientError ? error_.message : $t('settings-pages.approval.saveFailed');
   } finally {
     saving.value = false;
   }
@@ -285,141 +269,164 @@ onMounted(() => {
 </script>
 
 <template>
-  <Page
-    :description="$t('settings-pages.approval.description')"
-    :title="$t('shell.menu.approvalSettings')"
-  >
-    <Card>
-      <Alert
-        v-if="!canManage"
-        class="mb-4"
-        data-testid="approval-read-only"
-        show-icon
-        type="warning"
-        :message="$t('settings-pages.approval.readOnly')"
-      />
+  <div class="target-page approval-settings-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-diagram-3"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.approvalSettings') }}</h5>
+        <p>{{ $t('settings-pages.approval.description') }}</p>
+      </div>
+    </div>
 
-      <Alert
-        v-if="errorText"
-        class="mb-4"
-        data-testid="approval-error"
-        show-icon
-        type="error"
-        :message="errorText"
-      >
-        <template #action>
-          <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
-        </template>
-      </Alert>
+    <div
+      v-if="!canManage"
+      class="alert alert-warning"
+      data-testid="approval-read-only"
+      role="alert"
+    >
+      {{ $t('settings-pages.approval.readOnly') }}
+    </div>
 
-      <Spin :spinning="loading">
-        <div class="mb-4 text-sm text-muted-foreground" data-testid="approval-summary">
-          {{ $t('settings-pages.approval.flowSummary') }}：{{ describeStreams(form) }}
-        </div>
+    <div
+      v-if="errorText"
+      class="alert alert-danger d-flex flex-wrap align-items-center gap-2"
+      data-testid="approval-error"
+      role="alert"
+    >
+      <span>{{ errorText }}</span>
+      <Button class="ms-auto" size="small" @click="load">{{ $t('common.reload') }}</Button>
+    </div>
 
-        <h3 class="mb-4 font-medium">{{ $t('settings-pages.approval.streamsTitle') }}</h3>
+    <Spin :spinning="loading">
+      <div class="card oms-card">
+        <div class="card-body">
+          <p class="text-muted small mb-3" data-testid="approval-summary">
+            {{ $t('settings-pages.approval.flowSummary') }}：{{ describeStreams(form) }}
+          </p>
 
-        <div class="grid gap-4 md:grid-cols-2">
-          <section
-            v-for="key in APPROVAL_STREAMS"
-            :key="key"
-            class="rounded border border-border p-4"
-            :data-testid="`approval-stream-${key}`"
-          >
-            <h4 class="mb-3 font-medium">{{ streamTitle(key) }}</h4>
+          <h6 class="mb-3">{{ $t('settings-pages.approval.streamsTitle') }}</h6>
 
+          <div class="row g-3">
             <div
-              v-for="(step, index) in form.streams[key].steps"
-              :key="step.step"
-              class="mb-3 flex flex-wrap items-center gap-2"
+              v-for="key in APPROVAL_STREAMS"
+              :key="key"
+              class="col-12 col-xl-6"
+              :data-testid="`approval-stream-${key}`"
             >
-              <span class="w-16 text-sm text-muted-foreground">
-                {{ $t('settings-pages.approval.stepIndex', { index: index + 1 }) }}
-              </span>
-              <Select
-                class="w-36"
-                :disabled="!canManage"
-                :value="step.role ?? defaultRoleForPermission(step.permission)"
-                @update:value="(value) => onRoleChange(key, index, value)"
-              >
-                <SelectOption v-for="option in roleSelectOptions" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </SelectOption>
-              </Select>
-              <Select
-                class="w-36"
-                :disabled="!canManage"
-                :value="step.userId ?? ''"
-                @update:value="(value) => onApproverChange(key, index, value)"
-              >
-                <SelectOption
-                  v-for="option in approverOptions"
-                  :key="option.value ?? 'any'"
-                  :value="option.value"
-                >
-                  {{ option.label }}
-                </SelectOption>
-              </Select>
-              <Button
-                danger
-                :disabled="!canManage || !canRemoveStep(form.streams[key].steps)"
-                @click="onRemoveStep(key, index)"
-              >
-                {{ $t('settings-pages.approval.removeStep') }}
-              </Button>
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <h6 class="mb-3">{{ streamTitle(key) }}</h6>
+
+                  <div
+                    v-for="(step, index) in form.streams[key].steps"
+                    :key="step.step"
+                    class="d-flex flex-wrap align-items-center gap-2 mb-2"
+                  >
+                    <span class="text-muted small" style="min-width: 56px">
+                      {{ $t('settings-pages.approval.stepIndex', { index: index + 1 }) }}
+                    </span>
+                    <Select
+                      class="w-36"
+                      :disabled="!canManage"
+                      :value="step.role ?? defaultRoleForPermission(step.permission)"
+                      @update:value="(value) => onRoleChange(key, index, value)"
+                    >
+                      <SelectOption
+                        v-for="option in roleSelectOptions"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </SelectOption>
+                    </Select>
+                    <Select
+                      class="w-36"
+                      :disabled="!canManage"
+                      :value="step.userId ?? ''"
+                      @update:value="(value) => onApproverChange(key, index, value)"
+                    >
+                      <SelectOption
+                        v-for="option in approverOptions"
+                        :key="option.value ?? 'any'"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </SelectOption>
+                    </Select>
+                    <Button
+                      danger
+                      size="small"
+                      :disabled="!canManage || !canRemoveStep(form.streams[key].steps)"
+                      @click="onRemoveStep(key, index)"
+                    >
+                      {{ $t('settings-pages.approval.removeStep') }}
+                    </Button>
+                  </div>
+
+                  <p class="text-muted small mb-2">
+                    {{ $t('settings-pages.approval.maxStepsHint') }}
+                  </p>
+
+                  <Button
+                    class="mb-3"
+                    size="small"
+                    :disabled="!canManage || !canAddStep(form.streams[key].steps)"
+                    @click="onAddStep(key)"
+                  >
+                    {{ $t('settings-pages.approval.addStep') }}
+                  </Button>
+
+                  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <Switch
+                      v-model:checked="form.streams[key].executor.enabled"
+                      :disabled="!canManage"
+                    />
+                    <span class="small">{{ $t('settings-pages.approval.executorEnabled') }}</span>
+                  </div>
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="small">{{ $t('settings-pages.approval.executorRole') }}</span>
+                    <Select
+                      class="w-36"
+                      :disabled="!canManage || !form.streams[key].executor.enabled"
+                      :value="form.streams[key].executor.role ?? ''"
+                      @update:value="(value) => onExecutorRoleChange(key, value)"
+                    >
+                      <SelectOption
+                        v-for="option in roleSelectOptions"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </SelectOption>
+                    </Select>
+                  </div>
+                </div>
+              </div>
             </div>
+          </div>
 
-            <p class="mb-3 text-xs text-muted-foreground">
-              {{ $t('settings-pages.approval.maxStepsHint') }}
-            </p>
+          <hr class="my-4" />
 
-            <Button
-              class="mb-4"
-              :disabled="!canManage || !canAddStep(form.streams[key].steps)"
-              @click="onAddStep(key)"
-            >
-              {{ $t('settings-pages.approval.addStep') }}
-            </Button>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <Switch v-model:checked="form.allowSelfApproval" :disabled="!canManage" />
+            <span>{{ $t('settings-pages.approval.selfApproval') }}</span>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+            <Switch v-model:checked="form.allowWithdraw" :disabled="!canManage" />
+            <span>{{ $t('settings-pages.approval.withdraw') }}</span>
+          </div>
 
-            <div class="mb-2 flex flex-wrap items-center gap-3">
-              <Switch v-model:checked="form.streams[key].executor.enabled" :disabled="!canManage" />
-              <span>{{ $t('settings-pages.approval.executorEnabled') }}</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-3">
-              <span class="text-sm">{{ $t('settings-pages.approval.executorRole') }}</span>
-              <Select
-                class="w-36"
-                :disabled="!canManage || !form.streams[key].executor.enabled"
-                :value="form.streams[key].executor.role ?? ''"
-                @update:value="(value) => onExecutorRoleChange(key, value)"
-              >
-                <SelectOption v-for="option in roleSelectOptions" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </SelectOption>
-              </Select>
-            </div>
-          </section>
+          <Button
+            data-testid="approval-save"
+            type="primary"
+            :disabled="!canManage"
+            :loading="saving"
+            @click="askSave"
+          >
+            {{ $t('settings-pages.approval.save') }}
+          </Button>
         </div>
-
-        <div class="mb-2 mt-6 flex items-center gap-3">
-          <Switch v-model:checked="form.allowSelfApproval" :disabled="!canManage" />
-          <span>{{ $t('settings-pages.approval.selfApproval') }}</span>
-        </div>
-        <div class="mb-6 flex items-center gap-3">
-          <Switch v-model:checked="form.allowWithdraw" :disabled="!canManage" />
-          <span>{{ $t('settings-pages.approval.withdraw') }}</span>
-        </div>
-
-        <Button
-          type="primary"
-          data-testid="approval-save"
-          :disabled="!canManage"
-          :loading="saving"
-          @click="askSave"
-        >
-          {{ $t('settings-pages.approval.save') }}
-        </Button>
-      </Spin>
-    </Card>
-  </Page>
+      </div>
+    </Spin>
+  </div>
 </template>

@@ -3,13 +3,9 @@ import type { CompanySettings, CompanySettingsData, Permission } from '@erp/cont
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
 import {
-  Alert,
   Button,
-  Card,
   Checkbox,
   message,
   Modal,
@@ -176,213 +172,249 @@ onMounted(load);
 </script>
 
 <template>
-  <Page
-    :description="$t('settings-pages.order.description')"
-    :title="$t('shell.menu.orderSettings')"
-  >
-    <Card>
-      <Alert
-        v-if="!canManage"
-        class="mb-4"
-        data-testid="order-settings-read-only"
-        show-icon
-        type="warning"
-        :message="$t('settings-pages.order.readOnly')"
-      />
+  <div class="target-page order-settings-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-sliders"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.orderSettings') }}</h5>
+        <p>{{ $t('settings-pages.order.description') }}</p>
+      </div>
+    </div>
 
-      <Alert
-        class="mb-4"
-        data-testid="order-settings-scope"
-        show-icon
-        type="info"
-        :message="$t('settings-pages.order.outOfScope')"
-      />
+    <div
+      v-if="!canManage"
+      class="alert alert-warning"
+      data-testid="order-settings-read-only"
+      role="alert"
+    >
+      {{ $t('settings-pages.order.readOnly') }}
+    </div>
 
-      <Alert
-        v-if="errorText"
-        class="mb-4"
-        data-testid="order-settings-error"
-        show-icon
-        type="error"
-        :message="errorText"
-      >
-        <template #action>
-          <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
-        </template>
-      </Alert>
+    <div class="alert alert-info" data-testid="order-settings-scope" role="alert">
+      {{ $t('settings-pages.order.outOfScope') }}
+    </div>
 
-      <Spin :spinning="loading">
-        <div class="mb-4 text-sm text-muted-foreground" data-testid="order-settings-summary">
-          {{ $t('settings-pages.order.summary') }}：{{ summary }}
-        </div>
-        <p class="mb-4 text-xs text-muted-foreground">
-          {{ $t('settings-pages.order.versionNote', { version }) }}
-        </p>
+    <div
+      v-if="errorText"
+      class="alert alert-danger d-flex flex-wrap align-items-center gap-2"
+      data-testid="order-settings-error"
+      role="alert"
+    >
+      <span>{{ errorText }}</span>
+      <Button class="ms-auto" size="small" @click="load">{{ $t('common.reload') }}</Button>
+    </div>
 
-        <div class="mb-4 flex items-center gap-3">
-          <span class="w-40">{{ $t('settings-pages.order.defaultOrderType') }}</span>
-          <Select v-model:value="form.defaultOrderType" class="w-56" :disabled="!canManage">
-            <SelectOption value="active">{{ $t('settings-pages.order.orderTypeActive') }}</SelectOption>
-            <SelectOption value="booking">{{ $t('settings-pages.order.orderTypeBooking') }}</SelectOption>
-          </Select>
-        </div>
+    <Spin :spinning="loading">
+      <div class="card oms-card">
+        <div class="card-body">
+          <p class="text-muted small mb-1" data-testid="order-settings-summary">
+            {{ $t('settings-pages.order.summary') }}：{{ summary }}
+          </p>
+          <p class="text-muted small mb-4">
+            {{ $t('settings-pages.order.versionNote', { version }) }}
+          </p>
 
-        <div class="mb-4 flex items-center gap-3">
-          <Switch v-model:checked="form.requireDeposit" :disabled="!canManage" />
-          <span>{{ $t('settings-pages.order.requireDeposit') }}</span>
-        </div>
-
-        <div class="mb-4 flex items-center gap-3">
-          <span class="w-40">{{ $t('settings-pages.order.businessMode') }}</span>
-          <Select v-model:value="form.businessMode" class="w-56" :disabled="!canManage">
-            <SelectOption value="standard">{{ $t('settings-pages.order.businessModeStandard') }}</SelectOption>
-            <SelectOption value="local_tour">{{ $t('settings-pages.order.businessModeLocalTour') }}</SelectOption>
-            <SelectOption value="both">{{ $t('settings-pages.order.businessModeBoth') }}</SelectOption>
-          </Select>
-        </div>
-
-        <div class="mb-2 flex items-center gap-3">
-          <Switch v-model:checked="form.autoLockOnComplete" :disabled="!canManage" />
-          <span>{{ $t('settings-pages.order.autoLockOnComplete') }}</span>
-        </div>
-        <p class="mb-4 text-xs text-muted-foreground">
-          {{ $t('settings-pages.order.autoLockHint') }}
-        </p>
-
-        <div class="mb-6 grid gap-4 md:grid-cols-2">
-          <div data-testid="order-settings-standard-columns">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <span class="font-medium">{{ $t('settings-pages.order.standardColumns') }}</span>
-              <span class="flex gap-2">
-                <Button
-                  size="small"
-                  :disabled="!canManage"
-                  @click="form.standardColumns = selectAllColumns(STANDARD_ORDER_COLUMN_KEYS)"
-                >
-                  {{ $t('settings-pages.order.selectAllColumns') }}
-                </Button>
-                <Button
-                  size="small"
-                  :disabled="!canManage"
-                  @click="form.standardColumns = clearColumns()"
-                >
-                  {{ $t('settings-pages.order.clearColumns') }}
-                </Button>
-              </span>
-            </div>
-            <p class="mb-2 text-xs text-muted-foreground">
-              {{ $t('settings-pages.order.columnsHint') }}
-            </p>
-            <div
-              v-for="column in STANDARD_ORDER_COLUMN_KEYS"
-              :key="column"
-              class="mb-1 flex items-center justify-between gap-2 rounded border border-border px-2 py-1"
-            >
-              <Checkbox
-                :checked="form.standardColumns.includes(column)"
+          <div class="row g-3 mb-2">
+            <div class="col-12 col-xl-6">
+              <label class="form-label small text-muted mb-1" for="order-default-type">
+                {{ $t('settings-pages.order.defaultOrderType') }}
+              </label>
+              <Select
+                id="order-default-type"
+                v-model:value="form.defaultOrderType"
+                class="w-100"
                 :disabled="!canManage"
-                @change="toggleStandard(column)"
               >
-                {{ columnLabel(column) }}
-              </Checkbox>
-              <span class="flex gap-1">
-                <Button
-                  size="small"
-                  :disabled="!canManage"
-                  :title="$t('settings-pages.order.moveUp')"
-                  @click="moveStandard(column, 'up')"
-                >
-                  ↑
-                </Button>
-                <Button
-                  size="small"
-                  :disabled="!canManage"
-                  :title="$t('settings-pages.order.moveDown')"
-                  @click="moveStandard(column, 'down')"
-                >
-                  ↓
-                </Button>
-              </span>
+                <SelectOption value="active">
+                  {{ $t('settings-pages.order.orderTypeActive') }}
+                </SelectOption>
+                <SelectOption value="booking">
+                  {{ $t('settings-pages.order.orderTypeBooking') }}
+                </SelectOption>
+              </Select>
+            </div>
+            <div class="col-12 col-xl-6">
+              <label class="form-label small text-muted mb-1" for="order-business-mode">
+                {{ $t('settings-pages.order.businessMode') }}
+              </label>
+              <Select
+                id="order-business-mode"
+                v-model:value="form.businessMode"
+                class="w-100"
+                :disabled="!canManage"
+              >
+                <SelectOption value="standard">
+                  {{ $t('settings-pages.order.businessModeStandard') }}
+                </SelectOption>
+                <SelectOption value="local_tour">
+                  {{ $t('settings-pages.order.businessModeLocalTour') }}
+                </SelectOption>
+                <SelectOption value="both">
+                  {{ $t('settings-pages.order.businessModeBoth') }}
+                </SelectOption>
+              </Select>
             </div>
           </div>
 
-          <div data-testid="order-settings-tour-columns">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <span class="font-medium">{{ $t('settings-pages.order.tourColumns') }}</span>
-              <span class="flex gap-2">
-                <Button
-                  size="small"
-                  :disabled="!canManage"
-                  @click="form.tourColumns = selectAllColumns(TOUR_ORDER_COLUMN_KEYS)"
-                >
-                  {{ $t('settings-pages.order.selectAllColumns') }}
-                </Button>
-                <Button
-                  size="small"
-                  :disabled="!canManage"
-                  @click="form.tourColumns = clearColumns()"
-                >
-                  {{ $t('settings-pages.order.clearColumns') }}
-                </Button>
-              </span>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <Switch v-model:checked="form.requireDeposit" :disabled="!canManage" />
+            <span>{{ $t('settings-pages.order.requireDeposit') }}</span>
+          </div>
+
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <Switch v-model:checked="form.autoLockOnComplete" :disabled="!canManage" />
+            <span>{{ $t('settings-pages.order.autoLockOnComplete') }}</span>
+          </div>
+          <p class="text-muted small mb-4">
+            {{ $t('settings-pages.order.autoLockHint') }}
+          </p>
+
+          <div class="row g-3">
+            <div class="col-12 col-xl-6" data-testid="order-settings-standard-columns">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="fw-medium">{{ $t('settings-pages.order.standardColumns') }}</span>
+                    <span class="ms-auto d-flex gap-2">
+                      <Button
+                        size="small"
+                        :disabled="!canManage"
+                        @click="form.standardColumns = selectAllColumns(STANDARD_ORDER_COLUMN_KEYS)"
+                      >
+                        {{ $t('settings-pages.order.selectAllColumns') }}
+                      </Button>
+                      <Button
+                        size="small"
+                        :disabled="!canManage"
+                        @click="form.standardColumns = clearColumns()"
+                      >
+                        {{ $t('settings-pages.order.clearColumns') }}
+                      </Button>
+                    </span>
+                  </div>
+                  <p class="text-muted small mb-2">
+                    {{ $t('settings-pages.order.columnsHint') }}
+                  </p>
+                  <div
+                    v-for="column in STANDARD_ORDER_COLUMN_KEYS"
+                    :key="column"
+                    class="d-flex align-items-center justify-content-between gap-2 border rounded px-2 py-1 mb-1"
+                  >
+                    <Checkbox
+                      :checked="form.standardColumns.includes(column)"
+                      :disabled="!canManage"
+                      @change="toggleStandard(column)"
+                    >
+                      {{ columnLabel(column) }}
+                    </Checkbox>
+                    <span class="d-flex gap-1">
+                      <Button
+                        size="small"
+                        :disabled="!canManage"
+                        :title="$t('settings-pages.order.moveUp')"
+                        @click="moveStandard(column, 'up')"
+                      >
+                        ↑
+                      </Button>
+                      <Button
+                        size="small"
+                        :disabled="!canManage"
+                        :title="$t('settings-pages.order.moveDown')"
+                        @click="moveStandard(column, 'down')"
+                      >
+                        ↓
+                      </Button>
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <p class="mb-2 text-xs text-muted-foreground">
-              {{ $t('settings-pages.order.columnsHint') }}
-            </p>
-            <div
-              v-for="column in TOUR_ORDER_COLUMN_KEYS"
-              :key="column"
-              class="mb-1 flex items-center justify-between gap-2 rounded border border-border px-2 py-1"
-            >
-              <Checkbox
-                :checked="form.tourColumns.includes(column)"
-                :disabled="!canManage"
-                @change="toggleTour(column)"
-              >
-                {{ columnLabel(column) }}
-              </Checkbox>
-              <span class="flex gap-1">
-                <Button
-                  size="small"
-                  :disabled="!canManage"
-                  :title="$t('settings-pages.order.moveUp')"
-                  @click="moveTour(column, 'up')"
-                >
-                  ↑
-                </Button>
-                <Button
-                  size="small"
-                  :disabled="!canManage"
-                  :title="$t('settings-pages.order.moveDown')"
-                  @click="moveTour(column, 'down')"
-                >
-                  ↓
-                </Button>
-              </span>
+            <div class="col-12 col-xl-6" data-testid="order-settings-tour-columns">
+              <div class="card oms-card h-100">
+                <div class="card-body">
+                  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="fw-medium">{{ $t('settings-pages.order.tourColumns') }}</span>
+                    <span class="ms-auto d-flex gap-2">
+                      <Button
+                        size="small"
+                        :disabled="!canManage"
+                        @click="form.tourColumns = selectAllColumns(TOUR_ORDER_COLUMN_KEYS)"
+                      >
+                        {{ $t('settings-pages.order.selectAllColumns') }}
+                      </Button>
+                      <Button
+                        size="small"
+                        :disabled="!canManage"
+                        @click="form.tourColumns = clearColumns()"
+                      >
+                        {{ $t('settings-pages.order.clearColumns') }}
+                      </Button>
+                    </span>
+                  </div>
+                  <p class="text-muted small mb-2">
+                    {{ $t('settings-pages.order.columnsHint') }}
+                  </p>
+                  <div
+                    v-for="column in TOUR_ORDER_COLUMN_KEYS"
+                    :key="column"
+                    class="d-flex align-items-center justify-content-between gap-2 border rounded px-2 py-1 mb-1"
+                  >
+                    <Checkbox
+                      :checked="form.tourColumns.includes(column)"
+                      :disabled="!canManage"
+                      @change="toggleTour(column)"
+                    >
+                      {{ columnLabel(column) }}
+                    </Checkbox>
+                    <span class="d-flex gap-1">
+                      <Button
+                        size="small"
+                        :disabled="!canManage"
+                        :title="$t('settings-pages.order.moveUp')"
+                        @click="moveTour(column, 'up')"
+                      >
+                        ↑
+                      </Button>
+                      <Button
+                        size="small"
+                        :disabled="!canManage"
+                        :title="$t('settings-pages.order.moveDown')"
+                        @click="moveTour(column, 'down')"
+                      >
+                        ↓
+                      </Button>
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <Button
-            data-testid="order-settings-save"
-            type="primary"
-            :disabled="!canManage"
-            :loading="saving"
-            @click="askSave"
-          >
-            {{ $t('settings-pages.order.save') }}
-          </Button>
-          <Button
-            data-testid="order-settings-auto-lock-run"
-            :disabled="!canManage"
-            :loading="autoLockRunning"
-            @click="runAutoLock"
-          >
-            {{ autoLockRunning ? $t('settings-pages.order.autoLockRunning') : $t('settings-pages.order.autoLockRun') }}
-          </Button>
+          <div class="d-flex flex-wrap align-items-center gap-2 mt-4">
+            <Button
+              data-testid="order-settings-save"
+              type="primary"
+              :disabled="!canManage"
+              :loading="saving"
+              @click="askSave"
+            >
+              {{ $t('settings-pages.order.save') }}
+            </Button>
+            <Button
+              data-testid="order-settings-auto-lock-run"
+              :disabled="!canManage"
+              :loading="autoLockRunning"
+              @click="runAutoLock"
+            >
+              {{
+                autoLockRunning
+                  ? $t('settings-pages.order.autoLockRunning')
+                  : $t('settings-pages.order.autoLockRun')
+              }}
+            </Button>
+          </div>
         </div>
-      </Spin>
-    </Card>
-  </Page>
+      </div>
+    </Spin>
+  </div>
 </template>
