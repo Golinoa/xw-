@@ -11,7 +11,7 @@ defineOptions({ name: 'TargetLogin' });
 const authStore = useAuthStore();
 const route = useRoute();
 
-document.title = '登录 - 旅行社订单管理系统';
+document.title = '登录 - 有单·旅游管理系统';
 const router = useRouter();
 const form = reactive({ username: '', password: '', remember: false });
 const errorText = ref('');
@@ -62,13 +62,13 @@ function setRememberDevice(remember: boolean) {
 
 <template>
   <div class="target-login-root">
-    <img class="login-logo" src="/login/feituoms.png" alt="飞途旅游订单系统" />
+    <img class="login-logo" src="/login/feituoms.png" alt="有单·旅游管理系统" />
     <div class="login-wrapper">
       <div class="login-brand">
         <div class="brand-icon">
-          <img src="/login/feitu-ico.png" alt="飞途" class="login-brand-image" />
+          <img src="/login/feitu-ico.png" alt="有单" class="login-brand-image" />
         </div>
-        <h2>旅行社订单管理系统</h2>
+        <h2>有单·旅游管理系统</h2>
         <p>Travel Agency OMS</p>
         <div class="features">
           <span>✓ 订单全流程管理</span>
@@ -122,7 +122,7 @@ function setRememberDevice(remember: boolean) {
         </form>
       </div>
     </div>
-    <div class="login-legal">Copyright © 2026 飞途</div>
+    <div class="login-legal">Copyright © 2026 有单</div>
   </div>
 </template>
 

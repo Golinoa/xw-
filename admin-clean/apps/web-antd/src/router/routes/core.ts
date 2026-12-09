@@ -84,7 +84,7 @@ const coreRoutes: RouteRecordRaw[] = [
     path: LOGIN_PATH,
     component: () => import('#/views/_core/authentication/target-login.vue'),
     meta: {
-      title: '登录 - 旅行社订单管理系统',
+      title: '登录 - 有单·旅游管理系统',
       hideInTab: true,
     },
   },

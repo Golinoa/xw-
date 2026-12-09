@@ -195,7 +195,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          timeout --signal=INT 10m pnpm exec playwright test e2e/parity-login.e2e.ts e2e/parity-dashboard.e2e.ts --reporter=list 2>&1 | tee parity-e2e.log
+          timeout --signal=INT 10m pnpm exec playwright test e2e/parity-login.e2e.ts e2e/parity-dashboard.e2e.ts e2e/parity-leads-review.e2e.ts --reporter=list 2>&1 | tee parity-e2e.log
           code=${PIPESTATUS[0]}
           if [ "$code" -eq 124 ]; then
             echo "::warning::Playwright 收尾未退出（124），按日志判定测试结果"

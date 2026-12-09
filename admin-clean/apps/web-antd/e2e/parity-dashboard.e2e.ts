@@ -55,7 +55,7 @@ test('parity dashboard capture', async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { name: '仪表盘' })).toBeVisible();
   await expect(page.getByText('成功没有捷径，唯有坚持不懈。')).toBeVisible();
   await expect(page.getByText('有效期至 2026-12-14')).toBeVisible();
-  await expect(page.getByText('飞途OMS v3.8.18 © 2026').first()).toBeVisible();
+  await expect(page.getByText('有单OMS v3.8.18 © 2026').first()).toBeVisible();
   for (const group of [
     '工作台',
     '散拼业务',

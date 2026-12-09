@@ -1,7 +1,7 @@
 {
   "app": {
-    "name": "飞途旅游订单系统",
-    "shortName": "飞途OMS"
+    "name": "有单·旅游管理系统",
+    "shortName": "有单OMS"
   },
   "nav": {
     "business": "业务",
@@ -91,9 +91,9 @@
     "role": "角色"
   },
   "login": {
-    "pageTitle": "飞途旅游订单系统",
+    "pageTitle": "有单·旅游管理系统",
     "pageDesc": "订单、客户、资金与结算，一处管完",
-    "title": "飞途旅游订单系统",
+    "title": "有单·旅游管理系统",
     "formTitle": "登录",
     "subtitle": "旅行社员工登录，账号由公司管理员分配",
     "email": "账号",

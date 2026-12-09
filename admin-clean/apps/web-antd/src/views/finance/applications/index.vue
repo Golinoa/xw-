@@ -8,27 +8,13 @@ import {
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  InputSearch,
-  Modal,
-  Pagination,
-  Select,
-  Table,
-  Tabs,
-  Tag,
-  Textarea,
-} from 'ant-design-vue';
+import { Button, InputSearch, Modal, Select, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
@@ -353,8 +339,18 @@ const kindOptions = computed(() => [
 ]);
 
 const columns = computed(() => [
-  { dataIndex: 'orderNumber', key: 'orderNumber', title: $t('finance-pages.applications.colOrderNumber'), width: 160 },
-  { dataIndex: 'customerName', key: 'customerName', title: $t('finance-pages.applications.colCustomer'), width: 130 },
+  {
+    dataIndex: 'orderNumber',
+    key: 'orderNumber',
+    title: $t('finance-pages.applications.colOrderNumber'),
+    width: 160,
+  },
+  {
+    dataIndex: 'customerName',
+    key: 'customerName',
+    title: $t('finance-pages.applications.colCustomer'),
+    width: 130,
+  },
   { dataIndex: 'kind', key: 'kind', title: $t('finance-pages.applications.colKind'), width: 90 },
   { dataIndex: 'lineName', key: 'lineName', title: $t('finance-pages.applications.colLine') },
   {
@@ -366,10 +362,30 @@ const columns = computed(() => [
     title: $t('finance-pages.applications.colAmount'),
     width: 130,
   },
-  { dataIndex: 'method', key: 'method', title: $t('finance-pages.applications.colMethod'), width: 110 },
-  { dataIndex: 'status', key: 'status', title: $t('finance-pages.applications.colStatus'), width: 100 },
-  { dataIndex: 'currentStep', key: 'step', title: $t('finance-pages.applications.colStep'), width: 180 },
-  { dataIndex: 'createdBy', key: 'applicant', title: $t('finance-pages.applications.colApplicant'), width: 100 },
+  {
+    dataIndex: 'method',
+    key: 'method',
+    title: $t('finance-pages.applications.colMethod'),
+    width: 110,
+  },
+  {
+    dataIndex: 'status',
+    key: 'status',
+    title: $t('finance-pages.applications.colStatus'),
+    width: 100,
+  },
+  {
+    dataIndex: 'currentStep',
+    key: 'step',
+    title: $t('finance-pages.applications.colStep'),
+    width: 180,
+  },
+  {
+    dataIndex: 'createdBy',
+    key: 'applicant',
+    title: $t('finance-pages.applications.colApplicant'),
+    width: 100,
+  },
   {
     dataIndex: 'occurredOn',
     key: 'occurredOn',
@@ -439,9 +455,11 @@ async function submitDictation(): Promise<void> {
   } catch (error_) {
     if (
       error_ instanceof ApiClientError &&
-      ['CONFLICT', 'FINANCE_APPLICATION_STATE_CONFLICT', 'FINANCE_SELF_APPROVAL_FORBIDDEN'].includes(
-        error_.code,
-      )
+      [
+        'CONFLICT',
+        'FINANCE_APPLICATION_STATE_CONFLICT',
+        'FINANCE_SELF_APPROVAL_FORBIDDEN',
+      ].includes(error_.code)
     ) {
       // 版本冲突/状态已变：这条记录已经不是你看到的样子，先刷新再让人决定。
       dictation.action = null;
@@ -465,145 +483,212 @@ function openVoucher(id: string): void {
 </script>
 
 <template>
-  <Page
-    :description="$t('finance-pages.applications.description')"
-    :title="$t('finance-pages.menu.review')"
-  >
-    <Alert
+  <div class="target-page">
+    <div class="d-flex justify-content-between align-items-start mb-3 ov-page-heading">
+      <div class="ov-page-title">
+        <span class="ov-page-title-icon"><i class="bi bi-check2-circle"></i></span>
+        <div>
+          <h5 class="mb-0">{{ $t('finance-pages.menu.review') }}</h5>
+          <p>{{ $t('finance-pages.applications.description') }}</p>
+        </div>
+      </div>
+    </div>
+
+    <div
       v-if="!canRead || viewState === 'forbidden'"
-      :message="$t('finance-pages.applications.forbidden')"
-      show-icon
-      type="warning"
-    />
+      class="alert alert-warning"
+      data-testid="review-forbidden"
+    >
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('finance-pages.applications.forbidden') }}
+    </div>
 
-    <Card v-else>
-      <Alert
-        v-if="viewState === 'error'"
-        :message="errorText || $t('finance-pages.applications.loadFailed')"
-        class="mb-4"
-        show-icon
-        type="error"
-      />
-
-      <Tabs :active-key="state.tab" :items="tabItems" @change="onTabChange" />
-
-      <p class="mb-3 text-xs text-muted-foreground">{{ tabHint }}</p>
-
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <InputSearch
-          v-model:value="keywordInput"
-          allow-clear
-          class="w-56"
-          :maxlength="100"
-          :placeholder="$t('finance-pages.applications.keywordPlaceholder')"
-          @search="submitKeyword"
-        />
-        <Select
-          :options="kindOptions"
-          :value="state.kind"
-          class="w-32"
-          @change="onKindChange"
-        />
-        <Select
-          v-if="state.tab === 'done'"
-          :options="doneStatusOptions"
-          :value="statusFilter"
-          class="w-32"
-          @change="onDoneStatusChange"
-        />
-        <span class="text-sm text-muted-foreground">
-          {{ $t('finance-pages.applications.total', { total }) }}
-        </span>
+    <template v-else>
+      <div class="card oms-card mb-3">
+        <div class="card-body py-2 px-3">
+          <div
+            v-if="viewState === 'error'"
+            class="alert alert-danger py-2 px-3 mb-2"
+            data-testid="workbench-error"
+          >
+            {{ errorText || $t('finance-pages.applications.loadFailed') }}
+          </div>
+          <ul class="nav nav-tabs oms-review-tabs" role="tablist">
+            <li v-for="tab in tabItems" :key="tab.key" class="nav-item" role="presentation">
+              <button
+                class="nav-link"
+                :class="state.tab === tab.key ? 'active' : ''"
+                type="button"
+                role="tab"
+                :aria-selected="state.tab === tab.key"
+                @click="onTabChange(tab.key)"
+              >
+                {{ tab.label }}
+              </button>
+            </li>
+          </ul>
+          <p class="text-muted tx-sm mb-0 mt-2">{{ tabHint }}</p>
+          <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+            <InputSearch
+              v-model:value="keywordInput"
+              allow-clear
+              class="w-56"
+              :maxlength="100"
+              :placeholder="$t('finance-pages.applications.keywordPlaceholder')"
+              @search="submitKeyword"
+            />
+            <Select
+              :options="kindOptions"
+              :value="state.kind"
+              class="w-32"
+              @change="onKindChange"
+            />
+            <Select
+              v-if="state.tab === 'done'"
+              :options="doneStatusOptions"
+              :value="statusFilter"
+              class="w-32"
+              @change="onDoneStatusChange"
+            />
+            <span class="text-muted tx-sm">{{
+              $t('finance-pages.applications.total', { total })
+            }}</span>
+          </div>
+        </div>
       </div>
 
-      <Alert
+      <div
         v-if="state.tab === 'todo'"
-        class="mb-4"
-        show-icon
-        type="info"
-        :message="
-          $t('finance-pages.applications.occupancyLabel') + '：' + formatMoney(occupancyTotal)
-        "
-        :description="$t('finance-pages.applications.occupancyHint')"
-      />
-      <p v-else class="mb-4 text-xs text-muted-foreground">
+        class="alert alert-info py-2 px-3 mb-3"
+        data-testid="review-occupancy"
+      >
+        <div class="fw-600">
+          {{ $t('finance-pages.applications.occupancyLabel') }}：{{ formatMoney(occupancyTotal) }}
+        </div>
+        <div class="tx-xs">{{ $t('finance-pages.applications.occupancyHint') }}</div>
+      </div>
+      <p v-else class="text-muted tx-sm mb-3">
         {{ $t('finance-pages.applications.stepChainHint') }}
       </p>
 
-      <Table
-        :columns="columns"
-        :data-source="visibleRows"
-        :loading="viewState === 'loading'"
-        :locale="{ emptyText }"
-        :pagination="false"
-        row-key="id"
-        size="small"
-        @change="onTableChange"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'kind'">
-            {{ $t(record.kind === 'receipt' ? 'finance-pages.applications.kindReceipt' : 'finance-pages.applications.kindPayment') }}
-          </template>
-          <template v-else-if="column.key === 'amount'">
-            {{ formatMoney(asApplicationRow(record).amount) }}
-          </template>
-          <template v-else-if="column.key === 'method'">
-            {{ $t(PAYMENT_METHOD_LABEL_KEYS[asApplicationRow(record).method]) }}
-          </template>
-          <template v-else-if="column.key === 'status'">
-            <Tag :color="APPLICATION_STATUS_TAG_COLORS[asApplicationRow(record).status]">
-              {{ $t(APPLICATION_STATUS_LABEL_KEYS[asApplicationRow(record).status]) }}
-            </Tag>
-          </template>
-          <template v-else-if="column.key === 'step'">
-            <template v-if="applicationStageLabelKey(asApplicationRow(record))">
-              <div>{{ $t(applicationStageLabelKey(asApplicationRow(record))) }}</div>
-              <div class="text-xs text-muted-foreground">
-                {{
-                  $t('finance-pages.applications.stepChain', {
-                    current: asApplicationRow(record).currentStep,
-                    total: stepChainOf(asApplicationRow(record))?.total ?? 0,
-                  })
-                }}
-              </div>
-            </template>
-            <span v-else>{{ $t('finance-pages.common.none') }}</span>
-          </template>
-          <template v-else-if="column.key === 'applicant'">
-            {{ $t(applicantLabelKey(asApplicationRow(record), currentUserId)) }}
-          </template>
-          <template v-else-if="column.key === 'occurredOn'">
-            {{ asApplicationRow(record).occurredOn }}
-          </template>
-          <template v-else-if="column.key === 'voucher'">
-            <Button size="small" type="link" @click="openVoucher(asApplicationRow(record).id)">
-              {{ $t('finance-pages.applications.viewVoucher') }}
-            </Button>
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <div class="flex flex-wrap gap-1">
-              <Button
-                v-for="action in applicationActions(asApplicationRow(record), permissions, currentUserId)"
-                :key="action"
-                :danger="action === 'reject' || action === 'undo'"
-                size="small"
-                type="link"
-                @click="openDictation(action, asApplicationRow(record))"
-              >
-                {{ $t(APPLICATION_ACTION_LABEL_KEYS[action]) }}
-              </Button>
-              <span
-                v-if="applicationActions(asApplicationRow(record), permissions, currentUserId).length === 0"
-                class="text-xs text-muted-foreground"
-              >
-                {{ $t('finance-pages.common.none') }}
-              </span>
-            </div>
-          </template>
-        </template>
-      </Table>
+      <div class="card oms-list-card">
+        <div class="table-responsive oms-table-scroll">
+          <table class="table oms-data-table table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th
+                  v-for="col in columns"
+                  :key="col.key"
+                  :style="col.width ? { width: col.width + 'px' } : undefined"
+                  :class="col.key === 'amount' || col.key === 'occurredOn' ? 'oms-sortable' : ''"
+                  @click="
+                    col.key === 'amount' || col.key === 'occurredOn'
+                      ? onTableChange(null, null, {
+                          columnKey: col.key,
+                          order: rowSortOrder(col.key) === 'ascend' ? 'descend' : 'ascend',
+                        })
+                      : undefined
+                  "
+                >
+                  {{ col.title }}
+                  <i
+                    v-if="rowSortOrder(col.key)"
+                    class="bi"
+                    :class="rowSortOrder(col.key) === 'ascend' ? 'bi-arrow-up' : 'bi-arrow-down'"
+                  ></i>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in visibleRows" :key="row.id">
+                <td>{{ row.orderNumber }}</td>
+                <td>{{ row.customerName }}</td>
+                <td>
+                  {{
+                    $t(
+                      row.kind === 'receipt'
+                        ? 'finance-pages.applications.kindReceipt'
+                        : 'finance-pages.applications.kindPayment',
+                    )
+                  }}
+                </td>
+                <td>{{ row.lineName }}</td>
+                <td>{{ formatMoney(asApplicationRow(row).amount) }}</td>
+                <td>{{ $t(PAYMENT_METHOD_LABEL_KEYS[asApplicationRow(row).method]) }}</td>
+                <td>
+                  <span
+                    class="badge"
+                    :style="{
+                      backgroundColor:
+                        APPLICATION_STATUS_TAG_COLORS[asApplicationRow(row).status] || '#6b7280',
+                    }"
+                  >
+                    {{ $t(APPLICATION_STATUS_LABEL_KEYS[asApplicationRow(row).status]) }}
+                  </span>
+                </td>
+                <td>
+                  <template v-if="applicationStageLabelKey(asApplicationRow(row))">
+                    <div>{{ $t(applicationStageLabelKey(asApplicationRow(row))!) }}</div>
+                    <div class="text-muted tx-xs">
+                      {{
+                        $t('finance-pages.applications.stepChain', {
+                          current: asApplicationRow(row).currentStep,
+                          total: stepChainOf(asApplicationRow(row))?.total ?? 0,
+                        })
+                      }}
+                    </div>
+                  </template>
+                  <span v-else class="text-muted">{{ $t('finance-pages.common.none') }}</span>
+                </td>
+                <td>{{ $t(applicantLabelKey(asApplicationRow(row), currentUserId)) }}</td>
+                <td>{{ asApplicationRow(row).occurredOn }}</td>
+                <td>
+                  <Button size="small" type="link" @click="openVoucher(asApplicationRow(row).id)">
+                    {{ $t('finance-pages.applications.viewVoucher') }}
+                  </Button>
+                </td>
+                <td>
+                  <div class="d-flex flex-wrap gap-1">
+                    <Button
+                      v-for="action in applicationActions(
+                        asApplicationRow(row),
+                        permissions,
+                        currentUserId,
+                      )"
+                      :key="action"
+                      :danger="action === 'reject' || action === 'undo'"
+                      size="small"
+                      type="link"
+                      @click="openDictation(action, asApplicationRow(row))"
+                    >
+                      {{ $t(APPLICATION_ACTION_LABEL_KEYS[action]) }}
+                    </Button>
+                    <span
+                      v-if="
+                        applicationActions(asApplicationRow(row), permissions, currentUserId)
+                          .length === 0
+                      "
+                      class="text-muted tx-xs"
+                    >
+                      {{ $t('finance-pages.common.none') }}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="visibleRows.length === 0 && viewState !== 'loading'">
+                <td colspan="12" class="text-center text-muted py-4">
+                  <i class="bi bi-inbox me-2"></i>{{ emptyText }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-      <div v-if="total > state.pageSize" class="mt-4 flex justify-end">
+      <nav
+        v-if="total > state.pageSize"
+        class="d-flex justify-content-end mt-3"
+        aria-label="review pagination"
+      >
         <Pagination
           :current="state.page"
           :page-size="state.pageSize"
@@ -611,12 +696,10 @@ function openVoucher(id: string): void {
           :total="total"
           @change="onPageChange"
         />
-      </div>
+      </nav>
 
-      <p class="mt-3 text-xs text-muted-foreground">
-        {{ $t('finance-pages.applications.stepChainHint') }}
-      </p>
-    </Card>
+      <p class="mt-3 text-muted tx-sm">{{ $t('finance-pages.applications.stepChainHint') }}</p>
+    </template>
 
     <Modal
       :footer="null"
@@ -641,7 +724,7 @@ function openVoucher(id: string): void {
       @cancel="closeDictation"
       @ok="submitDictation"
     >
-      <p class="mb-3 text-sm text-muted-foreground">{{ dictationHint }}</p>
+      <p class="mb-3 text-muted tx-sm">{{ dictationHint }}</p>
       <Textarea
         v-model:value="dictation.text"
         :maxlength="500"
@@ -653,7 +736,24 @@ function openVoucher(id: string): void {
         :rows="3"
         show-count
       />
-      <Alert v-if="dictation.error" class="mt-3" show-icon type="error" :message="dictation.error" />
+      <div v-if="dictation.error" class="alert alert-danger mt-3" data-testid="review-action-error">
+        {{ dictation.error }}
+      </div>
     </Modal>
-  </Page>
+  </div>
 </template>
+<style scoped>
+.target-page .oms-review-tabs .nav-link {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.8rem;
+  color: var(--muted, #64748b);
+}
+.target-page .oms-review-tabs .nav-link.active {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.target-page :deep(.ant-modal-body) {
+  max-height: 68vh;
+  overflow: auto;
+}
+</style>

@@ -167,8 +167,8 @@ async function logoutFromMenu() {
     <link rel="stylesheet" href="/vendor/oms/oms-tables.css" />
     <aside class="sidebar sidebar-light" id="sidebar">
       <div class="brand">
-        <img src="/vendor/logo/logo.png" alt="飞途旅游订单系统" class="sidebar-logo" />
-        <div>飞途旅游订单系统</div>
+        <img src="/vendor/logo/logo.png" alt="有单·旅游管理系统" class="sidebar-logo" />
+        <div>有单·旅游管理系统</div>
       </div>
       <div class="sidebar-nav-wrap oms-sidebar-scroll">
         <template v-for="group in nav" :key="group.label">
@@ -188,7 +188,7 @@ async function logoutFromMenu() {
           </template>
         </template>
       </div>
-      <div class="sidebar-footer">飞途OMS v3.8.18 © 2026</div>
+      <div class="sidebar-footer">有单OMS v3.8.18 © 2026</div>
     </aside>
     <div class="main">
       <nav class="navbar-top d-flex justify-content-between align-items-center flex-wrap">

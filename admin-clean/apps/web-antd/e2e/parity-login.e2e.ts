@@ -6,12 +6,12 @@ test('parity login capture', async ({ page }, testInfo) => {
   await expect(page.getByPlaceholder('用户名或手机号')).toBeVisible();
   await expect(page.getByPlaceholder('请输入密码')).toBeVisible();
   await expect(page.getByRole('button', { name: 'login' })).toBeVisible();
-  await expect(page).toHaveTitle('登录 - 旅行社订单管理系统');
+  await expect(page).toHaveTitle('登录 - 有单·旅游管理系统');
   const bodyBg = await page.evaluate(
     () => getComputedStyle(document.querySelector('.target-login-root')!).backgroundColor,
   );
   expect(bodyBg).toBe('rgb(240, 242, 245)');
-  await expect(page.getByText('旅行社订单管理系统').first()).toBeVisible();
+  await expect(page.getByText('有单·旅游管理系统').first()).toBeVisible();
   await expect(page.getByText('Travel Agency OMS')).toBeVisible();
   await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
   await expect(page.getByText('请输入用户名和密码登录系统')).toBeVisible();
