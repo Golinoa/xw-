@@ -3,7 +3,7 @@ import type { Tourist, TouristRoster } from '@erp/contracts';
 
 import { computed, ref, watch } from 'vue';
 
-import { Alert, Button, Popconfirm, Space, Table } from 'ant-design-vue';
+import { Alert, Button, Popconfirm, Space } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
@@ -45,17 +45,6 @@ const deletingId = ref<null | string>(null);
 
 let requestSeq = 0;
 
-const columns = [
-  { dataIndex: 'name', key: 'name', title: $t('shell.tourists.formName') },
-  { key: 'document', title: $t('shell.tourists.importColDocument'), width: 190 },
-  { key: 'personType', title: $t('shell.tourists.importColPersonType'), width: 70 },
-  { key: 'age', title: $t('shell.tourists.formAge'), width: 64 },
-  { key: 'gender', title: $t('shell.tourists.formGender'), width: 64 },
-  { key: 'phone', title: $t('shell.tourists.formPhone'), width: 130 },
-  { dataIndex: 'remark', key: 'remark', title: $t('shell.tourists.formRemark') },
-  { key: 'actions', title: $t('shell.tourists.colActions'), width: 110 },
-];
-
 async function load() {
   const seq = ++requestSeq;
   loading.value = roster.value === null;
@@ -66,7 +55,8 @@ async function load() {
     roster.value = result.roster;
   } catch (error_) {
     if (seq !== requestSeq) return;
-    error.value = error_ instanceof ApiClientError ? error_.message : $t('shell.tourists.loadFailed');
+    error.value =
+      error_ instanceof ApiClientError ? error_.message : $t('shell.tourists.loadFailed');
   } finally {
     if (seq === requestSeq) loading.value = false;
   }
@@ -91,7 +81,9 @@ function formatDelta(d: { adult: number; child: number }): string {
     pieces.push(
       $t('shell.tourists.deltaAdult', {
         count: parts.adultCount,
-        direction: parts.adultMore ? $t('shell.tourists.deltaMore') : $t('shell.tourists.deltaLess'),
+        direction: parts.adultMore
+          ? $t('shell.tourists.deltaMore')
+          : $t('shell.tourists.deltaLess'),
       }),
     );
   }
@@ -99,7 +91,9 @@ function formatDelta(d: { adult: number; child: number }): string {
     pieces.push(
       $t('shell.tourists.deltaChild', {
         count: parts.childCount,
-        direction: parts.childMore ? $t('shell.tourists.deltaMore') : $t('shell.tourists.deltaLess'),
+        direction: parts.childMore
+          ? $t('shell.tourists.deltaMore')
+          : $t('shell.tourists.deltaLess'),
       }),
     );
   }
@@ -173,7 +167,8 @@ async function remove(tourist: Tourist) {
     await load();
     emit('changed');
   } catch (error_) {
-    error.value = error_ instanceof ApiClientError ? error_.message : $t('shell.tourists.deleteFailed');
+    error.value =
+      error_ instanceof ApiClientError ? error_.message : $t('shell.tourists.deleteFailed');
   } finally {
     deletingId.value = null;
   }
@@ -200,8 +195,12 @@ async function onImported() {
       <Space :size="8" wrap>
         <Button size="small" @click="exportRoster">{{ $t('shell.tourists.export') }}</Button>
         <template v-if="canWrite">
-          <Button size="small" @click="importOpen = true">{{ $t('shell.tourists.importCsv') }}</Button>
-          <Button size="small" type="primary" @click="openCreate">{{ $t('shell.tourists.add') }}</Button>
+          <Button size="small" @click="importOpen = true">{{
+            $t('shell.tourists.importCsv')
+          }}</Button>
+          <Button size="small" type="primary" @click="openCreate">{{
+            $t('shell.tourists.add')
+          }}</Button>
         </template>
       </Space>
     </div>
@@ -222,64 +221,77 @@ async function onImported() {
       :description="$t('shell.tourists.deltaHint')"
     />
     <p v-else-if="roster" class="mb-3 text-xs text-muted-foreground">
-      {{ $t('shell.tourists.declaredSummary', {
-        declaredAdults: roster.declaredAdultCount,
-        declaredChildren: roster.declaredChildCount,
-        actualAdults: roster.adultCount,
-        actualChildren: roster.childCount,
-      }) }}
+      {{
+        $t('shell.tourists.declaredSummary', {
+          declaredAdults: roster.declaredAdultCount,
+          declaredChildren: roster.declaredChildCount,
+          actualAdults: roster.adultCount,
+          actualChildren: roster.childCount,
+        })
+      }}
     </p>
 
-    <Table
-      :columns="columns"
-      :data-source="roster?.items ?? []"
-      :loading="loading"
-      :locale="{
-        emptyText: canWrite ? $t('shell.tourists.emptyWritable') : $t('shell.tourists.empty'),
-      }"
-      :pagination="false"
-      row-key="id"
-      size="small"
-    >
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'document'">
-          <span v-if="record.documentType">
-            {{ label(record.documentType, TOURIST_DOCUMENT_TYPE_LABEL_KEYS) }}
-            {{ record.documentNumber ?? record.documentNumberMasked ?? '' }}
-          </span>
-          <span v-else class="text-muted-foreground">{{ $t('shell.tourists.noDocument') }}</span>
-        </template>
-        <template v-else-if="column.key === 'personType'">
-          {{ label(record.personType, TOURIST_PERSON_TYPE_LABEL_KEYS) }}
-        </template>
-        <template v-else-if="column.key === 'age'">{{ record.age ?? '—' }}</template>
-        <template v-else-if="column.key === 'gender'">
-          {{ label(record.gender, TOURIST_GENDER_LABEL_KEYS) }}
-        </template>
-        <template v-else-if="column.key === 'phone'">
-          {{ record.phone ?? record.phoneMasked ?? '—' }}
-        </template>
-        <template v-else-if="column.key === 'remark'">{{ record.remark ?? '—' }}</template>
-        <template v-else-if="column.key === 'actions'">
-          <Space v-if="canWrite" :size="4">
-            <Button size="small" type="link" @click="openEdit(record as Tourist)">
-              {{ $t('shell.tourists.edit') }}
-            </Button>
-            <Popconfirm
-              :cancel-text="$t('shell.common.cancel')"
-              :ok-text="$t('shell.tourists.remove')"
-              :title="$t('shell.tourists.removeConfirm')"
-              @confirm="remove(record as Tourist)"
-            >
-              <Button danger :loading="deletingId === record.id" size="small" type="link">
-                {{ $t('shell.tourists.delete') }}
-              </Button>
-            </Popconfirm>
-          </Space>
-          <span v-else class="text-muted-foreground">—</span>
-        </template>
-      </template>
-    </Table>
+    <div class="oms-table-scroll">
+      <table class="table table-hover oms-data-table mb-0">
+        <thead>
+          <tr>
+            <th>{{ $t('shell.tourists.formName') }}</th>
+            <th style="width: 190px">{{ $t('shell.tourists.importColDocument') }}</th>
+            <th style="width: 72px">{{ $t('shell.tourists.importColPersonType') }}</th>
+            <th style="width: 64px">{{ $t('shell.tourists.formAge') }}</th>
+            <th style="width: 64px">{{ $t('shell.tourists.formGender') }}</th>
+            <th style="width: 130px">{{ $t('shell.tourists.formPhone') }}</th>
+            <th>{{ $t('shell.tourists.formRemark') }}</th>
+            <th style="width: 110px">{{ $t('shell.tourists.colActions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="tourist in roster?.items ?? []" :key="tourist.id">
+            <td>{{ tourist.name }}</td>
+            <td>
+              <span v-if="tourist.documentType">
+                {{ label(tourist.documentType, TOURIST_DOCUMENT_TYPE_LABEL_KEYS) }}
+                {{ tourist.documentNumber ?? tourist.documentNumberMasked ?? '' }}
+              </span>
+              <span v-else class="text-muted">{{ $t('shell.tourists.noDocument') }}</span>
+            </td>
+            <td>{{ label(tourist.personType, TOURIST_PERSON_TYPE_LABEL_KEYS) }}</td>
+            <td>{{ tourist.age ?? '—' }}</td>
+            <td>{{ label(tourist.gender, TOURIST_GENDER_LABEL_KEYS) }}</td>
+            <td>{{ tourist.phone ?? tourist.phoneMasked ?? '—' }}</td>
+            <td>{{ tourist.remark ?? '—' }}</td>
+            <td>
+              <Space v-if="canWrite" :size="4">
+                <Button size="small" type="link" @click="openEdit(tourist as Tourist)">
+                  {{ $t('shell.tourists.edit') }}
+                </Button>
+                <Popconfirm
+                  :cancel-text="$t('shell.common.cancel')"
+                  :ok-text="$t('shell.tourists.remove')"
+                  :title="$t('shell.tourists.removeConfirm')"
+                  @confirm="remove(tourist as Tourist)"
+                >
+                  <Button danger :loading="deletingId === tourist.id" size="small" type="link">
+                    {{ $t('shell.tourists.delete') }}
+                  </Button>
+                </Popconfirm>
+              </Space>
+              <span v-else class="text-muted">—</span>
+            </td>
+          </tr>
+          <tr v-if="loading">
+            <td class="py-4 text-center text-muted" colspan="8">
+              {{ $t('shell.common.loading') }}
+            </td>
+          </tr>
+          <tr v-else-if="(roster?.items ?? []).length === 0">
+            <td class="py-4 text-center text-muted" colspan="8">
+              {{ canWrite ? $t('shell.tourists.emptyWritable') : $t('shell.tourists.empty') }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
     <TouristFormModal
       v-model:open="formOpen"

@@ -4,17 +4,7 @@ import type { PaymentMethod, SettlementCandidate } from '@erp/contracts';
 import { computed, reactive, ref, watch } from 'vue';
 
 import { PAYMENT_METHODS } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Form,
-  FormItem,
-  InputNumber,
-  Modal,
-  Select,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Button, Form, FormItem, InputNumber, Modal, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
@@ -161,12 +151,16 @@ async function loadCandidates(supplierId: string) {
   }
 }
 
-const rowSelection = computed(() => ({
-  onChange: (keys: (number | string)[]) => {
-    selectedPayableIds.value = keys.map((key) => String(key));
-  },
-  selectedRowKeys: selectedPayableIds.value,
-}));
+/** 原生表格的勾选：勾上追加、取消则移除；提交体顺序即勾选顺序。 */
+function toggleRow(payableId: string, checked: boolean) {
+  selectedPayableIds.value = checked
+    ? [...selectedPayableIds.value, payableId]
+    : selectedPayableIds.value.filter((id) => id !== payableId);
+}
+
+function isRowSelected(payableId: string): boolean {
+  return selectedPayableIds.value.includes(payableId);
+}
 
 /** 第一层：本地校验全过后才进复核，用户不会确认完再被打回。 */
 function goReview() {
@@ -248,149 +242,162 @@ function close() {
   if (creating.value) return;
   emit('update:open', false);
 }
-
-const columns = computed(() => [
-  { dataIndex: 'orderNumber', key: 'orderNumber', title: $t('finance-pages.settlements.itemOrder'), width: 160 },
-  { dataIndex: 'payableName', key: 'payableName', title: $t('finance-pages.settlements.itemName') },
-  {
-    align: 'right' as const,
-    dataIndex: 'payableAmount',
-    key: 'payableAmount',
-    title: $t('finance-pages.receipts.colPayableAmount'),
-    width: 120,
-  },
-  {
-    align: 'right' as const,
-    dataIndex: 'settledAmount',
-    key: 'settledAmount',
-    title: $t('finance-pages.receipts.colConfirmedOut'),
-    width: 120,
-  },
-  {
-    align: 'right' as const,
-    dataIndex: 'remainingAmount',
-    key: 'remainingAmount',
-    title: $t('finance-pages.settlements.itemRemaining'),
-    width: 120,
-  },
-  {
-    align: 'right' as const,
-    dataIndex: 'amountInput',
-    key: 'amountInput',
-    title: $t('finance-pages.settlements.itemAmount'),
-    width: 150,
-  },
-]);
 </script>
 
 <template>
   <Modal
-    :cancel-text="step === 'review' ? $t('finance-pages.settlements.reviewCancel') : $t('finance-pages.common.cancel')"
+    :cancel-text="
+      step === 'review'
+        ? $t('finance-pages.settlements.reviewCancel')
+        : $t('finance-pages.common.cancel')
+    "
     :confirm-loading="creating"
     :mask-closable="!creating"
-    :ok-text="step === 'review' ? $t('finance-pages.settlements.reviewOk') : $t('finance-pages.settlements.stepReview')"
+    :ok-text="
+      step === 'review'
+        ? $t('finance-pages.settlements.reviewOk')
+        : $t('finance-pages.settlements.stepReview')
+    "
     :open="open"
-    :title="step === 'review' ? $t('finance-pages.settlements.reviewTitle') : $t('finance-pages.settlements.createTitle')"
+    :title="
+      step === 'review'
+        ? $t('finance-pages.settlements.reviewTitle')
+        : $t('finance-pages.settlements.createTitle')
+    "
     :width="860"
     destroy-on-close
     @cancel="step === 'review' ? backToFill() : close()"
     @ok="step === 'review' ? submitCreate() : goReview()"
   >
-    <Alert
-      v-if="errorText"
-      class="mb-3"
-      :message="errorText"
-      show-icon
-      type="error"
-    />
+    <div v-if="errorText" class="alert alert-danger" role="alert">{{ errorText }}</div>
 
     <template v-if="step === 'fill'">
-      <p class="mb-3 text-sm text-muted-foreground">
-        {{ $t('finance-pages.settlements.stepFill') }}
-      </p>
+      <p class="small text-muted">{{ $t('finance-pages.settlements.stepFill') }}</p>
       <Form layout="vertical">
-        <div class="grid gap-3 sm:grid-cols-3">
-          <FormItem html-for="batch-supplier" :label="$t('finance-pages.settlements.colSupplier')" required>
-            <Select
-              v-model:value="createForm.supplierId"
-              :options="supplierOptions"
-              :placeholder="$t('finance-pages.settlements.supplierPlaceholder')"
-              show-search
-              option-filter-prop="label"
-            />
-          </FormItem>
-          <FormItem html-for="batch-period" :label="$t('finance-pages.settlements.colPeriod')" required>
-            <Select
-              v-model:value="createForm.periodMonth"
-              :options="periodOptions"
-              :placeholder="$t('finance-pages.settlements.periodPlaceholder')"
-            />
-          </FormItem>
-          <FormItem html-for="batch-method" :label="$t('finance-pages.settlements.colMethod')" required>
-            <Select
-              v-model:value="createForm.method"
-              :options="methodOptions"
-              :placeholder="$t('finance-pages.settlements.methodPlaceholder')"
-            />
-          </FormItem>
+        <div class="row g-3">
+          <div class="col-12 col-sm-4">
+            <FormItem
+              html-for="batch-supplier"
+              :label="$t('finance-pages.settlements.colSupplier')"
+              required
+            >
+              <Select
+                v-model:value="createForm.supplierId"
+                :options="supplierOptions"
+                :placeholder="$t('finance-pages.settlements.supplierPlaceholder')"
+                option-filter-prop="label"
+                show-search
+              />
+            </FormItem>
+          </div>
+          <div class="col-12 col-sm-4">
+            <FormItem
+              html-for="batch-period"
+              :label="$t('finance-pages.settlements.colPeriod')"
+              required
+            >
+              <Select
+                v-model:value="createForm.periodMonth"
+                :options="periodOptions"
+                :placeholder="$t('finance-pages.settlements.periodPlaceholder')"
+              />
+            </FormItem>
+          </div>
+          <div class="col-12 col-sm-4">
+            <FormItem
+              html-for="batch-method"
+              :label="$t('finance-pages.settlements.colMethod')"
+              required
+            >
+              <Select
+                v-model:value="createForm.method"
+                :options="methodOptions"
+                :placeholder="$t('finance-pages.settlements.methodPlaceholder')"
+              />
+            </FormItem>
+          </div>
         </div>
       </Form>
 
-      <p class="mb-2 text-sm font-medium">
+      <p class="mb-2 fw-semibold small">
         {{ $t('finance-pages.settlements.candidatesSection') }}
       </p>
-      <Alert
+      <div
         v-if="!candidatesLoading && createForm.supplierId && candidates.length === 0"
-        class="mb-3"
-        :message="$t('finance-pages.settlements.noCandidates')"
-        :description="$t('finance-pages.settlements.emptyCandidatesHint')"
-        show-icon
-        type="info"
-      />
-
-      <Table
-        :columns="columns"
-        :data-source="candidates"
-        :loading="candidatesLoading"
-        :pagination="false"
-        :row-selection="rowSelection"
-        row-key="payableId"
-        size="small"
+        class="alert alert-info"
+        role="status"
       >
-        <template #emptyText>
-          <div class="py-6 text-center text-sm text-muted-foreground">
-            {{ $t('finance-pages.settlements.empty') }}
-          </div>
-        </template>
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'payableAmount'">
-            {{ formatMoney(record.payableAmount) }}
-          </template>
-          <template v-else-if="column.key === 'settledAmount'">
-            {{ formatMoney(record.settledAmount) }}
-          </template>
-          <template v-else-if="column.key === 'remainingAmount'">
-            <span class="font-medium">{{ formatMoney(record.remainingAmount) }}</span>
-          </template>
-          <template v-else-if="column.key === 'amountInput'">
-            <span v-if="!selectedPayableIds.includes(record.payableId)" class="text-xs text-muted-foreground">
-              {{ $t('finance-pages.common.none') }}
-            </span>
-            <InputNumber
-              v-else
-              :max="record.remainingAmount"
-              :min="0.01"
-              :precision="2"
-              :value="itemAmounts[record.payableId]"
-              class="w-full"
-              size="small"
-              @update:value="onAmountInput(record.payableId, $event)"
-            />
-          </template>
-        </template>
-      </Table>
+        <div class="fw-semibold">{{ $t('finance-pages.settlements.noCandidates') }}</div>
+        <div class="small">{{ $t('finance-pages.settlements.emptyCandidatesHint') }}</div>
+      </div>
 
-      <p class="mt-3 text-sm">
+      <div class="oms-table-scroll">
+        <table class="table table-hover oms-data-table mb-0">
+          <thead>
+            <tr>
+              <th style="width: 44px"></th>
+              <th style="width: 160px">{{ $t('finance-pages.settlements.itemOrder') }}</th>
+              <th>{{ $t('finance-pages.settlements.itemName') }}</th>
+              <th class="text-end" style="width: 120px">
+                {{ $t('finance-pages.receipts.colPayableAmount') }}
+              </th>
+              <th class="text-end" style="width: 120px">
+                {{ $t('finance-pages.receipts.colConfirmedOut') }}
+              </th>
+              <th class="text-end" style="width: 120px">
+                {{ $t('finance-pages.settlements.itemRemaining') }}
+              </th>
+              <th class="text-end" style="width: 150px">
+                {{ $t('finance-pages.settlements.itemAmount') }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in candidates" :key="item.payableId">
+              <td>
+                <input
+                  :checked="isRowSelected(item.payableId)"
+                  aria-label="选择待结算明细"
+                  type="checkbox"
+                  @change="toggleRow(item.payableId, ($event.target as HTMLInputElement).checked)"
+                />
+              </td>
+              <td>{{ item.orderNumber }}</td>
+              <td>{{ item.payableName }}</td>
+              <td class="text-end">{{ formatMoney(item.payableAmount) }}</td>
+              <td class="text-end">{{ formatMoney(item.settledAmount) }}</td>
+              <td class="text-end fw-medium">{{ formatMoney(item.remainingAmount) }}</td>
+              <td class="text-end">
+                <span v-if="!isRowSelected(item.payableId)" class="small text-muted">
+                  {{ $t('finance-pages.common.none') }}
+                </span>
+                <InputNumber
+                  v-else
+                  :max="item.remainingAmount"
+                  :min="0.01"
+                  :precision="2"
+                  :value="itemAmounts[item.payableId]"
+                  class="w-100"
+                  size="small"
+                  @update:value="onAmountInput(item.payableId, $event)"
+                />
+              </td>
+            </tr>
+            <tr v-if="candidatesLoading">
+              <td class="py-4 text-center text-muted" colspan="7">
+                {{ $t('shell.common.loading') }}
+              </td>
+            </tr>
+            <tr v-else-if="candidates.length === 0">
+              <td class="py-4 text-center text-muted" colspan="7">
+                {{ $t('finance-pages.settlements.empty') }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="mt-3 mb-0 small">
         {{
           $t('finance-pages.settlements.selectedTotal', {
             count: selectedTotal.count,
@@ -401,50 +408,66 @@ const columns = computed(() => [
     </template>
 
     <template v-else-if="review">
-      <p class="mb-3 text-sm text-muted-foreground">
-        {{ $t('finance-pages.settlements.stepReview') }}
-      </p>
-      <Alert class="mb-3" :message="$t('finance-pages.settlements.reviewNote')" show-icon type="warning" />
-      <div class="mb-3 grid gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <div class="text-xs text-muted-foreground">{{ $t('finance-pages.settlements.colSupplier') }}</div>
-          <div class="font-medium">{{ review.supplierName }}</div>
+      <p class="small text-muted">{{ $t('finance-pages.settlements.stepReview') }}</p>
+      <div class="alert alert-warning" role="status">
+        {{ $t('finance-pages.settlements.reviewNote') }}
+      </div>
+      <div class="row g-3 rounded border p-3 mb-3">
+        <div class="col-12 col-sm-6 col-lg-3">
+          <div class="small text-muted">{{ $t('finance-pages.settlements.colSupplier') }}</div>
+          <div class="fw-medium">{{ review.supplierName }}</div>
         </div>
-        <div>
-          <div class="text-xs text-muted-foreground">{{ $t('finance-pages.settlements.colPeriod') }}</div>
-          <div class="font-medium">{{ review.periodMonth }}</div>
+        <div class="col-12 col-sm-6 col-lg-3">
+          <div class="small text-muted">{{ $t('finance-pages.settlements.colPeriod') }}</div>
+          <div class="fw-medium">{{ review.periodMonth }}</div>
         </div>
-        <div>
-          <div class="text-xs text-muted-foreground">{{ $t('finance-pages.settlements.colMethod') }}</div>
-          <div class="font-medium">{{ review.method }}</div>
+        <div class="col-12 col-sm-6 col-lg-3">
+          <div class="small text-muted">{{ $t('finance-pages.settlements.colMethod') }}</div>
+          <div class="fw-medium">{{ review.method }}</div>
         </div>
-        <div>
-          <div class="text-xs text-muted-foreground">{{ $t('finance-pages.settlements.batchTotal') }}</div>
-          <div class="text-lg font-semibold">{{ formatMoney(review.total) }}</div>
+        <div class="col-12 col-sm-6 col-lg-3">
+          <div class="small text-muted">{{ $t('finance-pages.settlements.batchTotal') }}</div>
+          <div class="fs-5 fw-semibold">{{ formatMoney(review.total) }}</div>
         </div>
       </div>
-      <p class="mb-2 text-sm font-medium">
+      <p class="mb-2 fw-semibold small">
         {{ $t('finance-pages.settlements.batchSummary', { count: review.count }) }}
       </p>
-      <Table
-        :columns="columns.filter((column) => column.key !== 'amountInput')"
-        :data-source="candidates.filter((item) => selectedPayableIds.includes(item.payableId))"
-        :pagination="false"
-        row-key="payableId"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'payableAmount'">
-            {{ formatMoney(record.payableAmount) }}
-          </template>
-          <template v-else-if="column.key === 'settledAmount'">
-            {{ formatMoney(record.settledAmount) }}
-          </template>
-          <template v-else-if="column.key === 'remainingAmount'">
-            <Tag>{{ formatMoney(itemAmounts[record.payableId] ?? 0) }}</Tag>
-          </template>
-        </template>
-      </Table>
+      <div class="oms-table-scroll">
+        <table class="table table-hover oms-data-table mb-0">
+          <thead>
+            <tr>
+              <th style="width: 160px">{{ $t('finance-pages.settlements.itemOrder') }}</th>
+              <th>{{ $t('finance-pages.settlements.itemName') }}</th>
+              <th class="text-end" style="width: 120px">
+                {{ $t('finance-pages.receipts.colPayableAmount') }}
+              </th>
+              <th class="text-end" style="width: 120px">
+                {{ $t('finance-pages.receipts.colConfirmedOut') }}
+              </th>
+              <th class="text-end" style="width: 140px">
+                {{ $t('finance-pages.settlements.itemAmount') }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in candidates.filter((row) => selectedPayableIds.includes(row.payableId))"
+              :key="item.payableId"
+            >
+              <td>{{ item.orderNumber }}</td>
+              <td>{{ item.payableName }}</td>
+              <td class="text-end">{{ formatMoney(item.payableAmount) }}</td>
+              <td class="text-end">{{ formatMoney(item.settledAmount) }}</td>
+              <td class="text-end">
+                <span class="badge badge-status badge-active">
+                  {{ formatMoney(itemAmounts[item.payableId] ?? 0) }}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </template>
 
     <template #footer>

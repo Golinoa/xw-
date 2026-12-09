@@ -932,4 +932,8 @@ async function onChanged() {
   color: inherit;
   font-weight: 600;
 }
+/* 列宽是下限而不是提示：中文在窄列里会逐字竖排，所以单元格禁止换行，超宽由 oms-table-scroll 横向滚动。 */
+.orders-page .oms-data-table > :is(tbody, tfoot) > tr > td {
+  white-space: nowrap;
+}
 </style>

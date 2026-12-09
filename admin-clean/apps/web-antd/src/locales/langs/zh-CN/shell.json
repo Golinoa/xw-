@@ -573,7 +573,8 @@
     "retry": "重试",
     "save": "保存",
     "action": "操作",
-    "edit": "编辑"
+    "edit": "编辑",
+    "loading": "加载中…"
   },
   "orders": {
     "actionCancel": "取消订单",

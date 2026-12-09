@@ -3,17 +3,7 @@ import type { CustomerDetail, CustomerTag } from '@erp/contracts';
 
 import { computed, ref, watch } from 'vue';
 
-import {
-  Alert,
-  Button,
-  Descriptions,
-  DescriptionsItem,
-  Drawer,
-  Modal,
-  Space,
-  Spin,
-  Tag,
-} from 'ant-design-vue';
+import { Button, Drawer, Modal, Space, Spin } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime } from '#/lib/format';
@@ -148,75 +138,97 @@ async function confirmDelete() {
 </script>
 
 <template>
-  <Drawer
-    :open="open"
-    :title="$t('shell.customers.detailTitle')"
-    :width="520"
-    @close="close"
-  >
-    <div v-if="loading" class="flex items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
-      <Spin />
-      <span>{{ $t('shell.customers.detailLoading') }}</span>
-    </div>
-    <Alert
-      v-else-if="error"
-      show-icon
-      type="error"
-      :message="error"
-      :description="$t('shell.customers.detailErrorHint')"
+  <Drawer :open="open" :title="$t('shell.customers.detailTitle')" :width="520" @close="close">
+    <div
+      v-if="loading"
+      class="d-flex align-items-center justify-content-center gap-2 py-5 text-muted"
     >
-      <template #action>
-        <Button size="small" @click="retry">{{ $t('shell.customers.retry') }}</Button>
-      </template>
-    </Alert>
+      <Spin />
+      <span class="small">{{ $t('shell.customers.detailLoading') }}</span>
+    </div>
+
+    <div v-else-if="error" class="alert alert-danger" role="alert">
+      <div class="fw-semibold">{{ error }}</div>
+      <div class="small mb-2">{{ $t('shell.customers.detailErrorHint') }}</div>
+      <Button size="small" @click="retry">{{ $t('shell.customers.retry') }}</Button>
+    </div>
+
     <template v-else-if="detail">
-      <Descriptions bordered :column="1" size="small">
-        <DescriptionsItem :label="$t('shell.customers.labelName')">{{ detail.name }}</DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelPhone')">{{ phoneText }}</DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelEmail')">{{ emailText }}</DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelIdType')">{{ idTypeText }}</DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelIdNumber')">
-          {{ idNumberText }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelBirthday')">
-          {{ displayText(detail.birthday) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelSource')">
-          {{ displayText(detail.sourceName) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelTags')">
-          <Space v-if="tags.length > 0" :size="4" wrap>
-            <Tag
-              v-for="tag in tags"
-              :key="tag.id"
-              :bordered="false"
-              :style="tag.color ? { color: tag.color, borderColor: tag.color } : undefined"
-            >
-              {{ tag.name }}
-            </Tag>
-          </Space>
-          <span v-else>—</span>
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelRemark')">
-          <span class="whitespace-pre-wrap">{{ displayText(detail.remark) }}</span>
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelCreatedAt')">
-          {{ formatDateTime(detail.createdAt) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelUpdatedAt')">
-          {{ formatDateTime(detail.updatedAt) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.customers.labelVersion')">
-          {{ detail.version }}
-        </DescriptionsItem>
-      </Descriptions>
-      <Alert
-        v-if="canWrite && deleteError"
-        class="mt-4"
-        show-icon
-        type="error"
-        :message="deleteError"
-      />
+      <div class="oms-table-scroll">
+        <table class="table table-sm table-bordered oms-detail-table mb-0">
+          <tbody>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelName') }}</th>
+              <td>{{ detail.name }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelPhone') }}</th>
+              <td>{{ phoneText }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelEmail') }}</th>
+              <td>{{ emailText }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelIdType') }}</th>
+              <td>{{ idTypeText }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelIdNumber') }}</th>
+              <td>{{ idNumberText }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelBirthday') }}</th>
+              <td>{{ displayText(detail.birthday) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelSource') }}</th>
+              <td>{{ displayText(detail.sourceName) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelTags') }}</th>
+              <td>
+                <template v-if="tags.length > 0">
+                  <span
+                    v-for="tag in tags"
+                    :key="tag.id"
+                    class="badge me-1"
+                    :style="{
+                      backgroundColor: tag.color ? `${tag.color}1a` : '#eef2f7',
+                      color: tag.color ?? '#4b5563',
+                    }"
+                  >
+                    {{ tag.name }}
+                  </span>
+                </template>
+                <span v-else class="text-muted">—</span>
+              </td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelRemark') }}</th>
+              <td class="text-break" style="white-space: pre-wrap">
+                {{ displayText(detail.remark) }}
+              </td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelCreatedAt') }}</th>
+              <td>{{ formatDateTime(detail.createdAt) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelUpdatedAt') }}</th>
+              <td>{{ formatDateTime(detail.updatedAt) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.customers.labelVersion') }}</th>
+              <td>{{ detail.version }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div v-if="canWrite && deleteError" class="alert alert-danger mt-3" role="alert">
+        {{ deleteError }}
+      </div>
     </template>
 
     <template #extra>
@@ -240,6 +252,16 @@ async function confirmDelete() {
     @ok="confirmDelete"
   >
     <p>{{ $t('shell.customers.deleteBody', { name: detail?.name ?? '' }) }}</p>
-    <p>{{ $t('shell.customers.deleteRecycleHint') }}</p>
+    <p class="mb-0 small text-muted">{{ $t('shell.customers.deleteRecycleHint') }}</p>
   </Modal>
 </template>
+
+<style scoped>
+/** 抽屉里的键值表：标签列窄、浅灰底，和订单详情抽屉保持同一套观感。 */
+.oms-detail-label {
+  width: 132px;
+  color: #4b5563;
+  font-weight: 500;
+  background: #f8fafc;
+}
+</style>

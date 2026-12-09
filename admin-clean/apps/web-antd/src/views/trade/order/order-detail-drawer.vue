@@ -5,21 +5,7 @@ import type { ApplicationTarget } from '../../finance/finance-application-form-m
 
 import { computed, ref, watch } from 'vue';
 
-import {
-  Alert,
-  Button,
-  Descriptions,
-  DescriptionsItem,
-  Drawer,
-  Form,
-  FormItem,
-  Modal,
-  Skeleton,
-  Space,
-  Table,
-  Tag,
-  Textarea,
-} from 'ant-design-vue';
+import { Button, Drawer, Form, FormItem, Modal, Skeleton, Space, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney, formatRatio } from '#/lib/format';
@@ -34,7 +20,6 @@ import {
   ORDER_ACTION_EFFECT_KEYS,
   ORDER_ACTION_LABEL_KEYS,
   ORDER_STATUS_LABEL_KEYS,
-  ORDER_STATUS_TAG_COLORS,
   ORDER_TYPE_LABEL_KEYS,
   requiresReason,
 } from './order-display';
@@ -100,7 +85,8 @@ async function load(orderId: string) {
     void loadFinance(orderId, seq);
   } catch (error_) {
     if (seq !== requestSeq) return;
-    const text = error_ instanceof ApiClientError ? error_.message : $t('shell.orders.detailLoadFailed');
+    const text =
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.detailLoadFailed');
     if (detail.value) {
       // 已有内容时只是刷新失败，不把整页变成错误态。
       return;
@@ -136,24 +122,6 @@ const actions = computed<readonly OrderAction[]>(() =>
   detail.value ? availableOrderActions(detail.value.status) : [],
 );
 const editable = computed(() => (detail.value ? isEditable(detail.value.status) : false));
-
-const receivableColumns = computed(() => [
-  { title: $t('shell.orders.colName'), dataIndex: 'name', key: 'name' },
-  { align: 'right' as const, dataIndex: 'amount', key: 'amount', title: $t('shell.orders.colAmount'), width: 130 },
-  { align: 'right' as const, dataIndex: 'confirmedAmount', key: 'confirmedAmount', title: $t('shell.orders.colConfirmed'), width: 130 },
-  { align: 'right' as const, dataIndex: 'pendingAmount', key: 'pendingAmount', title: $t('shell.orders.colPending'), width: 130 },
-  { align: 'right' as const, dataIndex: 'availableAmount', key: 'availableAmount', title: $t('shell.orders.colApplicable'), width: 140 },
-  { key: 'apply', title: $t('shell.orders.colAction'), width: 110 },
-]);
-
-const payableColumns = computed(() => [
-  { dataIndex: 'supplierName', key: 'supplierName', title: $t('shell.orders.colSupplier'), width: 160 },
-  { dataIndex: 'name', key: 'name', title: $t('shell.orders.colName') },
-  { align: 'right' as const, dataIndex: 'amount', key: 'amount', title: $t('shell.orders.colAmount'), width: 140 },
-  { align: 'right' as const, dataIndex: 'availableAmount', key: 'availableAmount', title: $t('shell.orders.colApplicable'), width: 140 },
-  { key: 'apply', title: $t('shell.orders.colAction'), width: 110 },
-  { key: 'arrangement', title: $t('shell.orders.colArrangement'), width: 130 },
-]);
 
 /** 已取消不再产生资金流动；已锁团仍可收款（尾款出团后结是常态），锁团约束的是改价。 */
 const canApplyHere = computed(() => props.canApply && detail.value?.status !== 'cancelled');
@@ -252,15 +220,15 @@ async function confirmAction() {
 function actionLabel(action: OrderAction): string {
   return $t(ORDER_ACTION_LABEL_KEYS[action]);
 }
+
+/** 状态徽标走 OMS 的 .badge-status 色板，机器值直接当 class 后缀。 */
+function statusBadgeClass(status: string): string {
+  return `badge badge-status badge-${status}`;
+}
 </script>
 
 <template>
-  <Drawer
-    :open="open"
-    :title="$t('shell.orders.detailTitle')"
-    :width="760"
-    @close="close"
-  >
+  <Drawer :open="open" :title="$t('shell.orders.detailTitle')" :width="760" @close="close">
     <template #extra>
       <Space v-if="detail && canWrite" wrap>
         <Button :disabled="!editable" @click="startEdit">{{ $t('shell.orders.edit') }}</Button>
@@ -277,199 +245,261 @@ function actionLabel(action: OrderAction): string {
       </Space>
     </template>
 
-    <div v-if="loading" class="py-12 text-center text-sm text-muted-foreground" role="status">
+    <div v-if="loading" class="py-5 text-center text-muted" role="status">
       {{ $t('shell.orders.detailLoading') }}
     </div>
-    <Alert
-      v-else-if="error"
-      show-icon
-      type="error"
-      :message="error"
-      :description="$t('shell.orders.detailErrorHint')"
-    >
-      <template #action>
-        <Button size="small" @click="retry">{{ $t('shell.common.retry') }}</Button>
-      </template>
-    </Alert>
+    <div v-else-if="error" class="alert alert-danger" role="alert">
+      <div class="fw-semibold">{{ error }}</div>
+      <div class="small">{{ $t('shell.orders.detailErrorHint') }}</div>
+      <button class="btn btn-sm btn-outline-secondary mt-2" type="button" @click="retry">
+        {{ $t('shell.common.retry') }}
+      </button>
+    </div>
     <template v-else-if="detail">
-      <Alert
-        v-if="canWrite && !editable"
-        class="mb-4"
-        show-icon
-        type="info"
-        :message="$t('shell.orders.notEditable')"
-        :description="
-          detail.status === 'completed'
-            ? $t('shell.orders.lockedHint')
-            : $t('shell.orders.cancelledHint')
-        "
-      />
+      <div v-if="canWrite && !editable" class="alert alert-info" role="status">
+        <div class="fw-semibold">{{ $t('shell.orders.notEditable') }}</div>
+        <div class="small">
+          {{
+            detail.status === 'completed'
+              ? $t('shell.orders.lockedHint')
+              : $t('shell.orders.cancelledHint')
+          }}
+        </div>
+      </div>
 
-      <Descriptions :column="2" bordered size="small">
-        <DescriptionsItem :label="$t('shell.orders.colOrderNumber')">{{ detail.orderNumber }}</DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colStatus')">
-          <Tag :color="ORDER_STATUS_TAG_COLORS[detail.status]">
-            {{ $t(ORDER_STATUS_LABEL_KEYS[detail.status]) }}
-          </Tag>
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colType')">
-          {{ $t(ORDER_TYPE_LABEL_KEYS[detail.orderType]) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colCustomer')">{{ detail.customerName }}</DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colRoute')">{{ detail.routeName ?? '—' }}</DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colDates')">
-          {{ detail.departureDate ?? '—' }} → {{ detail.returnDate ?? '—' }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colPeople')">
-          {{ detail.adultCount }} / {{ detail.childCount }} / {{ detail.personCount }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colReceivableTotal')">
-          {{ formatMoney(detail.receivableTotal) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colPayableTotal')">
-          {{ formatMoney(detail.payableTotal) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colProfit')">
-          <span :class="detail.profit < 0 ? 'text-red-600' : 'text-green-600'">
-            {{ formatMoney(detail.profit) }}
-          </span>
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colCreatedAt')">
-          {{ formatDateTime(detail.createdAt) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colUpdatedAt')">
-          {{ formatDateTime(detail.updatedAt) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colRemark')" :span="2">
-          <span class="whitespace-pre-wrap">{{ detail.remark ?? '—' }}</span>
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colStatusReason')" :span="2">
-          {{ detail.statusReason ?? '—' }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.colVersion')">{{ detail.version }}</DescriptionsItem>
-      </Descriptions>
+      <div class="oms-table-scroll">
+        <table class="table table-sm table-bordered oms-detail-table mb-0">
+          <tbody>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colOrderNumber') }}</th>
+              <td>{{ detail.orderNumber }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.colStatus') }}</th>
+              <td>
+                <span :class="statusBadgeClass(detail.status)">
+                  {{ $t(ORDER_STATUS_LABEL_KEYS[detail.status]) }}
+                </span>
+              </td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colType') }}</th>
+              <td>{{ $t(ORDER_TYPE_LABEL_KEYS[detail.orderType]) }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.colCustomer') }}</th>
+              <td>{{ detail.customerName }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colRoute') }}</th>
+              <td>{{ detail.routeName ?? '—' }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.colDates') }}</th>
+              <td>{{ detail.departureDate ?? '—' }} → {{ detail.returnDate ?? '—' }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colPeople') }}</th>
+              <td>{{ detail.adultCount }} / {{ detail.childCount }} / {{ detail.personCount }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.colReceivableTotal') }}</th>
+              <td>{{ formatMoney(detail.receivableTotal) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colPayableTotal') }}</th>
+              <td>{{ formatMoney(detail.payableTotal) }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.colProfit') }}</th>
+              <td :class="detail.profit < 0 ? 'text-danger' : 'text-success'">
+                {{ formatMoney(detail.profit) }}
+              </td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colCreatedAt') }}</th>
+              <td>{{ formatDateTime(detail.createdAt) }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.colUpdatedAt') }}</th>
+              <td>{{ formatDateTime(detail.updatedAt) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colRemark') }}</th>
+              <td colspan="3" class="text-break" style="white-space: pre-wrap">
+                {{ detail.remark ?? '—' }}
+              </td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colStatusReason') }}</th>
+              <td colspan="3">{{ detail.statusReason ?? '—' }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.colVersion') }}</th>
+              <td colspan="3">{{ detail.version }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-      <h4 class="mb-3 mt-6 text-base font-semibold">{{ $t('shell.orders.financeSection') }}</h4>
-      <Descriptions v-if="finance" :column="2" bordered size="small">
-        <DescriptionsItem :label="$t('shell.orders.finReceivedUncollected')">
-          {{ formatMoney(finance.confirmedReceivable) }} / {{ formatMoney(finance.uncollectedAmount) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finPaidUnpaid')">
-          {{ formatMoney(finance.confirmedPayable) }} / {{ formatMoney(finance.unpaidAmount) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finCollectionProgress')">
-          {{ formatRatio(finance.collectionProgress) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finPaymentProgress')">
-          {{ formatRatio(finance.paymentProgress) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finPendingReceivable')">
-          {{ formatMoney(finance.pendingReceivable) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finPendingPayable')">
-          {{ formatMoney(finance.pendingPayable) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finApplicableReceivable')">
-          {{ formatMoney(finance.applicableReceivable) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finApplicablePayable')">
-          {{ formatMoney(finance.applicablePayable) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finGrossMargin')">
-          <span :class="(finance.grossMargin ?? 0) < 0 ? 'text-red-600' : 'text-green-600'">
-            {{ formatRatio(finance.grossMargin) }}
-          </span>
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finRevenuePerPerson')">
-          {{ formatMoney(finance.revenuePerPerson) }}
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finNetCashflow')">
-          <span :class="finance.netCashflow < 0 ? 'text-red-600' : 'text-green-600'">
-            {{ formatMoney(finance.netCashflow) }}
-          </span>
-        </DescriptionsItem>
-        <DescriptionsItem :label="$t('shell.orders.finPersonCount')">{{ finance.personCount }}</DescriptionsItem>
-      </Descriptions>
+      <h4 class="oms-section-title">{{ $t('shell.orders.financeSection') }}</h4>
+      <div v-if="finance" class="oms-table-scroll">
+        <table class="table table-sm table-bordered oms-detail-table mb-0">
+          <tbody>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.finReceivedUncollected') }}</th>
+              <td>
+                {{ formatMoney(finance.confirmedReceivable) }} /
+                {{ formatMoney(finance.uncollectedAmount) }}
+              </td>
+              <th class="oms-detail-label">{{ $t('shell.orders.finPaidUnpaid') }}</th>
+              <td>
+                {{ formatMoney(finance.confirmedPayable) }} /
+                {{ formatMoney(finance.unpaidAmount) }}
+              </td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.finCollectionProgress') }}</th>
+              <td>{{ formatRatio(finance.collectionProgress) }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.finPaymentProgress') }}</th>
+              <td>{{ formatRatio(finance.paymentProgress) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.finPendingReceivable') }}</th>
+              <td>{{ formatMoney(finance.pendingReceivable) }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.finPendingPayable') }}</th>
+              <td>{{ formatMoney(finance.pendingPayable) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.finApplicableReceivable') }}</th>
+              <td>{{ formatMoney(finance.applicableReceivable) }}</td>
+              <th class="oms-detail-label">{{ $t('shell.orders.finApplicablePayable') }}</th>
+              <td>{{ formatMoney(finance.applicablePayable) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.finGrossMargin') }}</th>
+              <td :class="(finance.grossMargin ?? 0) < 0 ? 'text-danger' : 'text-success'">
+                {{ formatRatio(finance.grossMargin) }}
+              </td>
+              <th class="oms-detail-label">{{ $t('shell.orders.finRevenuePerPerson') }}</th>
+              <td>{{ formatMoney(finance.revenuePerPerson) }}</td>
+            </tr>
+            <tr>
+              <th class="oms-detail-label">{{ $t('shell.orders.finNetCashflow') }}</th>
+              <td :class="finance.netCashflow < 0 ? 'text-danger' : 'text-success'">
+                {{ formatMoney(finance.netCashflow) }}
+              </td>
+              <th class="oms-detail-label">{{ $t('shell.orders.finPersonCount') }}</th>
+              <td>{{ finance.personCount }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <Skeleton v-else active :paragraph="{ rows: 2 }" />
 
-      <h4 class="mb-3 mt-6 text-base font-semibold">{{ $t('shell.orders.receivablesSection') }}</h4>
-      <Table
-        :columns="receivableColumns"
-        :data-source="detail.receivables"
-        :locale="{ emptyText: $t('shell.orders.noReceivables') }"
-        :pagination="false"
-        row-key="id"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="['amount', 'confirmedAmount', 'pendingAmount', 'availableAmount'].includes(String(column.key))">
-            {{ formatMoney(record[column.dataIndex as keyof typeof record]) }}
-          </template>
-          <template v-else-if="column.key === 'apply'">
-            <Button
-              v-if="canApplyHere && record.availableAmount > 0"
-              size="small"
-              type="link"
-              @click="startApplication('receipt', record as { availableAmount: number; id: string; name: string })"
-            >
-              {{ $t('shell.orders.applyReceipt') }}
-            </Button>
-            <span v-else class="text-xs text-muted-foreground">
-              {{ record.availableAmount > 0 ? '—' : $t('shell.orders.fullAmount') }}
-            </span>
-          </template>
-        </template>
-      </Table>
+      <h4 class="oms-section-title">{{ $t('shell.orders.receivablesSection') }}</h4>
+      <div class="oms-table-scroll">
+        <table class="table table-hover oms-data-table mb-0">
+          <thead>
+            <tr>
+              <th>{{ $t('shell.orders.colName') }}</th>
+              <th class="text-end" style="width: 130px">{{ $t('shell.orders.colAmount') }}</th>
+              <th class="text-end" style="width: 130px">{{ $t('shell.orders.colConfirmed') }}</th>
+              <th class="text-end" style="width: 130px">{{ $t('shell.orders.colPending') }}</th>
+              <th class="text-end" style="width: 140px">{{ $t('shell.orders.colApplicable') }}</th>
+              <th style="width: 110px">{{ $t('shell.orders.colAction') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="line in detail.receivables" :key="line.id">
+              <td>{{ line.name }}</td>
+              <td class="text-end">{{ formatMoney(line.amount) }}</td>
+              <td class="text-end">{{ formatMoney(line.confirmedAmount) }}</td>
+              <td class="text-end">{{ formatMoney(line.pendingAmount) }}</td>
+              <td class="text-end">{{ formatMoney(line.availableAmount) }}</td>
+              <td>
+                <button
+                  v-if="canApplyHere && line.availableAmount > 0"
+                  class="btn btn-link btn-sm p-0 text-decoration-none"
+                  type="button"
+                  @click="startApplication('receipt', line)"
+                >
+                  {{ $t('shell.orders.applyReceipt') }}
+                </button>
+                <span v-else class="small text-muted">
+                  {{ line.availableAmount > 0 ? '—' : $t('shell.orders.fullAmount') }}
+                </span>
+              </td>
+            </tr>
+            <tr v-if="detail.receivables.length === 0">
+              <td class="py-3 text-center text-muted" colspan="6">
+                {{ $t('shell.orders.noReceivables') }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
-      <div class="mt-6">
-        <h4 class="mb-3 text-base font-semibold">{{ $t('shell.orders.invoicesSection') }}</h4>
-        <AttachmentPanel
-          :can-write="canApply"
-          :entity-id="detail.id"
-          entity-type="order_invoice"
+      <div class="mt-4">
+        <h4 class="oms-section-title">{{ $t('shell.orders.invoicesSection') }}</h4>
+        <AttachmentPanel :can-write="canApply" :entity-id="detail.id" entity-type="order_invoice" />
+      </div>
+
+      <h4 class="oms-section-title">{{ $t('shell.orders.payablesSection') }}</h4>
+      <div class="oms-table-scroll">
+        <table class="table table-hover oms-data-table mb-0">
+          <thead>
+            <tr>
+              <th style="width: 160px">{{ $t('shell.orders.colSupplier') }}</th>
+              <th>{{ $t('shell.orders.colName') }}</th>
+              <th class="text-end" style="width: 140px">{{ $t('shell.orders.colAmount') }}</th>
+              <th class="text-end" style="width: 140px">{{ $t('shell.orders.colApplicable') }}</th>
+              <th style="width: 110px">{{ $t('shell.orders.colAction') }}</th>
+              <th style="width: 130px">{{ $t('shell.orders.colArrangement') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="line in detail.payables" :key="line.id">
+              <td>{{ line.supplierName }}</td>
+              <td>{{ line.name }}</td>
+              <td class="text-end">{{ formatMoney(line.amount) }}</td>
+              <td class="text-end">{{ formatMoney(line.availableAmount) }}</td>
+              <td>
+                <button
+                  v-if="canApplyHere && line.availableAmount > 0"
+                  class="btn btn-link btn-sm p-0 text-decoration-none"
+                  type="button"
+                  @click="startApplication('payment', line)"
+                >
+                  {{ $t('shell.orders.applyPayment') }}
+                </button>
+                <span v-else class="small text-muted">
+                  {{ line.availableAmount > 0 ? '—' : $t('shell.orders.fullAmount') }}
+                </span>
+              </td>
+              <td>
+                <button
+                  class="btn btn-link btn-sm p-0 text-decoration-none"
+                  type="button"
+                  @click="startArrangement(line as OrderPayable)"
+                >
+                  {{
+                    line.arrangement
+                      ? $t(
+                          `shell.orders.arrange${line.arrangement.status.charAt(0).toUpperCase()}${line.arrangement.status.slice(1)}`,
+                        )
+                      : $t('shell.orders.editArrangement')
+                  }}
+                </button>
+              </td>
+            </tr>
+            <tr v-if="detail.payables.length === 0">
+              <td class="py-3 text-center text-muted" colspan="6">
+                {{ $t('shell.orders.noPayables') }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-2 small text-muted">{{ $t('shell.orders.availableNote') }}</p>
+
+      <div class="mt-4">
+        <OrderItinerarySection
+          :can-write="canWrite"
+          :order-id="detail.id"
+          @changed="() => emit('changed', detail!)"
         />
       </div>
 
-      <h4 class="mb-3 mt-6 text-base font-semibold">{{ $t('shell.orders.payablesSection') }}</h4>
-      <Table
-        :columns="payableColumns"
-        :data-source="detail.payables"
-        :locale="{ emptyText: $t('shell.orders.noPayables') }"
-        :pagination="false"
-        row-key="id"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="['amount', 'availableAmount'].includes(String(column.key))">
-            {{ formatMoney(record[column.dataIndex as keyof typeof record]) }}
-          </template>
-          <template v-else-if="column.key === 'arrangement'">
-            <Button size="small" type="link" @click="startArrangement(record as OrderPayable)">
-              {{ record.arrangement ? $t(`shell.orders.arrange${record.arrangement.status.charAt(0).toUpperCase()}${record.arrangement.status.slice(1)}`) : $t('shell.orders.editArrangement') }}
-            </Button>
-          </template>
-          <template v-else-if="column.key === 'apply'">
-            <Button
-              v-if="canApplyHere && record.availableAmount > 0"
-              size="small"
-              type="link"
-              @click="startApplication('payment', record as { availableAmount: number; id: string; name: string })"
-            >
-              {{ $t('shell.orders.applyPayment') }}
-            </Button>
-            <span v-else class="text-xs text-muted-foreground">
-              {{ record.availableAmount > 0 ? '—' : $t('shell.orders.fullAmount') }}
-            </span>
-          </template>
-        </template>
-      </Table>
-      <p class="mt-2 text-xs text-muted-foreground">{{ $t('shell.orders.availableNote') }}</p>
-
-      <div class="mt-6">
-        <OrderItinerarySection :can-write="canWrite" :order-id="detail.id" @changed="() => emit('changed', detail!)" />
-      </div>
-
-      <div class="mt-6">
+      <div class="mt-4">
         <TouristRosterSection
           :can-write="canWrite"
           :order-id="detail.id"
@@ -480,49 +510,59 @@ function actionLabel(action: OrderAction): string {
   </Drawer>
 
   <OrderOwnershipModal
-      :open="ownershipOpen"
-      :order="detail"
-      @changed="emit('changed', $event)"
-      @update:open="ownershipOpen = $event"
-    />
+    :open="ownershipOpen"
+    :order="detail"
+    @changed="emit('changed', $event)"
+    @update:open="ownershipOpen = $event"
+  />
 
   <ResourceArrangementModal
-      :open="arrangementOpen"
-      :order="detail"
-      :payable="arrangementPayable"
-      @changed="emit('changed', $event)"
-      @update:open="arrangementOpen = $event"
-    />
+    :open="arrangementOpen"
+    :order="detail"
+    :payable="arrangementPayable"
+    @changed="emit('changed', $event)"
+    @update:open="arrangementOpen = $event"
+  />
 
   <Modal
     :cancel-text="$t('shell.common.cancel')"
-    :confirm-loading="transitioning"
     :closable="!transitioning"
+    :confirm-loading="transitioning"
     :mask-closable="!transitioning"
-    :ok-text="pendingAction ? actionLabel(pendingAction) : $t('shell.common.confirm')"
     :ok-button-props="{ danger: pendingAction === 'cancel' }"
+    :ok-text="pendingAction ? actionLabel(pendingAction) : $t('shell.common.confirm')"
     :open="pendingAction !== null"
     :title="pendingAction ? actionLabel(pendingAction) : ''"
     @cancel="closeAction"
     @ok="confirmAction"
   >
     <template v-if="pendingAction">
-      <p class="mb-4">{{ $t(ORDER_ACTION_EFFECT_KEYS[pendingAction]) }}</p>
+      <p class="mb-3">{{ $t(ORDER_ACTION_EFFECT_KEYS[pendingAction]) }}</p>
       <Form layout="vertical">
         <FormItem
-          :label="requiresReason(pendingAction) ? $t('shell.orders.reasonRequiredLabel') : $t('shell.orders.reasonOptionalLabel')"
+          :label="
+            requiresReason(pendingAction)
+              ? $t('shell.orders.reasonRequiredLabel')
+              : $t('shell.orders.reasonOptionalLabel')
+          "
           :required="requiresReason(pendingAction)"
         >
           <Textarea
             v-model:value="reason"
             :maxlength="500"
-            :placeholder="requiresReason(pendingAction) ? $t('shell.orders.reasonPlaceholder') : $t('shell.orders.reasonOptionalPlaceholder')"
+            :placeholder="
+              requiresReason(pendingAction)
+                ? $t('shell.orders.reasonPlaceholder')
+                : $t('shell.orders.reasonOptionalPlaceholder')
+            "
             :rows="3"
             show-count
           />
         </FormItem>
       </Form>
-      <Alert v-if="transitionError" show-icon type="error" :message="transitionError" />
+      <div v-if="transitionError" class="alert alert-danger mb-0" role="alert">
+        {{ transitionError }}
+      </div>
     </template>
   </Modal>
 
@@ -532,3 +572,22 @@ function actionLabel(action: OrderAction): string {
     @created="onApplicationCreated"
   />
 </template>
+
+<style scoped>
+/** 详情抽屉里的小标题：与业务页 .ov-page-title 的下级标题同一套节奏。 */
+.oms-section-title {
+  margin: 22px 0 10px;
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/** 键值表头列：固定浅灰底，宽度收窄，避免长文案把值列挤没。 */
+.oms-detail-label {
+  width: 132px;
+  color: #4b5563;
+  font-weight: 500;
+  background: #f8fafc;
+}
+</style>
