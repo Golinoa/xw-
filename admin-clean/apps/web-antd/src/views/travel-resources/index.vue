@@ -3,9 +3,8 @@ import type { OrderDetail, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Page } from '@vben/common-ui';
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Alert, Button, Card, DatePicker, Select, Table, Tag } from 'ant-design-vue';
+import { Button, DatePicker, Select, Tag } from 'ant-design-vue';
 import dayjs from 'dayjs';
 import { ApiClientError } from '#/lib/api-client';
 import { displayText } from '#/lib/format';
@@ -73,7 +72,9 @@ const loading = ref(false);
 const forbidden = ref(false);
 const loadFailed = ref('');
 const supplierFailed = ref('');
-const suppliers = ref<Map<string, { contactName?: null | string; phone?: null | string }>>(new Map());
+const suppliers = ref<Map<string, { contactName?: null | string; phone?: null | string }>>(
+  new Map(),
+);
 const progressDone = ref(0);
 const progressTotal = ref(0);
 /** 区间内订单数超过单次上限时的真实总数，>0 就在页面上说明被截断了。 */
@@ -96,25 +97,6 @@ const statusOptions = computed(() =>
 const filteredRows = computed(() => filterRows(rows.value, state));
 const groups = computed(() => groupByType(filteredRows.value));
 const summary = computed(() => summarizeRows(filteredRows.value));
-
-interface ColumnSpec {
-  align?: 'left' | 'right';
-  dataIndex: string;
-  key: string;
-  title: string;
-  width?: number;
-}
-
-const columns = computed<ColumnSpec[]>(() => [
-  { dataIndex: 'orderNumber', key: 'orderNumber', title: $t('business-resources.travelResources.colOrderNumber'), width: 170 },
-  { dataIndex: 'routeName', key: 'routeName', title: $t('business-resources.travelResources.colRoute') },
-  { dataIndex: 'departureDate', key: 'departureDate', title: $t('business-resources.travelResources.colDeparture'), width: 110 },
-  { dataIndex: 'payableName', key: 'payableName', title: $t('business-resources.travelResources.colName') },
-  { dataIndex: 'supplierName', key: 'supplierName', title: $t('business-resources.travelResources.colSupplier'), width: 160 },
-  { dataIndex: 'supplierContact', key: 'supplierContact', title: $t('business-resources.travelResources.colContact'), width: 130 },
-  { dataIndex: 'status', key: 'status', title: $t('business-resources.travelResources.colStatus'), width: 110 },
-  { dataIndex: 'contactNote', key: 'contactNote', title: $t('business-resources.travelResources.colNote') },
-]);
 
 function contactOf(row: ResourceRow): string {
   const supplier = suppliers.value.get(row.supplierId);
@@ -191,7 +173,10 @@ async function load() {
   } catch (error_) {
     if (seq !== requestSeq) return;
     rows.value = [];
-    if (error_ instanceof ApiClientError && ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)) {
+    if (
+      error_ instanceof ApiClientError &&
+      ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)
+    ) {
       forbidden.value = true;
       loadFailed.value = error_.message;
     } else {
@@ -216,12 +201,18 @@ async function applyState(patch: Partial<ResourceQuery>) {
 }
 
 function onTypeChange(value: unknown) {
-  const next = typeof value === 'string' && value in RESOURCE_TYPE_LABEL_KEYS ? (value as ResourceQuery['type']) : 'all';
+  const next =
+    typeof value === 'string' && value in RESOURCE_TYPE_LABEL_KEYS
+      ? (value as ResourceQuery['type'])
+      : 'all';
   void applyState({ type: next });
 }
 
 function onStatusChange(value: unknown) {
-  const next = typeof value === 'string' && value in RESOURCE_STATUS_LABEL_KEYS ? (value as ResourceQuery['status']) : 'all';
+  const next =
+    typeof value === 'string' && value in RESOURCE_STATUS_LABEL_KEYS
+      ? (value as ResourceQuery['status'])
+      : 'all';
   void applyState({ status: next });
 }
 
@@ -262,38 +253,40 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('business-resources.travelResources.description')" :title="$t('business-resources.travelResources.title')">
-    <Alert
-      v-if="!canRead || forbidden"
-      :message="$t('business-resources.travelResources.forbidden')"
-      show-icon
-      type="warning"
-    />
-    <template v-else>
-      <Alert
-        class="mb-4"
-        :message="$t('business-resources.travelResources.sourceNotice')"
-        show-icon
-        type="info"
-      />
-      <Alert
-        v-if="supplierFailed"
-        class="mb-4"
-        :message="supplierFailed"
-        show-icon
-        type="warning"
-      />
-      <Alert
-        v-if="truncatedTotal > 0"
-        class="mb-4"
-        :message="$t('business-resources.travelResources.truncated', { limit: ORDER_LIMIT, total: truncatedTotal })"
-        show-icon
-        type="warning"
-      />
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
+  <div class="target-page travel-resources-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('business-resources.travelResources.title') }}</h5>
+      <p class="mb-0">{{ $t('business-resources.travelResources.description') }}</p>
+    </div>
 
-      <Card>
-        <div class="mb-4 flex flex-wrap items-center gap-3">
+    <div v-if="!canRead || forbidden" class="alert alert-warning" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i
+      >{{ $t('business-resources.travelResources.forbidden') }}
+    </div>
+
+    <template v-else>
+      <div class="alert alert-info" role="alert">
+        <i class="bi bi-info-circle me-2"></i
+        >{{ $t('business-resources.travelResources.sourceNotice') }}
+      </div>
+      <div v-if="supplierFailed" class="alert alert-warning" role="alert">
+        <i class="bi bi-exclamation-triangle me-2"></i>{{ supplierFailed }}
+      </div>
+      <div v-if="truncatedTotal > 0" class="alert alert-warning" role="alert">
+        <i class="bi bi-exclamation-triangle me-2"></i>
+        {{
+          $t('business-resources.travelResources.truncated', {
+            limit: ORDER_LIMIT,
+            total: truncatedTotal,
+          })
+        }}
+      </div>
+      <div v-if="loadFailed" class="alert alert-danger" role="alert">
+        <i class="bi bi-x-circle me-2"></i>{{ loadFailed }}
+      </div>
+
+      <div class="card oms-card oms-filter-card">
+        <div class="card-body d-flex flex-wrap align-items-center gap-2">
           <DatePicker.RangePicker
             :value="rangeValue"
             value-format="YYYY-MM-DD"
@@ -304,7 +297,7 @@ onMounted(load);
             :placeholder="$t('business-resources.travelResources.typePlaceholder')"
             :value="state.type === 'all' ? undefined : state.type"
             allow-clear
-            class="w-40"
+            style="width: 160px"
             @change="onTypeChange"
           />
           <Select
@@ -312,76 +305,135 @@ onMounted(load);
             :placeholder="$t('business-resources.travelResources.statusPlaceholder')"
             :value="state.status === 'all' ? undefined : state.status"
             allow-clear
-            class="w-40"
+            style="width: 160px"
             @change="onStatusChange"
           />
-          <Button @click="resetFilters">{{ $t('business-resources.travelResources.resetFilters') }}</Button>
-          <span v-if="loading && progressTotal > 0" class="text-sm text-muted-foreground">
-            {{ $t('business-resources.travelResources.progress', { done: progressDone, total: progressTotal }) }}
+          <Button @click="resetFilters">
+            {{ $t('business-resources.travelResources.resetFilters') }}
+          </Button>
+          <span v-if="loading && progressTotal > 0" class="ms-auto text-muted small">
+            {{
+              $t('business-resources.travelResources.progress', {
+                done: progressDone,
+                total: progressTotal,
+              })
+            }}
           </span>
         </div>
+      </div>
 
-        <div class="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <div class="rounded border p-3">
-            <div class="text-xs text-muted-foreground">{{ $t('business-resources.travelResources.summaryTotal') }}</div>
-            <div class="text-lg font-semibold">{{ summary.total }}</div>
-          </div>
-          <div class="rounded border p-3">
-            <div class="text-xs text-muted-foreground">{{ $t('business-resources.travelResources.summaryPending') }}</div>
-            <div class="text-lg font-semibold text-orange-600">{{ summary.pending }}</div>
-          </div>
-          <div class="rounded border p-3">
-            <div class="text-xs text-muted-foreground">{{ $t('business-resources.travelResources.summaryArranged') }}</div>
-            <div class="text-lg font-semibold text-green-600">{{ summary.arranged }}</div>
-          </div>
-          <div class="rounded border p-3">
-            <div class="text-xs text-muted-foreground">{{ $t('business-resources.travelResources.summaryUnassigned') }}</div>
-            <div class="text-lg font-semibold">
-              {{ filteredRows.filter((row) => !row.hasArrangement).length }}
+      <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{ $t('business-resources.travelResources.summaryTotal') }}
+              </p>
+              <p class="fs-5 fw-semibold mb-0">{{ summary.total }}</p>
             </div>
           </div>
         </div>
-
-        <p v-if="filteredRows.length === 0 && !loading" class="mb-0 text-sm text-muted-foreground">
-          {{ $t('business-resources.travelResources.empty') }}
-          {{ $t('business-resources.travelResources.emptyHint') }}
-        </p>
-
-        <div v-for="group in groups" :key="group.type" class="mb-6">
-          <h3 class="mb-2 text-sm font-semibold">
-            {{ $t('business-resources.travelResources.groupTitle', { count: group.rows.length, type: $t(RESOURCE_TYPE_LABEL_KEYS[group.type]) }) }}
-          </h3>
-          <Table
-            :columns="columns"
-            :data-source="group.rows"
-            :locale="{ emptyText: $t('business-resources.travelResources.empty') }"
-            :pagination="false"
-            :scroll="{ x: 1200 }"
-            row-key="payableId"
-            size="small"
-          >
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'status'">
-                <Tag :color="RESOURCE_STATUS_TAG_COLORS[record.status as ResourceRow['status']]">
-                  {{ $t(RESOURCE_STATUS_LABEL_KEYS[record.status as ResourceRow['status']]) }}
-                </Tag>
-              </template>
-              <template v-else-if="column.key === 'supplierContact'">
-                {{ contactOf(record as ResourceRow) }}
-              </template>
-              <template v-else-if="column.key === 'contactNote'">
-                {{ displayText(record.contactNote) }}
-              </template>
-              <template v-else-if="column.key === 'routeName'">
-                {{ displayText(record.routeName) }}
-              </template>
-              <template v-else-if="column.key === 'departureDate'">
-                {{ displayText(record.departureDate) }}
-              </template>
-            </template>
-          </Table>
+        <div class="col-6 col-md-3">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{ $t('business-resources.travelResources.summaryPending') }}
+              </p>
+              <p class="fs-5 fw-semibold text-warning mb-0">{{ summary.pending }}</p>
+            </div>
+          </div>
         </div>
-      </Card>
+        <div class="col-6 col-md-3">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{ $t('business-resources.travelResources.summaryArranged') }}
+              </p>
+              <p class="fs-5 fw-semibold text-success mb-0">{{ summary.arranged }}</p>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{ $t('business-resources.travelResources.summaryUnassigned') }}
+              </p>
+              <p class="fs-5 fw-semibold mb-0">
+                {{ filteredRows.filter((row) => !row.hasArrangement).length }}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="filteredRows.length === 0" class="card oms-card oms-list-card">
+        <div class="card-body text-center text-muted py-5">
+          {{ $t('business-resources.travelResources.empty') }}
+          <span class="d-block small mt-1">
+            {{ $t('business-resources.travelResources.emptyHint') }}
+          </span>
+        </div>
+      </div>
+
+      <div v-for="group in groups" :key="group.type" class="card oms-card oms-list-card mb-3">
+        <div class="card-header bg-white d-flex align-items-center">
+          <h6 class="mb-0">
+            {{
+              $t('business-resources.travelResources.groupTitle', {
+                count: group.rows.length,
+                type: $t(RESOURCE_TYPE_LABEL_KEYS[group.type]),
+              })
+            }}
+          </h6>
+        </div>
+        <div class="card-body p-0">
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th style="width: 170px">
+                    {{ $t('business-resources.travelResources.colOrderNumber') }}
+                  </th>
+                  <th>{{ $t('business-resources.travelResources.colRoute') }}</th>
+                  <th style="width: 110px">
+                    {{ $t('business-resources.travelResources.colDeparture') }}
+                  </th>
+                  <th>{{ $t('business-resources.travelResources.colName') }}</th>
+                  <th style="width: 160px">
+                    {{ $t('business-resources.travelResources.colSupplier') }}
+                  </th>
+                  <th style="width: 130px">
+                    {{ $t('business-resources.travelResources.colContact') }}
+                  </th>
+                  <th style="width: 110px">
+                    {{ $t('business-resources.travelResources.colStatus') }}
+                  </th>
+                  <th>{{ $t('business-resources.travelResources.colNote') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in group.rows" :key="row.payableId">
+                  <td>
+                    <code class="small">{{ displayText(row.orderNumber) }}</code>
+                  </td>
+                  <td>{{ displayText(row.routeName) }}</td>
+                  <td>{{ displayText(row.departureDate) }}</td>
+                  <td>{{ displayText(row.payableName) }}</td>
+                  <td>{{ displayText(row.supplierName) }}</td>
+                  <td>{{ contactOf(row) }}</td>
+                  <td>
+                    <Tag :color="RESOURCE_STATUS_TAG_COLORS[row.status]">
+                      {{ $t(RESOURCE_STATUS_LABEL_KEYS[row.status]) }}
+                    </Tag>
+                  </td>
+                  <td>{{ displayText(row.contactNote) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </template>
-  </Page>
+  </div>
 </template>

@@ -4,9 +4,7 @@ import type { Permission } from '@erp/contracts';
 import { computed, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
-import { Alert, Card, Table, Tag } from 'ant-design-vue';
+import { Tag } from 'ant-design-vue';
 
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
@@ -35,147 +33,173 @@ const statusRows = orderStatusRows();
 const actionRows = orderActionRows();
 const financeRows = financeStatusRows();
 
-const navColumns = [
-  { dataIndex: 'path', key: 'path', title: $t('basic-system.docs.colPath'), width: 240 },
-  { key: 'menu', title: $t('basic-system.docs.colMenu') },
-  { key: 'read', title: $t('basic-system.docs.colPermission'), width: 220 },
-  { key: 'write', title: $t('basic-system.docs.colWrite'), width: 220 },
-];
-
-const statusColumns = [
-  { dataIndex: 'value', key: 'value', title: $t('basic-system.docs.colStatusValue'), width: 160 },
-  { key: 'label', title: $t('basic-system.docs.colStatusLabel') },
-];
-
-const actionColumns = [
-  { dataIndex: 'value', key: 'value', title: $t('basic-system.docs.colActionValue'), width: 160 },
-  { key: 'label', title: $t('basic-system.docs.colActionLabel') },
-];
-
-const financeColumns = [
-  { dataIndex: 'value', key: 'value', title: $t('basic-system.docs.colStatus'), width: 160 },
-  { key: 'label', title: $t('basic-system.docs.colLabel') },
-];
-
 onMounted(() => {
   loading.value = false;
 });
 </script>
-
 <template>
-  <Page :description="$t('basic-system.docs.description')" :title="$t('shell.menu.docs')">
-    <Alert v-if="!canRead" :message="$t('basic-system.docs.forbidden')" show-icon type="warning" />
+  <div class="target-page docs-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('shell.menu.docs') }}</h5>
+      <p class="mb-0">{{ $t('basic-system.docs.description') }}</p>
+    </div>
 
-    <Card v-else :loading="loading">
-      <div class="space-y-8">
-        <section>
-          <h3 class="mb-2 text-base font-medium">{{ $t('basic-system.docs.navTitle') }}</h3>
-          <Table
-            :columns="navColumns"
-            :data-source="navRows"
-            :pagination="false"
-            row-key="key"
-            size="small"
-          >
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'path'">
-                <RouterLink :to="(record as { path: string }).path">
-                  <code class="text-xs">{{ (record as { path: string }).path }}</code>
-                </RouterLink>
-              </template>
-              <template v-else-if="column.key === 'menu'">
-                {{ $t((record as { menuKey: string }).menuKey) }}
-              </template>
-              <template v-else-if="column.key === 'read'">
-                <code v-if="(record as { readPermission?: Permission }).readPermission" class="text-xs">
-                  {{ (record as { readPermission?: Permission }).readPermission }}
-                </code>
-                <span v-else class="text-muted-foreground">{{ $t('basic-system.common.all') }}</span>
-              </template>
-              <template v-else-if="column.key === 'write'">
-                <code v-if="(record as { writePermission?: Permission }).writePermission" class="text-xs">
-                  {{ (record as { writePermission?: Permission }).writePermission }}
-                </code>
-                <span v-else class="text-muted-foreground">—</span>
-              </template>
-            </template>
-          </Table>
-        </section>
+    <div v-if="!canRead" class="alert alert-warning" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('basic-system.docs.forbidden') }}
+    </div>
 
-        <section>
-          <h3 class="mb-2 text-base font-medium">{{ $t('basic-system.docs.orderTitle') }}</h3>
-          <p class="mb-2 text-sm text-muted-foreground">{{ $t('basic-system.docs.orderNote') }}</p>
-          <div class="grid gap-4 md:grid-cols-2">
-            <Table
-              :columns="statusColumns"
-              :data-source="statusRows"
-              :pagination="false"
-              row-key="value"
-              size="small"
-            >
-              <template #bodyCell="{ column, record }">
-                <template v-if="column.key === 'label'">
-                  {{ $t((record as { labelKey: string }).labelKey) }}
-                </template>
-              </template>
-            </Table>
-            <Table
-              :columns="actionColumns"
-              :data-source="actionRows"
-              :pagination="false"
-              row-key="value"
-              size="small"
-            >
-              <template #bodyCell="{ column, record }">
-                <template v-if="column.key === 'label'">
-                  {{ $t((record as { labelKey: string }).labelKey) }}
-                </template>
-              </template>
-            </Table>
+    <template v-else>
+      <div class="card oms-card">
+        <div class="card-body">
+          <h6 class="mb-2">{{ $t('basic-system.docs.navTitle') }}</h6>
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th style="width: 240px">{{ $t('basic-system.docs.colPath') }}</th>
+                  <th>{{ $t('basic-system.docs.colMenu') }}</th>
+                  <th style="width: 220px">{{ $t('basic-system.docs.colPermission') }}</th>
+                  <th style="width: 220px">{{ $t('basic-system.docs.colWrite') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in navRows" :key="row.key">
+                  <td>
+                    <RouterLink :to="(row as { path: string }).path">
+                      <code class="small">{{ (row as { path: string }).path }}</code>
+                    </RouterLink>
+                  </td>
+                  <td>{{ $t((row as { menuKey: string }).menuKey) }}</td>
+                  <td>
+                    <code
+                      v-if="(row as { readPermission?: Permission }).readPermission"
+                      class="small"
+                    >
+                      {{ (row as { readPermission?: Permission }).readPermission }}
+                    </code>
+                    <span v-else class="text-muted">{{ $t('basic-system.common.all') }}</span>
+                  </td>
+                  <td>
+                    <code
+                      v-if="(row as { writePermission?: Permission }).writePermission"
+                      class="small"
+                    >
+                      {{ (row as { writePermission?: Permission }).writePermission }}
+                    </code>
+                    <span v-else class="text-muted">—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </section>
+        </div>
+      </div>
 
-        <section>
-          <h3 class="mb-2 text-base font-medium">{{ $t('basic-system.docs.financeTitle') }}</h3>
-          <p class="mb-2 text-sm text-muted-foreground">
-            {{ $t('basic-system.docs.financeNote') }}
-          </p>
-          <Table
-            :columns="financeColumns"
-            :data-source="financeRows"
-            :pagination="false"
-            row-key="value"
-            size="small"
-          >
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'label'">
-                {{ $t((record as { labelKey: string }).labelKey) }}
-              </template>
-            </template>
-          </Table>
-        </section>
-
-        <section>
-          <h3 class="mb-2 text-base font-medium">{{ $t('basic-system.docs.permissionTitle') }}</h3>
-          <div class="flex flex-wrap gap-2">
-            <Tag color="blue">{{ $t(dataScopeKey('all')) }}</Tag>
-            <Tag>{{ $t(dataScopeKey('own')) }}</Tag>
+      <div class="card oms-card mt-3">
+        <div class="card-body">
+          <h6 class="mb-2">{{ $t('basic-system.docs.orderTitle') }}</h6>
+          <p class="text-muted small mb-2">{{ $t('basic-system.docs.orderNote') }}</p>
+          <div class="row g-3">
+            <div class="col-12 col-xl-6">
+              <div class="oms-table-scroll">
+                <table class="table table-hover oms-data-table mb-0">
+                  <thead>
+                    <tr>
+                      <th style="width: 160px">{{ $t('basic-system.docs.colStatusValue') }}</th>
+                      <th>{{ $t('basic-system.docs.colStatusLabel') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in statusRows" :key="row.value">
+                      <td>
+                        <code class="small">{{ row.value }}</code>
+                      </td>
+                      <td>{{ $t((row as { labelKey: string }).labelKey) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="col-12 col-xl-6">
+              <div class="oms-table-scroll">
+                <table class="table table-hover oms-data-table mb-0">
+                  <thead>
+                    <tr>
+                      <th style="width: 160px">{{ $t('basic-system.docs.colActionValue') }}</th>
+                      <th>{{ $t('basic-system.docs.colActionLabel') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in actionRows" :key="row.value">
+                      <td>
+                        <code class="small">{{ row.value }}</code>
+                      </td>
+                      <td>{{ $t((row as { labelKey: string }).labelKey) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
-        </section>
+        </div>
+      </div>
 
-        <section>
-          <h3 class="mb-2 text-base font-medium">{{ $t('basic-system.docs.priceBasisTitle') }}</h3>
-          <p class="text-sm">{{ $t('basic-system.docs.priceBasis') }}</p>
-        </section>
+      <div class="card oms-card mt-3">
+        <div class="card-body">
+          <h6 class="mb-2">{{ $t('basic-system.docs.financeTitle') }}</h6>
+          <p class="text-muted small mb-2">{{ $t('basic-system.docs.financeNote') }}</p>
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th style="width: 160px">{{ $t('basic-system.docs.colStatus') }}</th>
+                  <th>{{ $t('basic-system.docs.colLabel') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in financeRows" :key="row.value">
+                  <td>
+                    <code class="small">{{ row.value }}</code>
+                  </td>
+                  <td>{{ $t((row as { labelKey: string }).labelKey) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
 
-        <section>
-          <h3 class="mb-2 text-base font-medium">{{ $t('basic-system.docs.notImplementedTitle') }}</h3>
-          <p class="text-sm text-muted-foreground">{{ $t('basic-system.docs.notImplemented') }}</p>
-          <RouterLink class="mt-2 inline-block text-sm" to="/docs/changelog">
+      <div class="row g-3 mt-1">
+        <div class="col-12 col-xl-6">
+          <div class="card oms-card h-100">
+            <div class="card-body">
+              <h6 class="mb-2">{{ $t('basic-system.docs.permissionTitle') }}</h6>
+              <div class="d-flex flex-wrap gap-2">
+                <Tag color="blue">{{ $t(dataScopeKey('all')) }}</Tag>
+                <Tag>{{ $t(dataScopeKey('own')) }}</Tag>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-12 col-xl-6">
+          <div class="card oms-card h-100">
+            <div class="card-body">
+              <h6 class="mb-2">{{ $t('basic-system.docs.priceBasisTitle') }}</h6>
+              <p class="mb-0 small">{{ $t('basic-system.docs.priceBasis') }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card oms-card mt-3">
+        <div class="card-body">
+          <h6 class="mb-2">{{ $t('basic-system.docs.notImplementedTitle') }}</h6>
+          <p class="text-muted small">{{ $t('basic-system.docs.notImplemented') }}</p>
+          <RouterLink class="small" to="/docs/changelog">
             {{ $t('basic-system.docs.changelogLink') }}
           </RouterLink>
-        </section>
+        </div>
       </div>
-    </Card>
-  </Page>
+    </template>
+  </div>
 </template>

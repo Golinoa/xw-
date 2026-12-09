@@ -3,9 +3,8 @@ import type { FinanceApplicationItem, OrderDetail, Permission } from '@erp/contr
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Page } from '@vben/common-ui';
 import { authorizationForRole, FINANCE_APPLICATION_STATUSES, PERMISSIONS } from '@erp/contracts';
-import { Alert, Button, Card, Pagination, Select, Table, Tag } from 'ant-design-vue';
+import { Button, Pagination, Select, Tag } from 'ant-design-vue';
 import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
@@ -92,35 +91,16 @@ const guideOptions = computed(() => {
   const options = [{ label: $t('business-resources.guideFundRecords.guideAll'), value: 'all' }];
   for (const [value, label] of seen) options.push({ label, value });
   if (hasUnassigned) {
-    options.push({ label: $t('business-resources.guideFundRecords.guideUnassigned'), value: 'none' });
+    options.push({
+      label: $t('business-resources.guideFundRecords.guideUnassigned'),
+      value: 'none',
+    });
   }
   return options;
 });
 
 const filteredRows = computed(() => filterFundRows(rows.value, state));
 const summary = computed(() => summarizeFundRows(filteredRows.value));
-
-const columns = [
-  { dataIndex: 'date', key: 'date', title: $t('business-resources.guideFundRecords.colDate'), width: 130 },
-  { dataIndex: 'guideName', key: 'guideName', title: $t('business-resources.guideFundRecords.colGuide'), width: 140 },
-  {
-    dataIndex: 'orderNumber',
-    key: 'orderNumber',
-    title: $t('business-resources.guideFundRecords.colOrderNumber'),
-    width: 170,
-  },
-  { dataIndex: 'projectName', key: 'projectName', title: $t('business-resources.guideFundRecords.colProject') },
-  {
-    align: 'right' as const,
-    dataIndex: 'amount',
-    key: 'amount',
-    title: $t('business-resources.guideFundRecords.colAmount'),
-    width: 130,
-  },
-  { dataIndex: 'status', key: 'status', title: $t('business-resources.guideFundRecords.colStatus'), width: 120 },
-];
-
-const emptyText = computed(() => $t('business-resources.guideFundRecords.empty'));
 
 /** 表格 bodyCell 的 record 是 any，这里用契约状态白名单收口，不写类型断言。 */
 function statusLabel(value: unknown): string {
@@ -130,7 +110,9 @@ function statusLabel(value: unknown): string {
 }
 
 function statusColor(value: unknown): string {
-  return typeof value === 'string' && isFundStatus(value) ? FUND_STATUS_TAG_COLORS[value] : 'default';
+  return typeof value === 'string' && isFundStatus(value)
+    ? FUND_STATUS_TAG_COLORS[value]
+    : 'default';
 }
 
 function guideOfOrder(order: OrderDetail): OrderGuide {
@@ -216,7 +198,10 @@ async function load() {
     items.value = [];
     rows.value = [];
     total.value = 0;
-    if (error_ instanceof ApiClientError && ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)) {
+    if (
+      error_ instanceof ApiClientError &&
+      ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)
+    ) {
       forbidden.value = true;
       loadFailed.value = error_.message;
     } else {
@@ -237,8 +222,7 @@ async function applyState(patch: Partial<FundQuery>) {
 }
 
 function onStatusChange(value: unknown) {
-  const next: FundStatusFilter =
-    typeof value === 'string' && isFundStatus(value) ? value : 'all';
+  const next: FundStatusFilter = typeof value === 'string' && isFundStatus(value) ? value : 'all';
   void applyState({ page: 1, status: next });
 }
 
@@ -286,65 +270,113 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('business-resources.guideFundRecords.description')" :title="$t('business-resources.guideFundRecords.title')">
-    <Alert
-      v-if="!canRead || forbidden"
-      :message="$t('business-resources.guideFundRecords.forbidden')"
-      show-icon
-      type="warning"
-    />
+  <div class="target-page guide-fund-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('business-resources.guideFundRecords.title') }}</h5>
+      <p class="mb-0">{{ $t('business-resources.guideFundRecords.description') }}</p>
+    </div>
+
+    <div v-if="!canRead || forbidden" class="alert alert-warning" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i
+      >{{ $t('business-resources.guideFundRecords.forbidden') }}
+    </div>
+
     <template v-else>
-      <Alert
-        class="mb-4"
-        :message="$t('business-resources.guideFundRecords.gapNotice')"
-        show-icon
-        type="warning"
-      />
-      <Alert
-        class="mb-4"
-        :message="$t('business-resources.guideFundRecords.pageLevelNotice')"
-        show-icon
-        type="info"
-      />
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
-      <p v-if="ownerFailed" class="mb-4 text-sm text-amber-600" role="alert">
+      <div class="alert alert-warning" role="alert">
+        <i class="bi bi-exclamation-triangle me-2"></i>
+        {{ $t('business-resources.guideFundRecords.gapNotice') }}
+      </div>
+      <div class="alert alert-info" role="alert">
+        <i class="bi bi-info-circle me-2"></i>
+        {{ $t('business-resources.guideFundRecords.pageLevelNotice') }}
+      </div>
+      <div v-if="loadFailed" class="alert alert-danger" role="alert">
+        <i class="bi bi-x-circle me-2"></i>{{ loadFailed }}
+      </div>
+      <div v-if="ownerFailed" class="alert alert-warning" role="alert">
+        <i class="bi bi-exclamation-triangle me-2"></i>
         {{ $t('business-resources.guideFundRecords.guideColumnFailed') }}{{ ownerFailed }}
-      </p>
-      <p v-if="loading && progressTotal > 0" class="mb-4 text-sm text-muted-foreground">
-        {{ $t('business-resources.guideFundRecords.progress', { done: progressDone, total: progressTotal }) }}
+      </div>
+      <p v-if="loading && progressTotal > 0" class="text-muted small">
+        {{
+          $t('business-resources.guideFundRecords.progress', {
+            done: progressDone,
+            total: progressTotal,
+          })
+        }}
       </p>
 
-      <div class="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Card size="small">
-          <p class="text-xs text-muted-foreground">{{ $t('business-resources.guideFundRecords.summaryAdvance') }}</p>
-          <p class="text-lg font-semibold">{{ formatMoney(summary.advanceTotal) }}</p>
-        </Card>
-        <Card size="small">
-          <p class="text-xs text-muted-foreground">{{ $t('business-resources.guideFundRecords.summaryReimbursed') }}</p>
-          <p class="text-lg font-semibold text-green-600">{{ formatMoney(summary.reimbursed) }}</p>
-        </Card>
-        <Card size="small">
-          <p class="text-xs text-muted-foreground">{{ $t('business-resources.guideFundRecords.summaryOutstanding') }}</p>
-          <p class="text-lg font-semibold text-amber-600">{{ formatMoney(summary.outstanding) }}</p>
-        </Card>
-        <Card size="small">
-          <p class="text-xs text-muted-foreground">{{ $t('business-resources.guideFundRecords.summaryDropped') }}</p>
-          <p class="text-lg font-semibold">{{ formatMoney(summary.dropped) }}</p>
-        </Card>
-        <Card size="small">
-          <p class="text-xs text-muted-foreground">{{ $t('business-resources.guideFundRecords.summaryRowCount', { count: summary.rowCount }) }}</p>
-          <p class="text-lg font-semibold">{{ $t('business-resources.guideFundRecords.total', { total }) }}</p>
-        </Card>
+      <div class="row g-3 mb-3">
+        <div class="col-6 col-lg">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{ $t('business-resources.guideFundRecords.summaryAdvance') }}
+              </p>
+              <p class="fs-5 fw-semibold mb-0">{{ formatMoney(summary.advanceTotal) }}</p>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-lg">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{ $t('business-resources.guideFundRecords.summaryReimbursed') }}
+              </p>
+              <p class="fs-5 fw-semibold text-success mb-0">
+                {{ formatMoney(summary.reimbursed) }}
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-lg">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{ $t('business-resources.guideFundRecords.summaryOutstanding') }}
+              </p>
+              <p class="fs-5 fw-semibold text-warning mb-0">
+                {{ formatMoney(summary.outstanding) }}
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-lg">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{ $t('business-resources.guideFundRecords.summaryDropped') }}
+              </p>
+              <p class="fs-5 fw-semibold mb-0">{{ formatMoney(summary.dropped) }}</p>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-lg">
+          <div class="card oms-card h-100">
+            <div class="card-body py-2">
+              <p class="text-muted small mb-1">
+                {{
+                  $t('business-resources.guideFundRecords.summaryRowCount', {
+                    count: summary.rowCount,
+                  })
+                }}
+              </p>
+              <p class="fs-5 fw-semibold mb-0">
+                {{ $t('business-resources.guideFundRecords.total', { total }) }}
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <Card>
-        <div class="mb-4 flex flex-wrap items-center gap-3">
+      <div class="card oms-card oms-filter-card">
+        <div class="card-body d-flex flex-wrap align-items-center gap-2">
           <Select
             :options="guideOptions"
             :placeholder="$t('business-resources.guideFundRecords.guidePlaceholder')"
             :value="state.guide"
             allow-clear
-            class="w-44"
+            style="width: 176px"
             @change="onGuideChange"
           />
           <Select
@@ -352,56 +384,94 @@ onMounted(load);
             :placeholder="$t('business-resources.guideFundRecords.statusPlaceholder')"
             :value="state.status"
             allow-clear
-            class="w-40"
+            style="width: 160px"
             @change="onStatusChange"
           />
-          <Button @click="resetFilters">{{ $t('business-resources.guideFundRecords.resetFilters') }}</Button>
-          <span class="ml-auto text-sm text-muted-foreground">
+          <Button @click="resetFilters">
+            {{ $t('business-resources.guideFundRecords.resetFilters') }}
+          </Button>
+          <span class="ms-auto text-muted small">
             {{ $t('business-resources.guideFundRecords.total', { total }) }}
           </span>
         </div>
+      </div>
 
-        <Table
-          :columns="columns"
-          :data-source="filteredRows"
-          :loading="loading"
-          :locale="{ emptyText }"
-          :pagination="false"
-          :scroll="{ x: 900 }"
-          row-key="id"
-          size="small"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'date'">{{ displayText(record.date) }}</template>
-            <template v-else-if="column.key === 'guideName'">
-              {{ record.guideId ? displayText(record.guideName) : $t('business-resources.guideFundRecords.guideUnassigned') }}
-            </template>
-            <template v-else-if="column.key === 'orderNumber'">{{ displayText(record.orderNumber) }}</template>
-            <template v-else-if="column.key === 'projectName'">{{ displayText(record.projectName) }}</template>
-            <template v-else-if="column.key === 'amount'">{{ formatMoney(record.amount) }}</template>
-            <template v-else-if="column.key === 'status'">
-              <Tag :color="statusColor(record.status)">{{ statusLabel(record.status) }}</Tag>
-            </template>
-          </template>
-        </Table>
+      <div class="card oms-card oms-list-card">
+        <div class="card-body p-0">
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th style="width: 130px">
+                    {{ $t('business-resources.guideFundRecords.colDate') }}
+                  </th>
+                  <th style="width: 140px">
+                    {{ $t('business-resources.guideFundRecords.colGuide') }}
+                  </th>
+                  <th style="width: 170px">
+                    {{ $t('business-resources.guideFundRecords.colOrderNumber') }}
+                  </th>
+                  <th>{{ $t('business-resources.guideFundRecords.colProject') }}</th>
+                  <th class="text-end" style="width: 130px">
+                    {{ $t('business-resources.guideFundRecords.colAmount') }}
+                  </th>
+                  <th style="width: 120px">
+                    {{ $t('business-resources.guideFundRecords.colStatus') }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in filteredRows" :key="row.id">
+                  <td>{{ displayText(row.date) }}</td>
+                  <td>
+                    {{
+                      row.guideId
+                        ? displayText(row.guideName)
+                        : $t('business-resources.guideFundRecords.guideUnassigned')
+                    }}
+                  </td>
+                  <td>
+                    <code class="small">{{ displayText(row.orderNumber) }}</code>
+                  </td>
+                  <td>{{ displayText(row.projectName) }}</td>
+                  <td class="text-end">{{ formatMoney(row.amount) }}</td>
+                  <td>
+                    <Tag :color="statusColor(row.status)">{{ statusLabel(row.status) }}</Tag>
+                  </td>
+                </tr>
+                <tr v-if="filteredRows.length === 0">
+                  <td class="text-center text-muted py-5" colspan="6">
+                    {{
+                      loading
+                        ? $t('common.loading')
+                        : $t('business-resources.guideFundRecords.empty')
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
-        <p v-if="filteredRows.length === 0" class="mt-3 text-xs text-muted-foreground">
-          {{ $t('business-resources.guideFundRecords.emptyHint') }}
-        </p>
+          <p v-if="filteredRows.length === 0" class="text-muted small p-3 mb-0">
+            {{ $t('business-resources.guideFundRecords.emptyHint') }}
+          </p>
 
-        <div v-if="total > 0" class="mt-4 flex justify-end">
-          <Pagination
-            :current="state.page"
-            :page-size="state.pageSize"
-            :page-size-options="FUND_PAGE_SIZES.map(String)"
-            :show-total="(count: number) => $t('business-resources.guideFundRecords.total', { total: count })"
-            :total="total"
-            show-quick-jumper
-            show-size-changer
-            @change="onPageChange"
-          />
+          <div v-if="total > 0" class="d-flex justify-content-end p-3">
+            <Pagination
+              :current="state.page"
+              :page-size="state.pageSize"
+              :page-size-options="FUND_PAGE_SIZES.map(String)"
+              :show-total="
+                (count: number) => $t('business-resources.guideFundRecords.total', { total: count })
+              "
+              :total="total"
+              show-quick-jumper
+              show-size-changer
+              @change="onPageChange"
+            />
+          </div>
         </div>
-      </Card>
+      </div>
     </template>
-  </Page>
+  </div>
 </template>

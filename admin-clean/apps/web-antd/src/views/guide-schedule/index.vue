@@ -3,9 +3,8 @@ import type { OrderListItem, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Page } from '@vben/common-ui';
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Alert, Button, Calendar, Card, Tag } from 'ant-design-vue';
+import { Button, Calendar, Tag } from 'ant-design-vue';
 import dayjs, { type Dayjs } from 'dayjs';
 import { ApiClientError } from '#/lib/api-client';
 import { displayText } from '#/lib/format';
@@ -211,7 +210,10 @@ async function load() {
   } catch (error_) {
     if (seq !== requestSeq) return;
     orders.value = [];
-    if (error_ instanceof ApiClientError && ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)) {
+    if (
+      error_ instanceof ApiClientError &&
+      ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)
+    ) {
       forbidden.value = true;
       loadFailed.value = error_.message;
     } else {
@@ -281,122 +283,167 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('business-resources.guideSchedule.description')" :title="$t('business-resources.guideSchedule.title')">
-    <Alert
-      v-if="!canRead || forbidden"
-      :message="$t('business-resources.guideSchedule.forbidden')"
-      show-icon
-      type="warning"
-    />
+  <div class="target-page guide-schedule-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('business-resources.guideSchedule.title') }}</h5>
+      <p class="mb-0">{{ $t('business-resources.guideSchedule.description') }}</p>
+    </div>
+
+    <div v-if="!canRead || forbidden" class="alert alert-warning" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i
+      >{{ $t('business-resources.guideSchedule.forbidden') }}
+    </div>
+
     <template v-else>
-      <Alert
-        class="mb-4"
-        :message="$t('business-resources.guideSchedule.sourceNotice')"
-        show-icon
-        type="info"
-      />
-      <Alert
-        v-if="truncatedTotal > 0"
-        class="mb-4"
-        :message="$t('business-resources.guideSchedule.truncated', { limit: MONTH_ORDER_LIMIT })"
-        show-icon
-        type="warning"
-      />
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
+      <div class="alert alert-info" role="alert">
+        <i class="bi bi-info-circle me-2"></i
+        >{{ $t('business-resources.guideSchedule.sourceNotice') }}
+      </div>
+      <div v-if="truncatedTotal > 0" class="alert alert-warning" role="alert">
+        <i class="bi bi-exclamation-triangle me-2"></i>
+        {{ $t('business-resources.guideSchedule.truncated', { limit: MONTH_ORDER_LIMIT }) }}
+      </div>
+      <div v-if="loadFailed" class="alert alert-danger" role="alert">
+        <i class="bi bi-x-circle me-2"></i>{{ loadFailed }}
+      </div>
 
-      <div class="flex flex-col gap-4 lg:flex-row">
-        <Card class="flex-1" :loading="loading">
-          <div class="mb-3 flex flex-wrap items-center gap-3">
-            <Button size="small" @click="changeMonth(-1)">{{ $t('business-resources.guideSchedule.prevMonth') }}</Button>
-            <span class="text-base font-semibold">{{ monthLabel }}</span>
-            <Button size="small" @click="changeMonth(1)">{{ $t('business-resources.guideSchedule.nextMonth') }}</Button>
-            <Button size="small" @click="backToThisMonth">{{ $t('business-resources.guideSchedule.thisMonth') }}</Button>
-            <span class="ml-auto text-sm text-muted-foreground">
-              {{ $t('business-resources.guideSchedule.summaryOrders') }} {{ monthOrderCount }} ·
-              {{ $t('business-resources.guideSchedule.summaryConflicts') }} {{ monthConflictCount }}
-            </span>
+      <div class="card oms-card oms-filter-card">
+        <div class="card-body d-flex flex-wrap align-items-center gap-2">
+          <Button size="small" @click="changeMonth(-1)">
+            {{ $t('business-resources.guideSchedule.prevMonth') }}
+          </Button>
+          <span class="fw-semibold">{{ monthLabel }}</span>
+          <Button size="small" @click="changeMonth(1)">
+            {{ $t('business-resources.guideSchedule.nextMonth') }}
+          </Button>
+          <Button size="small" @click="backToThisMonth">
+            {{ $t('business-resources.guideSchedule.thisMonth') }}
+          </Button>
+          <span class="ms-auto text-muted small">
+            {{ $t('business-resources.guideSchedule.summaryOrders') }} {{ monthOrderCount }} ·
+            {{ $t('business-resources.guideSchedule.summaryConflicts') }} {{ monthConflictCount }}
+          </span>
+        </div>
+      </div>
+
+      <div class="row g-3">
+        <div class="col-12 col-xl-8">
+          <div class="card oms-card">
+            <div class="card-body">
+              <Calendar
+                :header-render="renderNoHeader"
+                :value="calendarValue"
+                fullscreen
+                @select="onCalendarSelect"
+              >
+                <template #dateCellRender="{ current }">
+                  <div class="small lh-sm">
+                    <Tag
+                      v-if="cellOfDate(current).conflicts.length > 0"
+                      class="me-1 mb-1"
+                      color="red"
+                    >
+                      {{ cellOfDate(current).conflicts.length }}
+                    </Tag>
+                    <div
+                      v-for="entry in cellOfDate(current).entries"
+                      :key="entry.orderId"
+                      class="mb-1 text-truncate"
+                      :class="
+                        cellOfDate(current).conflicts.some(
+                          (conflict) => conflict.guideId === entry.guideId,
+                        )
+                          ? 'text-danger'
+                          : ''
+                      "
+                    >
+                      {{ entryLine(entry) }}
+                      <span class="d-block text-muted" style="font-size: 11px">
+                        {{ guideLabel(entry) }}
+                      </span>
+                    </div>
+                  </div>
+                </template>
+              </Calendar>
+            </div>
           </div>
+        </div>
 
-          <!--
-            月历换成 antd Calendar：周表头、补位日、选中态、键盘与无障碍语义都由组件负责，
-            本页只提供「每格显示什么」。日期数字由组件渲染，插槽里只放撞团标记和当天条目。
-          -->
-          <Calendar
-            :header-render="renderNoHeader"
-            :value="calendarValue"
-            fullscreen
-            @select="onCalendarSelect"
-          >
-            <template #dateCellRender="{ current }">
-              <div class="text-xs leading-tight">
-                <Tag v-if="cellOfDate(current).conflicts.length > 0" class="mb-1 mr-1" color="red">
-                  {{ cellOfDate(current).conflicts.length }}
-                </Tag>
-                <div
-                  v-for="entry in cellOfDate(current).entries"
-                  :key="entry.orderId"
-                  class="mb-1 truncate"
-                  :class="
-                    cellOfDate(current).conflicts.some(
-                      (conflict) => conflict.guideId === entry.guideId,
-                    )
-                      ? 'text-red-600'
-                      : ''
-                  "
-                >
-                  {{ entryLine(entry) }}
-                  <span class="block text-[11px] text-muted-foreground">{{ guideLabel(entry) }}</span>
-                </div>
-              </div>
-            </template>
-          </Calendar>
-        </Card>
-
-        <Card class="w-full lg:w-80" size="small">
-          <p v-if="!state.date" class="text-sm text-muted-foreground">
-            {{ $t('business-resources.guideSchedule.selectHint') }}
-          </p>
-          <template v-else>
-            <h3 class="mb-2 text-sm font-semibold">
-              {{ $t('business-resources.guideSchedule.selectedDayTitle', { date: state.date }) }}
-            </h3>
-            <p v-if="selectedEntries.length === 0" class="text-sm text-muted-foreground">
-              {{ $t('business-resources.guideSchedule.dayEmpty') }}
-            </p>
-            <template v-else>
-              <ul class="mb-4 list-disc pl-4 text-sm">
-                <li v-for="entry in selectedEntries" :key="entry.orderId">
-                  <span class="font-medium">{{ displayText(entry.orderNumber) }}</span>
-                  · {{ entryLine(entry) }}
-                  <span class="block text-xs text-muted-foreground">{{ guideLabel(entry) }}</span>
-                </li>
-              </ul>
-
-              <h4 class="mb-1 text-xs font-semibold">{{ $t('business-resources.guideSchedule.loadTitle') }}</h4>
-              <p v-if="selectedLoad.length === 0" class="mb-4 text-xs text-muted-foreground">
-                {{ $t('business-resources.guideSchedule.loadEmpty') }}
-              </p>
-              <ul v-else class="mb-4 list-none text-xs">
-                <li v-for="load in selectedLoad" :key="load.guideId">
-                  {{ $t('business-resources.guideSchedule.loadItem', { count: load.count, guide: load.guideName }) }}
-                </li>
-              </ul>
-
-              <p v-if="selectedConflicts.length === 0" class="text-xs text-green-600">
-                {{ $t('business-resources.guideSchedule.noConflict') }}
+        <div class="col-12 col-xl-4">
+          <div class="card oms-card h-100">
+            <div class="card-body">
+              <p v-if="!state.date" class="text-muted small mb-0">
+                {{ $t('business-resources.guideSchedule.selectHint') }}
               </p>
               <template v-else>
-                <div v-for="conflict in selectedConflicts" :key="conflict.guideId" class="mb-2">
-                  <p class="text-xs font-semibold text-red-600">
-                    {{ $t('business-resources.guideSchedule.conflictTitle', { count: conflict.count, guide: conflict.guideName }) }}
+                <h6 class="mb-2">
+                  {{
+                    $t('business-resources.guideSchedule.selectedDayTitle', { date: state.date })
+                  }}
+                </h6>
+                <p v-if="selectedEntries.length === 0" class="text-muted small mb-0">
+                  {{ $t('business-resources.guideSchedule.dayEmpty') }}
+                </p>
+                <template v-else>
+                  <ul class="small mb-3 ps-3">
+                    <li v-for="entry in selectedEntries" :key="entry.orderId" class="mb-1">
+                      <span class="fw-semibold">{{ displayText(entry.orderNumber) }}</span>
+                      · {{ entryLine(entry) }}
+                      <span class="d-block text-muted" style="font-size: 11px">
+                        {{ guideLabel(entry) }}
+                      </span>
+                    </li>
+                  </ul>
+
+                  <h6 class="small text-muted mb-1">
+                    {{ $t('business-resources.guideSchedule.loadTitle') }}
+                  </h6>
+                  <p
+                    v-if="selectedLoad.length === 0"
+                    class="text-muted mb-3"
+                    style="font-size: 11px"
+                  >
+                    {{ $t('business-resources.guideSchedule.loadEmpty') }}
                   </p>
-                  <p class="text-xs text-red-600">{{ $t('business-resources.guideSchedule.conflictHint') }}</p>
-                </div>
+                  <ul v-else class="list-unstyled mb-3" style="font-size: 11px">
+                    <li v-for="load in selectedLoad" :key="load.guideId">
+                      {{
+                        $t('business-resources.guideSchedule.loadItem', {
+                          count: load.count,
+                          guide: load.guideName,
+                        })
+                      }}
+                    </li>
+                  </ul>
+
+                  <p
+                    v-if="selectedConflicts.length === 0"
+                    class="text-success mb-0"
+                    style="font-size: 11px"
+                  >
+                    {{ $t('business-resources.guideSchedule.noConflict') }}
+                  </p>
+                  <template v-else>
+                    <div v-for="conflict in selectedConflicts" :key="conflict.guideId" class="mb-2">
+                      <p class="text-danger fw-semibold mb-0" style="font-size: 11px">
+                        {{
+                          $t('business-resources.guideSchedule.conflictTitle', {
+                            count: conflict.count,
+                            guide: conflict.guideName,
+                          })
+                        }}
+                      </p>
+                      <p class="text-danger mb-0" style="font-size: 11px">
+                        {{ $t('business-resources.guideSchedule.conflictHint') }}
+                      </p>
+                    </div>
+                  </template>
+                </template>
               </template>
-            </template>
-          </template>
-        </Card>
+            </div>
+          </div>
+        </div>
       </div>
     </template>
-  </Page>
+  </div>
 </template>

@@ -3,24 +3,13 @@ import type { LeadStage, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  message,
-  Pagination,
-  Popconfirm,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Button, message, Pagination, Popconfirm, Tag } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime } from '#/lib/format';
@@ -63,14 +52,6 @@ const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRI
 
 const filters = reactive({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
-
-const columns = [
-  { dataIndex: 'name', key: 'name', title: $t('leadTrash.colLead') },
-  { dataIndex: 'stage', key: 'stage', title: $t('leadTrash.colStage'), width: 110 },
-  { dataIndex: 'ownerName', key: 'ownerName', title: $t('leadTrash.colOwner'), width: 140 },
-  { dataIndex: 'createdAt', key: 'createdAt', title: $t('leadTrash.colCreatedAt'), width: 170 },
-  { key: 'action', title: $t('leadTrash.colAction'), width: 120 },
-];
 
 const summary = computed(() => trashSummary(items.value));
 
@@ -126,9 +107,7 @@ async function restore(row: TrashRow) {
     message.success($t('leadTrash.restored'));
     await load();
   } catch (error) {
-    message.error(
-      error instanceof ApiClientError ? error.message : $t('leadTrash.restoreFailed'),
-    );
+    message.error(error instanceof ApiClientError ? error.message : $t('leadTrash.restoreFailed'));
   } finally {
     restoringId.value = null;
   }
@@ -144,107 +123,107 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('leadTrash.description')" :title="$t('shell.menu.leadsTrash')">
-    <Card>
-      <Alert
-        v-if="!canRead"
-        class="mb-4"
-        data-testid="trash-no-permission"
-        show-icon
-        type="warning"
-        :message="$t('leadTrash.noPermission')"
-      />
-      <template v-else>
-        <Alert
-          class="mb-4"
-          data-testid="trash-no-soft-delete"
-          show-icon
-          type="info"
-          :message="$t('leadTrash.noSoftDelete')"
-        />
-        <Alert class="mb-4" show-icon type="warning" :message="$t('leadTrash.restoreHint')" />
+  <div class="target-page lead-trash-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('shell.menu.leadsTrash') }}</h5>
+      <p class="mb-0">{{ $t('leadTrash.description') }}</p>
+    </div>
 
-        <Alert
-          v-if="errorText"
-          class="mb-4"
-          data-testid="trash-error"
-          show-icon
-          type="error"
-          :message="errorText"
-        >
-          <template #action>
-            <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
-          </template>
-        </Alert>
+    <div v-if="!canRead" class="alert alert-warning" data-testid="trash-no-permission" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('leadTrash.noPermission') }}
+    </div>
 
-        <div class="mb-4 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-          <span>{{ $t('leadTrash.summary', {
-            total: summary.total,
-            owned: summary.owned,
-            unowned: summary.unowned,
-          }) }}</span>
-          <span class="ml-auto">{{ $t('leadTrash.total', { total }) }}</span>
+    <template v-else>
+      <div class="alert alert-info" data-testid="trash-no-soft-delete" role="alert">
+        <i class="bi bi-info-circle me-2"></i>{{ $t('leadTrash.noSoftDelete') }}
+      </div>
+      <div class="alert alert-warning" role="alert">
+        <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('leadTrash.restoreHint') }}
+      </div>
+
+      <div v-if="errorText" class="alert alert-danger" data-testid="trash-error" role="alert">
+        <div class="d-flex align-items-center gap-2">
+          <i class="bi bi-x-circle"></i>
+          <span class="flex-grow-1">{{ errorText }}</span>
+          <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
         </div>
+      </div>
 
-        <Table
-          :columns="columns"
-          :data-source="items"
-          :loading="loading"
-          :locale="{ emptyText: $t('leadTrash.empty') }"
-          :pagination="false"
-          row-key="id"
-          size="small"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <div class="font-semibold">{{ (record as TrashRow).name }}</div>
-              <div class="text-sm text-muted-foreground">
-                {{ displayText((record as TrashRow).contact) }}
-              </div>
-            </template>
-            <template v-else-if="column.key === 'stage'">
-              <Tag :color="stageTagColor((record as TrashRow).stage)">
-                {{ $t(stageLabelKey((record as TrashRow).stage as LeadStage)) }}
-              </Tag>
-            </template>
-            <template v-else-if="column.key === 'ownerName'">
-              {{ displayText((record as TrashRow).ownerName) }}
-            </template>
-            <template v-else-if="column.key === 'createdAt'">
-              {{ formatDateTime((record as TrashRow).createdAt) }}
-            </template>
-            <template v-else-if="column.key === 'action'">
-              <Popconfirm
-                v-if="canWrite && canRestore(record as TrashRow)"
-                :cancel-text="$t('common.cancel')"
-                :ok-text="$t('leadTrash.restore')"
-                :title="$t('leadTrash.restoreConfirm', { name: (record as TrashRow).name })"
-                @confirm="restore(record as TrashRow)"
-              >
-                <Button
-                  :loading="restoringId === (record as TrashRow).id"
-                  size="small"
-                  type="link"
-                >
-                  {{ $t('leadTrash.restore') }}
-                </Button>
-              </Popconfirm>
-              <span v-else class="text-muted-foreground">{{ $t('leadTrash.noAction') }}</span>
-            </template>
-          </template>
-        </Table>
+      <div class="card oms-card oms-list-card">
+        <div class="card-body p-0">
+          <div class="d-flex flex-wrap align-items-center gap-2 p-3 text-muted small">
+            <span>
+              {{
+                $t('leadTrash.summary', {
+                  total: summary.total,
+                  owned: summary.owned,
+                  unowned: summary.unowned,
+                })
+              }}
+            </span>
+            <span class="ms-auto">{{ $t('leadTrash.total', { total }) }}</span>
+          </div>
 
-        <div v-if="total > 0" class="mt-4 flex justify-end">
-          <Pagination
-            :current="filters.page"
-            :page-size="filters.pageSize"
-            :page-size-options="pageSizeOptions"
-            :total="total"
-            show-size-changer
-            @change="onPageChange"
-          />
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th>{{ $t('leadTrash.colLead') }}</th>
+                  <th style="width: 110px">{{ $t('leadTrash.colStage') }}</th>
+                  <th style="width: 140px">{{ $t('leadTrash.colOwner') }}</th>
+                  <th style="width: 170px">{{ $t('leadTrash.colCreatedAt') }}</th>
+                  <th style="width: 120px">{{ $t('leadTrash.colAction') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in items" :key="row.id">
+                  <td>
+                    <div class="fw-semibold">{{ row.name }}</div>
+                    <div class="text-muted small">{{ displayText(row.contact) }}</div>
+                  </td>
+                  <td>
+                    <Tag :color="stageTagColor(row.stage)">
+                      {{ $t(stageLabelKey(row.stage as LeadStage)) }}
+                    </Tag>
+                  </td>
+                  <td>{{ displayText(row.ownerName) }}</td>
+                  <td>{{ formatDateTime(row.createdAt) }}</td>
+                  <td>
+                    <Popconfirm
+                      v-if="canWrite && canRestore(row)"
+                      :cancel-text="$t('common.cancel')"
+                      :ok-text="$t('leadTrash.restore')"
+                      :title="$t('leadTrash.restoreConfirm', { name: row.name })"
+                      @confirm="restore(row)"
+                    >
+                      <Button :loading="restoringId === row.id" size="small" type="link">
+                        {{ $t('leadTrash.restore') }}
+                      </Button>
+                    </Popconfirm>
+                    <span v-else class="text-muted">{{ $t('leadTrash.noAction') }}</span>
+                  </td>
+                </tr>
+                <tr v-if="items.length === 0">
+                  <td class="text-center text-muted py-5" colspan="5">
+                    {{ loading ? $t('common.loading') : $t('leadTrash.empty') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-if="total > 0" class="d-flex justify-content-end p-3">
+            <Pagination
+              :current="filters.page"
+              :page-size="filters.pageSize"
+              :page-size-options="pageSizeOptions"
+              :total="total"
+              :show-size-changer="true"
+              @change="onPageChange"
+            />
+          </div>
         </div>
-      </template>
-    </Card>
-  </Page>
+      </div>
+    </template>
+  </div>
 </template>

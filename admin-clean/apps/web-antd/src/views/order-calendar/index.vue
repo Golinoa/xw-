@@ -3,8 +3,6 @@ import type { OrderCalendarDay, OrderCalendarEntry, OrderType, Permission } from
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   CALENDAR_MAX_ROWS,
@@ -13,7 +11,7 @@ import {
   ORDER_TYPES,
   PERMISSIONS,
 } from '@erp/contracts';
-import { Alert, Button, Calendar, Card, Select, Tag } from 'ant-design-vue';
+import { Button, Calendar, Select, Tag } from 'ant-design-vue';
 import dayjs, { type Dayjs } from 'dayjs';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -125,9 +123,7 @@ const selectedMonth = computed({
 });
 
 const selectedEntries = computed(() =>
-  selectedDate.value
-    ? entriesOn(days.value, selectedDate.value)
-    : { departures: [], returns: [] },
+  selectedDate.value ? entriesOn(days.value, selectedDate.value) : { departures: [], returns: [] },
 );
 
 const selectedHasTrips = computed(
@@ -174,7 +170,10 @@ async function load() {
     days.value = [];
     orderCount.value = 0;
     truncated.value = false;
-    if (error_ instanceof ApiClientError && ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)) {
+    if (
+      error_ instanceof ApiClientError &&
+      ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)
+    ) {
       forbidden.value = true;
     }
     loadFailed.value =
@@ -265,147 +264,159 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('calendar.description')" :title="$t('calendar.title')">
-    <Alert
-      v-if="!canRead || forbidden"
-      :message="$t('calendar.forbidden')"
-      show-icon
-      type="warning"
-    />
+  <div class="target-page order-calendar-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('calendar.title') }}</h5>
+      <p class="mb-0">{{ $t('calendar.description') }}</p>
+    </div>
+
+    <div v-if="!canRead || forbidden" class="alert alert-warning" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('calendar.forbidden') }}
+    </div>
+
     <template v-else>
-      <Alert
-        v-if="truncated"
-        class="mb-4"
-        :message="$t('calendar.truncated', { limit: CALENDAR_MAX_ROWS })"
-        show-icon
-        type="warning"
-      />
-      <div
-        v-if="loadFailed"
-        class="mb-4 flex items-center gap-2 text-sm text-red-600"
-        role="alert"
-      >
-        <span>{{ loadFailed }}</span>
-        <Button size="small" @click="load">{{ $t('calendar.retry') }}</Button>
+      <div v-if="truncated" class="alert alert-warning" role="alert">
+        <i class="bi bi-exclamation-triangle me-2"></i>
+        {{ $t('calendar.truncated', { limit: CALENDAR_MAX_ROWS }) }}
       </div>
 
-      <div class="mb-3 flex flex-wrap items-center gap-3">
-        <span class="text-sm">{{ $t('calendar.yearSelect') }}</span>
-        <Select v-model:value="selectedYear" :options="yearOptions" class="w-28" />
-        <span class="text-sm">{{ $t('calendar.monthSelect') }}</span>
-        <Select v-model:value="selectedMonth" :options="monthOptions" class="w-24" />
-        <span class="text-sm">{{ $t('calendar.orderTypeLabel') }}</span>
-        <Select
-          v-model:value="selectedOrderType"
-          :options="orderTypeOptions"
-          class="w-32"
-          data-testid="calendar-order-type"
-        />
-        <Button size="small" @click="changeMonth(-1)">{{ $t('calendar.prevMonth') }}</Button>
-        <span class="text-base font-semibold">
-          {{ $t('calendar.monthLabel', { month: state.month, year: state.year }) }}
-        </span>
-        <Button size="small" @click="changeMonth(1)">{{ $t('calendar.nextMonth') }}</Button>
-        <Button size="small" @click="backToThisMonth">{{ $t('calendar.backToThisMonth') }}</Button>
-        <Button size="small" data-testid="calendar-today" @click="jumpToToday">
-          {{ $t('calendar.today') }}
-        </Button>
-        <span class="ml-auto text-sm text-muted-foreground">
-          {{ $t('calendar.orderCount', { count: orderCount }) }}
-        </span>
+      <div v-if="loadFailed" class="alert alert-danger" role="alert">
+        <div class="d-flex align-items-center gap-2">
+          <i class="bi bi-x-circle"></i>
+          <span class="flex-grow-1">{{ loadFailed }}</span>
+          <Button size="small" @click="load">{{ $t('calendar.retry') }}</Button>
+        </div>
       </div>
-      <p class="mb-3 text-xs text-muted-foreground">{{ windowLabel }}</p>
-      <p class="mb-3 text-xs text-muted-foreground" data-testid="calendar-legend">
-        {{ $t('calendar.legend') }}
-      </p>
 
-      <Alert
-        v-if="monthIsEmpty && !loadFailed"
-        class="mb-4"
-        :message="
+      <div class="card oms-card oms-filter-card">
+        <div class="card-body d-flex flex-wrap align-items-center gap-2">
+          <span class="small text-muted">{{ $t('calendar.yearSelect') }}</span>
+          <Select v-model:value="selectedYear" :options="yearOptions" style="width: 112px" />
+          <span class="small text-muted">{{ $t('calendar.monthSelect') }}</span>
+          <Select v-model:value="selectedMonth" :options="monthOptions" style="width: 96px" />
+          <span class="small text-muted">{{ $t('calendar.orderTypeLabel') }}</span>
+          <Select
+            v-model:value="selectedOrderType"
+            :options="orderTypeOptions"
+            style="width: 128px"
+            data-testid="calendar-order-type"
+          />
+          <Button size="small" @click="changeMonth(-1)">{{ $t('calendar.prevMonth') }}</Button>
+          <span class="fw-semibold">{{
+            $t('calendar.monthLabel', { month: state.month, year: state.year })
+          }}</span>
+          <Button size="small" @click="changeMonth(1)">{{ $t('calendar.nextMonth') }}</Button>
+          <Button size="small" @click="backToThisMonth">{{
+            $t('calendar.backToThisMonth')
+          }}</Button>
+          <Button size="small" data-testid="calendar-today" @click="jumpToToday">
+            {{ $t('calendar.today') }}
+          </Button>
+          <span class="ms-auto text-muted small">
+            {{ $t('calendar.orderCount', { count: orderCount }) }}
+          </span>
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap gap-3 small text-muted mb-2">
+        <span>{{ windowLabel }}</span>
+        <span data-testid="calendar-legend">{{ $t('calendar.legend') }}</span>
+      </div>
+
+      <div v-if="monthIsEmpty && !loadFailed" class="alert alert-info" role="alert">
+        <i class="bi bi-info-circle me-2"></i>
+        {{
           state.orderType
             ? $t('calendar.noTripsThisMonthFiltered', {
                 type: $t(`calendar.orderType.${state.orderType}`),
               })
             : $t('calendar.noTripsThisMonth')
-        "
-        show-icon
-        type="info"
-      />
+        }}
+      </div>
 
-      <div class="flex flex-col gap-4 lg:flex-row">
-        <Card class="flex-1" :loading="loading">
-          <Calendar
-            :header-render="renderNoHeader"
-            :value="calendarValue"
-            fullscreen
-            @select="onCalendarSelect"
-          >
-            <template #dateCellRender="{ current }">
-              <div class="text-xs leading-tight">
-                <div class="font-medium">{{ current.date() }}</div>
-                <Tag v-if="countsOf(current).dep > 0" class="mr-1 mt-1" color="blue">
-                  {{ $t('calendar.departureTag', { count: countsOf(current).dep }) }}
-                </Tag>
-                <Tag v-if="countsOf(current).ret > 0" class="mt-1" color="green">
-                  {{ $t('calendar.returnTag', { count: countsOf(current).ret }) }}
-                </Tag>
-                <div v-if="isCrowded(current)" class="mt-1 text-red-600">
-                  {{ $t('calendar.crowded', { count: countsOf(current).dep }) }}
-                </div>
-              </div>
-            </template>
-          </Calendar>
-        </Card>
+      <div class="row g-3">
+        <div class="col-12 col-xl-8">
+          <div class="card oms-card">
+            <div class="card-body">
+              <Calendar
+                :header-render="renderNoHeader"
+                :value="calendarValue"
+                fullscreen
+                @select="onCalendarSelect"
+              >
+                <template #dateCellRender="{ current }">
+                  <div class="small lh-sm">
+                    <div class="fw-medium">{{ current.date() }}</div>
+                    <Tag v-if="countsOf(current).dep > 0" class="me-1 mt-1" color="blue">
+                      {{ $t('calendar.departureTag', { count: countsOf(current).dep }) }}
+                    </Tag>
+                    <Tag v-if="countsOf(current).ret > 0" class="mt-1" color="green">
+                      {{ $t('calendar.returnTag', { count: countsOf(current).ret }) }}
+                    </Tag>
+                    <div v-if="isCrowded(current)" class="mt-1 text-danger">
+                      {{ $t('calendar.crowded', { count: countsOf(current).dep }) }}
+                    </div>
+                  </div>
+                </template>
+              </Calendar>
+            </div>
+          </div>
+        </div>
 
-        <Card class="w-full lg:w-96" size="small">
-          <p v-if="!selectedDate" class="text-sm text-muted-foreground">
-            {{ $t('calendar.noTripsSelected') }}
-          </p>
-          <template v-else>
-            <h3 class="mb-2 text-sm font-semibold">
-              {{ $t('calendar.selectedDay', { date: selectedDate }) }}
-            </h3>
-            <p v-if="!selectedHasTrips" class="text-sm text-muted-foreground">
-              {{ $t('calendar.emptyTrips') }}
-            </p>
-            <template v-else>
-              <section v-if="selectedEntries.departures.length > 0" class="mb-4">
-                <h4 class="mb-1 text-xs font-semibold">{{ $t('calendar.departures') }}</h4>
-                <ul class="space-y-2">
-                  <li
-                    v-for="entry in selectedEntries.departures"
-                    :key="entry.orderId"
-                    class="text-sm"
-                  >
-                    <Button type="link" size="small" class="p-0" @click="openOrder(entry)">
-                      {{ entry.orderNumber }}
-                    </Button>
-                    <div>{{ displayText(entry.customerName) }} · {{ displayText(entry.routeName) }}</div>
-                    <div class="text-xs text-muted-foreground">{{ entryLabel(entry) }}</div>
-                  </li>
-                </ul>
-              </section>
-              <section v-if="selectedEntries.returns.length > 0">
-                <h4 class="mb-1 text-xs font-semibold">{{ $t('calendar.returns') }}</h4>
-                <ul class="space-y-2">
-                  <li
-                    v-for="entry in selectedEntries.returns"
-                    :key="entry.orderId"
-                    class="text-sm"
-                  >
-                    <Button type="link" size="small" class="p-0" @click="openOrder(entry)">
-                      {{ entry.orderNumber }}
-                    </Button>
-                    <div>{{ displayText(entry.customerName) }} · {{ displayText(entry.routeName) }}</div>
-                    <div class="text-xs text-muted-foreground">{{ entryLabel(entry) }}</div>
-                  </li>
-                </ul>
-              </section>
-            </template>
-          </template>
-        </Card>
+        <div class="col-12 col-xl-4">
+          <div class="card oms-card h-100">
+            <div class="card-body">
+              <p v-if="!selectedDate" class="text-muted small mb-0">
+                {{ $t('calendar.noTripsSelected') }}
+              </p>
+              <template v-else>
+                <h6 class="mb-2">{{ $t('calendar.selectedDay', { date: selectedDate }) }}</h6>
+                <p v-if="!selectedHasTrips" class="text-muted small mb-0">
+                  {{ $t('calendar.emptyTrips') }}
+                </p>
+                <template v-else>
+                  <section v-if="selectedEntries.departures.length > 0" class="mb-3">
+                    <h6 class="small text-muted mb-1">{{ $t('calendar.departures') }}</h6>
+                    <ul class="list-unstyled mb-0">
+                      <li
+                        v-for="entry in selectedEntries.departures"
+                        :key="entry.orderId"
+                        class="mb-2 small"
+                      >
+                        <Button class="p-0" size="small" type="link" @click="openOrder(entry)">
+                          {{ entry.orderNumber }}
+                        </Button>
+                        <div>
+                          {{ displayText(entry.customerName) }} · {{ displayText(entry.routeName) }}
+                        </div>
+                        <div class="text-muted">{{ entryLabel(entry) }}</div>
+                      </li>
+                    </ul>
+                  </section>
+                  <section v-if="selectedEntries.returns.length > 0">
+                    <h6 class="small text-muted mb-1">{{ $t('calendar.returns') }}</h6>
+                    <ul class="list-unstyled mb-0">
+                      <li
+                        v-for="entry in selectedEntries.returns"
+                        :key="entry.orderId"
+                        class="mb-2 small"
+                      >
+                        <Button class="p-0" size="small" type="link" @click="openOrder(entry)">
+                          {{ entry.orderNumber }}
+                        </Button>
+                        <div>
+                          {{ displayText(entry.customerName) }} · {{ displayText(entry.routeName) }}
+                        </div>
+                        <div class="text-muted">{{ entryLabel(entry) }}</div>
+                      </li>
+                    </ul>
+                  </section>
+                </template>
+              </template>
+            </div>
+          </div>
+        </div>
       </div>
     </template>
-  </Page>
+  </div>
 </template>

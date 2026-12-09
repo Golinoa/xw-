@@ -3,26 +3,13 @@ import type { LeadStage, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  message,
-  Pagination,
-  Popconfirm,
-  Select,
-  SelectOption,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Button, message, Pagination, Popconfirm, Select, SelectOption, Tag } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime, formatMoney } from '#/lib/format';
@@ -63,15 +50,6 @@ const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
 const sortOptions = computed(() => [
   { label: $t('leadPool.sortIdle'), value: 'idleDesc' },
   { label: $t('leadPool.sortCreated'), value: 'createdDesc' },
-]);
-
-const columns = computed(() => [
-  { dataIndex: 'name', key: 'name', title: $t('leadPool.colLead') },
-  { dataIndex: 'budgetMin', key: 'budget', title: $t('leadPool.colBudget'), width: 180 },
-  { dataIndex: 'stage', key: 'stage', title: $t('leadPool.colStage'), width: 110 },
-  { dataIndex: 'idleDays', key: 'idleDays', title: $t('leadPool.colIdle'), width: 170 },
-  { dataIndex: 'createdAt', key: 'createdAt', title: $t('leadPool.colCreatedAt'), width: 170 },
-  { key: 'action', title: $t('leadPool.colAction'), width: 110 },
 ]);
 
 const summary = computed(() => poolSummary(items.value));
@@ -144,115 +122,123 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('leadPool.description')" :title="$t('shell.menu.leadsPool')">
-    <Card>
-      <Alert
-        v-if="!canRead"
-        class="mb-4"
-        data-testid="pool-no-permission"
-        show-icon
-        type="warning"
-        :message="$t('leadPool.noPermission')"
-      />
-      <Alert v-else class="mb-4" show-icon type="info" :message="$t('leadPool.note')" />
+  <div class="target-page lead-pool-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('shell.menu.leadsPool') }}</h5>
+      <p class="mb-0">{{ $t('leadPool.description') }}</p>
+    </div>
 
-      <Alert
-        v-if="errorText"
-        class="mb-4"
-        data-testid="pool-error"
-        show-icon
-        type="error"
-        :message="errorText"
-      >
-        <template #action>
+    <div v-if="!canRead" class="alert alert-warning" data-testid="pool-no-permission" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('leadPool.noPermission') }}
+    </div>
+
+    <template v-else>
+      <div class="alert alert-info" role="alert">
+        <i class="bi bi-info-circle me-2"></i>{{ $t('leadPool.note') }}
+      </div>
+
+      <div v-if="errorText" class="alert alert-danger" data-testid="pool-error" role="alert">
+        <div class="d-flex align-items-center gap-2">
+          <i class="bi bi-x-circle"></i>
+          <span class="flex-grow-1">{{ errorText }}</span>
           <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
-        </template>
-      </Alert>
-
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <span class="text-sm text-muted-foreground">
-          {{ $t('leadPool.summary', { stale: summary.stale, total: summary.total }) }}
-        </span>
-        <Select :value="filters.sort" aria-label="pool-sort" class="w-[180px]" @change="onSortChange">
-          <SelectOption v-for="option in sortOptions" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </SelectOption>
-        </Select>
-        <span class="ml-auto text-sm text-muted-foreground">
-          {{ $t('leadPool.total', { total }) }}
-        </span>
+        </div>
       </div>
 
-      <Table
-        :columns="columns"
-        :data-source="items"
-        :loading="loading"
-        :locale="{ emptyText: $t('leadPool.empty') }"
-        :pagination="false"
-        row-key="id"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'">
-            <div class="font-semibold">{{ (record as PoolRow).name }}</div>
-            <div class="text-sm text-muted-foreground">
-              {{ displayText((record as PoolRow).contact) }}
-            </div>
-            <div class="text-sm text-muted-foreground">
-              {{ displayText((record as PoolRow).source) }} →
-              {{ displayText((record as PoolRow).destination) }}
-            </div>
-          </template>
-          <template v-else-if="column.key === 'budget'">
-            <template
-              v-if="budgetFilled((record as PoolRow).budgetMin, (record as PoolRow).budgetMax)"
+      <div class="card oms-card oms-list-card">
+        <div class="card-body p-0">
+          <div class="d-flex flex-wrap align-items-center gap-2 p-3">
+            <span class="text-muted small">
+              {{ $t('leadPool.summary', { stale: summary.stale, total: summary.total }) }}
+            </span>
+            <Select
+              :value="filters.sort"
+              aria-label="pool-sort"
+              style="width: 180px"
+              @change="onSortChange"
             >
-              {{ formatMoney((record as PoolRow).budgetMin) }} ~
-              {{ formatMoney((record as PoolRow).budgetMax) }}
-            </template>
-            <span v-else class="text-muted-foreground">{{ $t('leads.budgetUnset') }}</span>
-          </template>
-          <template v-else-if="column.key === 'stage'">
-            <Tag :color="stageTagColor((record as PoolRow).stage as LeadStage)">
-              {{ $t(stageLabelKey((record as PoolRow).stage as LeadStage)) }}
-            </Tag>
-          </template>
-          <template v-else-if="column.key === 'idleDays'">
-            <div>{{ $t('leadPool.idleDaysValue', { days: (record as PoolRow).idleDays }) }}</div>
-            <div v-if="staleHintKey(record as PoolRow)" class="text-sm text-amber-600">
-              {{ $t(staleHintKey(record as PoolRow)) }}
-            </div>
-          </template>
-          <template v-else-if="column.key === 'createdAt'">
-            {{ formatDateTime((record as PoolRow).createdAt) }}
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <Popconfirm
-              v-if="canWrite"
-              :cancel-text="$t('common.cancel')"
-              :ok-text="$t('leadPool.claim')"
-              :title="$t('leadPool.claimConfirm', { name: (record as PoolRow).name })"
-              @confirm="claim(record as PoolRow)"
-            >
-              <Button :loading="claimingId === (record as PoolRow).id" size="small" type="link">
-                {{ $t('leadPool.claim') }}
-              </Button>
-            </Popconfirm>
-            <span v-else class="text-muted-foreground">—</span>
-          </template>
-        </template>
-      </Table>
+              <SelectOption v-for="option in sortOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </SelectOption>
+            </Select>
+            <span class="ms-auto text-muted small">{{ $t('leadPool.total', { total }) }}</span>
+          </div>
 
-      <div v-if="total > 0" class="mt-4 flex justify-end">
-        <Pagination
-          :current="filters.page"
-          :page-size="filters.pageSize"
-          :page-size-options="pageSizeOptions"
-          :total="total"
-          show-size-changer
-          @change="onPageChange"
-        />
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th>{{ $t('leadPool.colLead') }}</th>
+                  <th style="width: 180px">{{ $t('leadPool.colBudget') }}</th>
+                  <th style="width: 110px">{{ $t('leadPool.colStage') }}</th>
+                  <th style="width: 170px">{{ $t('leadPool.colIdle') }}</th>
+                  <th style="width: 170px">{{ $t('leadPool.colCreatedAt') }}</th>
+                  <th style="width: 110px">{{ $t('leadPool.colAction') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in items" :key="row.id">
+                  <td>
+                    <div class="fw-semibold">{{ row.name }}</div>
+                    <div class="text-muted small">{{ displayText(row.contact) }}</div>
+                    <div class="text-muted small">
+                      {{ displayText(row.source) }} → {{ displayText(row.destination) }}
+                    </div>
+                  </td>
+                  <td>
+                    <template v-if="budgetFilled(row.budgetMin, row.budgetMax)">
+                      {{ formatMoney(row.budgetMin) }} ~ {{ formatMoney(row.budgetMax) }}
+                    </template>
+                    <span v-else class="text-muted">{{ $t('leads.budgetUnset') }}</span>
+                  </td>
+                  <td>
+                    <Tag :color="stageTagColor(row.stage as LeadStage)">
+                      {{ $t(stageLabelKey(row.stage as LeadStage)) }}
+                    </Tag>
+                  </td>
+                  <td>
+                    <div>{{ $t('leadPool.idleDaysValue', { days: row.idleDays }) }}</div>
+                    <div v-if="staleHintKey(row)" class="text-warning small">
+                      {{ $t(staleHintKey(row) as string) }}
+                    </div>
+                  </td>
+                  <td>{{ formatDateTime(row.createdAt) }}</td>
+                  <td>
+                    <Popconfirm
+                      v-if="canWrite"
+                      :cancel-text="$t('common.cancel')"
+                      :ok-text="$t('leadPool.claim')"
+                      :title="$t('leadPool.claimConfirm', { name: row.name })"
+                      @confirm="claim(row)"
+                    >
+                      <Button :loading="claimingId === row.id" size="small" type="link">
+                        {{ $t('leadPool.claim') }}
+                      </Button>
+                    </Popconfirm>
+                    <span v-else class="text-muted">—</span>
+                  </td>
+                </tr>
+                <tr v-if="items.length === 0">
+                  <td class="text-center text-muted py-5" colspan="6">
+                    {{ loading ? $t('common.loading') : $t('leadPool.empty') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-if="total > 0" class="d-flex justify-content-end p-3">
+            <Pagination
+              :current="filters.page"
+              :page-size="filters.pageSize"
+              :page-size-options="pageSizeOptions"
+              :total="total"
+              show-size-changer
+              @change="onPageChange"
+            />
+          </div>
+        </div>
       </div>
-    </Card>
-  </Page>
+    </template>
+  </div>
 </template>

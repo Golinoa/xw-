@@ -2,9 +2,7 @@
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
-import { Alert, Card, Table, Tag } from 'ant-design-vue';
+import { Tag } from 'ant-design-vue';
 
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
@@ -31,75 +29,80 @@ const version = ref(resolveVersion(import.meta.env.VITE_APP_VERSION as string | 
 const envKey = buildEnvLabelKey(import.meta.env.PROD);
 const groups = entriesByScope();
 const limitRows = KNOWN_LIMITS.map((limit) => ({ key: limit.path, ...limit }));
-
-const columns = [
-  { key: 'item', title: $t('basic-system.changelog.colItem') },
-  { dataIndex: 'path', key: 'path', title: $t('basic-system.changelog.colPath'), width: 220 },
-];
-
-const limitColumns = [
-  { key: 'path', title: $t('basic-system.changelog.colPath'), width: 220 },
-  { key: 'detail', title: $t('basic-system.changelog.colItem') },
-];
 </script>
-
 <template>
-  <Page :description="$t('basic-system.changelog.description')" :title="$t('shell.menu.changelog')">
-    <Alert v-if="!canRead" :message="$t('basic-system.changelog.forbidden')" show-icon type="warning" />
+  <div class="target-page changelog-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('shell.menu.changelog') }}</h5>
+      <p class="mb-0">{{ $t('basic-system.changelog.description') }}</p>
+    </div>
 
-    <Card v-else>
-      <p class="mb-4 text-sm text-muted-foreground">{{ $t('basic-system.changelog.note') }}</p>
+    <div v-if="!canRead" class="alert alert-warning" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('basic-system.changelog.forbidden') }}
+    </div>
 
-      <div class="mb-6 flex flex-wrap items-center gap-3 text-sm">
-        <span class="text-muted-foreground">{{ $t('basic-system.changelog.version') }}</span>
-        <Tag color="blue">
-          <template v-if="version">{{ $t(versionLabelKey(version)) }} {{ version }}</template>
-          <template v-else>{{ $t('basic-system.changelog.versionUnknown') }}</template>
-        </Tag>
-        <span class="text-muted-foreground">{{ $t('basic-system.changelog.buildEnv') }}</span>
-        <Tag>{{ $t(envKey) }}</Tag>
-        <span class="text-muted-foreground">
-          {{ $t('basic-system.changelog.entryCount', { count: entryCount() }) }}
-        </span>
+    <div v-else class="card oms-card">
+      <div class="card-body">
+        <p class="text-muted small mb-3">{{ $t('basic-system.changelog.note') }}</p>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 small mb-4">
+          <span class="text-muted">{{ $t('basic-system.changelog.version') }}</span>
+          <Tag color="blue">
+            <template v-if="version">{{ $t(versionLabelKey(version)) }} {{ version }}</template>
+            <template v-else>{{ $t('basic-system.changelog.versionUnknown') }}</template>
+          </Tag>
+          <span class="text-muted">{{ $t('basic-system.changelog.buildEnv') }}</span>
+          <Tag>{{ $t(envKey) }}</Tag>
+          <span class="text-muted">
+            {{ $t('basic-system.changelog.entryCount', { count: entryCount() }) }}
+          </span>
+        </div>
+
+        <div v-for="group in groups" :key="group.scope" class="mb-4">
+          <h6 class="mb-2">{{ $t(group.labelKey) }}</h6>
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th>{{ $t('basic-system.changelog.colItem') }}</th>
+                  <th style="width: 220px">{{ $t('basic-system.changelog.colPath') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="record in group.entries" :key="record.path">
+                  <td>{{ $t((record as { itemKey: string }).itemKey) }}</td>
+                  <td>
+                    <RouterLink :to="(record as { path: string }).path">
+                      <code class="small">{{ (record as { path: string }).path }}</code>
+                    </RouterLink>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <h6 class="mb-2">{{ $t('basic-system.changelog.limitsTitle') }}</h6>
+        <p class="text-muted small mb-2">{{ $t('basic-system.changelog.limitsNote') }}</p>
+        <div class="oms-table-scroll">
+          <table class="table table-hover oms-data-table mb-0">
+            <thead>
+              <tr>
+                <th style="width: 220px">{{ $t('basic-system.changelog.colPath') }}</th>
+                <th>{{ $t('basic-system.changelog.colItem') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in limitRows" :key="row.key">
+                <td>
+                  <code class="small">{{ (row as { path: string }).path }}</code>
+                </td>
+                <td>{{ $t((row as { detailKey: string }).detailKey) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
-
-      <div v-for="group in groups" :key="group.scope" class="mb-6">
-        <h3 class="mb-2 text-base font-medium">{{ $t(group.labelKey) }}</h3>
-        <Table
-          :columns="columns"
-          :data-source="group.entries"
-          :pagination="false"
-          row-key="path"
-          size="small"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'item'">
-              {{ $t((record as { itemKey: string }).itemKey) }}
-            </template>
-            <template v-else-if="column.key === 'path'">
-              <RouterLink :to="(record as { path: string }).path">
-                <code class="text-xs">{{ (record as { path: string }).path }}</code>
-              </RouterLink>
-            </template>
-          </template>
-        </Table>
-      </div>
-
-      <h3 class="mb-2 text-base font-medium">{{ $t('basic-system.changelog.limitsTitle') }}</h3>
-      <p class="mb-2 text-sm text-muted-foreground">{{ $t('basic-system.changelog.limitsNote') }}</p>
-      <Table
-        :columns="limitColumns"
-        :data-source="limitRows"
-        :pagination="false"
-        row-key="key"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'detail'">
-            {{ $t((record as { detailKey: string }).detailKey) }}
-          </template>
-        </template>
-      </Table>
-    </Card>
-  </Page>
+    </div>
+  </div>
 </template>

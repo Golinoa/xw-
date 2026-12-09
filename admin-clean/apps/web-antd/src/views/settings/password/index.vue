@@ -1,9 +1,7 @@
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
-import { Alert, Button, Card, Input, message, Tag } from 'ant-design-vue';
+import { Button, Input, message, Tag } from 'ant-design-vue';
 
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
@@ -56,19 +54,25 @@ async function submit() {
   }
 }
 </script>
-
 <template>
-  <Page :description="$t('basic-system.password.description')" :title="$t('shell.menu.password')">
-    <Card class="max-w-xl">
-      <p class="mb-4 text-sm text-muted-foreground">
-        {{ $t('basic-system.password.note', { min: PASSWORD_MIN_LENGTH }) }}
-      </p>
+  <div class="target-page password-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('shell.menu.password') }}</h5>
+      <p class="mb-0">{{ $t('basic-system.password.description') }}</p>
+    </div>
 
-      <Alert v-if="formError" :message="formError" class="mb-4" role="alert" show-icon type="error" />
+    <div class="card oms-card" style="max-width: 640px">
+      <div class="card-body">
+        <p class="text-muted small mb-3">
+          {{ $t('basic-system.password.note', { min: PASSWORD_MIN_LENGTH }) }}
+        </p>
 
-      <div class="space-y-4">
-        <div>
-          <label class="mb-1 block text-sm" for="new-password">
+        <div v-if="formError" class="alert alert-danger" role="alert">
+          <i class="bi bi-x-circle me-2"></i>{{ formError }}
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label small text-muted" for="new-password">
             {{ $t('basic-system.password.newPassword') }}
           </label>
           <Input.Password
@@ -77,14 +81,14 @@ async function submit() {
             autocomplete="new-password"
             :placeholder="$t('basic-system.password.placeholder', { min: PASSWORD_MIN_LENGTH })"
           />
-          <div v-if="password" class="mt-2 flex items-center gap-2 text-sm">
-            <span class="text-muted-foreground">{{ $t('basic-system.password.strengthLabel') }}</span>
+          <div v-if="password" class="d-flex align-items-center gap-2 mt-2 small">
+            <span class="text-muted">{{ $t('basic-system.password.strengthLabel') }}</span>
             <Tag :color="strengthColor(strength)">{{ $t(strengthLabelKey(strength)) }}</Tag>
           </div>
         </div>
 
-        <div>
-          <label class="mb-1 block text-sm" for="confirm-password">
+        <div class="mb-3">
+          <label class="form-label small text-muted" for="confirm-password">
             {{ $t('basic-system.password.confirmPassword') }}
           </label>
           <Input.Password
@@ -95,7 +99,7 @@ async function submit() {
           />
           <p
             v-if="confirm && password !== confirm"
-            class="mt-2 text-sm text-red-600"
+            class="text-danger small mt-2 mb-0"
             role="alert"
           >
             {{ $t('basic-system.password.errorMismatch') }}
@@ -106,6 +110,6 @@ async function submit() {
           {{ $t('basic-system.password.submit') }}
         </Button>
       </div>
-    </Card>
-  </Page>
+    </div>
+  </div>
 </template>

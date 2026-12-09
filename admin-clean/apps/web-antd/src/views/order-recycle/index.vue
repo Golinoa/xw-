@@ -4,20 +4,8 @@ import type { OrderRecycleBinItem, OrderStatus, Permission } from '@erp/contract
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PAGE_SIZE_OPTIONS, PERMISSIONS } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  InputSearch,
-  message,
-  Pagination,
-  Popconfirm,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Button, InputSearch, message, Pagination, Popconfirm, Tag } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
@@ -100,7 +88,10 @@ async function load() {
     if (seq !== requestSeq) return;
     items.value = [];
     total.value = 0;
-    if (error_ instanceof ApiClientError && ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)) {
+    if (
+      error_ instanceof ApiClientError &&
+      ['FORBIDDEN', 'TENANT_SCOPE_DENIED'].includes(error_.code)
+    ) {
       forbidden.value = true;
       loadFailed.value = error_.message;
     } else {
@@ -169,9 +160,7 @@ async function restore(record: OrderRecycleBinItem) {
   } catch (error_) {
     // 404 = 这条已经不在回收站里（别人刚恢复或已清理），刷新让他看到真实状态。
     message.error(
-      error_ instanceof ApiClientError
-        ? error_.message
-        : $t('shell.orderRecycle.restoreFailed'),
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orderRecycle.restoreFailed'),
     );
   } finally {
     restoringId.value = null;
@@ -179,148 +168,167 @@ async function restore(record: OrderRecycleBinItem) {
   }
 }
 
-const columns = computed(() => [
-  { dataIndex: 'orderNumber', key: 'orderNumber', title: $t('shell.orderRecycle.colOrderNumber'), width: 170 },
-  { dataIndex: 'customerName', key: 'customerName', title: $t('shell.orderRecycle.colCustomer'), width: 140 },
-  { dataIndex: 'routeName', key: 'routeName', title: $t('shell.orderRecycle.colRoute') },
-  { dataIndex: 'status', key: 'status', title: $t('shell.orderRecycle.colStatus'), width: 100 },
-  { dataIndex: 'orderType', key: 'orderType', title: $t('shell.orderRecycle.colType'), width: 110 },
-  { dataIndex: 'departureDate', key: 'departureDate', title: $t('shell.orderRecycle.colDepartureDate'), width: 130 },
-  { align: 'right' as const, dataIndex: 'personCount', key: 'personCount', title: $t('shell.orderRecycle.colPeople'), width: 80 },
-  { align: 'right' as const, dataIndex: 'receivableTotal', key: 'receivableTotal', title: $t('shell.orderRecycle.colReceivableTotal'), width: 140 },
-  { align: 'right' as const, dataIndex: 'payableTotal', key: 'payableTotal', title: $t('shell.orderRecycle.colPayableTotal'), width: 140 },
-  { align: 'right' as const, dataIndex: 'profit', key: 'profit', title: $t('shell.orderRecycle.colProfit'), width: 140 },
-  /**
-   * 「原状态」排在当前状态之后：删除前是什么状态，决定了恢复后回到哪里，
-   * 是按下恢复前最该看清的一列。目标站回收站也是这么排的。
-   */
-  { dataIndex: 'previousStatus', key: 'previousStatus', title: $t('shell.orderRecycle.colPreviousStatus'), width: 100 },
-  { dataIndex: 'creatorName', key: 'creatorName', title: $t('shell.orderRecycle.colCreator'), width: 110 },
-  { dataIndex: 'createdAt', key: 'createdAt', title: $t('shell.orderRecycle.colCreatedAt'), width: 170 },
-  { dataIndex: 'deletedAt', key: 'deletedAt', title: $t('shell.orderRecycle.colDeletedAt'), width: 170 },
-  { key: 'action', title: $t('shell.orderRecycle.colAction'), width: 100 },
-]);
-
 const summary = computed(() => summarizeRecycle(items.value));
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
 const showTotal = (count: number) => $t('shell.orderRecycle.total', { total: count });
 </script>
 
 <template>
-  <Page :description="$t('shell.orderRecycle.description')" :title="$t('shell.menu.orderRecycle')">
-    <Alert
-      v-if="!canRestore || forbidden"
-      :message="$t('shell.orderRecycle.forbidden')"
-      show-icon
-      type="warning"
-    />
+  <div class="target-page order-recycle-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('shell.menu.orderRecycle') }}</h5>
+      <p class="mb-0">{{ $t('shell.orderRecycle.description') }}</p>
+    </div>
 
-    <Card v-else>
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <InputSearch
-          v-model:value="keywordInput"
-          allow-clear
-          class="w-80"
-          :maxlength="100"
-          :placeholder="$t('shell.orderRecycle.keywordPlaceholder')"
-          @search="submitKeyword"
-        />
-        <Button @click="resetKeyword">{{ $t('shell.orderRecycle.reset') }}</Button>
-        <span class="text-sm text-muted-foreground">{{ showTotal(total) }}</span>
-        <div class="ml-auto flex items-center gap-2">
-          <Button :loading="loading" @click="load">{{ $t('shell.orderRecycle.refresh') }}</Button>
-          <Button @click="router.push('/orders')">{{ $t('shell.orderRecycle.backToList') }}</Button>
+    <div v-if="!canRestore || forbidden" class="alert alert-warning" role="alert">
+      <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('shell.orderRecycle.forbidden') }}
+    </div>
+
+    <template v-else>
+      <div class="card oms-card oms-filter-card">
+        <div class="card-body d-flex flex-wrap align-items-center gap-2">
+          <InputSearch
+            v-model:value="keywordInput"
+            allow-clear
+            style="width: 320px"
+            :maxlength="100"
+            :placeholder="$t('shell.orderRecycle.keywordPlaceholder')"
+            @search="submitKeyword"
+          />
+          <Button @click="resetKeyword">{{ $t('shell.orderRecycle.reset') }}</Button>
+          <span class="text-muted small">{{ showTotal(total) }}</span>
+          <div class="ms-auto d-flex gap-2">
+            <Button :loading="loading" @click="load">{{ $t('shell.orderRecycle.refresh') }}</Button>
+            <Button @click="router.push('/orders')">{{
+              $t('shell.orderRecycle.backToList')
+            }}</Button>
+          </div>
         </div>
       </div>
 
-      <Alert
-        v-if="loadFailed"
-        class="mb-3"
-        :description="$t('shell.orderRecycle.errorHint')"
-        :message="loadFailed"
-        show-icon
-        type="error"
-      >
-        <template #action>
+      <div v-if="loadFailed" class="alert alert-danger" role="alert">
+        <div class="d-flex align-items-center gap-2">
+          <i class="bi bi-x-circle"></i>
+          <span class="flex-grow-1">
+            <strong class="me-2">{{ loadFailed }}</strong
+            >{{ $t('shell.orderRecycle.errorHint') }}
+          </span>
           <Button size="small" @click="load">{{ $t('shell.orderRecycle.retry') }}</Button>
-        </template>
-      </Alert>
+        </div>
+      </div>
 
-      <p v-if="summary.count > 0" class="mb-3 text-sm text-muted-foreground">
-        {{ $t('shell.orderRecycle.pageSummary', {
-          count: summary.count,
-          payable: formatMoney(summary.payableTotal),
-          profit: formatMoney(summary.profit),
-          receivable: formatMoney(summary.receivableTotal),
-        }) }}
+      <p v-if="summary.count > 0" class="text-muted small">
+        {{
+          $t('shell.orderRecycle.pageSummary', {
+            count: summary.count,
+            payable: formatMoney(summary.payableTotal),
+            profit: formatMoney(summary.profit),
+            receivable: formatMoney(summary.receivableTotal),
+          })
+        }}
       </p>
 
-      <Table
-        :columns="columns"
-        :data-source="items"
-        :loading="loading"
-        :pagination="false"
-        :scroll="{ x: 1500 }"
-        row-key="id"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'routeName'">{{ record.routeName ?? '—' }}</template>
-          <template v-else-if="column.key === 'status'">
-            <Tag :color="ORDER_STATUS_TAG_COLORS[record.status as OrderStatus]">
-              {{ $t(recycleStatusLabelKey(record.status)) }}
-            </Tag>
-          </template>
-          <template v-else-if="column.key === 'orderType'">
-            {{ $t(recycleTypeLabelKey(record.orderType)) }}
-          </template>
-          <template v-else-if="column.key === 'departureDate'">
-            {{ record.departureDate ?? '—' }}
-          </template>
-          <template
-            v-else-if="['receivableTotal', 'payableTotal', 'profit'].includes(String(column.key))">
-            <span :class="column.key === 'profit' ? (record.profit < 0 ? 'text-red-600' : 'text-green-600') : ''">
-              {{ formatMoney(record[column.dataIndex as keyof typeof record]) }}
-            </span>
-          </template>
-          <template v-else-if="column.key === 'previousStatus'">
-            {{ record.previousStatus ? $t(recycleStatusLabelKey(record.previousStatus)) : '—' }}
-          </template>
-          <template v-else-if="column.key === 'creatorName'">{{ record.creatorName ?? '—' }}</template>
-          <template v-else-if="column.key === 'createdAt'">{{ formatDateTime(record.createdAt) }}</template>
-          <template v-else-if="column.key === 'deletedAt'">{{ formatDateTime(record.deletedAt) }}</template>
-          <template v-else-if="column.key === 'action'">
-            <Popconfirm
-              :cancel-text="$t('shell.orderRecycle.cancel')"
-              :ok-text="$t('shell.orderRecycle.restore')"
-              :title="$t('shell.orderRecycle.restoreConfirm')"
-              @confirm="restore(record as OrderRecycleBinItem)"
-            >
-              <Button :loading="restoringId === (record as OrderRecycleBinItem).id" size="small" type="link">
-                {{ $t('shell.orderRecycle.restore') }}
-              </Button>
-            </Popconfirm>
-          </template>
-        </template>
-        <template #emptyText>
-          <div class="py-8 text-center text-muted-foreground">
-            {{ state.keyword ? $t('shell.orderRecycle.emptyNoMatch') : $t('shell.orderRecycle.empty') }}
+      <div class="card oms-card oms-list-card">
+        <div class="card-body p-0">
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th style="width: 170px">{{ $t('shell.orderRecycle.colOrderNumber') }}</th>
+                  <th style="width: 140px">{{ $t('shell.orderRecycle.colCustomer') }}</th>
+                  <th>{{ $t('shell.orderRecycle.colRoute') }}</th>
+                  <th style="width: 100px">{{ $t('shell.orderRecycle.colStatus') }}</th>
+                  <th style="width: 110px">{{ $t('shell.orderRecycle.colType') }}</th>
+                  <th style="width: 130px">{{ $t('shell.orderRecycle.colDepartureDate') }}</th>
+                  <th class="text-end" style="width: 80px">
+                    {{ $t('shell.orderRecycle.colPeople') }}
+                  </th>
+                  <th class="text-end" style="width: 140px">
+                    {{ $t('shell.orderRecycle.colReceivableTotal') }}
+                  </th>
+                  <th class="text-end" style="width: 140px">
+                    {{ $t('shell.orderRecycle.colPayableTotal') }}
+                  </th>
+                  <th class="text-end" style="width: 140px">
+                    {{ $t('shell.orderRecycle.colProfit') }}
+                  </th>
+                  <th style="width: 100px">{{ $t('shell.orderRecycle.colPreviousStatus') }}</th>
+                  <th style="width: 110px">{{ $t('shell.orderRecycle.colCreator') }}</th>
+                  <th style="width: 170px">{{ $t('shell.orderRecycle.colCreatedAt') }}</th>
+                  <th style="width: 170px">{{ $t('shell.orderRecycle.colDeletedAt') }}</th>
+                  <th style="width: 100px">{{ $t('shell.orderRecycle.colAction') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="record in items" :key="record.id">
+                  <td>
+                    <code class="small">{{ record.orderNumber }}</code>
+                  </td>
+                  <td>{{ record.customerName }}</td>
+                  <td>{{ record.routeName ?? '—' }}</td>
+                  <td>
+                    <Tag :color="ORDER_STATUS_TAG_COLORS[record.status as OrderStatus]">
+                      {{ $t(recycleStatusLabelKey(record.status)) }}
+                    </Tag>
+                  </td>
+                  <td>{{ $t(recycleTypeLabelKey(record.orderType)) }}</td>
+                  <td>{{ record.departureDate ?? '—' }}</td>
+                  <td class="text-end">{{ record.personCount }}</td>
+                  <td class="text-end">{{ formatMoney(record.receivableTotal) }}</td>
+                  <td class="text-end">{{ formatMoney(record.payableTotal) }}</td>
+                  <td class="text-end" :class="record.profit < 0 ? 'text-danger' : 'text-success'">
+                    {{ formatMoney(record.profit) }}
+                  </td>
+                  <td>
+                    {{
+                      record.previousStatus ? $t(recycleStatusLabelKey(record.previousStatus)) : '—'
+                    }}
+                  </td>
+                  <td>{{ record.creatorName ?? '—' }}</td>
+                  <td>{{ formatDateTime(record.createdAt) }}</td>
+                  <td>{{ formatDateTime(record.deletedAt) }}</td>
+                  <td>
+                    <Popconfirm
+                      :cancel-text="$t('shell.orderRecycle.cancel')"
+                      :ok-text="$t('shell.orderRecycle.restore')"
+                      :title="$t('shell.orderRecycle.restoreConfirm')"
+                      @confirm="restore(record)"
+                    >
+                      <Button :loading="restoringId === record.id" size="small" type="link">
+                        {{ $t('shell.orderRecycle.restore') }}
+                      </Button>
+                    </Popconfirm>
+                  </td>
+                </tr>
+                <tr v-if="items.length === 0">
+                  <td class="text-center text-muted py-5" colspan="15">
+                    {{
+                      loading
+                        ? $t('common.loading')
+                        : state.keyword
+                          ? $t('shell.orderRecycle.emptyNoMatch')
+                          : $t('shell.orderRecycle.empty')
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </template>
-      </Table>
 
-      <div v-if="total > 0" class="mt-4 flex justify-end">
-        <Pagination
-          :current="state.page"
-          :page-size="state.pageSize"
-          :page-size-options="pageSizeOptions"
-          :show-total="showTotal"
-          :total="total"
-          show-quick-jumper
-          show-size-changer
-          @change="changePage"
-        />
+          <div v-if="total > 0" class="d-flex justify-content-end p-3">
+            <Pagination
+              :current="state.page"
+              :page-size="state.pageSize"
+              :page-size-options="pageSizeOptions"
+              :show-total="showTotal"
+              :total="total"
+              show-quick-jumper
+              show-size-changer
+              @change="changePage"
+            />
+          </div>
+        </div>
       </div>
-    </Card>
-  </Page>
+    </template>
+  </div>
 </template>

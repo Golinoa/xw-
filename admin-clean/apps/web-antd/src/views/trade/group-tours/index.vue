@@ -3,21 +3,15 @@ import type { GroupTourDeparture, GroupTourProduct } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
 import {
-  Alert,
   Button,
-  Card,
   DatePicker,
   Input,
   InputNumber,
   message,
   Modal,
   Select,
-  Space,
-  Table,
   Tag,
 } from 'ant-design-vue';
 
@@ -107,8 +101,8 @@ function openProduct(product?: GroupTourProduct) {
 function openDeparture(departure?: GroupTourDeparture) {
   departureForm.departureId = departure?.id ?? null;
   departureForm.productId = departure
-    ? products.value.find((item) => item.name === departure.name)?.id ?? ''
-    : products.value[0]?.id ?? '';
+    ? (products.value.find((item) => item.name === departure.name)?.id ?? '')
+    : (products.value[0]?.id ?? '');
   departureForm.departureDate = departure?.departureDate;
   departureForm.minParticipants = departure?.minParticipants ?? 1;
   departureForm.maxParticipants = departure?.maxParticipants ?? undefined;
@@ -133,7 +127,8 @@ async function saveProduct() {
     productOpen.value = false;
     message.success($t('shell.groupTours.saved'));
   } catch (error) {
-    errorText.value = error instanceof ApiClientError ? error.message : $t('shell.groupTours.saveFailed');
+    errorText.value =
+      error instanceof ApiClientError ? error.message : $t('shell.groupTours.saveFailed');
   }
 }
 
@@ -155,7 +150,8 @@ async function saveDeparture() {
     departureOpen.value = false;
     message.success($t('shell.groupTours.saved'));
   } catch (error) {
-    errorText.value = error instanceof ApiClientError ? error.message : $t('shell.groupTours.saveFailed');
+    errorText.value =
+      error instanceof ApiClientError ? error.message : $t('shell.groupTours.saveFailed');
   }
 }
 
@@ -175,7 +171,8 @@ async function submitBooking() {
     bookingOpen.value = false;
     message.success($t('shell.groupTours.booked'));
   } catch (error) {
-    errorText.value = error instanceof ApiClientError ? error.message : $t('shell.groupTours.saveFailed');
+    errorText.value =
+      error instanceof ApiClientError ? error.message : $t('shell.groupTours.saveFailed');
   }
 }
 
@@ -192,102 +189,206 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :title="$t('shell.groupTours.title')">
-    <Alert v-if="errorText" type="error" :message="errorText" class="mb-4" />
+  <div class="target-page group-tours-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('shell.groupTours.title') }}</h5>
+      <p class="mb-0">{{ $t('shell.groupTours.description') }}</p>
+    </div>
 
-    <Card :title="$t('shell.groupTours.productsTitle')">
-      <template v-if="canWrite" #extra>
-        <Button type="primary" @click="openProduct()">{{ $t('shell.groupTours.addProduct') }}</Button>
-      </template>
-      <Table
-        :columns="[
-          { dataIndex: 'name', key: 'name', title: $t('shell.groupTours.name') },
-          { dataIndex: 'routeSummary', key: 'routeSummary', title: $t('shell.groupTours.route') },
-          { dataIndex: 'price', key: 'price', title: $t('shell.groupTours.price') },
-          { key: 'action', title: $t('shell.common.action') },
-        ]"
-        :data-source="products"
-        :loading="loading"
-        :pagination="false"
-        row-key="id"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'price'">{{ formatMoney(record.price) }}</template>
-          <template v-else-if="column.key === 'action' && canWrite">
-            <Button size="small" type="link" @click="openProduct(record as GroupTourProduct)">
-              {{ $t('shell.common.edit') }}
-            </Button>
-          </template>
-        </template>
-      </Table>
-    </Card>
+    <div v-if="errorText" class="alert alert-danger" role="alert">
+      <i class="bi bi-x-circle me-2"></i>{{ errorText }}
+    </div>
 
-    <Card :title="$t('shell.groupTours.departuresTitle')" class="mt-4">
-      <template v-if="canWrite" #extra>
-        <Button type="primary" @click="openDeparture()">{{ $t('shell.groupTours.addDeparture') }}</Button>
-      </template>
-      <Table
-        :columns="[
-          { dataIndex: 'name', key: 'name', title: $t('shell.groupTours.product') },
-          { dataIndex: 'departureDate', key: 'departureDate', title: $t('shell.groupTours.date') },
-          { dataIndex: 'minParticipants', key: 'minParticipants', title: $t('shell.groupTours.minPeople') },
-          { dataIndex: 'registrationDeadline', key: 'deadline', title: $t('shell.groupTours.deadline') },
-          { dataIndex: 'status', key: 'status', title: $t('shell.groupTours.status') },
-          { key: 'action', title: $t('shell.common.action') },
-        ]"
-        :data-source="departures"
-        :loading="loading"
-        :pagination="false"
-        row-key="id"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'status'">
-            <Tag :color="statusColors[(record as GroupTourDeparture).status]">
-              {{ $t(statusKeys[(record as GroupTourDeparture).status]) }}
-            </Tag>
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <Space>
-              <Button size="small" type="link" @click="openBooking(record as GroupTourDeparture)">
-                {{ $t('shell.groupTours.book') }}
-              </Button>
-              <Button v-if="canWrite" size="small" type="link" @click="openDeparture(record as GroupTourDeparture)">
-                {{ $t('shell.common.edit') }}
-              </Button>
-            </Space>
-          </template>
-        </template>
-      </Table>
-    </Card>
+    <div class="card oms-card">
+      <div class="card-body">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+          <h6 class="mb-0">{{ $t('shell.groupTours.productsTitle') }}</h6>
+          <Button
+            v-if="canWrite"
+            class="ms-auto"
+            size="small"
+            type="primary"
+            @click="openProduct()"
+          >
+            {{ $t('shell.groupTours.addProduct') }}
+          </Button>
+        </div>
+        <div class="oms-table-scroll">
+          <table class="table table-hover oms-data-table mb-0">
+            <thead>
+              <tr>
+                <th>{{ $t('shell.groupTours.name') }}</th>
+                <th>{{ $t('shell.groupTours.route') }}</th>
+                <th style="width: 160px">{{ $t('shell.groupTours.price') }}</th>
+                <th style="width: 120px">{{ $t('shell.common.action') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="product in products" :key="product.id">
+                <td>{{ product.name }}</td>
+                <td>{{ product.routeSummary || '—' }}</td>
+                <td>{{ formatMoney(product.price) }}</td>
+                <td>
+                  <Button v-if="canWrite" size="small" type="link" @click="openProduct(product)">
+                    {{ $t('shell.common.edit') }}
+                  </Button>
+                  <span v-else class="text-muted">—</span>
+                </td>
+              </tr>
+              <tr v-if="products.length === 0">
+                <td class="text-center text-muted py-5" colspan="4">
+                  {{ loading ? $t('common.loading') : $t('common.empty') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card oms-card mt-3">
+      <div class="card-body">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+          <h6 class="mb-0">{{ $t('shell.groupTours.departuresTitle') }}</h6>
+          <Button
+            v-if="canWrite"
+            class="ms-auto"
+            size="small"
+            type="primary"
+            @click="openDeparture()"
+          >
+            {{ $t('shell.groupTours.addDeparture') }}
+          </Button>
+        </div>
+        <div class="oms-table-scroll">
+          <table class="table table-hover oms-data-table mb-0">
+            <thead>
+              <tr>
+                <th>{{ $t('shell.groupTours.product') }}</th>
+                <th style="width: 150px">{{ $t('shell.groupTours.date') }}</th>
+                <th style="width: 110px">{{ $t('shell.groupTours.minPeople') }}</th>
+                <th style="width: 180px">{{ $t('shell.groupTours.deadline') }}</th>
+                <th style="width: 110px">{{ $t('shell.groupTours.status') }}</th>
+                <th style="width: 160px">{{ $t('shell.common.action') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="departure in departures" :key="departure.id">
+                <td>{{ departure.name }}</td>
+                <td>{{ departure.departureDate || '—' }}</td>
+                <td>{{ departure.minParticipants }}</td>
+                <td>{{ departure.registrationDeadline || '—' }}</td>
+                <td>
+                  <Tag :color="statusColors[departure.status]">
+                    {{ $t(statusKeys[departure.status]) }}
+                  </Tag>
+                </td>
+                <td>
+                  <Button size="small" type="link" @click="openBooking(departure)">
+                    {{ $t('shell.groupTours.book') }}
+                  </Button>
+                  <Button
+                    v-if="canWrite"
+                    size="small"
+                    type="link"
+                    @click="openDeparture(departure)"
+                  >
+                    {{ $t('shell.common.edit') }}
+                  </Button>
+                </td>
+              </tr>
+              <tr v-if="departures.length === 0">
+                <td class="text-center text-muted py-5" colspan="6">
+                  {{ loading ? $t('common.loading') : $t('common.empty') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
 
     <Modal v-model:open="productOpen" :title="$t('shell.groupTours.addProduct')" @ok="saveProduct">
-      <Input v-model:value="productForm.name" :placeholder="$t('shell.groupTours.name')" class="mb-2" />
-      <Input v-model:value="productForm.routeSummary" :placeholder="$t('shell.groupTours.route')" class="mb-2" />
-      <InputNumber v-model:value="productForm.price" :min="0" class="w-full" :placeholder="$t('shell.groupTours.price')" />
+      <Input
+        v-model:value="productForm.name"
+        :placeholder="$t('shell.groupTours.name')"
+        class="mb-2"
+      />
+      <Input
+        v-model:value="productForm.routeSummary"
+        :placeholder="$t('shell.groupTours.route')"
+        class="mb-2"
+      />
+      <InputNumber
+        v-model:value="productForm.price"
+        :min="0"
+        class="w-100"
+        :placeholder="$t('shell.groupTours.price')"
+      />
     </Modal>
 
-    <Modal v-model:open="departureOpen" :title="$t('shell.groupTours.addDeparture')" @ok="saveDeparture">
-      <Select v-model:value="departureForm.productId" class="mb-2 w-full">
-        <SelectOption v-for="product in products" :key="product.id" :value="product.id">{{ product.name }}</SelectOption>
+    <Modal
+      v-model:open="departureOpen"
+      :title="$t('shell.groupTours.addDeparture')"
+      @ok="saveDeparture"
+    >
+      <Select v-model:value="departureForm.productId" class="mb-2 w-100">
+        <SelectOption v-for="product in products" :key="product.id" :value="product.id">
+          {{ product.name }}
+        </SelectOption>
       </Select>
-      <DatePicker v-model:value="departureForm.departureDate" class="mb-2 w-full" :disabled="departureForm.departureId !== null" />
-      <InputNumber v-model:value="departureForm.minParticipants" :min="1" class="mb-2 w-full" :placeholder="$t('shell.groupTours.minPeople')" />
-      <InputNumber v-model:value="departureForm.maxParticipants" :min="1" class="mb-2 w-full" :placeholder="$t('shell.groupTours.maxPeople')" />
-      <DatePicker v-model:value="departureForm.registrationDeadline" class="mb-2 w-full" show-time :placeholder="$t('shell.groupTours.deadline')" />
-      <Select v-model:value="departureForm.status" class="w-full">
-        <SelectOption v-for="item in ['cancelled', 'confirmed', 'full', 'open']" :key="item" :value="item">
+      <DatePicker
+        v-model:value="departureForm.departureDate"
+        class="mb-2 w-100"
+        :disabled="departureForm.departureId !== null"
+      />
+      <InputNumber
+        v-model:value="departureForm.minParticipants"
+        :min="1"
+        class="mb-2 w-100"
+        :placeholder="$t('shell.groupTours.minPeople')"
+      />
+      <InputNumber
+        v-model:value="departureForm.maxParticipants"
+        :min="1"
+        class="mb-2 w-100"
+        :placeholder="$t('shell.groupTours.maxPeople')"
+      />
+      <DatePicker
+        v-model:value="departureForm.registrationDeadline"
+        class="mb-2 w-100"
+        show-time
+        :placeholder="$t('shell.groupTours.deadline')"
+      />
+      <Select v-model:value="departureForm.status" class="w-100">
+        <SelectOption
+          v-for="item in ['cancelled', 'confirmed', 'full', 'open']"
+          :key="item"
+          :value="item"
+        >
           {{ $t(statusKeys[item as GroupTourDeparture['status']]) }}
         </SelectOption>
       </Select>
     </Modal>
 
     <Modal v-model:open="bookingOpen" :title="$t('shell.groupTours.book')" @ok="submitBooking">
-      <Input v-model:value="bookingForm.customerName" class="mb-2" :placeholder="$t('shell.groupTours.customerName')" />
-      <Input v-model:value="bookingForm.phone" class="mb-2" :placeholder="$t('shell.groupTours.phone')" />
-      <InputNumber v-model:value="bookingForm.participantCount" :min="1" class="mb-2 w-full" :placeholder="$t('shell.groupTours.people')" />
+      <Input
+        v-model:value="bookingForm.customerName"
+        class="mb-2"
+        :placeholder="$t('shell.groupTours.customerName')"
+      />
+      <Input
+        v-model:value="bookingForm.phone"
+        class="mb-2"
+        :placeholder="$t('shell.groupTours.phone')"
+      />
+      <InputNumber
+        v-model:value="bookingForm.participantCount"
+        :min="1"
+        class="mb-2 w-100"
+        :placeholder="$t('shell.groupTours.people')"
+      />
       <Input v-model:value="bookingForm.note" :placeholder="$t('shell.groupTours.note')" />
     </Modal>
-  </Page>
+  </div>
 </template>

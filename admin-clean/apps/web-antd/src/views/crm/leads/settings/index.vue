@@ -3,10 +3,8 @@ import type { CompanySettings, CompanySettingsData, Permission } from '@erp/cont
 
 import { computed, onMounted, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Alert, Button, Card, Descriptions, DescriptionsItem, Spin, Tag } from 'ant-design-vue';
+import { Button, Spin, Tag } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime } from '#/lib/format';
@@ -78,109 +76,146 @@ async function load() {
 
 onMounted(load);
 </script>
-
 <template>
-  <Page :description="$t('leadSettings.description')" :title="$t('shell.menu.leadsSettings')">
-    <Card>
-      <Alert
-        v-if="!canRead"
-        class="mb-4"
-        data-testid="settings-no-permission"
-        show-icon
-        type="warning"
-        :message="$t('leadSettings.noPermission')"
-      />
+  <div class="target-page lead-settings-page">
+    <div class="ov-page-title">
+      <h5 class="mb-1">{{ $t('shell.menu.leadsSettings') }}</h5>
+      <p class="mb-0">{{ $t('leadSettings.description') }}</p>
+    </div>
 
-      <template v-else>
-        <Alert
-          class="mb-4"
-          data-testid="settings-no-lead-dict"
-          show-icon
-          type="info"
-          :message="$t('leadSettings.noLeadDict')"
-        />
+    <div
+      v-if="!canRead"
+      class="alert alert-warning"
+      data-testid="settings-no-permission"
+      role="alert"
+    >
+      <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('leadSettings.noPermission') }}
+    </div>
 
-        <Alert
-          v-if="errorText"
-          class="mb-4"
-          data-testid="settings-error"
-          show-icon
-          type="error"
-          :message="errorText"
-        >
-          <template #action>
-            <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
-          </template>
-        </Alert>
+    <template v-else>
+      <div class="alert alert-info" data-testid="settings-no-lead-dict" role="status">
+        <i class="bi bi-info-circle me-2"></i>{{ $t('leadSettings.noLeadDict') }}
+      </div>
 
-        <Spin :spinning="loading">
-          <Descriptions bordered :column="2" size="small">
-            <DescriptionsItem :label="$t('leadSettings.companyTitle')">
-              {{ displayText(data?.companyName) }}
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.contactPhone')">
-              {{ displayText(data?.contactPhone) }}
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.address')">
-              {{ displayText(data?.address) }}
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.version')">
-              {{ settingsVersionText(settings) }}
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.updatedAt')">
-              {{ settings?.updatedAt ? formatDateTime(settings.updatedAt) : '—' }}
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.selfApproval')">
-              <Tag :color="approval.selfApproval ? 'green' : 'default'">
-                {{ approval.selfApproval ? $t('leadSettings.enabled') : $t('leadSettings.disabled') }}
-              </Tag>
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.minApprovalSteps')">
-              {{ approval.minApprovalSteps }}
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.attachmentTitle')">
-              {{ $t('leadSettings.attachmentMaxEntity', { count: attachment.maxPerEntity }) }}
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.attachmentMaxBytes')">
-              {{ formatBytes(attachment.maxBytes) }}
-            </DescriptionsItem>
-            <DescriptionsItem :label="$t('leadSettings.attachmentAllowedTypes')">
-              {{ attachment.allowedTypes.join(', ') }}
-              <Tag v-if="attachment.isDefault" class="ml-2">{{ $t('leadSettings.isDefault') }}</Tag>
-            </DescriptionsItem>
-          </Descriptions>
+      <div
+        v-if="errorText"
+        class="alert alert-danger d-flex align-items-center gap-2"
+        data-testid="settings-error"
+        role="alert"
+      >
+        <i class="bi bi-x-circle"></i>
+        <span class="flex-grow-1">{{ errorText }}</span>
+        <Button size="small" @click="load">{{ $t('common.reload') }}</Button>
+      </div>
 
-          <div class="mt-6">
-            <div class="mb-2 font-semibold">{{ $t('leadSettings.supplierTypesTitle') }}</div>
-            <div v-if="supplierRows.length === 0" class="text-sm text-muted-foreground">
-              {{ $t('leadSettings.empty') }}
-            </div>
-            <div v-else class="flex flex-wrap gap-2">
-              <Tag v-for="row in supplierRows" :key="row.key">{{ row.label }}</Tag>
-            </div>
-          </div>
-
-          <div class="mt-6">
-            <div class="mb-2 font-semibold">{{ $t('leadSettings.paymentMethodsTitle') }}</div>
-            <div v-if="paymentRows.length === 0" class="text-sm text-muted-foreground">
-              {{ $t('leadSettings.empty') }}
-            </div>
-            <div v-else class="flex flex-wrap gap-2">
-              <Tag v-for="row in paymentRows" :key="row.key">{{ row.label }}</Tag>
-            </div>
-          </div>
-
-          <div class="mt-6">
-            <div class="mb-2 font-semibold">{{ $t('leadSettings.businessDictTitle') }}</div>
-            <div v-if="dictRows.length === 0" class="text-sm text-muted-foreground">
-              {{ $t('leadSettings.empty') }}
-            </div>
-            <div v-else class="flex flex-wrap gap-2">
-              <Tag v-for="row in dictRows" :key="row.key">{{ row.label }}（{{ row.key }}）</Tag>
+      <Spin :spinning="loading">
+        <div class="card oms-card">
+          <div class="card-body">
+            <h6 class="mb-3">{{ $t('leadSettings.companyTitle') }}</h6>
+            <div class="row g-3">
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.companyTitle') }}</div>
+                <div class="fw-semibold">{{ displayText(data?.companyName) }}</div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.contactPhone') }}</div>
+                <div class="fw-semibold">{{ displayText(data?.contactPhone) }}</div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.address') }}</div>
+                <div class="fw-semibold">{{ displayText(data?.address) }}</div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.version') }}</div>
+                <div class="fw-semibold">{{ settingsVersionText(settings) }}</div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.updatedAt') }}</div>
+                <div class="fw-semibold">
+                  {{ settings?.updatedAt ? formatDateTime(settings.updatedAt) : '—' }}
+                </div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.selfApproval') }}</div>
+                <div class="fw-semibold">
+                  <Tag :color="approval.selfApproval ? 'green' : 'default'">
+                    {{
+                      approval.selfApproval
+                        ? $t('leadSettings.enabled')
+                        : $t('leadSettings.disabled')
+                    }}
+                  </Tag>
+                </div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.minApprovalSteps') }}</div>
+                <div class="fw-semibold">{{ approval.minApprovalSteps }}</div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.attachmentTitle') }}</div>
+                <div class="fw-semibold">
+                  {{ $t('leadSettings.attachmentMaxEntity', { count: attachment.maxPerEntity }) }}
+                </div>
+              </div>
+              <div class="col-12 col-md-4">
+                <div class="text-muted small">{{ $t('leadSettings.attachmentMaxBytes') }}</div>
+                <div class="fw-semibold">{{ formatBytes(attachment.maxBytes) }}</div>
+              </div>
+              <div class="col-12">
+                <div class="text-muted small">{{ $t('leadSettings.attachmentAllowedTypes') }}</div>
+                <div class="fw-semibold">
+                  {{ attachment.allowedTypes.join(', ') }}
+                  <Tag v-if="attachment.isDefault" class="ms-2">{{
+                    $t('leadSettings.isDefault')
+                  }}</Tag>
+                </div>
+              </div>
             </div>
           </div>
-        </Spin>
-      </template>
-    </Card>
-  </Page>
+        </div>
+
+        <div class="row g-3 mt-1">
+          <div class="col-12 col-xl-4">
+            <div class="card oms-card h-100">
+              <div class="card-body">
+                <h6 class="mb-3">{{ $t('leadSettings.supplierTypesTitle') }}</h6>
+                <div v-if="supplierRows.length === 0" class="text-muted small">
+                  {{ $t('leadSettings.empty') }}
+                </div>
+                <div v-else class="d-flex flex-wrap gap-2">
+                  <Tag v-for="row in supplierRows" :key="row.key">{{ row.label }}</Tag>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-xl-4">
+            <div class="card oms-card h-100">
+              <div class="card-body">
+                <h6 class="mb-3">{{ $t('leadSettings.paymentMethodsTitle') }}</h6>
+                <div v-if="paymentRows.length === 0" class="text-muted small">
+                  {{ $t('leadSettings.empty') }}
+                </div>
+                <div v-else class="d-flex flex-wrap gap-2">
+                  <Tag v-for="row in paymentRows" :key="row.key">{{ row.label }}</Tag>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-xl-4">
+            <div class="card oms-card h-100">
+              <div class="card-body">
+                <h6 class="mb-3">{{ $t('leadSettings.businessDictTitle') }}</h6>
+                <div v-if="dictRows.length === 0" class="text-muted small">
+                  {{ $t('leadSettings.empty') }}
+                </div>
+                <div v-else class="d-flex flex-wrap gap-2">
+                  <Tag v-for="row in dictRows" :key="row.key">{{ row.label }}（{{ row.key }}）</Tag>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Spin>
+    </template>
+  </div>
 </template>
