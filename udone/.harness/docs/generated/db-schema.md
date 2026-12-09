@@ -3,7 +3,7 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 81
+- Migration sources scanned: 82
 - Tables discovered: 77
 - Functions discovered: 317
 - Indexes discovered: 113
@@ -93,3 +93,4 @@
 | `20261209000003_audit_request_id_redaction.sql` | — | `public.audit_request_id`, `public.write_audit` | — | — | — |
 | `20261209000004_company_settings_select_grant.sql` | — | — | — | — | — |
 | `20261209000005_approval_flow_select_grant.sql` | — | — | — | — | — |
+| `20261209000006_fund_accounts_select_grant.sql` | — | — | — | — | — |
