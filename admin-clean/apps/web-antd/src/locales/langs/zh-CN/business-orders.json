@@ -47,7 +47,7 @@
     "quickCreateDuplicate": "同手机号可能已有客户，已继续建档，请在客户档案中核对是否重复。",
     "quickCreateEmail": "邮箱",
     "quickCreateEmailInvalid": "邮箱格式不正确",
-    "quickCreateEmailPlaceholder": "选填，name@example.com",
+    "quickCreateEmailPlaceholder": "选填，name{'@'}example.com",
     "quickCreateFailed": "快捷新建客户失败，请稍后重试。",
     "quickCreateName": "客户姓名",
     "quickCreateNamePlaceholder": "输入客户姓名",
