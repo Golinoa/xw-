@@ -103,3 +103,21 @@ describe('audit routes', () => {
     expect(list).not.toHaveBeenCalled();
   });
 });
+it('sanitizes legacy request_id headers before returning audit events', async () => {
+  const leakedRequestId = JSON.stringify({
+    authorization: 'Bearer secret-token',
+    'sb-request-id': '01a22d6a-78a6-78dc-b705-a34713960215',
+  });
+  const list = vi.fn().mockResolvedValue({
+    items: [event({ requestId: leakedRequestId })],
+    total: 1,
+    page: 1,
+    pageSize: 15,
+  });
+  const { testApp, env } = setup(repositoryStub({ list }));
+  const response = await testApp.request('/api/audit-events', { headers }, env);
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as { items: AuditEvent[] };
+  expect(JSON.stringify(body)).not.toContain('secret-token');
+  expect(body.items[0].requestId).toBe('01a22d6a-78a6-78dc-b705-a34713960215');
+});
