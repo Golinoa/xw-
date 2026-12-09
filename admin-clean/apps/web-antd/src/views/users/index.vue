@@ -3,22 +3,8 @@ import type { OrganizationMember, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  Input,
-  InputSearch,
-  message,
-  Modal,
-  Popconfirm,
-  Select,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Button, Input, InputSearch, message, Modal, Popconfirm, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
@@ -70,10 +56,15 @@ const canManage = computed(() => permissions.value.includes(PERMISSIONS.MEMBER_M
 const visibleMembers = computed(() => filterMembers(members.value, filters));
 const counts = computed(() => countMembers(members.value));
 
-const roleOptions = MEMBER_ROLE_OPTIONS.map((role) => ({ label: $t(memberRoleLabelKey(role)), value: role }));
+const roleOptions = MEMBER_ROLE_OPTIONS.map((role) => ({
+  label: $t(memberRoleLabelKey(role)),
+  value: role,
+}));
 const statusOptions = MEMBER_STATUS_OPTIONS.map((status) => ({
   label:
-    status === 'active' ? $t('basic-system.users.statusActive') : $t('basic-system.users.statusDisabled'),
+    status === 'active'
+      ? $t('basic-system.users.statusActive')
+      : $t('basic-system.users.statusDisabled'),
   value: status,
 }));
 
@@ -98,7 +89,9 @@ async function load() {
   loading.value = true;
   loadFailed.value = '';
   try {
-    const result = await authStore.api.call('listMembers', { params: { id: authStore.currentOrganization?.organizationId ?? '' } });
+    const result = await authStore.api.call('listMembers', {
+      params: { id: authStore.currentOrganization?.organizationId ?? '' },
+    });
     members.value = result.members;
   } catch (error) {
     members.value = [];
@@ -140,7 +133,8 @@ async function submitInvite() {
   try {
     const invitation = await authStore.createInvitation(inviteEmail.value, inviteRole.value);
     if (!invitation) {
-      actionError.value = authStore.lastSessionError?.message ?? $t('basic-system.users.inviteFailed');
+      actionError.value =
+        authStore.lastSessionError?.message ?? $t('basic-system.users.inviteFailed');
       return;
     }
     inviteOpen.value = false;
@@ -170,7 +164,8 @@ async function submitEdit() {
     const next = buildMemberUpdate(member, editRole.value, editStatus.value);
     const ok = await authStore.updateMember(member.userId, next.role, next.status);
     if (!ok) {
-      actionError.value = authStore.lastSessionError?.message ?? $t('basic-system.users.editFailed');
+      actionError.value =
+        authStore.lastSessionError?.message ?? $t('basic-system.users.editFailed');
       return;
     }
     editOpen.value = false;
@@ -207,103 +202,141 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('basic-system.users.description')" :title="$t('shell.menu.users')">
-    <Alert v-if="!canRead" :message="$t('basic-system.users.forbidden')" show-icon type="warning" />
-
-    <Card v-else>
-      <p class="mb-4 text-sm text-muted-foreground">{{ $t('basic-system.users.note') }}</p>
-      <p v-if="!canManage" class="mb-4 text-sm text-muted-foreground">
-        {{ $t('basic-system.users.manageReadOnly') }}
-      </p>
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
-      <p v-if="actionError && !inviteOpen && !editOpen" class="mb-4 text-sm text-red-600" role="alert">
-        {{ actionError }}
-      </p>
-
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <InputSearch
-          v-model:value="keywordInput"
-          allow-clear
-          class="w-56"
-          :placeholder="$t('basic-system.users.colUserId')"
-          @search="search"
-        />
-        <Select
-          v-model:value="filters.role"
-          allow-clear
-          class="w-40"
-          :options="roleOptions"
-          :placeholder="$t('basic-system.users.roleFilter')"
-        />
-        <Select v-model:value="filters.status" allow-clear class="w-32" :options="statusOptions" :placeholder="$t('common.status')" />
-        <Button @click="resetFilters">{{ $t('common.reset') }}</Button>
-        <span class="mr-auto text-sm text-muted-foreground">
-          {{ $t('basic-system.users.total', { total: counts.total, active: counts.active, disabled: counts.disabled }) }}
-        </span>
-        <Button v-if="canManage" type="primary" @click="openInvite">
-          {{ $t('basic-system.users.inviteTitle') }}
-        </Button>
+  <div class="target-page users-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-person-badge"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.users') }}</h5>
+        <p>{{ $t('basic-system.users.description') }}</p>
       </div>
-
-      <Table
-        :columns="columns"
-        :data-source="visibleMembers"
-        :loading="loading"
-        :pagination="false"
-        row-key="userId"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'displayName'">{{ memberName(record as OrganizationMember) }}</template>
-          <template v-else-if="column.key === 'role'">
-            {{ $t(memberRoleLabelKey((record as OrganizationMember).role)) }}
-          </template>
-          <template v-else-if="column.key === 'status'">
-            <Tag :color="(record as OrganizationMember).status === 'active' ? 'green' : 'default'">
-              {{
-                (record as OrganizationMember).status === 'active'
-                  ? $t('basic-system.users.statusActive')
-                  : $t('basic-system.users.statusDisabled')
-              }}
-            </Tag>
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <div v-if="canManage" class="flex gap-2">
-              <Button size="small" @click="openEdit(record as OrganizationMember)">
-                {{ $t('basic-system.users.edit') }}
-              </Button>
-              <Popconfirm
-                v-if="(record as OrganizationMember).status === 'active'"
-                :ok-text="$t('basic-system.users.disable')"
-                :title="$t('basic-system.users.disableConfirm')"
-                @confirm="setStatus(record as OrganizationMember, 'disabled')"
-              >
-                <Button danger size="small">{{ $t('basic-system.users.disable') }}</Button>
-              </Popconfirm>
-              <Button
-                v-else
-                :loading="busy"
-                size="small"
-                @click="setStatus(record as OrganizationMember, 'active')"
-              >
-                {{ $t('basic-system.users.enable') }}
-              </Button>
-            </div>
-            <span v-else class="text-muted-foreground">—</span>
-          </template>
-        </template>
-        <template #emptyText>
-          <div class="py-8 text-center text-muted-foreground">
-            {{
-              members.length === 0
-                ? $t('basic-system.users.empty')
-                : $t('basic-system.users.emptyFiltered')
-            }}
+    </div>
+    <div v-if="!canRead" class="alert alert-warning" role="alert">
+      {{ $t('basic-system.users.forbidden') }}
+    </div>
+    <template v-else>
+      <div class="card oms-card oms-filter-card">
+        <div class="card-body">
+          <p class="text-muted small mb-1">{{ $t('basic-system.users.note') }}</p>
+          <p v-if="!canManage" class="text-muted small mb-1">
+            {{ $t('basic-system.users.manageReadOnly') }}
+          </p>
+          <p v-if="loadFailed" class="text-danger small mb-1" role="alert">{{ loadFailed }}</p>
+          <p
+            v-if="actionError && !inviteOpen && !editOpen"
+            class="text-danger small mb-2"
+            role="alert"
+          >
+            {{ actionError }}
+          </p>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <InputSearch
+              v-model:value="keywordInput"
+              allow-clear
+              class="w-56"
+              :placeholder="$t('basic-system.users.colUserId')"
+              @search="search"
+            />
+            <Select
+              v-model:value="filters.role"
+              allow-clear
+              class="w-40"
+              :options="roleOptions"
+              :placeholder="$t('basic-system.users.roleFilter')"
+            />
+            <Select
+              v-model:value="filters.status"
+              allow-clear
+              class="w-32"
+              :options="statusOptions"
+              :placeholder="$t('common.status')"
+            />
+            <Button @click="resetFilters">{{ $t('common.reset') }}</Button>
+            <span class="me-auto text-muted small">{{
+              $t('basic-system.users.total', {
+                total: counts.total,
+                active: counts.active,
+                disabled: counts.disabled,
+              })
+            }}</span>
+            <Button v-if="canManage" type="primary" @click="openInvite">{{
+              $t('basic-system.users.inviteTitle')
+            }}</Button>
           </div>
-        </template>
-      </Table>
-    </Card>
-
+        </div>
+      </div>
+      <div class="card oms-card oms-list-card">
+        <div class="card-body p-0">
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th v-for="col in columns" :key="String(col.key)">{{ col.title }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="record in visibleMembers" :key="record.userId">
+                  <td v-for="col in columns" :key="String(col.key)">
+                    <template v-if="col.key === 'displayName'">{{ memberName(record) }}</template>
+                    <template v-else-if="col.key === 'userId'">{{ record.userId }}</template>
+                    <template v-else-if="col.key === 'role'">{{
+                      $t(memberRoleLabelKey(record.role))
+                    }}</template>
+                    <template v-else-if="col.key === 'status'"
+                      ><span
+                        :class="
+                          record.status === 'active'
+                            ? 'badge bg-success-subtle text-success'
+                            : 'badge bg-secondary-subtle text-secondary'
+                        "
+                        >{{
+                          record.status === 'active'
+                            ? $t('basic-system.users.statusActive')
+                            : $t('basic-system.users.statusDisabled')
+                        }}</span
+                      ></template
+                    >
+                    <template v-else-if="col.key === 'action'">
+                      <div v-if="canManage" class="d-flex gap-2">
+                        <Button size="small" @click="openEdit(record)">{{
+                          $t('basic-system.users.edit')
+                        }}</Button>
+                        <Popconfirm
+                          v-if="record.status === 'active'"
+                          :ok-text="$t('basic-system.users.disable')"
+                          :title="$t('basic-system.users.disableConfirm')"
+                          @confirm="setStatus(record, 'disabled')"
+                        >
+                          <Button danger size="small">{{
+                            $t('basic-system.users.disable')
+                          }}</Button>
+                        </Popconfirm>
+                        <Button
+                          v-else
+                          :loading="busy"
+                          size="small"
+                          @click="setStatus(record, 'active')"
+                          >{{ $t('basic-system.users.enable') }}</Button
+                        >
+                      </div>
+                      <span v-else class="text-muted">—</span>
+                    </template>
+                  </td>
+                </tr>
+                <tr v-if="visibleMembers.length === 0">
+                  <td :colspan="columns.length" class="text-center text-muted py-5">
+                    {{
+                      members.length === 0
+                        ? $t('basic-system.users.empty')
+                        : $t('basic-system.users.emptyFiltered')
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </template>
     <Modal
       v-model:open="inviteOpen"
       :confirm-loading="busy"
@@ -311,24 +344,18 @@ onMounted(load);
       :title="$t('basic-system.users.inviteTitle')"
       @ok="submitInvite"
     >
-      <Alert v-if="actionError" :message="actionError" class="mb-3" role="alert" show-icon type="error" />
-      <div class="space-y-3">
-        <div>
-          <label class="mb-1 block text-sm" for="invite-email">{{ $t('basic-system.users.inviteEmail') }}</label>
-          <Input id="invite-email" v-model:value="inviteEmail" autocomplete="off" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm" for="invite-role">{{ $t('basic-system.users.inviteRole') }}</label>
-          <Select
-            id="invite-role"
-            v-model:value="inviteRole"
-            class="w-full"
-            :options="roleOptions"
-          />
-        </div>
+      <div v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</div>
+      <div class="mb-3">
+        <label class="form-label" for="invite-email">{{
+          $t('basic-system.users.inviteEmail')
+        }}</label
+        ><Input id="invite-email" v-model:value="inviteEmail" autocomplete="off" />
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="invite-role">{{ $t('basic-system.users.inviteRole') }}</label
+        ><Select id="invite-role" v-model:value="inviteRole" class="w-100" :options="roleOptions" />
       </div>
     </Modal>
-
     <Modal
       v-model:open="editOpen"
       :confirm-loading="busy"
@@ -336,17 +363,20 @@ onMounted(load);
       :title="$t('basic-system.users.editTitle', { name: editing ? memberName(editing) : '' })"
       @ok="submitEdit"
     >
-      <Alert v-if="actionError" :message="actionError" class="mb-3" role="alert" show-icon type="error" />
-      <div class="space-y-3">
-        <div>
-          <label class="mb-1 block text-sm" for="edit-role">{{ $t('basic-system.users.editRole') }}</label>
-          <Select id="edit-role" v-model:value="editRole" class="w-full" :options="roleOptions" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm" for="edit-status">{{ $t('basic-system.users.editStatus') }}</label>
-          <Select id="edit-status" v-model:value="editStatus" class="w-full" :options="statusOptions" />
-        </div>
+      <div v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</div>
+      <div class="mb-3">
+        <label class="form-label" for="edit-role">{{ $t('basic-system.users.editRole') }}</label
+        ><Select id="edit-role" v-model:value="editRole" class="w-100" :options="roleOptions" />
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="edit-status">{{ $t('basic-system.users.editStatus') }}</label
+        ><Select
+          id="edit-status"
+          v-model:value="editStatus"
+          class="w-100"
+          :options="statusOptions"
+        />
       </div>
     </Modal>
-  </Page>
+  </div>
 </template>

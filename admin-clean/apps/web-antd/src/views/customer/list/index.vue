@@ -11,8 +11,6 @@ import type {
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   CUSTOMER_SORT_FIELDS,
@@ -20,18 +18,7 @@ import {
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  InputSearch,
-  message,
-  Pagination,
-  Select,
-  Space,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Button, InputSearch, message, Pagination, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime } from '#/lib/format';
@@ -309,7 +296,11 @@ function sortOrderFor(field: CustomerSortField): 'ascend' | 'descend' | null {
   return state.order === 'asc' ? 'ascend' : 'descend';
 }
 
-function onTableChange(_pagination: unknown, _filters: unknown, sorter: TableSorter | TableSorter[]) {
+function onTableChange(
+  _pagination: unknown,
+  _filters: unknown,
+  sorter: TableSorter | TableSorter[],
+) {
   const active = Array.isArray(sorter) ? sorter[0] : sorter;
   const key = active?.columnKey;
   const field = typeof key === 'string' && isSortField(key) ? key : undefined;
@@ -347,7 +338,7 @@ const columns = computed(() => [
 function rowProps(record: CustomerListItem) {
   return {
     onClick: (event: MouseEvent) => {
-      if ((event.target as HTMLElement | null)?.closest('.ant-table-selection-column')) return;
+      if ((event.target as HTMLElement | null)?.closest('.row-check')) return;
       openDetail(record);
     },
     style: { cursor: 'pointer' },
@@ -364,6 +355,14 @@ const rowSelection = computed(() =>
       }
     : undefined,
 );
+
+function onRowSelect(id: string, event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  const keys = checked
+    ? [...selectedRowKeys.value, id]
+    : selectedRowKeys.value.filter((key) => key !== id);
+  rowSelection.value?.onChange?.(keys);
+}
 
 function openDetail(record: CustomerListItem) {
   detailCustomerId.value = record.id;
@@ -384,9 +383,10 @@ function openEdit(customer: CustomerDetail) {
 
 async function onSaved(payload: { customer: CustomerDetail; duplicates: CustomerDuplicate[] }) {
   // 重复提示只是提醒，不阻断保存；列表与提示都以服务端回读结果为准。
-  duplicateWarning.value = payload.duplicates.length > 0
-    ? { count: payload.duplicates.length, items: payload.duplicates }
-    : null;
+  duplicateWarning.value =
+    payload.duplicates.length > 0
+      ? { count: payload.duplicates.length, items: payload.duplicates }
+      : null;
   editingCustomer.value = null;
   message.success($t('shell.customers.savedNotice', { name: payload.customer.name }));
   await load();
@@ -413,149 +413,200 @@ async function onBatchApplied() {
 </script>
 
 <template>
-  <Page :description="$t('shell.customers.description')" :title="$t('shell.menu.customers')">
-    <Alert v-if="forbidden" :message="loadFailed || $t('shell.customers.forbidden')" show-icon type="warning" />
-
+  <div class="target-page customers-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-people"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.customers') }}</h5>
+        <p>{{ $t('shell.customers.description') }}</p>
+      </div>
+    </div>
+    <div v-if="forbidden" class="alert alert-warning" role="alert">
+      {{ loadFailed || $t('shell.customers.forbidden') }}
+    </div>
     <template v-else>
-      <Alert v-if="duplicateWarning" class="mb-3" closable show-icon type="warning" @close="duplicateWarning = null">
-        <template #message>{{ $t('shell.customers.duplicateTitle') }}</template>
-        <template #description>
-          <p>{{ $t('shell.customers.duplicateHint', { count: duplicateWarning.count }) }}</p>
-          <ul class="m-0 pl-5">
-            <li v-for="item in duplicateWarning.items" :key="item.id">
-              {{ item.name }}（{{ item.phoneMasked ?? $t('shell.customers.duplicatePhoneHidden') }}）
-            </li>
-          </ul>
-        </template>
-      </Alert>
-
-      <Card>
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <InputSearch
-            v-model:value="keywordInput"
-            allow-clear
-            class="w-70"
-            :maxlength="100"
-            :placeholder="$t('shell.customers.keywordPlaceholder')"
-            @search="submitKeyword"
-          />
-          <Select
-            v-model:value="tagFilter"
-            allow-clear
-            class="w-50"
-            :loading="tagsLoading"
-            :options="tagOptions"
-            :placeholder="$t('shell.customers.tagPlaceholder')"
-            @change="onTagChange"
-          />
-          <Button @click="resetFilters">{{ $t('shell.customers.reset') }}</Button>
-          <span class="text-sm text-muted-foreground">
-            {{ $t('shell.customers.total', { total }) }}
-          </span>
-          <div class="ml-auto flex items-center gap-2">
-            <Button :loading="loading" @click="load">{{ $t('shell.customers.refresh') }}</Button>
-            <Button v-if="canRestore" @click="router.push('/customers/recycle')">
-              {{ $t('shell.customers.recycleBin') }}
-            </Button>
-            <Button v-if="canWrite" @click="tagManagerOpen = true">
-              {{ $t('shell.customers.tagManager') }}
-            </Button>
-            <Button v-if="canWrite" type="primary" @click="openCreate">
-              {{ $t('shell.customers.create') }}
-            </Button>
+      <div v-if="duplicateWarning" class="alert alert-warning alert-dismissible" role="alert">
+        <strong>{{ $t('shell.customers.duplicateTitle') }}</strong>
+        <p class="mb-1">
+          {{ $t('shell.customers.duplicateHint', { count: duplicateWarning.count }) }}
+        </p>
+        <ul class="mb-0 ps-3">
+          <li v-for="item in duplicateWarning.items" :key="item.id">
+            {{ item.name }}（{{ item.phoneMasked ?? $t('shell.customers.duplicatePhoneHidden') }}）
+          </li>
+        </ul>
+        <button
+          type="button"
+          class="btn-close"
+          aria-label="Close"
+          @click="duplicateWarning = null"
+        ></button>
+      </div>
+      <div class="card oms-card oms-filter-card">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <InputSearch
+              v-model:value="keywordInput"
+              allow-clear
+              class="w-70"
+              :maxlength="100"
+              :placeholder="$t('shell.customers.keywordPlaceholder')"
+              @search="submitKeyword"
+            />
+            <Select
+              v-model:value="tagFilter"
+              allow-clear
+              class="w-50"
+              :loading="tagsLoading"
+              :options="tagOptions"
+              :placeholder="$t('shell.customers.tagPlaceholder')"
+              @change="onTagChange"
+            />
+            <Button @click="resetFilters">{{ $t('shell.customers.reset') }}</Button>
+            <span class="text-muted small">{{ $t('shell.customers.total', { total }) }}</span>
+            <div class="ms-auto d-flex gap-2">
+              <Button :loading="loading" @click="load">{{ $t('shell.customers.refresh') }}</Button>
+              <Button v-if="canRestore" @click="router.push('/customers/recycle')">{{
+                $t('shell.customers.recycleBin')
+              }}</Button>
+              <Button v-if="canWrite" @click="tagManagerOpen = true">{{
+                $t('shell.customers.tagManager')
+              }}</Button>
+              <Button v-if="canWrite" type="primary" @click="openCreate">{{
+                $t('shell.customers.create')
+              }}</Button>
+            </div>
+          </div>
+          <p v-if="tagsError" class="text-danger small mb-0 mt-2" role="alert">
+            {{ tagsError }}
+            <Button size="small" type="link" @click="loadTags">{{
+              $t('shell.customers.retry')
+            }}</Button>
+          </p>
+          <div v-if="loadFailed" class="alert alert-danger mt-2 mb-0" role="alert">
+            {{ loadFailed }}
+            <span class="small d-block">{{ $t('shell.customers.errorHint') }}</span>
+            <Button size="small" class="mt-2" @click="load">{{
+              $t('shell.customers.retry')
+            }}</Button>
           </div>
         </div>
-
-        <p v-if="tagsError" class="mb-3 text-sm text-red-600" role="alert">
-          {{ tagsError }}
-          <Button size="small" type="link" @click="loadTags">{{ $t('shell.customers.retry') }}</Button>
-        </p>
-        <Alert
-          v-if="loadFailed"
-          class="mb-3"
-          show-icon
-          type="error"
-          :message="loadFailed"
-          :description="$t('shell.customers.errorHint')"
-        >
-          <template #action>
-            <Button size="small" @click="load">{{ $t('shell.customers.retry') }}</Button>
-          </template>
-        </Alert>
-
-        <div v-if="canWrite && selectedRowKeys.length > 0" class="mb-2 flex items-center gap-3 rounded bg-muted px-3 py-2 text-sm">
-          <span>{{ $t('shell.customers.selectedCount', { count: selectedRowKeys.length }) }}</span>
-          <Button size="small" @click="batchOpen = true">{{ $t('shell.customers.batchTag') }}</Button>
-          <Button size="small" type="text" @click="selectedRowKeys = []">
-            {{ $t('shell.customers.clearSelection') }}
-          </Button>
-        </div>
-
-        <Table
-          :columns="columns"
-          :custom-row="rowProps"
-          :data-source="items"
-          :loading="loading"
-          :pagination="false"
-          :row-selection="rowSelection"
-          row-key="id"
-          size="small"
-          @change="onTableChange"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <Button class="h-auto p-0" type="link" @click.stop="openDetail(record as CustomerListItem)">
-                {{ (record as CustomerListItem).name }}
-              </Button>
-            </template>
-            <template v-else-if="column.key === 'phone'">
-              {{ (record as CustomerListItem).phoneMasked ?? '—' }}
-            </template>
-            <template v-else-if="column.key === 'email'">
-              {{ (record as CustomerListItem).emailMasked ?? '—' }}
-            </template>
-            <template v-else-if="column.key === 'source'">
-              {{ (record as CustomerListItem).sourceName ?? '—' }}
-            </template>
-            <template v-else-if="column.key === 'tags'">
-              <Space v-if="(record as CustomerListItem).tags.length > 0" :size="4" wrap>
-                <Tag
-                  v-for="tag in (record as CustomerListItem).tags"
-                  :key="tag.id"
-                  :bordered="false"
-                  :style="tag.color ? { color: tag.color, borderColor: tag.color } : undefined"
+      </div>
+      <div
+        v-if="canWrite && selectedRowKeys.length > 0"
+        class="alert alert-info d-flex align-items-center gap-2"
+      >
+        <span>{{ $t('shell.customers.selectedCount', { count: selectedRowKeys.length }) }}</span>
+        <Button size="small" @click="batchOpen = true">{{ $t('shell.customers.batchTag') }}</Button>
+        <Button size="small" type="text" @click="selectedRowKeys = []">{{
+          $t('shell.customers.clearSelection')
+        }}</Button>
+      </div>
+      <div class="card oms-card oms-list-card">
+        <div class="card-body p-0">
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th v-if="rowSelection" class="row-check" style="width: 44px"></th>
+                  <th
+                    v-for="col in columns"
+                    :key="String(col.key)"
+                    :class="col.key === 'name' || col.key === 'createdAt' ? 'sortable' : ''"
+                    @click="
+                      col.key === 'name' || col.key === 'createdAt'
+                        ? onTableChange(null, null, {
+                            columnKey: String(col.key),
+                            order:
+                              state.sort === col.key && state.order === 'asc'
+                                ? 'descend'
+                                : 'ascend',
+                          })
+                        : undefined
+                    "
+                  >
+                    {{ col.title }}
+                    <span v-if="state.sort === col.key">{{
+                      state.order === 'asc' ? '↑' : '↓'
+                    }}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="record in items"
+                  :key="record.id"
+                  @click="rowProps(record).onClick($event)"
                 >
-                  {{ tag.name }}
-                </Tag>
-              </Space>
-              <span v-else>—</span>
-            </template>
-            <template v-else-if="column.key === 'createdAt'">
-              {{ formatDateTime((record as CustomerListItem).createdAt) }}
-            </template>
-          </template>
-          <template #emptyText>
-            <div class="py-8 text-center text-muted-foreground">
-              {{ canWrite ? $t('shell.customers.emptyWritable') : $t('shell.customers.empty') }}
-            </div>
-          </template>
-        </Table>
-
-        <div v-if="total > 0" class="mt-4 flex justify-end">
-          <Pagination
-            :current="state.page"
-            :page-size="state.pageSize"
-            :page-size-options="pageSizeOptions"
-            show-quick-jumper
-            show-size-changer
-            :show-total="(count: number) => $t('shell.customers.total', { total: count })"
-            :total="total"
-            @change="onPageChange"
-          />
+                  <td v-if="rowSelection" class="row-check">
+                    <input
+                      type="checkbox"
+                      class="form-check-input"
+                      :checked="rowSelection.selectedRowKeys.includes(record.id)"
+                      @click.stop
+                      @change="onRowSelect(record.id, $event)"
+                    />
+                  </td>
+                  <td v-for="col in columns" :key="String(col.key)">
+                    <template v-if="col.key === 'name'"
+                      ><Button type="link" class="p-0" @click.stop="openDetail(record)">{{
+                        record.name
+                      }}</Button></template
+                    >
+                    <template v-else-if="col.key === 'phone'">{{
+                      record.phoneMasked ?? '—'
+                    }}</template>
+                    <template v-else-if="col.key === 'email'">{{
+                      record.emailMasked ?? '—'
+                    }}</template>
+                    <template v-else-if="col.key === 'source'">{{
+                      record.sourceName ?? '—'
+                    }}</template>
+                    <template v-else-if="col.key === 'tags'">
+                      <span
+                        v-for="tag in record.tags"
+                        :key="tag.id"
+                        class="badge bg-light text-dark border me-1"
+                        :style="
+                          tag.color ? { color: tag.color, borderColor: tag.color } : undefined
+                        "
+                        >{{ tag.name }}</span
+                      >
+                      <span v-if="record.tags.length === 0">—</span>
+                    </template>
+                    <template v-else-if="col.key === 'createdAt'">{{
+                      formatDateTime(record.createdAt)
+                    }}</template>
+                  </td>
+                </tr>
+                <tr v-if="items.length === 0">
+                  <td
+                    :colspan="columns.length + (rowSelection ? 1 : 0)"
+                    class="text-center text-muted py-5"
+                  >
+                    {{
+                      canWrite ? $t('shell.customers.emptyWritable') : $t('shell.customers.empty')
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-if="total > 0" class="d-flex justify-content-end p-3">
+            <Pagination
+              :current="state.page"
+              :page-size="state.pageSize"
+              :page-size-options="pageSizeOptions"
+              show-quick-jumper
+              show-size-changer
+              :show-total="(count: number) => $t('shell.customers.total', { total: count })"
+              :total="total"
+              @change="onPageChange"
+            />
+          </div>
         </div>
-      </Card>
+      </div>
     </template>
-
     <CustomerDetailDrawer
       v-model:open="detailOpen"
       :can-write="canWrite"
@@ -576,5 +627,5 @@ async function onBatchApplied() {
       :tags="tags"
       @applied="onBatchApplied"
     />
-  </Page>
+  </div>
 </template>

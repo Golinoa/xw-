@@ -4,26 +4,13 @@ import type { CustomerRecycleBinItem, Permission } from '@erp/contracts';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  InputSearch,
-  message,
-  Pagination,
-  Popconfirm,
-  Space,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Button, InputSearch, message, Pagination, Popconfirm } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime } from '#/lib/format';
@@ -145,7 +132,12 @@ async function restore(record: CustomerRecycleBinItem) {
 
 const columns = computed(() => [
   { dataIndex: 'name', key: 'name', title: $t('shell.customerRecycle.colName'), width: 160 },
-  { dataIndex: 'phoneMasked', key: 'phone', title: $t('shell.customerRecycle.colPhone'), width: 150 },
+  {
+    dataIndex: 'phoneMasked',
+    key: 'phone',
+    title: $t('shell.customerRecycle.colPhone'),
+    width: 150,
+  },
   { dataIndex: 'emailMasked', key: 'email', title: $t('shell.customerRecycle.colEmail') },
   {
     dataIndex: 'sourceName',
@@ -167,123 +159,126 @@ const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
 </script>
 
 <template>
-  <Page
-    :description="$t('shell.customerRecycle.description')"
-    :title="$t('shell.menu.customerRecycle')"
-  >
-    <Alert v-if="!canRestore" :message="$t('shell.customerRecycle.forbidden')" show-icon type="warning" />
-
+  <div class="target-page customer-recycle-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-trash3"></i></span>
+      <div>
+        <h5>{{ $t('shell.menu.customerRecycle') }}</h5>
+        <p>{{ $t('shell.customerRecycle.description') }}</p>
+      </div>
+    </div>
+    <div v-if="!canRestore" class="alert alert-warning" role="alert">
+      {{ $t('shell.customerRecycle.forbidden') }}
+    </div>
     <template v-else>
-      <Card>
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <InputSearch
-            v-model:value="keywordInput"
-            allow-clear
-            class="w-80"
-            :maxlength="100"
-            :placeholder="$t('shell.customerRecycle.keywordPlaceholder')"
-            @search="submitKeyword"
-          />
-          <Button @click="resetKeyword">{{ $t('shell.customerRecycle.reset') }}</Button>
-          <span class="text-sm text-muted-foreground">
-            {{ $t('shell.customerRecycle.total', { total }) }}
-          </span>
-          <div class="ml-auto flex items-center gap-2">
-            <Button :loading="loading" @click="load">{{ $t('shell.customerRecycle.refresh') }}</Button>
-            <Button @click="router.push('/customer/list')">
-              {{ $t('shell.customerRecycle.backToList') }}
-            </Button>
+      <div class="card oms-card oms-filter-card">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <InputSearch
+              v-model:value="keywordInput"
+              allow-clear
+              class="w-80"
+              :maxlength="100"
+              :placeholder="$t('shell.customerRecycle.keywordPlaceholder')"
+              @search="submitKeyword"
+            />
+            <Button @click="resetKeyword">{{ $t('shell.customerRecycle.reset') }}</Button>
+            <span class="text-muted small">{{ $t('shell.customerRecycle.total', { total }) }}</span>
+            <div class="ms-auto d-flex gap-2">
+              <Button :loading="loading" @click="load">{{
+                $t('shell.customerRecycle.refresh')
+              }}</Button>
+              <Button @click="router.push('/customer/list')">{{
+                $t('shell.customerRecycle.backToList')
+              }}</Button>
+            </div>
+          </div>
+          <div v-if="loadFailed" class="alert alert-danger mt-2 mb-0" role="alert">
+            {{ loadFailed }}
+            <span class="small d-block">{{ $t('shell.customerRecycle.errorHint') }}</span>
+            <Button size="small" class="mt-2" @click="load">{{
+              $t('shell.customerRecycle.retry')
+            }}</Button>
           </div>
         </div>
-
-        <Alert
-          v-if="loadFailed"
-          class="mb-3"
-          show-icon
-          type="error"
-          :message="loadFailed"
-          :description="$t('shell.customerRecycle.errorHint')"
-        >
-          <template #action>
-            <Button size="small" @click="load">{{ $t('shell.customerRecycle.retry') }}</Button>
-          </template>
-        </Alert>
-
-        <Table
-          :columns="columns"
-          :data-source="items"
-          :loading="loading"
-          :pagination="false"
-          row-key="id"
-          size="small"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'phone'">
-              {{ (record as CustomerRecycleBinItem).phoneMasked ?? '—' }}
-            </template>
-            <template v-else-if="column.key === 'email'">
-              {{ (record as CustomerRecycleBinItem).emailMasked ?? '—' }}
-            </template>
-            <template v-else-if="column.key === 'source'">
-              {{ (record as CustomerRecycleBinItem).sourceName ?? '—' }}
-            </template>
-            <template v-else-if="column.key === 'tags'">
-              <Space v-if="(record as CustomerRecycleBinItem).tags.length > 0" :size="4" wrap>
-                <Tag
-                  v-for="tag in (record as CustomerRecycleBinItem).tags"
-                  :key="tag.id"
-                  :bordered="false"
-                  :style="tag.color ? { color: tag.color, borderColor: tag.color } : undefined"
-                >
-                  {{ tag.name }}
-                </Tag>
-              </Space>
-              <span v-else>—</span>
-            </template>
-            <template v-else-if="column.key === 'deletedAt'">
-              {{ formatDateTime((record as CustomerRecycleBinItem).deletedAt) }}
-            </template>
-            <template v-else-if="column.key === 'action'">
-              <Popconfirm
-                :cancel-text="$t('shell.customerRecycle.cancel')"
-                :ok-text="$t('shell.customerRecycle.restore')"
-                :title="$t('shell.customerRecycle.restoreConfirm')"
-                @confirm="restore(record as CustomerRecycleBinItem)"
-              >
-                <Button
-                  :loading="restoringId === (record as CustomerRecycleBinItem).id"
-                  size="small"
-                  type="link"
-                >
-                  {{ $t('shell.customerRecycle.restore') }}
-                </Button>
-              </Popconfirm>
-            </template>
-          </template>
-          <template #emptyText>
-            <div class="py-8 text-center text-muted-foreground">
-              {{
-                keyword
-                  ? $t('shell.customerRecycle.emptyNoMatch')
-                  : $t('shell.customerRecycle.empty')
-              }}
-            </div>
-          </template>
-        </Table>
-
-        <div v-if="total > 0" class="mt-4 flex justify-end">
-          <Pagination
-            :current="page"
-            :page-size="pageSize"
-            :page-size-options="pageSizeOptions"
-            show-quick-jumper
-            show-size-changer
-            :show-total="(count: number) => $t('shell.customerRecycle.total', { total: count })"
-            :total="total"
-            @change="changePage"
-          />
+      </div>
+      <div class="card oms-card oms-list-card">
+        <div class="card-body p-0">
+          <div class="oms-table-scroll">
+            <table class="table table-hover oms-data-table mb-0">
+              <thead>
+                <tr>
+                  <th v-for="col in columns" :key="String(col.key)">{{ col.title }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="record in items" :key="record.id">
+                  <td v-for="col in columns" :key="String(col.key)">
+                    <template v-if="col.key === 'name'">{{ record.name }}</template>
+                    <template v-else-if="col.key === 'phone'">{{
+                      record.phoneMasked ?? '—'
+                    }}</template>
+                    <template v-else-if="col.key === 'email'">{{
+                      record.emailMasked ?? '—'
+                    }}</template>
+                    <template v-else-if="col.key === 'source'">{{
+                      record.sourceName ?? '—'
+                    }}</template>
+                    <template v-else-if="col.key === 'tags'">
+                      <span
+                        v-for="tag in record.tags"
+                        :key="tag.id"
+                        class="badge bg-light text-dark border me-1"
+                        :style="
+                          tag.color ? { color: tag.color, borderColor: tag.color } : undefined
+                        "
+                        >{{ tag.name }}</span
+                      >
+                      <span v-if="record.tags.length === 0">—</span>
+                    </template>
+                    <template v-else-if="col.key === 'deletedAt'">{{
+                      formatDateTime(record.deletedAt)
+                    }}</template>
+                    <template v-else-if="col.key === 'action'">
+                      <Popconfirm
+                        :cancel-text="$t('shell.customerRecycle.cancel')"
+                        :ok-text="$t('shell.customerRecycle.restore')"
+                        :title="$t('shell.customerRecycle.restoreConfirm')"
+                        @confirm="restore(record)"
+                      >
+                        <Button :loading="restoringId === record.id" size="small" type="link">{{
+                          $t('shell.customerRecycle.restore')
+                        }}</Button>
+                      </Popconfirm>
+                    </template>
+                  </td>
+                </tr>
+                <tr v-if="items.length === 0">
+                  <td :colspan="columns.length" class="text-center text-muted py-5">
+                    {{
+                      keyword
+                        ? $t('shell.customerRecycle.emptyNoMatch')
+                        : $t('shell.customerRecycle.empty')
+                    }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-if="total > 0" class="d-flex justify-content-end p-3">
+            <Pagination
+              :current="page"
+              :page-size="pageSize"
+              :page-size-options="pageSizeOptions"
+              show-quick-jumper
+              show-size-changer
+              :show-total="(count: number) => $t('shell.customerRecycle.total', { total: count })"
+              :total="total"
+              @change="changePage"
+            />
+          </div>
         </div>
-      </Card>
+      </div>
     </template>
-  </Page>
+  </div>
 </template>
