@@ -3,10 +3,8 @@ import type { Permission } from '@erp/contracts';
 
 import { computed, onMounted, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, DEFAULT_PAGE_SIZE, PERMISSIONS } from '@erp/contracts';
-import { Alert, Card, Empty, Select } from 'ant-design-vue';
+import { Select } from 'ant-design-vue';
 
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
@@ -88,41 +86,55 @@ onMounted(() => {
   if (canRead.value) void loadOrders();
 });
 </script>
-
 <template>
-  <Page :description="$t('shell.tourists.description')" :title="$t('shell.menu.tourists')">
-    <Alert v-if="!canRead" :message="$t('shell.tourists.forbidden')" show-icon type="warning" />
+  <div class="target-page tourists-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-people"></i></span>
+      <div>
+        <h5 class="mb-0">{{ $t('shell.menu.tourists') }}</h5>
+        <p class="mb-0">{{ $t('shell.tourists.description') }}</p>
+      </div>
+    </div>
 
-    <Card v-else>
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
+    <div v-if="!canRead" class="alert alert-warning" data-testid="tourists-no-permission">
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('shell.tourists.forbidden') }}
+    </div>
 
-      <div class="mb-5 flex flex-wrap items-center gap-3">
-        <span class="text-sm">{{ $t('shell.tourists.selectOrder') }}</span>
-        <Select
-          :filter-option="false"
-          :loading="loading || refreshing"
-          :options="orderOptions"
-          :placeholder="$t('shell.tourists.selectOrderPlaceholder')"
-          :value="selectedOrderId"
-          class="w-96"
-          show-search
-          @change="onChange"
-          @search="searchOrders"
-        />
-        <span v-if="selectedLabel" class="text-sm text-muted-foreground">{{ selectedLabel }}</span>
+    <template v-else>
+      <div class="card oms-filter-card mb-3">
+        <div class="card-body py-2 px-3">
+          <p v-if="loadFailed" class="text-danger small mb-2" role="alert">{{ loadFailed }}</p>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <label class="tx-sm mb-0">{{ $t('shell.tourists.selectOrder') }}</label>
+            <Select
+              :filter-option="false"
+              :loading="loading || refreshing"
+              :options="orderOptions"
+              :placeholder="$t('shell.tourists.selectOrderPlaceholder')"
+              :value="selectedOrderId"
+              class="w-96"
+              show-search
+              @change="onChange"
+              @search="searchOrders"
+            />
+            <span v-if="selectedLabel" class="text-muted tx-sm">{{ selectedLabel }}</span>
+          </div>
+        </div>
       </div>
 
-      <Empty
-        v-if="!selectedOrderId"
-        :description="$t('shell.tourists.noOrderSelected')"
-        class="py-12"
-      />
-      <TouristRosterSection
-        v-else
-        :can-write="canWrite"
-        :order-id="selectedOrderId"
-        :show-title="false"
-      />
-    </Card>
-  </Page>
+      <div class="card oms-list-card">
+        <div class="card-body py-3">
+          <div v-if="!selectedOrderId" class="text-center text-muted py-5">
+            <i class="bi bi-people d-block fs-2 mb-2"></i>{{ $t('shell.tourists.noOrderSelected') }}
+          </div>
+          <TouristRosterSection
+            v-else
+            :can-write="canWrite"
+            :order-id="selectedOrderId"
+            :show-title="false"
+          />
+        </div>
+      </div>
+    </template>
+  </div>
 </template>

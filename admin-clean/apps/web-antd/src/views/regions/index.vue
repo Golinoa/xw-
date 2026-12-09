@@ -3,10 +3,8 @@ import type { Permission, TourRoute } from '@erp/contracts';
 
 import { computed, onMounted, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Alert, Button, Card, InputSearch, Table, Tag } from 'ant-design-vue';
+import { InputSearch } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
@@ -33,14 +31,6 @@ const canRead = computed(() => permissions.value.includes(PERMISSIONS.ROUTE_READ
 
 const aggregate = computed(() => aggregateRegions(routes.value, keyword.value));
 const rows = computed(() => aggregate.value.rows);
-
-const columns = [
-  { dataIndex: 'region', key: 'region', title: $t('basic-system.regions.colRegion') },
-  { align: 'right' as const, dataIndex: 'routeCount', key: 'routeCount', title: $t('basic-system.regions.colCount'), width: 100 },
-  { align: 'right' as const, dataIndex: 'selfGroupCount', key: 'selfGroupCount', title: $t('basic-system.regions.colSelfGroup'), width: 120 },
-  { align: 'right' as const, dataIndex: 'inactiveCount', key: 'inactiveCount', title: $t('basic-system.regions.colInactive'), width: 120 },
-  { dataIndex: 'routeNames', key: 'routeNames', title: $t('basic-system.regions.colRoutes') },
-];
 
 /**
  * 契约没有地区端点，也没有「按地区统计」的接口，只能把线路全量翻出来再本地归组。
@@ -71,9 +61,7 @@ async function load() {
   } catch (error) {
     routes.value = collected;
     loadFailed.value =
-      error instanceof ApiClientError
-        ? error.message
-        : $t('basic-system.regions.loadFailed');
+      error instanceof ApiClientError ? error.message : $t('basic-system.regions.loadFailed');
   } finally {
     loading.value = false;
   }
@@ -96,79 +84,110 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('basic-system.regions.description')" :title="$t('shell.menu.regions')">
-    <Alert v-if="!canRead" :message="$t('basic-system.regions.forbidden')" show-icon type="warning" />
+  <div class="target-page regions-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-geo-alt"></i></span>
+      <div>
+        <h5 class="mb-0">{{ $t('shell.menu.regions') }}</h5>
+        <p class="mb-0">{{ $t('basic-system.regions.description') }}</p>
+      </div>
+    </div>
 
-    <Card v-else>
-      <p class="mb-2 text-sm text-muted-foreground">{{ $t('basic-system.regions.note') }}</p>
-      <p class="mb-4 text-sm text-muted-foreground">
-        {{ $t('basic-system.regions.sourceHint', { pages: loadedPages, routes: routes.length }) }}
-      </p>
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
+    <div v-if="!canRead" class="alert alert-warning" data-testid="regions-no-permission">
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('basic-system.regions.forbidden') }}
+    </div>
 
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <InputSearch
-          v-model:value="keywordInput"
-          allow-clear
-          class="w-60"
-          :placeholder="$t('basic-system.regions.keywordPlaceholder')"
-          @search="search"
-        />
-        <Button @click="resetKeyword">{{ $t('common.reset') }}</Button>
-        <span class="mr-auto text-sm text-muted-foreground">
-          {{
-            $t('basic-system.regions.total', {
-              total: aggregate.totalRegions,
-              routes: aggregate.matchedRoutes,
-            })
-          }}
-        </span>
+    <template v-else>
+      <div class="card oms-card mb-3">
+        <div class="card-body py-2 px-3">
+          <p class="text-muted tx-sm mb-1">{{ $t('basic-system.regions.note') }}</p>
+          <p class="text-muted tx-sm mb-0">
+            {{
+              $t('basic-system.regions.sourceHint', { pages: loadedPages, routes: routes.length })
+            }}
+          </p>
+        </div>
       </div>
 
-      <Table
-        :columns="columns"
-        :data-source="rows"
-        :loading="loading"
-        :pagination="false"
-        row-key="key"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'region'">
-            <span :class="{ 'text-muted-foreground': (record as { isUnclassified: boolean }).isUnclassified }">
-              {{ regionText(record as { isUnclassified: boolean; region: string }) }}
+      <div class="card oms-filter-card mb-3">
+        <div class="card-body py-2 px-3">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <InputSearch
+              v-model:value="keywordInput"
+              allow-clear
+              class="w-60"
+              :placeholder="$t('basic-system.regions.keywordPlaceholder')"
+              @search="search"
+            />
+            <button class="btn btn-sm btn-light" type="button" @click="resetKeyword">
+              {{ $t('common.reset') }}
+            </button>
+            <span class="text-muted tx-sm">
+              {{
+                $t('basic-system.regions.total', {
+                  total: aggregate.totalRegions,
+                  routes: aggregate.matchedRoutes,
+                })
+              }}
             </span>
-          </template>
-          <template v-else-if="column.key === 'routeNames'">
-            <div class="flex flex-wrap items-center gap-1">
-              <Tag v-for="name in (record as { routeNames: string[] }).routeNames" :key="name">
-                {{ name }}
-              </Tag>
-              <span
-                v-if="(record as { hiddenNameCount: number }).hiddenNameCount > 0"
-                class="text-xs text-muted-foreground"
-              >
-                {{
-                  $t('basic-system.regions.routeNamesMore', {
-                    count: (record as { hiddenNameCount: number }).hiddenNameCount,
-                  })
-                }}
-              </span>
-              <span
-                v-if="(record as { routeNames: string[] }).routeNames.length === 0"
-                class="text-muted-foreground"
-              >
-                —
-              </span>
-            </div>
-          </template>
-        </template>
-        <template #emptyText>
-          <div class="py-8 text-center text-muted-foreground">
-            {{ keyword ? $t('basic-system.regions.emptyFiltered') : $t('basic-system.regions.empty') }}
           </div>
-        </template>
-      </Table>
-    </Card>
-  </Page>
+          <p v-if="loadFailed" class="text-danger small mt-2 mb-0" role="alert">{{ loadFailed }}</p>
+        </div>
+      </div>
+
+      <div class="card oms-list-card">
+        <div class="table-responsive oms-table-scroll">
+          <table class="table oms-data-table table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th>{{ $t('basic-system.regions.colRegion') }}</th>
+                <th class="text-end" style="width: 100px">
+                  {{ $t('basic-system.regions.colCount') }}
+                </th>
+                <th class="text-end" style="width: 120px">
+                  {{ $t('basic-system.regions.colSelfGroup') }}
+                </th>
+                <th class="text-end" style="width: 120px">
+                  {{ $t('basic-system.regions.colInactive') }}
+                </th>
+                <th>{{ $t('basic-system.regions.colRoutes') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="record in rows" :key="record.key">
+                <td :class="{ 'text-muted': record.isUnclassified }">{{ regionText(record) }}</td>
+                <td class="text-end">{{ record.routeCount }}</td>
+                <td class="text-end">{{ record.selfGroupCount }}</td>
+                <td class="text-end">{{ record.inactiveCount }}</td>
+                <td>
+                  <span
+                    v-for="name in record.routeNames"
+                    :key="name"
+                    class="badge bg-light text-dark border me-1 mb-1"
+                  >
+                    {{ name }}
+                  </span>
+                  <span v-if="record.hiddenNameCount > 0" class="text-muted tx-xs">
+                    {{
+                      $t('basic-system.regions.routeNamesMore', { count: record.hiddenNameCount })
+                    }}
+                  </span>
+                  <span v-if="record.routeNames.length === 0" class="text-muted">—</span>
+                </td>
+              </tr>
+              <tr v-if="rows.length === 0 && !loading">
+                <td colspan="5" class="text-center text-muted py-4">
+                  {{
+                    keyword
+                      ? $t('basic-system.regions.emptyFiltered')
+                      : $t('basic-system.regions.empty')
+                  }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
+  </div>
 </template>

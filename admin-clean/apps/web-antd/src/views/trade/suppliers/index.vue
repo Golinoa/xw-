@@ -3,25 +3,13 @@ import type { Permission, Supplier } from '@erp/contracts';
 
 import { computed, onMounted, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import {
   authorizationForRole,
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import {
-  Alert,
-  Button,
-  Card,
-  InputSearch,
-  message,
-  Pagination,
-  Popconfirm,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { InputSearch, message, Modal, Popconfirm } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime } from '#/lib/format';
@@ -29,11 +17,7 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import AttachmentPanel from '../../finance/attachment-panel.vue';
-import {
-  displayText,
-  SUPPLIER_SETTLEMENT_LABEL_KEYS,
-  SUPPLIER_TYPE_LABEL_KEYS,
-} from '../display';
+import { displayText, SUPPLIER_SETTLEMENT_LABEL_KEYS, SUPPLIER_TYPE_LABEL_KEYS } from '../display';
 import SupplierFormModal from './supplier-form-modal.vue';
 
 defineOptions({ name: 'TradeSuppliers' });
@@ -63,23 +47,6 @@ const permissions = computed<readonly Permission[]>(() => {
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.SUPPLIER_READ));
 /** 隐藏入口只影响体验：服务端仍按 supplier.write 独立校验。 */
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.SUPPLIER_WRITE));
-
-const columns = [
-  { dataIndex: 'name', key: 'name', title: $t('shell.suppliers.colName') },
-  { dataIndex: 'type', key: 'type', title: $t('shell.suppliers.colType'), width: 100 },
-  { dataIndex: 'contactName', key: 'contactName', title: $t('shell.suppliers.colContact'), width: 120 },
-  { dataIndex: 'phone', key: 'phone', title: $t('shell.suppliers.colPhone'), width: 150 },
-  {
-    dataIndex: 'settlement',
-    key: 'settlement',
-    title: $t('shell.suppliers.colSettlement'),
-    width: 110,
-  },
-  { dataIndex: 'isActive', key: 'isActive', title: $t('shell.suppliers.colStatus'), width: 90 },
-  { dataIndex: 'createdAt', key: 'createdAt', title: $t('shell.suppliers.colCreatedAt'), width: 170 },
-  { key: 'images', title: $t('shell.suppliers.colImages'), width: 100 },
-  { key: 'action', title: $t('shell.suppliers.colAction'), width: 210 },
-];
 
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
 
@@ -209,127 +176,180 @@ onMounted(load);
 </script>
 
 <template>
-  <Page :description="$t('shell.suppliers.description')" :title="$t('shell.menu.suppliers')">
-    <Alert v-if="!canRead" :message="$t('shell.suppliers.forbidden')" show-icon type="warning" />
-
-    <Card v-else>
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
-
-      <div class="mb-4 flex flex-wrap items-center gap-3">
-        <InputSearch
-          v-model:value="keywordInput"
-          allow-clear
-          class="w-70"
-          :placeholder="$t('shell.suppliers.keywordPlaceholder')"
-          @search="submitKeyword"
-        />
-        <Button @click="resetKeyword">{{ $t('shell.suppliers.reset') }}</Button>
-        <span class="mr-auto text-sm text-muted-foreground">
-          {{ $t('shell.suppliers.total', { total }) }}
-        </span>
-        <Button v-if="canWrite" type="primary" @click="openCreate">
-          {{ $t('shell.suppliers.create') }}
-        </Button>
+  <div class="target-page suppliers-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-buildings"></i></span>
+      <div>
+        <h5 class="mb-0">{{ $t('shell.menu.suppliers') }}</h5>
+        <p class="mb-0">{{ $t('shell.suppliers.description') }}</p>
       </div>
+    </div>
 
-      <Table
-        :columns="columns"
-        :data-source="items"
-        :loading="loading"
-        :pagination="false"
-        row-key="id"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'type'">
-            {{ $t(SUPPLIER_TYPE_LABEL_KEYS[(record as Supplier).type] ?? '') || (record as Supplier).type }}
-          </template>
-          <template v-else-if="column.key === 'contactName'">
-            {{ displayText((record as Supplier).contactName) }}
-          </template>
-          <template v-else-if="column.key === 'phone'">
-            {{ displayText((record as Supplier).phone) }}
-          </template>
-          <template v-else-if="column.key === 'settlement'">
-            {{ $t(SUPPLIER_SETTLEMENT_LABEL_KEYS[(record as Supplier).settlement]) }}
-          </template>
-          <template v-else-if="column.key === 'isActive'">
-            <Tag :color="(record as Supplier).isActive ? 'green' : 'default'">
-              {{
-                (record as Supplier).isActive
-                  ? $t('shell.suppliers.statusActive')
-                  : $t('shell.suppliers.statusDisabled')
-              }}
-            </Tag>
-          </template>
-          <template v-else-if="column.key === 'createdAt'">
-            {{ formatDateTime((record as Supplier).createdAt) }}
-          </template>
-          <template v-if="column.key === 'images'">
-            <Button
-              size="small"
-              type="link"
-              @click="imageFor = (record as Supplier).id; imageOpen = true"
+    <div v-if="!canRead" class="alert alert-warning" data-testid="suppliers-no-permission">
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('shell.suppliers.forbidden') }}
+    </div>
+
+    <template v-else>
+      <div class="card oms-filter-card mb-3">
+        <div class="card-body py-2 px-3">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <InputSearch
+              v-model:value="keywordInput"
+              allow-clear
+              class="w-70"
+              :placeholder="$t('shell.suppliers.keywordPlaceholder')"
+              @search="submitKeyword"
+            />
+            <button class="btn btn-sm btn-light" type="button" @click="resetKeyword">
+              {{ $t('shell.suppliers.reset') }}
+            </button>
+            <span class="text-muted tx-sm">{{ $t('shell.suppliers.total', { total }) }}</span>
+            <button
+              v-if="canWrite"
+              class="btn btn-sm btn-primary ms-auto"
+              type="button"
+              @click="openCreate"
             >
-              {{ $t('shell.suppliers.viewImages') }}
-            </Button>
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <div v-if="canWrite" class="flex gap-2">
-              <Button size="small" @click="openEdit(record as Supplier)">
-                {{ $t('shell.suppliers.edit') }}
-              </Button>
-              <Button
-                :loading="busyId === (record as Supplier).id"
-                size="small"
-                @click="toggleActive(record as Supplier)"
-              >
-                {{
-                  (record as Supplier).isActive
-                    ? $t('shell.suppliers.disable')
-                    : $t('shell.suppliers.enable')
-                }}
-              </Button>
-              <Popconfirm
-                :ok-text="$t('shell.suppliers.delete')"
-                :title="$t('shell.suppliers.deleteConfirm')"
-                @confirm="remove(record as Supplier)"
-              >
-                <Button danger size="small">{{ $t('shell.suppliers.delete') }}</Button>
-              </Popconfirm>
-            </div>
-            <span v-else class="text-muted-foreground">{{ $t('shell.suppliers.readOnly') }}</span>
-          </template>
-        </template>
-        <template #emptyText>
-          <div class="py-8 text-center text-muted-foreground">
-            {{ canWrite ? $t('shell.suppliers.emptyWritable') : $t('shell.suppliers.empty') }}
+              <i class="bi bi-plus-lg me-1"></i>{{ $t('shell.suppliers.create') }}
+            </button>
           </div>
-        </template>
-      </Table>
-
-      <div v-if="total > 0" class="mt-4 flex justify-end">
-        <Pagination
-          :current="page"
-          :page-size="pageSize"
-          :page-size-options="pageSizeOptions"
-          show-quick-jumper
-          show-size-changer
-          :show-total="(count: number) => $t('shell.suppliers.total', { total: count })"
-          :total="total"
-          @change="changePage"
-        />
+          <p v-if="loadFailed" class="text-danger small mt-2 mb-0" role="alert">{{ loadFailed }}</p>
+        </div>
       </div>
 
-  <Modal :open="imageOpen" :title="$t('shell.suppliers.imagesTitle')" :footer="null" @update:open="imageOpen = $event">
-    <AttachmentPanel
-      :can-write="canWrite"
-      :entity-id="imageFor"
-      entity-type="supplier_image"
-    />
-  </Modal>
-    </Card>
+      <div class="card oms-list-card">
+        <div class="table-responsive oms-table-scroll">
+          <table class="table oms-data-table table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th>{{ $t('shell.suppliers.colName') }}</th>
+                <th style="width: 100px">{{ $t('shell.suppliers.colType') }}</th>
+                <th style="width: 120px">{{ $t('shell.suppliers.colContact') }}</th>
+                <th style="width: 150px">{{ $t('shell.suppliers.colPhone') }}</th>
+                <th style="width: 110px">{{ $t('shell.suppliers.colSettlement') }}</th>
+                <th style="width: 90px">{{ $t('shell.suppliers.colStatus') }}</th>
+                <th style="width: 170px">{{ $t('shell.suppliers.colCreatedAt') }}</th>
+                <th style="width: 100px">{{ $t('shell.suppliers.colImages') }}</th>
+                <th style="width: 210px">{{ $t('shell.suppliers.colAction') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="supplier in items" :key="supplier.id">
+                <td>{{ supplier.name }}</td>
+                <td>{{ $t(SUPPLIER_TYPE_LABEL_KEYS[supplier.type] ?? '') || supplier.type }}</td>
+                <td>{{ displayText(supplier.contactName) }}</td>
+                <td>{{ displayText(supplier.phone) }}</td>
+                <td>{{ $t(SUPPLIER_SETTLEMENT_LABEL_KEYS[supplier.settlement]) }}</td>
+                <td>
+                  <span class="badge" :class="supplier.isActive ? 'bg-success' : 'bg-secondary'">
+                    {{
+                      supplier.isActive
+                        ? $t('shell.suppliers.statusActive')
+                        : $t('shell.suppliers.statusDisabled')
+                    }}
+                  </span>
+                </td>
+                <td>{{ formatDateTime(supplier.createdAt) }}</td>
+                <td>
+                  <button
+                    class="btn btn-sm btn-link p-0"
+                    type="button"
+                    @click="
+                      imageFor = supplier.id;
+                      imageOpen = true;
+                    "
+                  >
+                    {{ $t('shell.suppliers.viewImages') }}
+                  </button>
+                </td>
+                <td>
+                  <div v-if="canWrite" class="d-flex flex-wrap gap-1">
+                    <button class="btn btn-sm btn-light" type="button" @click="openEdit(supplier)">
+                      {{ $t('shell.suppliers.edit') }}
+                    </button>
+                    <button
+                      class="btn btn-sm btn-light"
+                      type="button"
+                      :disabled="busyId === supplier.id"
+                      @click="toggleActive(supplier)"
+                    >
+                      {{
+                        supplier.isActive
+                          ? $t('shell.suppliers.disable')
+                          : $t('shell.suppliers.enable')
+                      }}
+                    </button>
+                    <Popconfirm
+                      :ok-text="$t('shell.suppliers.delete')"
+                      :title="$t('shell.suppliers.deleteConfirm')"
+                      @confirm="remove(supplier)"
+                    >
+                      <button class="btn btn-sm btn-outline-danger" type="button">
+                        {{ $t('shell.suppliers.delete') }}
+                      </button>
+                    </Popconfirm>
+                  </div>
+                  <span v-else class="text-muted">{{ $t('shell.suppliers.readOnly') }}</span>
+                </td>
+              </tr>
+              <tr v-if="items.length === 0 && !loading">
+                <td colspan="9" class="text-center text-muted py-4">
+                  {{ canWrite ? $t('shell.suppliers.emptyWritable') : $t('shell.suppliers.empty') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="total > 0" class="d-flex justify-content-end align-items-center gap-2 p-3">
+          <select
+            class="form-select form-select-sm oms-filter-select"
+            :value="pageSize"
+            @change="changePage(1, Number(($event.target as HTMLSelectElement).value))"
+          >
+            <option v-for="size in pageSizeOptions" :key="size" :value="Number(size)">
+              {{ size }}
+            </option>
+          </select>
+          <div class="btn-group btn-group-sm">
+            <button
+              class="btn btn-light"
+              type="button"
+              :disabled="page <= 1"
+              @click="changePage(page - 1, pageSize)"
+            >
+              <i class="bi bi-chevron-left"></i>
+            </button>
+            <button
+              v-for="n in Math.min(Math.ceil(total / pageSize), 12)"
+              :key="n"
+              class="btn"
+              :class="n === page ? 'btn-primary' : 'btn-light'"
+              type="button"
+              @click="changePage(n, pageSize)"
+            >
+              {{ n }}
+            </button>
+            <button
+              class="btn btn-light"
+              type="button"
+              :disabled="page >= Math.ceil(total / pageSize)"
+              @click="changePage(page + 1, pageSize)"
+            >
+              <i class="bi bi-chevron-right"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </template>
 
+    <Modal
+      :open="imageOpen"
+      :title="$t('shell.suppliers.imagesTitle')"
+      :footer="null"
+      @update:open="imageOpen = $event"
+    >
+      <AttachmentPanel :can-write="canWrite" :entity-id="imageFor" entity-type="supplier_image" />
+    </Modal>
     <SupplierFormModal v-model:open="formOpen" :supplier="editing" @saved="onSaved" />
-  </Page>
+  </div>
 </template>

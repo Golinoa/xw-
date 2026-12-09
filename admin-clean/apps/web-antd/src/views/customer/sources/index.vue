@@ -3,13 +3,9 @@ import type { CustomerSource, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
-import { Page } from '@vben/common-ui';
-
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
 import {
   Alert,
-  Button,
-  Card,
   Form,
   FormItem,
   Input,
@@ -19,8 +15,6 @@ import {
   Popconfirm,
   Select,
   SelectOption,
-  Table,
-  Tag,
 } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -49,20 +43,6 @@ const permissions = computed<readonly Permission[]>(() => {
 });
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_READ));
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_WRITE));
-
-const columns = [
-  { dataIndex: 'name', key: 'name', title: $t('shell.customerSources.colName') },
-  { key: 'parent', title: $t('shell.customerSources.colParent'), width: 160 },
-  {
-    align: 'right' as const,
-    dataIndex: 'sortOrder',
-    key: 'sortOrder',
-    title: $t('shell.customerSources.colSort'),
-    width: 80,
-  },
-  { dataIndex: 'isActive', key: 'isActive', title: $t('shell.customerSources.colStatus'), width: 90 },
-  { key: 'action', title: $t('shell.customerSources.colAction'), width: 210 },
-];
 
 function parentName(id: null | string): string {
   if (!id) return '—';
@@ -159,9 +139,7 @@ async function toggleActive(source: CustomerSource) {
       params: { sourceId: source.id },
     });
     message.success(
-      source.isActive
-        ? $t('shell.customerSources.disabled')
-        : $t('shell.customerSources.enabled'),
+      source.isActive ? $t('shell.customerSources.disabled') : $t('shell.customerSources.enabled'),
     );
     await load();
   } catch (error) {
@@ -186,78 +164,104 @@ onMounted(load);
 </script>
 
 <template>
-  <Page
-    :description="$t('shell.customerSources.description')"
-    :title="$t('shell.menu.customerSources')"
-  >
-    <Alert v-if="!canRead" :message="$t('shell.customerSources.forbidden')" show-icon type="warning" />
-
-    <Card v-else>
-      <p class="mb-4 text-sm text-muted-foreground">{{ $t('shell.customerSources.note') }}</p>
-      <p v-if="loadFailed" class="mb-4 text-sm text-red-600" role="alert">{{ loadFailed }}</p>
-
-      <div class="mb-4 flex items-center gap-3">
-        <span class="mr-auto text-sm text-muted-foreground">
-          {{ $t('shell.customerSources.total', { total: sources.length }) }}
-        </span>
-        <Button v-if="canWrite" type="primary" @click="openCreate">
-          {{ $t('shell.customerSources.create') }}
-        </Button>
+  <div class="target-page customer-sources-page">
+    <div class="ov-page-title">
+      <span class="ov-page-title-icon"><i class="bi bi-diagram-3"></i></span>
+      <div>
+        <h5 class="mb-0">{{ $t('shell.menu.customerSources') }}</h5>
+        <p class="mb-0">{{ $t('shell.customerSources.description') }}</p>
       </div>
+    </div>
 
-      <Table
-        :columns="columns"
-        :data-source="sources"
-        :loading="loading"
-        :pagination="false"
-        row-key="id"
-        size="small"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'parent'">
-            {{ parentName((record as CustomerSource).parentId) }}
-          </template>
-          <template v-else-if="column.key === 'isActive'">
-            <Tag :color="(record as CustomerSource).isActive ? 'green' : 'default'">
-              {{
-                (record as CustomerSource).isActive
-                  ? $t('shell.customerSources.statusActive')
-                  : $t('shell.customerSources.statusDisabled')
-              }}
-            </Tag>
-          </template>
-          <template v-else-if="column.key === 'action'">
-            <div v-if="canWrite" class="flex gap-2">
-              <Button size="small" @click="openEdit(record as CustomerSource)">
-                {{ $t('shell.customerSources.edit') }}
-              </Button>
-              <Button size="small" @click="toggleActive(record as CustomerSource)">
-                {{
-                  (record as CustomerSource).isActive
-                    ? $t('shell.customerSources.disable')
-                    : $t('shell.customerSources.enable')
-                }}
-              </Button>
-              <Popconfirm
-                :ok-text="$t('shell.customerSources.delete')"
-                :title="$t('shell.customerSources.deleteConfirm')"
-                @confirm="remove(record as CustomerSource)"
-              >
-                <Button danger size="small">{{ $t('shell.customerSources.delete') }}</Button>
-              </Popconfirm>
-            </div>
-            <span v-else class="text-muted-foreground">
-              {{ $t('shell.customerSources.readOnly') }}
-            </span>
-          </template>
-        </template>
-        <template #emptyText>
-          <div class="py-8 text-center text-muted-foreground">
-            {{ canWrite ? $t('shell.customerSources.emptyWritable') : $t('shell.customerSources.empty') }}
-          </div>
-        </template>
-      </Table>
-    </Card>
+    <div v-if="!canRead" class="alert alert-warning" data-testid="customer-sources-no-permission">
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('shell.customerSources.forbidden') }}
+    </div>
+
+    <template v-else>
+      <div class="card oms-filter-card mb-3">
+        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2">
+          <p class="text-muted tx-sm mb-0 me-auto">{{ $t('shell.customerSources.note') }}</p>
+          <span class="text-muted tx-sm">{{
+            $t('shell.customerSources.total', { total: sources.length })
+          }}</span>
+          <button v-if="canWrite" class="btn btn-sm btn-primary" type="button" @click="openCreate">
+            <i class="bi bi-plus-lg me-1"></i>{{ $t('shell.customerSources.create') }}
+          </button>
+        </div>
+      </div>
+      <p v-if="loadFailed" class="text-danger small" role="alert">{{ loadFailed }}</p>
+
+      <div class="card oms-list-card">
+        <div class="table-responsive oms-table-scroll">
+          <table class="table oms-data-table table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th>{{ $t('shell.customerSources.colName') }}</th>
+                <th style="width: 160px">{{ $t('shell.customerSources.colParent') }}</th>
+                <th class="text-end" style="width: 80px">
+                  {{ $t('shell.customerSources.colSort') }}
+                </th>
+                <th style="width: 90px">{{ $t('shell.customerSources.colStatus') }}</th>
+                <th style="width: 210px">{{ $t('shell.customerSources.colAction') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="source in sources" :key="source.id">
+                <td>{{ source.name }}</td>
+                <td>{{ parentName(source.parentId) }}</td>
+                <td class="text-end">{{ source.sortOrder }}</td>
+                <td>
+                  <span class="badge" :class="source.isActive ? 'bg-success' : 'bg-secondary'">
+                    {{
+                      source.isActive
+                        ? $t('shell.customerSources.statusActive')
+                        : $t('shell.customerSources.statusDisabled')
+                    }}
+                  </span>
+                </td>
+                <td>
+                  <div v-if="canWrite" class="d-flex flex-wrap gap-1">
+                    <button class="btn btn-sm btn-light" type="button" @click="openEdit(source)">
+                      {{ $t('shell.customerSources.edit') }}
+                    </button>
+                    <button
+                      class="btn btn-sm btn-light"
+                      type="button"
+                      @click="toggleActive(source)"
+                    >
+                      {{
+                        source.isActive
+                          ? $t('shell.customerSources.disable')
+                          : $t('shell.customerSources.enable')
+                      }}
+                    </button>
+                    <Popconfirm
+                      :ok-text="$t('shell.customerSources.delete')"
+                      :title="$t('shell.customerSources.deleteConfirm')"
+                      @confirm="remove(source)"
+                    >
+                      <button class="btn btn-sm btn-outline-danger" type="button">
+                        {{ $t('shell.customerSources.delete') }}
+                      </button>
+                    </Popconfirm>
+                  </div>
+                  <span v-else class="text-muted">{{ $t('shell.customerSources.readOnly') }}</span>
+                </td>
+              </tr>
+              <tr v-if="sources.length === 0 && !loading">
+                <td colspan="5" class="text-center text-muted py-4">
+                  {{
+                    canWrite
+                      ? $t('shell.customerSources.emptyWritable')
+                      : $t('shell.customerSources.empty')
+                  }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
 
     <Modal
       v-model:open="modalOpen"
@@ -271,7 +275,14 @@ onMounted(load);
       "
       @ok="submit"
     >
-      <Alert v-if="formError" class="mb-4" :message="formError" role="alert" show-icon type="error" />
+      <Alert
+        v-if="formError"
+        class="mb-4"
+        :message="formError"
+        role="alert"
+        show-icon
+        type="error"
+      />
       <Form layout="vertical" :model="form">
         <FormItem html-for="source-name" :label="$t('shell.customerSources.formName')" required>
           <Input id="source-name" v-model:value="form.name" :maxlength="30" />
@@ -297,5 +308,5 @@ onMounted(load);
         </FormItem>
       </Form>
     </Modal>
-  </Page>
+  </div>
 </template>
