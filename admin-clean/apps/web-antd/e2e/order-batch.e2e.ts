@@ -262,9 +262,9 @@ async function openOrders(page: Page, options: OpenOptions = {}): Promise<OrderS
 
 /** 勾选当前页前两行，断言批量按钮解锁。 */
 async function selectFirstTwo(page: Page): Promise<void> {
-  // 行定位必须用 .ant-table-row：antd 在空态/合计时也会渲染 tbody tr，
-  // 只数 tbody tr 会把那类行算进来（实测多出 1 行）。
-  const rows = page.locator('tbody tr.ant-table-row');
+  // 行定位限定在订单列表的原生表格里：页面上还有其它 table 容器，
+  // 只数 tbody tr 会把空态行或别的表格算进来（实测多出 1 行）。
+  const rows = page.locator('table.oms-data-table tbody tr');
   await expect(rows).toHaveCount(3);
   await rows.nth(0).locator('input[type="checkbox"]').check();
   await rows.nth(1).locator('input[type="checkbox"]').check();
