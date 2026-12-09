@@ -161,7 +161,7 @@ test('CRM 线索页渲染列表与漏斗', async ({ page }) => {
   );
   await page.goto('/auth/login');
   await signIn(page);
-  await page.goto('/leads');
+  await page.goto('/leads/list');
   await expect(page.getByText('王芳')).toBeVisible();
 });
 

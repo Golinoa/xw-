@@ -104,21 +104,33 @@ async function assertShell(page: Page) {
   await expect(page.locator('.ant-table')).toHaveCount(0);
 }
 
-test('parity CRM leads capture', async ({ page }, testInfo) => {
+test('parity CRM dashboard capture', async ({ page }, testInfo) => {
   await prep(page);
   await page.locator('.nav-link', { hasText: 'CRM管理' }).click();
-  await page.waitForURL(/\/leads/);
+  await page.waitForURL(/\/leads$/);
   await assertShell(page);
-  await expect(page.getByRole('heading', { name: 'CRM 线索' })).toBeVisible();
-  await expect(
-    page.getByText('线索从录入到成单的全流程：跟进、认领、分配、转客户与转订单。'),
-  ).toBeVisible();
-  await expect(page.getByText('阶段漏斗')).toBeVisible();
-  await expect(page.getByText('漏斗统计加载失败')).toHaveCount(0);
-  await expect(page.getByText('暂无线索')).toBeVisible();
-  await expect(page.locator('table.oms-data-table')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'CRM 仪表盘' })).toBeVisible();
+  const subnav = page.getByRole('navigation', { name: 'CRM 子导航' });
+  for (const tab of ['仪表盘', '线索列表', '工作表', '公海', '来源分析', '线索回收站', '设置']) {
+    await expect(subnav.getByRole('button', { name: tab })).toBeVisible();
+  }
+  for (const kpi of [
+    '今日已跟进',
+    '已逾期跟进',
+    '本月转单金额',
+    '本月转单线索',
+    '本月新增转单率',
+  ]) {
+    await expect(page.getByText(kpi, { exact: true })).toBeVisible();
+  }
+  await expect(page.getByText('客户趋势')).toBeVisible();
+  await expect(page.getByText('阶段分布')).toBeVisible();
+  await expect(page.getByText('CRM 任务中心')).toBeVisible();
+  await expect(page.getByText('工作建议')).toBeVisible();
+  await expect(page.getByText('CRM 仪表盘数据加载失败')).toHaveCount(0);
+  await expect(page.locator('#crmTrendChart')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: testInfo.outputPath('leads-clone.png'), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('crm-dashboard-clone.png'), fullPage: true });
 });
 
 test('parity review workspace capture', async ({ page }, testInfo) => {

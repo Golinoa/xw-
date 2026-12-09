@@ -1,6 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 
-import type { OrderDetail, OrderFinanceSummary, OrderListItem, TouristRoster } from '@erp/contracts';
+import type {
+  OrderDetail,
+  OrderFinanceSummary,
+  OrderListItem,
+  TouristRoster,
+} from '@erp/contracts';
 
 import { expect, test } from '@playwright/test';
 import {
@@ -123,7 +128,8 @@ function financeFor(order: OrderDetail, netCashflow: number): OrderFinanceSummar
     finance: {
       applicablePayable,
       applicableReceivable,
-      collectionProgress: order.receivableTotal === 0 ? null : confirmedReceivable / order.receivableTotal,
+      collectionProgress:
+        order.receivableTotal === 0 ? null : confirmedReceivable / order.receivableTotal,
       confirmedPayable,
       confirmedReceivable,
       grossMargin: order.receivableTotal === 0 ? null : order.profit / order.receivableTotal,
@@ -153,9 +159,30 @@ function rosterWith(declaredAdultCount: number, declaredChildCount: number): Tou
       declaredAdultCount,
       declaredChildCount,
       items: [
-        { createdAt: NOW, gender: 'male', id: 'tourist-1', name: '李雷', personType: 'adult', updatedAt: NOW },
-        { createdAt: NOW, gender: 'female', id: 'tourist-2', name: '韩梅梅', personType: 'adult', updatedAt: NOW },
-        { createdAt: NOW, gender: 'unknown', id: 'tourist-3', name: '李小明', personType: 'child', updatedAt: NOW },
+        {
+          createdAt: NOW,
+          gender: 'male',
+          id: 'tourist-1',
+          name: '李雷',
+          personType: 'adult',
+          updatedAt: NOW,
+        },
+        {
+          createdAt: NOW,
+          gender: 'female',
+          id: 'tourist-2',
+          name: '韩梅梅',
+          personType: 'adult',
+          updatedAt: NOW,
+        },
+        {
+          createdAt: NOW,
+          gender: 'unknown',
+          id: 'tourist-3',
+          name: '李小明',
+          personType: 'child',
+          updatedAt: NOW,
+        },
       ],
       personCount: 3,
       total: 3,
@@ -202,7 +229,11 @@ function companySettingsStub() {
   return companySettingsSchema.parse({
     data: {
       approvalRules: { minApprovalSteps: 2, selfApproval: false },
-      attachmentPolicy: { allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'], maxBytes: 26_214_400, maxPerEntity: 10 },
+      attachmentPolicy: {
+        allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
+        maxBytes: 26_214_400,
+        maxPerEntity: 10,
+      },
       businessDictionary: [],
       companyName: 'Alpha Travel',
       contactPhone: '0571-88880000',
@@ -226,7 +257,9 @@ async function installOrderStubs(page: Page, stubs: OrderStubs): Promise<void> {
     if (path.endsWith('/finance')) {
       await fulfillJson(
         route,
-        orderFinanceResponseSchema.parse({ finance: stubs.finance ?? financeFor(stubs.order, -1800) }),
+        orderFinanceResponseSchema.parse({
+          finance: stubs.finance ?? financeFor(stubs.order, -1800),
+        }),
       );
       return;
     }
@@ -244,7 +277,12 @@ async function installOrderStubs(page: Page, stubs: OrderStubs): Promise<void> {
     }
     await fulfillJson(
       route,
-      orderListResponseSchema.parse({ items: [toListItem(stubs.order)], page: 1, pageSize: 15, total: 1 }),
+      orderListResponseSchema.parse({
+        items: [toListItem(stubs.order)],
+        page: 1,
+        pageSize: 15,
+        total: 1,
+      }),
     );
   });
 
@@ -254,7 +292,10 @@ async function installOrderStubs(page: Page, stubs: OrderStubs): Promise<void> {
     if (path.endsWith('/complete')) {
       await fulfillJson(
         route,
-        completeTenantAttachmentResponseSchema.parse({ attachmentId: ATTACHMENT_ID, status: 'stored' }),
+        completeTenantAttachmentResponseSchema.parse({
+          attachmentId: ATTACHMENT_ID,
+          status: 'stored',
+        }),
       );
       return;
     }
@@ -287,7 +328,9 @@ async function installOrderStubs(page: Page, stubs: OrderStubs): Promise<void> {
   });
 
   await page.route(UPLOAD_URL, (route) => route.fulfill({ body: '', status: 200 }));
-  await page.route('**/api/company-settings**', (route) => fulfillJson(route, companySettingsStub()));
+  await page.route('**/api/company-settings**', (route) =>
+    fulfillJson(route, companySettingsStub()),
+  );
 }
 
 function invoicePanel(drawer: Locator): Locator {
@@ -319,7 +362,9 @@ async function enter(page: Page): Promise<void> {
   await signIn(page);
 }
 
-test('§7-5 申请收款 3000：走订单明细提交，已收不变、未收降到 4500、待确认 3000', async ({ page }) => {
+test('§7-5 申请收款 3000：走订单明细提交，已收不变、未收降到 4500、待确认 3000', async ({
+  page,
+}) => {
   const created: Record<string, unknown>[] = [];
   await installOrderStubs(page, {
     attachments: [],
@@ -334,7 +379,9 @@ test('§7-5 申请收款 3000：走订单明细提交，已收不变、未收降
       created.push(body);
       await fulfillJson(
         route,
-        z.object({ application: z.object({ id: z.string().min(1) }) }).parse({ application: { id: 'app-1' } }),
+        z
+          .object({ application: z.object({ id: z.string().min(1) }) })
+          .parse({ application: { id: 'app-1' } }),
       );
       return;
     }
@@ -385,9 +432,15 @@ test('§7-5 申请收款 3000：走订单明细提交，已收不变、未收降
 
   // 应收明细页：已收合计仍是 3000，未收 4500，待确认 3000。
   await page.goto('/customer-payments');
-  await expect(page.getByText('未收合计（本页合计）', { exact: true }).locator('xpath=..')).toContainText('¥4,500.00');
-  await expect(page.getByText('已收合计（本页合计）', { exact: true }).locator('xpath=..')).toContainText('¥3,000.00');
-  await expect(page.getByText('待确认（本页合计）', { exact: true }).locator('xpath=..')).toContainText('¥3,000.00');
+  await expect(
+    page.getByText('未收合计（本页合计）', { exact: true }).locator('xpath=..'),
+  ).toContainText('¥4,500.00');
+  await expect(
+    page.getByText('已收合计（本页合计）', { exact: true }).locator('xpath=..'),
+  ).toContainText('¥3,000.00');
+  await expect(
+    page.getByText('待确认（本页合计）', { exact: true }).locator('xpath=..'),
+  ).toContainText('¥3,000.00');
 
   // 审批页：这条申请显示「待审批」，停在第一级。
   await page.goto('/review');
@@ -414,7 +467,12 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
       await fulfillJson(
         route,
         financeApplicationResponseSchema.parse({
-          application: applicationItem({ amount: 3000, currentStep: step, status: patchStatus, version: step }),
+          application: applicationItem({
+            amount: 3000,
+            currentStep: step,
+            status: patchStatus,
+            version: step,
+          }),
         }),
       );
       return;
@@ -422,7 +480,14 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
     await fulfillJson(
       route,
       financeApplicationListResponseSchema.parse({
-        items: [applicationItem({ amount: 3000, currentStep: step, status: status === 'approved' ? patchStatus : status, version: step })],
+        items: [
+          applicationItem({
+            amount: 3000,
+            currentStep: step,
+            status: status === 'approved' ? status : patchStatus,
+            version: step,
+          }),
+        ],
         page: 1,
         pageSize: 15,
         total: 1,
@@ -436,11 +501,17 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
   await expect(page.getByText('第 1/2 级').first()).toBeVisible();
 
   // 第一级：财务审批通过，请求体带 action/opinion/version。
-  await page.getByRole('button', { name: /通\s*过/ }).first().click();
+  await page
+    .getByRole('button', { name: /通\s*过/ })
+    .first()
+    .click();
   const dialog = page.locator('.ant-modal');
   await expect(dialog.getByText('通过').first()).toBeVisible();
   await dialog.getByRole('textbox').last().fill('金额与流水一致，同意');
-  await dialog.getByRole('button', { name: /通\s*过/ }).last().click();
+  await dialog
+    .getByRole('button', { name: /通\s*过/ })
+    .last()
+    .click();
   await expect.poll(() => patches.length).toBe(1);
   expect(decideFinanceApplicationRequestSchema.safeParse(patches[0]!.body).success).toBe(true);
   expect(patches[0]).toMatchObject({
@@ -451,8 +522,15 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
   // 第二级：管理员终审，页面此时显示「待管理员终审」「第 2/2 级」。
   await expect(page.getByText('待管理员终审').first()).toBeVisible();
   await expect(page.getByText('第 2/2 级').first()).toBeVisible();
-  await page.getByRole('button', { name: /通\s*过/ }).first().click();
-  await page.locator('.ant-modal').getByRole('button', { name: /通\s*过/ }).last().click();
+  await page
+    .getByRole('button', { name: /通\s*过/ })
+    .first()
+    .click();
+  await page
+    .locator('.ant-modal')
+    .getByRole('button', { name: /通\s*过/ })
+    .last()
+    .click();
   await expect.poll(() => patches.length).toBe(2);
   expect(decideFinanceApplicationRequestSchema.safeParse(patches[1]!.body).success).toBe(true);
   expect(patches[1]!.body).toMatchObject({ action: 'approve', version: 2 });
@@ -520,7 +598,9 @@ test('§7-7 已收 3000、已付 4800：净现金流与账户总余额都是 -18
   await expect(page.getByText('¥3,000.00').first()).toBeVisible();
   await expect(page.getByText('¥4,800.00').first()).toBeVisible();
   await expect(
-    page.getByText('余额 = 期初 + 已确认收款 − 已付款 + 调整。审批中和已驳回的申请不计入；调整只追加流水，不改写历史。'),
+    page.getByText(
+      '余额 = 期初 + 已确认收款 − 已付款 + 调整。审批中和已驳回的申请不计入；调整只追加流水，不改写历史。',
+    ),
   ).toBeVisible();
 });
 
@@ -555,7 +635,9 @@ test('§7-12 申报人数与名单一致时不提示差额，改回报文', asyn
   const drawer = page.locator('.ant-drawer-content');
   await expect(rosterSection(drawer)).toBeVisible();
   await expect(rosterRows(drawer)).toHaveCount(3);
-  await expect(drawer.getByText('申报成人 2 / 儿童 1，名单成人 2 / 儿童 1。').first()).toBeVisible();
+  await expect(
+    drawer.getByText('申报成人 2 / 儿童 1，名单成人 2 / 儿童 1。').first(),
+  ).toBeVisible();
   await expect(drawer.getByText(/名单与申报人数不一致/)).toHaveCount(0);
 });
 
@@ -563,7 +645,12 @@ test('§7-13 上传合同后附件计数与存储展示变化，请求体带订�
   const createdBodies: Record<string, unknown>[] = [];
   const stubs: OrderStubs = {
     attachments: [
-      { attachmentId: ATTACHMENT_ID, contentType: 'application/pdf', fileName: 'contract-2026.pdf', status: 'stored' },
+      {
+        attachmentId: ATTACHMENT_ID,
+        contentType: 'application/pdf',
+        fileName: 'contract-2026.pdf',
+        status: 'stored',
+      },
     ],
     finance: financeFor(orderWith(), -1800),
     order: orderWith(),
@@ -590,7 +677,8 @@ test('§7-13 上传合同后附件计数与存储展示变化，请求体带订�
   });
 
   const requestListener = page.waitForRequest(
-    (request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/attachments',
+    (request) =>
+      request.method() === 'POST' && new URL(request.url()).pathname === '/api/attachments',
   );
   await panel.locator('input[type="file"]').setInputFiles({
     buffer: Buffer.from('%PDF-1.4\n% fixture\n'),
@@ -664,7 +752,10 @@ test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 230
       const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
       created.push(body);
       batchStatus = 'confirmed';
-      await fulfillJson(route, settlementBatchDetailResponseSchema.parse({ settlement: batchDetail() }));
+      await fulfillJson(
+        route,
+        settlementBatchDetailResponseSchema.parse({ settlement: batchDetail() }),
+      );
       return;
     }
     if (path.endsWith('/confirm')) {
@@ -678,7 +769,10 @@ test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 230
       return;
     }
     if (/\/api\/settlements\/[^/]+$/.test(path)) {
-      await fulfillJson(route, settlementBatchDetailResponseSchema.parse({ settlement: batchDetail() }));
+      await fulfillJson(
+        route,
+        settlementBatchDetailResponseSchema.parse({ settlement: batchDetail() }),
+      );
       return;
     }
     await fulfillJson(
@@ -743,7 +837,10 @@ test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 230
   await modal.locator('.ant-select').first().click();
   await page.locator('.ant-select-dropdown:visible').getByText('山水国旅', { exact: true }).click();
   await expect(modal.getByText('待结算明细（勾选要结的行）')).toBeVisible();
-  await modal.getByRole('row', { name: /OD-20261208-001/ }).getByRole('checkbox').check();
+  await modal
+    .getByRole('row', { name: /OD-20261208-001/ })
+    .getByRole('checkbox')
+    .check();
   await expect(modal.getByText(/已选 1 笔，合计 ¥2,300\.00/)).toBeVisible();
 
   await modal.getByRole('button', { name: '第二步：复核明细与合计' }).first().click();
@@ -769,8 +866,12 @@ test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 230
   await expect(page.locator('.ant-drawer-content').getByText('已确认').first()).toBeVisible();
 
   await page.goto('/supplier-payments');
-  await expect(page.getByText('已付合计（本页合计）', { exact: true }).locator('xpath=..')).toContainText('¥2,300.00');
-  await expect(page.getByText('未付合计（本页合计）', { exact: true }).locator('xpath=..')).toContainText('¥0.00');
+  await expect(
+    page.getByText('已付合计（本页合计）', { exact: true }).locator('xpath=..'),
+  ).toContainText('¥2,300.00');
+  await expect(
+    page.getByText('未付合计（本页合计）', { exact: true }).locator('xpath=..'),
+  ).toContainText('¥0.00');
 });
 
 function batchDetail() {
@@ -918,18 +1019,24 @@ test('§7-16 新线索推进到需求沟通并记录跟进，请求体带阶段�
   );
 
   await enter(page);
-  await page.goto('/leads');
+  await page.goto('/leads/list');
   await expect(page.getByText('王小明').first()).toBeVisible();
   await expect(page.locator('tbody').getByText('新线索').first()).toBeVisible();
 
-  await page.getByRole('button', { name: /跟\s*进/ }).first().click();
+  await page
+    .getByRole('button', { name: /跟\s*进/ })
+    .first()
+    .click();
   const modal = page.locator('.ant-modal');
   await expect(modal.getByText('记录跟进')).toBeVisible();
   await modal.locator('.ant-select').first().click();
   await page.locator('.ant-select-dropdown:visible').getByText('需求沟通', { exact: true }).click();
   await modal.locator('#fu-detail').fill('客户确认 12 月出团，等排期确认后报价');
   await modal.locator('#fu-next').fill('2026-12-09T10:00');
-  await modal.getByRole('button', { name: /确\s*认/ }).last().click();
+  await modal
+    .getByRole('button', { name: /确\s*认/ })
+    .last()
+    .click();
 
   await expect.poll(() => followUps.length).toBe(1);
   expect(followUps[0]).toMatchObject({
@@ -937,7 +1044,9 @@ test('§7-16 新线索推进到需求沟通并记录跟进，请求体带阶段�
     leadId: 'lead-1',
     stage: 'contacting',
   });
-  expect(String(followUps[0]!.nextFollowUpAt)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  expect(String(followUps[0]!.nextFollowUpAt)).toMatch(
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+  );
 
   await expect(page.getByText('跟进已记录')).toBeVisible();
   await expect(page.locator('tbody').getByText('需求沟通').first()).toBeVisible();
@@ -983,7 +1092,10 @@ test('§7-17 排期日历按出发日分组：同一天两个团各自挂导游�
   await page.route('**/api/orders**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/finance')) {
-      await fulfillJson(route, orderFinanceResponseSchema.parse({ finance: financeFor(day1, -1800) }));
+      await fulfillJson(
+        route,
+        orderFinanceResponseSchema.parse({ finance: financeFor(day1, -1800) }),
+      );
       return;
     }
     if (/\/api\/orders\/[^/]+$/.test(path)) {

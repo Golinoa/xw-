@@ -1,83 +1,41 @@
 <script lang="ts" setup>
-import type {
-  Lead,
-  LeadFunnelResponse,
-  LeadStage,
-  OrganizationMember,
-  Permission,
-} from '@erp/contracts';
-
-import { computed, onMounted, reactive, ref } from 'vue';
-
-import {
-  authorizationForRole,
-  DEFAULT_PAGE_SIZE,
-  PAGE_SIZE_OPTIONS,
-  PERMISSIONS,
-} from '@erp/contracts';
-import {
-  Input,
-  InputNumber,
-  message,
-  Modal,
-  Popconfirm,
-  Select,
-  SelectOption,
-  Textarea,
-  Tooltip,
-} from 'ant-design-vue';
-
+import type { Lead, LeadStage } from '@erp/contracts';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-
+import { authorizationForRole, PERMISSIONS, type Permission } from '@erp/contracts';
+import { Input, InputNumber, message, Modal, Select, SelectOption } from 'ant-design-vue';
 import { ApiClientError, ContractViolationError } from '#/lib/api-client';
-import { displayText, formatDateTime, formatMoney, formatRatio } from '#/lib/format';
+import { formatMoney, formatRatio } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
-
-import {
-  budgetFilled,
-  canConvert,
-  canTransition,
-  funnelRows,
-  isFollowUpDetailValid,
-  LEAD_STAGES_ORDER,
-  maskPhone,
-  nextStages,
-  shareOf,
-  stageLabelKey,
-  stageTagColor,
-  toIsoDateTime,
-  unknownFunnelStages,
-} from './lead-display';
+import { monthRangeOf, todayIso } from '../../workbench/workbench-display';
+import { funnelRows, shareOf, stageLabelKey } from './lead-display';
 
 /**
- * CRM 线索主列表（浅色 OMS 版）。
- *
- * 视觉层用 Bootstrap/OMS 卡片与表格对齐目标站；业务层一字不改：
- * - 列表 listLeads，只看公海是服务端 inPool；
- * - 跟进 followUpLead 仅负责人本人、阶段与正文同提；
- * - 认领/分配/转客户/转订单保留二次确认；
- * - 漏斗按本月新建线索 + 当前阶段统计。
+ * CRM 仪表盘（目标站「CRM管理」入口，1:1 浅色 OMS）。
+ * 业务数据全部走真实 API：getLeadFunnel / listLeads / listOrders / getTenantReport。
+ * 线索列表保留在 /leads/list，跟进/认领/转客户/转订单等动作仍在列表页完成。
  */
-defineOptions({ name: 'CrmLeads' });
+defineOptions({ name: 'CrmDashboard' });
 
 const authStore = useAuthStore();
 const router = useRouter();
 
-const loading = ref(true);
-const errorText = ref('');
-const items = ref<Lead[]>([]);
-const total = ref(0);
-const createOpen = ref(false);
-const followUpOpen = ref(false);
-const assignOpen = ref(false);
-const saving = ref(false);
-const busyId = ref<null | string>(null);
-const current = ref<Lead | null>(null);
-const members = ref<OrganizationMember[]>([]);
-const membersLoading = ref(false);
-const membersError = ref('');
-const assignOwnerId = ref<undefined | string>(undefined);
+const primaryTabs = [
+  { label: '仪表盘', to: '/' },
+  { label: 'CRM仪表盘', to: '/leads' },
+  { label: '审核工作台', to: '/review' },
+  { label: '新建订单', to: '/orders/create' },
+];
+const crmTabs = [
+  { label: '仪表盘', to: '/leads', icon: 'bi-speedometer2' },
+  { label: '线索列表', to: '/leads/list', icon: 'bi-list-ul' },
+  { label: '工作表', to: '/leads/list', icon: 'bi-calendar3' },
+  { label: '公海', to: '/leads/pool', icon: 'bi-waves' },
+  { label: '来源分析', to: '/leads/list', icon: 'bi-bar-chart' },
+  { label: '线索回收站', to: '/leads/trash', icon: 'bi-trash' },
+  { label: '设置', to: '/leads/settings', icon: 'bi-gear' },
+];
 
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
@@ -85,18 +43,324 @@ const permissions = computed<readonly Permission[]>(() => {
 });
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRITE));
-const canManageMembers = computed(() => permissions.value.includes(PERMISSIONS.MEMBER_MANAGE));
 
-const filters = reactive({
-  inPool: false,
-  page: 1,
-  pageSize: DEFAULT_PAGE_SIZE,
-  stage: '' as '' | LeadStage,
+const loading = ref(true);
+const errorText = ref('');
+const leads = ref<Lead[]>([]);
+const funnel = ref<null | {
+  from: string;
+  to: string;
+  total: number;
+  stages: Record<string, number>;
+  convertedCustomers: number;
+  convertedOrders: number;
+}>(null);
+const departureTotal = ref(0);
+const conversionAmount = ref(0);
+const trendRange = ref<'7' | '30' | 'month'>('month');
+const chartReady = ref(false);
+let chartInstance: any = null;
+let timer: ReturnType<typeof setInterval> | undefined;
+
+const todayLabel = computed(() => {
+  const n = new Date();
+  return (
+    n.getFullYear() +
+    '年' +
+    String(n.getMonth() + 1).padStart(2, '0') +
+    '月' +
+    String(n.getDate()).padStart(2, '0') +
+    '日'
+  );
 });
-const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / filters.pageSize)));
+const monthLeads = computed(() => funnel.value?.total ?? 0);
+const monthOrders = computed(() => funnel.value?.convertedOrders ?? 0);
 
-const createForm = reactive({
+function isToday(value: null | string | undefined): boolean {
+  return Boolean(value && String(value).slice(0, 10) === todayIso());
+}
+function isOverdue(lead: Lead): boolean {
+  if (!lead.nextFollowUpAt || lead.stage === 'won' || lead.stage === 'lost') return false;
+  return new Date(lead.nextFollowUpAt).getTime() < Date.now();
+}
+function inStages(lead: Lead, stages: LeadStage[]): boolean {
+  return stages.includes(lead.stage);
+}
+
+const kpis = computed(() => {
+  const rows = leads.value;
+  const f = funnel.value;
+  return [
+    {
+      key: 'followed',
+      label: '今日已跟进',
+      value: rows.filter((l) => isToday(l.lastFollowUpAt)).length,
+      sub: '今日',
+      zero: true,
+      tone: 'blue',
+      icon: 'bi-check2-square',
+    },
+    {
+      key: 'overdue',
+      label: '已逾期跟进',
+      value: rows.filter(isOverdue).length,
+      sub: '需处理',
+      zero: true,
+      tone: 'red',
+      icon: 'bi-exclamation-triangle',
+    },
+    {
+      key: 'amount',
+      label: '本月转单金额',
+      value: conversionAmount.value,
+      sub: '本月 ' + monthOrders.value + '单',
+      zero: true,
+      tone: 'green',
+      icon: 'bi-cash-coin',
+      money: true,
+    },
+    {
+      key: 'orders',
+      label: '本月转单线索',
+      value: monthOrders.value,
+      sub: (f?.convertedCustomers ?? 0) + '线索',
+      zero: true,
+      tone: 'amber',
+      icon: 'bi-check-circle',
+    },
+    {
+      key: 'rate',
+      label: '本月新增转单率',
+      value: shareOf(monthOrders.value, monthLeads.value),
+      sub: monthLeads.value + '新增',
+      tone: 'purple',
+      icon: 'bi-graph-up',
+      ratio: true,
+      zeroAsPercent: true,
+    },
+  ];
+});
+function kpiText(kpi: {
+  money?: boolean;
+  ratio?: boolean;
+  value: number | null;
+  zero?: boolean;
+  zeroAsPercent?: boolean;
+}): string {
+  if (kpi.money) {
+    if (kpi.zero && Number(kpi.value) === 0) return '0';
+    return formatMoney(Number(kpi.value));
+  }
+  if (kpi.ratio) {
+    if (kpi.zeroAsPercent && kpi.value === null) return '0%';
+    return formatRatio(kpi.value as null | number);
+  }
+  return String(kpi.value);
+}
+
+const stageRows = computed(() => funnelRows(funnel.value));
+const stageWon = computed(() => funnel.value?.stages?.won ?? 0);
+const stageLost = computed(() => funnel.value?.stages?.lost ?? 0);
+
+const taskTiles = computed(() => {
+  const rows = leads.value;
+  return [
+    {
+      label: '待跟进客户',
+      value: rows.filter((l) => inStages(l, ['new', 'contacting']) && Boolean(l.nextFollowUpAt))
+        .length,
+      icon: 'bi-person-lines-fill',
+      tone: 'blue',
+    },
+    { label: '超时客户', value: rows.filter(isOverdue).length, icon: 'bi-alarm', tone: 'red' },
+    {
+      label: '待报价客户',
+      value: rows.filter((l) => inStages(l, ['quoting'])).length,
+      icon: 'bi-file-earmark-text',
+      tone: 'amber',
+    },
+    {
+      label: '待成交客户',
+      value: rows.filter((l) => inStages(l, ['proposal'])).length,
+      icon: 'bi-patch-check',
+      tone: 'green',
+    },
+    { label: '今日出发', value: departureTotal.value, icon: 'bi-airplane', tone: 'sky' },
+    {
+      label: '今日返团',
+      value: rows.filter((l) => isToday(l.expectedDate) && l.stage === 'won').length,
+      icon: 'bi-bus-front',
+      tone: 'purple',
+    },
+  ];
+});
+const overdueCount = computed(() => leads.value.filter(isOverdue).length);
+const adviceText = computed(() =>
+  overdueCount.value > 0
+    ? '有 ' + overdueCount.value + ' 条线索跟进超时，请及时处理。'
+    : '当前所有线索跟进正常，继续保持！',
+);
+
+async function loadFunnel() {
+  if (!canRead.value) {
+    funnel.value = null;
+    return;
+  }
+  funnel.value = await authStore.api.call('getLeadFunnel', { body: monthRangeOf() });
+}
+async function loadLeads() {
+  if (!canRead.value) {
+    leads.value = [];
+    return;
+  }
+  const result = await authStore.api.call('listLeads', {
+    body: { inPool: false, order: 'desc', page: 1, pageSize: 100, sort: 'createdAt' },
+  });
+  leads.value = result.items;
+}
+async function loadDepartures() {
+  if (!canRead.value) {
+    departureTotal.value = 0;
+    return;
+  }
+  const today = todayIso();
+  const r = await authStore.api.call('listOrders', {
+    body: { departureFrom: today, departureTo: today, page: 1, pageSize: 15 },
+  });
+  departureTotal.value = r.total;
+}
+async function loadAmount() {
+  if (!canRead.value) {
+    conversionAmount.value = 0;
+    return;
+  }
+  try {
+    const r = await authStore.api.call('getTenantReport', { body: monthRangeOf() });
+    conversionAmount.value = Number(r?.finance?.confirmedIn ?? 0);
+  } catch {
+    conversionAmount.value = 0;
+  }
+}
+async function load() {
+  loading.value = true;
+  errorText.value = '';
+  const results = await Promise.allSettled([
+    loadFunnel(),
+    loadLeads(),
+    loadDepartures(),
+    loadAmount(),
+  ]);
+  if (results.some((x) => x.status === 'rejected')) errorText.value = 'CRM 仪表盘数据加载失败';
+  loading.value = false;
+  await nextTick();
+  void renderChart();
+}
+
+function trendDays(): string[] {
+  const n = new Date();
+  const count = trendRange.value === '7' ? 7 : trendRange.value === '30' ? 30 : n.getDate();
+  const out: string[] = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const d = new Date(n.getFullYear(), n.getMonth(), n.getDate() - i);
+    out.push(
+      String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0'),
+    );
+  }
+  return out;
+}
+function trendData(): { added: number[]; converted: number[] } {
+  const days = trendDays();
+  const added = days.map(() => 0);
+  const converted = days.map(() => 0);
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const span = trendRange.value === '7' ? 7 : trendRange.value === '30' ? 30 : start.getDate();
+  start.setDate(start.getDate() - (span - 1));
+  for (const lead of leads.value) {
+    const created = new Date(lead.createdAt);
+    if (Number.isNaN(created.getTime())) continue;
+    const idx = Math.floor((created.getTime() - start.getTime()) / 86_400_000);
+    if (idx >= 0 && idx < days.length) {
+      const pos = days.length - 1 - idx;
+      added[pos] = (added[pos] ?? 0) + 1;
+      if (lead.convertedOrderId) converted[pos] = (converted[pos] ?? 0) + 1;
+    }
+  }
+  return { added, converted };
+}
+async function renderChart() {
+  const w = window as any;
+  if (!w.Chart) return;
+  const canvas = document.getElementById('crmTrendChart') as HTMLCanvasElement | null;
+  if (!canvas) return;
+  if (chartInstance) chartInstance.destroy();
+  const { added, converted } = trendData();
+  chartInstance = new w.Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: trendDays(),
+      datasets: [
+        {
+          label: '新增',
+          data: added,
+          borderColor: '#3b82f6',
+          backgroundColor: 'rgba(59,130,246,.12)',
+          fill: true,
+          tension: 0.25,
+          pointRadius: 2,
+          borderWidth: 2,
+        },
+        {
+          label: '转单',
+          data: converted,
+          borderColor: '#22c55e',
+          backgroundColor: 'rgba(34,197,94,.12)',
+          fill: true,
+          tension: 0.25,
+          pointRadius: 2,
+          borderWidth: 2,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 10, padding: 8, font: { size: 10 } } },
+      },
+      scales: {
+        y: { beginAtZero: true, ticks: { stepSize: 0.5, font: { size: 9 } } },
+        x: { ticks: { font: { size: 9 } } },
+      },
+    },
+  });
+  chartReady.value = true;
+}
+function loadChartLib(): Promise<void> {
+  const w = window as any;
+  if (w.Chart) return Promise.resolve();
+  return new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = '/vendor/chartjs/chart.umd.min.js';
+    s.onload = () => resolve();
+    s.onerror = () => resolve();
+    document.head.appendChild(s);
+  });
+}
+function setRange(range: '7' | '30' | 'month') {
+  trendRange.value = range;
+  void renderChart();
+}
+function refresh() {
+  void load();
+}
+function go(to: string) {
+  void router.push(to);
+}
+
+const createOpen = ref(false);
+const saving = ref(false);
+const createForm = {
   adultCount: 2,
   budgetMax: 0,
   budgetMin: 0,
@@ -112,209 +376,8 @@ const createForm = reactive({
   source: '',
   tripType: '跟团游',
   wechat: '',
-});
-const followUpForm = reactive({
-  detail: '',
-  nextFollowUpAt: '',
-  stage: 'contacting' as LeadStage,
-});
-
-const stageFilterOptions = computed(() =>
-  LEAD_STAGES_ORDER.map((stage) => ({ label: $t(stageLabelKey(stage)), value: stage })),
-);
-
-const followUpStageOptions = computed(() => {
-  const lead = current.value;
-  if (!lead) return [];
-  const stages: LeadStage[] = [lead.stage, ...nextStages(lead.stage)];
-  return [...new Set(stages)].map((stage) => ({
-    label: $t(stageLabelKey(stage)),
-    value: stage,
-  }));
-});
-
-const memberOptions = computed(() =>
-  members.value.map((member) => ({
-    label: member.displayName ?? member.userId.slice(0, 8),
-    value: member.userId,
-  })),
-);
-
-const columns = computed(() => [
-  { dataIndex: 'name', key: 'name', title: $t('leads.colLead') },
-  { dataIndex: 'source', key: 'source', title: $t('leads.colSourceDestination') },
-  { dataIndex: 'budgetMax', key: 'budget', title: $t('leads.colBudget'), width: 180 },
-  { dataIndex: 'stage', key: 'stage', title: $t('leads.colStage'), width: 110 },
-  { dataIndex: 'ownerName', key: 'ownerName', title: $t('leads.colOwner'), width: 120 },
-  {
-    dataIndex: 'nextFollowUpAt',
-    key: 'nextFollowUpAt',
-    title: $t('leads.colNextFollowUp'),
-    width: 170,
-  },
-  { dataIndex: 'createdAt', key: 'createdAt', title: $t('leads.colCreatedAt'), width: 170 },
-  { key: 'action', title: $t('leads.colAction'), width: 300 },
-]);
-
-function stageBadgeClass(stage: LeadStage): string {
-  const color = stageTagColor(stage);
-  const map: Record<string, string> = {
-    blue: 'bg-primary',
-    cyan: 'bg-info text-dark',
-    geekblue: 'bg-primary',
-    purple: 'bg-primary',
-    gold: 'bg-warning text-dark',
-    orange: 'bg-warning text-dark',
-    green: 'bg-success',
-    red: 'bg-danger',
-    default: 'bg-secondary',
-  };
-  return map[color] ?? 'bg-secondary';
-}
-
-const funnel = ref<LeadFunnelResponse | null>(null);
-const funnelError = ref('');
-const funnelRowsView = computed(() => funnelRows(funnel.value));
-const funnelUnknown = computed(() => unknownFunnelStages(funnel.value));
-const funnelOrderRatio = computed(() =>
-  funnel.value ? shareOf(funnel.value.convertedOrders, funnel.value.total) : null,
-);
-
-function monthRange() {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return {
-    from: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-01',
-    to: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()),
-  };
-}
-
-async function loadFunnel() {
-  if (!canRead.value) {
-    funnel.value = null;
-    return;
-  }
-  try {
-    funnel.value = await authStore.api.call('getLeadFunnel', { body: monthRange() });
-    funnelError.value = '';
-  } catch (error) {
-    funnel.value = null;
-    funnelError.value = error instanceof ApiClientError ? error.message : $t('leads.funnelFailed');
-  }
-}
-
-let requestSeq = 0;
-
-async function load() {
-  if (!canRead.value) {
-    items.value = [];
-    total.value = 0;
-    loading.value = false;
-    return;
-  }
-  const seq = ++requestSeq;
-  loading.value = true;
-  errorText.value = '';
-  try {
-    const result = await authStore.api.call('listLeads', {
-      body: {
-        inPool: filters.inPool,
-        order: 'desc',
-        page: filters.page,
-        pageSize: filters.pageSize,
-        sort: 'createdAt',
-        ...(filters.stage ? { stage: filters.stage } : {}),
-      },
-    });
-    if (seq !== requestSeq) return;
-    items.value = result.items;
-    total.value = result.total;
-  } catch (error) {
-    if (seq !== requestSeq) return;
-    items.value = [];
-    total.value = 0;
-    errorText.value = error instanceof ApiClientError ? error.message : $t('leads.loadFailed');
-  } finally {
-    if (seq === requestSeq) loading.value = false;
-  }
-}
-
-async function loadMembers() {
-  if (!canManageMembers.value) return;
-  const organizationId = authStore.currentOrganization?.organizationId;
-  if (!organizationId) {
-    members.value = [];
-    return;
-  }
-  membersLoading.value = true;
-  membersError.value = '';
-  try {
-    const result = await authStore.api.call('listMembers', { params: { id: organizationId } });
-    members.value = result.members.filter((member) => member.status === 'active');
-  } catch (error) {
-    members.value = [];
-    membersError.value = error instanceof ApiClientError ? error.message : $t('leads.assignFailed');
-  } finally {
-    membersLoading.value = false;
-  }
-}
-
-function isOwnLead(lead: Lead): boolean {
-  const userId = authStore.session?.user.id;
-  return Boolean(userId) && lead.ownerId === userId;
-}
-
-function refresh() {
-  void load();
-  void loadFunnel();
-}
-
-async function claim(lead: Lead) {
-  if (!canWrite.value) {
-    message.warning($t('leads.claimFailed'));
-    return;
-  }
-  busyId.value = lead.id;
-  try {
-    await authStore.api.call('claimLead', { body: { leadId: lead.id, version: lead.version } });
-    message.success($t('leads.claimed'));
-    refresh();
-  } catch (error) {
-    message.error(error instanceof ApiClientError ? error.message : $t('leads.claimFailed'));
-  } finally {
-    busyId.value = null;
-  }
-}
-
-async function convertCustomer(lead: Lead) {
-  busyId.value = lead.id;
-  try {
-    await authStore.api.call('convertLead', { body: { leadId: lead.id } });
-    message.success($t('leads.convertCustomerDone'));
-    refresh();
-  } catch (error) {
-    message.error(error instanceof ApiClientError ? error.message : $t('leads.convertFailed'));
-  } finally {
-    busyId.value = null;
-  }
-}
-
-async function convertToOrder(lead: Lead) {
-  busyId.value = lead.id;
-  try {
-    await authStore.api.call('convertLeadToOrder', {
-      body: { leadId: lead.id, version: lead.version },
-    });
-    message.success($t('leads.convertOrderDone'));
-    refresh();
-  } catch (error) {
-    message.error(error instanceof ApiClientError ? error.message : $t('leads.convertFailed'));
-  } finally {
-    busyId.value = null;
-  }
-}
-
-const REQUIRED_CREATE_FIELDS = [
+};
+const requiredFields = [
   ['name', 'leads.formName'],
   ['phone', 'leads.formPhone'],
   ['source', 'leads.formSource'],
@@ -322,15 +385,10 @@ const REQUIRED_CREATE_FIELDS = [
   ['departureCity', 'leads.formDepartureCity'],
   ['expectedDate', 'leads.formExpectedDate'],
 ] as const;
-
-function missingCreateLabels(): string[] {
-  return REQUIRED_CREATE_FIELDS.filter(([key]) => String(createForm[key] ?? '').trim() === '').map(
-    ([, labelKey]) => $t(labelKey),
-  );
-}
-
 async function createLead() {
-  const missing = missingCreateLabels();
+  const missing = requiredFields
+    .filter(([key]) => String((createForm as any)[key] ?? '').trim() === '')
+    .map(([, label]) => $t(label));
   if (missing.length > 0) {
     errorText.value = $t('leads.createRequired', { fields: missing.join('、') });
     return;
@@ -357,453 +415,272 @@ async function createLead() {
       },
     });
     createOpen.value = false;
-    errorText.value = '';
     message.success($t('leads.created'));
     refresh();
   } catch (error) {
-    if (error instanceof ApiClientError) {
-      errorText.value = error.message;
-    } else if (error instanceof ContractViolationError) {
-      errorText.value =
-        $t('leads.createFailed') +
-        '（' +
-        error.issues.map((issue) => issue.path + ':' + issue.code).join('、') +
-        '）';
-    } else {
-      errorText.value = $t('leads.createFailed');
-    }
+    if (error instanceof ApiClientError) errorText.value = error.message;
+    else if (error instanceof ContractViolationError)
+      errorText.value = error.issues.map((i) => i.path + ':' + i.code).join('、');
+    else errorText.value = $t('leads.createFailed');
   } finally {
     saving.value = false;
   }
 }
 
-function openFollowUp(lead: Lead) {
-  current.value = lead;
-  followUpForm.stage = lead.stage;
-  followUpForm.detail = '';
-  followUpForm.nextFollowUpAt = '';
-  followUpOpen.value = true;
-}
-
-async function submitFollowUp() {
-  const lead = current.value;
-  if (!lead) return;
-  if (!isOwnLead(lead)) {
-    message.warning($t('leads.followUpNotOwner'));
-    return;
-  }
-  if (!isFollowUpDetailValid(followUpForm.detail)) {
-    message.error($t('leads.followUpDetailRequired'));
-    return;
-  }
-  if (followUpForm.stage !== lead.stage && !canTransition(lead.stage, followUpForm.stage)) {
-    message.error(
-      $t('leads.invalidTransition', {
-        from: $t(stageLabelKey(lead.stage)),
-        to: $t(stageLabelKey(followUpForm.stage)),
-      }),
-    );
-    return;
-  }
-  const nextFollowUpAt = toIsoDateTime(followUpForm.nextFollowUpAt);
-  if (followUpForm.nextFollowUpAt.trim() !== '' && nextFollowUpAt === null) {
-    message.error($t('leads.nextFollowUpInvalid'));
-    return;
-  }
-  saving.value = true;
-  try {
-    await authStore.api.call('followUpLead', {
-      body: {
-        detail: followUpForm.detail.trim(),
-        leadId: lead.id,
-        stage: followUpForm.stage,
-        ...(nextFollowUpAt ? { nextFollowUpAt } : {}),
-      },
-    });
-    followUpOpen.value = false;
-    message.success($t('leads.followUpSaved'));
-    refresh();
-  } catch (error) {
-    message.error(error instanceof ApiClientError ? error.message : $t('leads.followUpFailed'));
-  } finally {
-    saving.value = false;
-  }
-}
-
-function openAssign(lead: Lead) {
-  if (!canManageMembers.value) {
-    message.warning($t('leads.assignNeedMemberManage'));
-    return;
-  }
-  current.value = lead;
-  assignOwnerId.value = lead.ownerId ?? undefined;
-  assignOpen.value = true;
-  if (members.value.length === 0) void loadMembers();
-}
-
-async function submitAssign() {
-  const lead = current.value;
-  if (!lead) return;
-  if (!assignOwnerId.value) {
-    message.warning($t('leads.assignPick'));
-    return;
-  }
-  saving.value = true;
-  try {
-    await authStore.api.call('assignLead', {
-      body: { leadId: lead.id, ownerId: assignOwnerId.value, version: lead.version },
-    });
-    assignOpen.value = false;
-    message.success($t('leads.assigned'));
-    refresh();
-  } catch (error) {
-    message.error(error instanceof ApiClientError ? error.message : $t('leads.assignFailed'));
-  } finally {
-    saving.value = false;
-  }
-}
-
-function displayPhone(lead: Lead): string {
-  const phone = (lead.phone ?? '').trim();
-  if (phone !== '') return maskPhone(phone);
-  return maskPhone((lead.wechat ?? '').trim());
-}
-
-function onPoolChange(value: unknown) {
-  filters.inPool = value === true;
-  filters.page = 1;
-  void load();
-}
-function onStageSelect(event: Event) {
-  filters.stage = (event.target as HTMLSelectElement).value as '' | LeadStage;
-  onStageChange();
-}
-function onStageChange() {
-  filters.page = 1;
-  void load();
-}
-function onPageChange(page: number, pageSize: number) {
-  filters.page = pageSize === filters.pageSize ? page : 1;
-  filters.pageSize = pageSize;
-  void load();
-}
-function onPageSizeChange(event: Event) {
-  onPageChange(1, Number((event.target as HTMLSelectElement).value));
-}
-
-onMounted(() => {
-  void load();
-  void loadFunnel();
+onMounted(async () => {
+  await loadChartLib();
+  await load();
+  timer = setInterval(() => void refresh(), 60000);
+});
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer);
+  if (chartInstance) chartInstance.destroy();
 });
 </script>
 
 <template>
-  <div class="target-page">
-    <div class="d-flex justify-content-between align-items-start mb-3 ov-page-heading">
-      <div class="ov-page-title">
-        <span class="ov-page-title-icon"><i class="bi bi-people"></i></span>
+  <div class="crm-dashboard">
+    <nav class="oms-primary-tabs d-flex align-items-center gap-1 mb-2" aria-label="主导航">
+      <button
+        v-for="tab in primaryTabs"
+        :key="tab.label"
+        type="button"
+        class="btn btn-sm"
+        :class="tab.to === '/leads' ? 'btn-primary' : 'btn-light'"
+        @click="go(tab.to)"
+      >
+        {{ tab.label }}
+      </button>
+    </nav>
+
+    <div class="card oms-card mb-3">
+      <div class="card-body py-2 px-3">
+        <nav class="oms-crm-tabs d-flex flex-wrap align-items-center gap-1" aria-label="CRM 子导航">
+          <button
+            v-for="tab in crmTabs"
+            :key="tab.label + tab.to"
+            type="button"
+            class="btn btn-sm"
+            :class="tab.to === '/leads' && tab.label === '仪表盘' ? 'btn-primary' : 'btn-light'"
+            @click="go(tab.to)"
+          >
+            <i class="bi me-1" :class="tab.icon"></i>{{ tab.label }}
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+      <div class="ov-page-title" data-testid="crm-dashboard-title">
+        <span class="ov-page-title-icon"><i class="bi bi-person-badge"></i></span>
         <div>
-          <h5 class="mb-0">{{ $t('shell.menu.crmLeads') }}</h5>
-          <p>{{ $t('leads.description') }}</p>
+          <h5 class="mb-0 fw-600 c-dark">CRM 仪表盘</h5>
+          <p>{{ todayLabel }} · 本月 {{ monthLeads }} 条线索/{{ monthOrders }} 单</p>
         </div>
       </div>
-      <button
-        v-if="canWrite"
-        class="btn btn-primary btn-sm oms-action"
-        type="button"
-        data-testid="leads-create"
-        @click="createOpen = true"
-      >
-        <i class="bi bi-plus-lg me-1"></i>{{ $t('leads.create') }}
+      <div class="d-flex gap-2">
+        <button
+          v-if="canWrite"
+          class="btn btn-sm btn-primary"
+          type="button"
+          data-testid="crm-create-lead"
+          @click="createOpen = true"
+        >
+          <i class="bi bi-plus-lg me-1"></i>新建线索
+        </button>
+        <button
+          class="btn btn-sm btn-light"
+          type="button"
+          data-testid="crm-quick-follow"
+          @click="go('/leads/list')"
+        >
+          <i class="bi bi-lightning-charge me-1"></i>快速跟进
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-if="errorText"
+      class="alert alert-warning py-2 px-3 mb-3"
+      role="alert"
+      data-testid="crm-dashboard-error"
+    >
+      <i class="bi bi-exclamation-triangle me-1"></i>{{ errorText }}
+      <button type="button" class="btn btn-sm btn-outline-secondary ms-2" @click="refresh">
+        重新加载
       </button>
     </div>
 
-    <div v-if="!canRead" class="alert alert-warning" data-testid="leads-no-permission">
+    <template v-if="canRead">
+      <div class="row g-3 mb-3">
+        <div v-for="kpi in kpis" :key="kpi.key" class="col-6 col-md-4 col-xl-2">
+          <div class="card oms-card stat-card h-100">
+            <div class="card-body d-flex align-items-center py-2 px-3">
+              <div class="stat-icon me-2 oms-stat-icon" :class="'oms-stat-icon-' + kpi.tone">
+                <i class="bi" :class="kpi.icon"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-muted tx-m">{{ kpi.label }}</div>
+                <div class="oms-stat-num" :data-testid="'crm-kpi-' + kpi.key">
+                  {{ kpiText(kpi) }}
+                </div>
+                <div
+                  class="tx-xs"
+                  :class="
+                    kpi.key === 'overdue'
+                      ? 'c-danger'
+                      : kpi.key === 'followed' || kpi.key === 'amount'
+                        ? 'c-success'
+                        : kpi.key === 'rate'
+                          ? 'c-danger'
+                          : 'text-muted'
+                  "
+                >
+                  {{ kpi.sub }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="alert alert-light py-2 px-3 mb-3 small text-muted" role="note">
+        转单按订单或报名统计，金额不代表实收。新增转单率按本月新增线索计算；缺少历史转单记录的线索不纳入转单统计。
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-lg-8">
+          <div class="card oms-card dash-panel h-100">
+            <div
+              class="card-header bg-white d-flex justify-content-between align-items-center py-2 px-3"
+            >
+              <span class="tx-md c-text"><i class="bi bi-graph-up me-1 c-blue"></i>客户趋势</span>
+              <div class="btn-group btn-group-sm" role="group" aria-label="trend range">
+                <button
+                  type="button"
+                  class="btn"
+                  :class="trendRange === '7' ? 'btn-primary' : 'btn-light'"
+                  @click="setRange('7')"
+                >
+                  7天
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  :class="trendRange === '30' ? 'btn-primary' : 'btn-light'"
+                  @click="setRange('30')"
+                >
+                  30天
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  :class="trendRange === 'month' ? 'btn-primary' : 'btn-light'"
+                  @click="setRange('month')"
+                >
+                  本月
+                </button>
+              </div>
+            </div>
+            <div class="card-body py-2 px-3">
+              <div style="height: 240px; position: relative">
+                <canvas id="crmTrendChart" height="240"></canvas>
+              </div>
+              <p v-if="!chartReady" class="text-center text-muted tx-xs mb-0">图表加载中…</p>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="card oms-card dash-panel h-100">
+            <div class="card-header bg-white py-2 px-3">
+              <span class="tx-md c-text"><i class="bi bi-pie-chart me-1 c-sky"></i>阶段分布</span>
+            </div>
+            <div class="card-body py-2 px-3">
+              <div
+                v-for="row in stageRows.slice(0, 4)"
+                :key="row.stage"
+                class="d-flex justify-content-between align-items-center py-1 tx-sm"
+              >
+                <span
+                  ><i
+                    class="bi bi-circle-fill me-2"
+                    :class="
+                      'c-' +
+                      (row.stage === 'new'
+                        ? 'blue'
+                        : row.stage === 'contacting'
+                          ? 'amber'
+                          : row.stage === 'quoting'
+                            ? 'purple'
+                            : 'sky')
+                    "
+                  ></i
+                  >{{ $t(stageLabelKey(row.stage)) }}</span
+                >
+                <span class="fw-600">{{ formatRatio(row.ratio) }}</span>
+              </div>
+              <div class="d-flex justify-content-around border-top pt-2 mt-2">
+                <div class="text-center">
+                  <div class="fw-600 c-emerald">{{ stageWon }}</div>
+                  <div class="text-muted tx-xs">已成单</div>
+                </div>
+                <div class="text-center">
+                  <div class="fw-600 c-danger">{{ stageLost }}</div>
+                  <div class="text-muted tx-xs">已放弃</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-lg-8">
+          <div class="card oms-card dash-panel h-100">
+            <div class="card-header bg-white py-2 px-3">
+              <span class="tx-md c-text"
+                ><i class="bi bi-list-check me-1 c-blue"></i>CRM 任务中心</span
+              >
+            </div>
+            <div class="card-body py-2 px-3">
+              <div class="row g-2">
+                <div v-for="tile in taskTiles" :key="tile.label" class="col-4 col-md-2">
+                  <div class="text-center py-2 rounded-3 oms-crm-task">
+                    <i class="bi d-block mb-1" :class="[tile.icon, 'c-' + tile.tone]"></i>
+                    <div class="fw-600">{{ tile.value }}</div>
+                    <div class="tx-xs text-muted">{{ tile.label }}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="card oms-card h-100" style="background: #fffdf5; border: 1px solid #fde68a">
+            <div class="card-header bg-transparent py-2 px-3">
+              <span class="tx-md c-text"><i class="bi bi-lightbulb me-1 c-amber"></i>工作建议</span>
+            </div>
+            <div class="card-body py-2 px-3">
+              <p class="tx-sm mb-2">
+                <i class="bi bi-circle-fill c-emerald me-2" style="font-size: 0.5rem"></i
+                >{{ adviceText }}
+              </p>
+              <button
+                class="btn btn-sm btn-outline-secondary"
+                type="button"
+                data-testid="crm-handle-overdue"
+                @click="go('/leads/list')"
+              >
+                <i class="bi bi-arrow-right me-1"></i>处理超时
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+    <div v-else class="alert alert-warning" data-testid="crm-dashboard-no-permission">
       <i class="bi bi-shield-lock me-2"></i>{{ $t('leads.noPermission') }}
     </div>
-
-    <template v-else>
-      <div class="card oms-card mb-3">
-        <div class="card-body py-2 px-3">
-          <div class="d-flex flex-wrap gap-3 small text-muted mb-2">
-            <span><i class="bi bi-info-circle me-1"></i>{{ $t('leads.note') }}</span>
-            <span><i class="bi bi-arrow-repeat me-1"></i>{{ $t('leads.stageNote') }}</span>
-          </div>
-          <div class="oms-funnel-summary">
-            <div class="d-flex flex-wrap align-items-center gap-2">
-              <span class="tx-md fw-600 c-text"
-                ><i class="bi bi-funnel me-1 c-blue"></i>{{ $t('leads.funnelTitle') }}</span
-              >
-              <template v-if="funnel">
-                <span class="badge bg-light text-dark border">{{
-                  $t('leads.funnelTotal', { total: funnel.total })
-                }}</span>
-                <span class="badge bg-light text-dark border">{{
-                  $t('leads.funnelCustomers', { count: funnel.convertedCustomers })
-                }}</span>
-                <span class="badge bg-light text-dark border">{{
-                  $t('leads.funnelOrders', { count: funnel.convertedOrders })
-                }}</span>
-                <span class="text-muted tx-sm">{{
-                  $t('leads.funnelOrderRatio', { ratio: formatRatio(funnelOrderRatio) })
-                }}</span>
-              </template>
-            </div>
-            <div
-              v-if="funnelError"
-              class="alert alert-warning py-1 px-2 mt-2 mb-0 small"
-              data-testid="leads-funnel-error"
-            >
-              {{ funnelError }}
-            </div>
-            <div v-if="funnel && funnel.total > 0" class="d-flex flex-wrap gap-2 mt-2">
-              <span
-                v-for="row in funnelRowsView"
-                :key="row.stage"
-                class="badge"
-                :class="stageBadgeClass(row.stage)"
-              >
-                {{ $t(stageLabelKey(row.stage)) }} · {{ row.count }} ·
-                {{ $t('leads.funnelRatio', { ratio: formatRatio(row.ratio) }) }}
-              </span>
-            </div>
-            <p v-else-if="funnel" class="text-muted small mb-0 mt-2">
-              {{ $t('leads.funnelEmpty') }}
-            </p>
-            <p v-if="funnelUnknown.length > 0" class="text-warning small mb-0 mt-2">
-              {{ $t('leads.funnelUnknown', { stages: funnelUnknown.join('、') }) }}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div class="card oms-filter-card mb-3">
-        <div class="card-body py-2 px-3">
-          <div class="d-flex flex-wrap align-items-center gap-2">
-            <div class="btn-group btn-group-sm" role="group" aria-label="lead scope">
-              <button
-                type="button"
-                class="btn"
-                :class="filters.inPool ? 'btn-primary' : 'btn-light'"
-                @click="onPoolChange(false)"
-              >
-                {{ $t('leads.myLeads') }}
-              </button>
-              <button
-                type="button"
-                class="btn"
-                :class="filters.inPool ? 'btn-light' : 'btn-primary'"
-                @click="onPoolChange(true)"
-              >
-                {{ $t('leads.pool') }}
-              </button>
-            </div>
-            <select
-              class="form-select form-select-sm oms-filter-select"
-              aria-label="lead-stage-filter"
-              :value="filters.stage"
-              @change="onStageSelect"
-            >
-              <option value="">{{ $t('leads.stageAll') }}</option>
-              <option
-                v-for="option in stageFilterOptions"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ option.label }}
-              </option>
-            </select>
-            <button
-              class="btn btn-sm btn-link text-decoration-none"
-              type="button"
-              @click="router.push('/leads/pool')"
-            >
-              {{ $t('leads.goPool') }}
-            </button>
-            <span class="text-muted tx-sm">{{ $t('leads.total', { total }) }}</span>
-            <span v-if="errorText" class="text-danger tx-sm" data-testid="leads-list-error">{{
-              errorText
-            }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="card oms-list-card">
-        <div class="table-responsive oms-table-scroll">
-          <table class="table oms-data-table table-hover align-middle mb-0">
-            <thead>
-              <tr>
-                <th
-                  v-for="col in columns"
-                  :key="col.key"
-                  :style="col.width ? { width: col.width + 'px' } : undefined"
-                >
-                  {{ col.title }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in items" :key="row.id">
-                <td>
-                  <div class="fw-600">{{ displayText(row.name) }}</div>
-                  <div class="text-muted tx-xs">{{ displayText(displayPhone(row)) }}</div>
-                </td>
-                <td>{{ displayText(row.source) }} → {{ displayText(row.destination) }}</td>
-                <td>
-                  <template v-if="budgetFilled(row.budgetMin, row.budgetMax)">
-                    {{ formatMoney(row.budgetMin) }} ~ {{ formatMoney(row.budgetMax) }}
-                  </template>
-                  <span v-else class="text-muted">{{ $t('leads.budgetUnset') }}</span>
-                </td>
-                <td>
-                  <span class="badge" :class="stageBadgeClass(row.stage)">{{
-                    $t(stageLabelKey(row.stage))
-                  }}</span>
-                </td>
-                <td>{{ displayText(row.ownerName) }}</td>
-                <td>
-                  <span v-if="row.nextFollowUpAt">{{ formatDateTime(row.nextFollowUpAt) }}</span>
-                  <span v-else class="text-muted">{{ $t('leads.nextFollowUpNever') }}</span>
-                </td>
-                <td>{{ formatDateTime(row.createdAt) }}</td>
-                <td>
-                  <div v-if="canWrite" class="d-flex flex-wrap gap-1">
-                    <Popconfirm
-                      v-if="!row.ownerId"
-                      :cancel-text="$t('common.cancel')"
-                      :ok-text="$t('leads.claim')"
-                      :title="$t('leads.claimConfirm')"
-                      @confirm="claim(row)"
-                    >
-                      <button
-                        class="btn btn-sm btn-outline-primary oms-action"
-                        type="button"
-                        :disabled="busyId === row.id"
-                      >
-                        {{ $t('leads.claim') }}
-                      </button>
-                    </Popconfirm>
-                    <button
-                      v-else-if="isOwnLead(row)"
-                      class="btn btn-sm btn-outline-primary oms-action"
-                      type="button"
-                      :disabled="row.stage === 'lost'"
-                      @click="openFollowUp(row)"
-                    >
-                      {{ $t('leads.followUp') }}
-                    </button>
-                    <Tooltip v-else :title="$t('leads.followUpNotOwner')">
-                      <button
-                        class="btn btn-sm btn-outline-secondary oms-action"
-                        type="button"
-                        disabled
-                      >
-                        {{ $t('leads.followUp') }}
-                      </button>
-                    </Tooltip>
-                    <button
-                      v-if="canManageMembers"
-                      class="btn btn-sm btn-outline-secondary oms-action"
-                      type="button"
-                      @click="openAssign(row)"
-                    >
-                      {{ $t('leads.assign') }}
-                    </button>
-                    <Popconfirm
-                      v-if="canConvert(row.stage) && !row.convertedCustomerId"
-                      :cancel-text="$t('common.cancel')"
-                      :ok-text="$t('leads.convertCustomer')"
-                      :title="$t('leads.convertCustomerConfirm')"
-                      @confirm="convertCustomer(row)"
-                    >
-                      <button
-                        class="btn btn-sm btn-outline-success oms-action"
-                        type="button"
-                        :disabled="busyId === row.id"
-                      >
-                        {{ $t('leads.convertCustomer') }}
-                      </button>
-                    </Popconfirm>
-                    <Popconfirm
-                      v-if="canConvert(row.stage) && !row.convertedOrderId"
-                      :cancel-text="$t('common.cancel')"
-                      :ok-text="$t('leads.convertOrder')"
-                      :title="$t('leads.convertOrderConfirm')"
-                      @confirm="convertToOrder(row)"
-                    >
-                      <button
-                        class="btn btn-sm btn-outline-warning oms-action"
-                        type="button"
-                        :disabled="busyId === row.id"
-                      >
-                        {{ $t('leads.convertOrder') }}
-                      </button>
-                    </Popconfirm>
-                    <span v-if="row.convertedCustomerId" class="badge bg-success">{{
-                      $t('leads.convertedCustomer')
-                    }}</span>
-                    <span v-if="row.convertedOrderId" class="badge bg-success">{{
-                      $t('leads.convertedOrder')
-                    }}</span>
-                  </div>
-                  <span v-else class="text-muted">{{ $t('common.notAvailable') }}</span>
-                </td>
-              </tr>
-              <tr v-if="items.length === 0 && !loading">
-                <td :colspan="columns.length" class="text-center text-muted py-4">
-                  <i class="bi bi-inbox me-2"></i>{{ $t('leads.empty') }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <nav
-        v-if="total > 0"
-        class="d-flex justify-content-end align-items-center gap-2 mt-3"
-        aria-label="leads pagination"
-      >
-        <span class="text-muted tx-sm">{{ $t('leads.total', { total }) }}</span>
-        <select
-          class="form-select form-select-sm oms-filter-select"
-          :value="filters.pageSize"
-          @change="onPageSizeChange"
-        >
-          <option v-for="size in pageSizeOptions" :key="size" :value="Number(size)">
-            {{ size }}
-          </option>
-        </select>
-        <div class="btn-group btn-group-sm">
-          <button
-            class="btn btn-light"
-            type="button"
-            :disabled="filters.page <= 1"
-            @click="onPageChange(filters.page - 1, filters.pageSize)"
-          >
-            <i class="bi bi-chevron-left"></i>
-          </button>
-          <button
-            v-for="n in pageCount"
-            :key="n"
-            class="btn"
-            :class="n === filters.page ? 'btn-primary' : 'btn-light'"
-            type="button"
-            @click="onPageChange(n, filters.pageSize)"
-          >
-            {{ n }}
-          </button>
-          <button
-            class="btn btn-light"
-            type="button"
-            :disabled="filters.page >= pageCount"
-            @click="onPageChange(filters.page + 1, filters.pageSize)"
-          >
-            <i class="bi bi-chevron-right"></i>
-          </button>
-        </div>
-      </nav>
-    </template>
 
     <Modal
       :cancel-text="$t('common.cancel')"
@@ -817,181 +694,102 @@ onMounted(() => {
     >
       <div class="row g-3">
         <div class="col-md-6">
-          <label class="form-label" for="lead-name">{{ $t('leads.formName') }}</label>
-          <Input id="lead-name" v-model:value="createForm.name" class="oms-input-rounded" />
+          <label class="form-label" for="cd-name">{{ $t('leads.formName') }}</label
+          ><Input id="cd-name" v-model:value="createForm.name" class="oms-input-rounded" />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="lead-phone">{{ $t('leads.formPhone') }}</label>
-          <Input id="lead-phone" v-model:value="createForm.phone" class="oms-input-rounded" />
+          <label class="form-label" for="cd-phone">{{ $t('leads.formPhone') }}</label
+          ><Input id="cd-phone" v-model:value="createForm.phone" class="oms-input-rounded" />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="lead-wechat">{{ $t('leads.formWechat') }}</label>
-          <Input id="lead-wechat" v-model:value="createForm.wechat" class="oms-input-rounded" />
+          <label class="form-label" for="cd-source">{{ $t('leads.formSource') }}</label
+          ><Input id="cd-source" v-model:value="createForm.source" class="oms-input-rounded" />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="lead-email">{{ $t('leads.formEmail') }}</label>
-          <Input
-            id="lead-email"
-            v-model:value="createForm.email"
-            type="email"
-            class="oms-input-rounded"
-          />
+          <label class="form-label" for="cd-dest">{{ $t('leads.formDestination') }}</label
+          ><Input id="cd-dest" v-model:value="createForm.destination" class="oms-input-rounded" />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="lead-source">{{ $t('leads.formSource') }}</label>
-          <Input id="lead-source" v-model:value="createForm.source" class="oms-input-rounded" />
+          <label class="form-label" for="cd-city">{{ $t('leads.formDepartureCity') }}</label
+          ><Input id="cd-city" v-model:value="createForm.departureCity" class="oms-input-rounded" />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="lead-dest">{{ $t('leads.formDestination') }}</label>
-          <Input id="lead-dest" v-model:value="createForm.destination" class="oms-input-rounded" />
-        </div>
-        <div class="col-md-6">
-          <label class="form-label" for="lead-city">{{ $t('leads.formDepartureCity') }}</label>
-          <Input
-            id="lead-city"
-            v-model:value="createForm.departureCity"
-            class="oms-input-rounded"
-          />
-        </div>
-        <div class="col-md-6">
-          <label class="form-label" for="lead-trip">{{ $t('leads.formTripType') }}</label>
-          <Input id="lead-trip" v-model:value="createForm.tripType" class="oms-input-rounded" />
-        </div>
-        <div class="col-md-6">
-          <label class="form-label" for="lead-intent">{{ $t('leads.formIntentLevel') }}</label>
-          <Input
-            id="lead-intent"
-            v-model:value="createForm.intentLevel"
-            class="oms-input-rounded"
-          />
-        </div>
-        <div class="col-md-6">
-          <label class="form-label" for="lead-date">{{ $t('leads.formExpectedDate') }}</label>
-          <Input
-            id="lead-date"
+          <label class="form-label" for="cd-date">{{ $t('leads.formExpectedDate') }}</label
+          ><Input
+            id="cd-date"
             v-model:value="createForm.expectedDate"
-            type="date"
             class="oms-input-rounded"
+            placeholder="YYYY-MM-DD"
           />
         </div>
-        <div
-          v-for="field in [
-            { id: 'lead-bmin', key: 'budgetMin', label: 'leads.formBudgetMin' },
-            { id: 'lead-bmax', key: 'budgetMax', label: 'leads.formBudgetMax' },
-            { id: 'lead-adult', key: 'adultCount', label: 'leads.formAdultCount' },
-            { id: 'lead-child', key: 'childCount', label: 'leads.formChildCount' },
-          ]"
-          :key="field.id"
-          class="col-md-6"
-        >
-          <label class="form-label" :for="field.id">{{ $t(field.label) }}</label>
-          <InputNumber
-            :id="field.id"
-            v-model:value="
-              createForm[field.key as 'budgetMin' | 'budgetMax' | 'adultCount' | 'childCount']
-            "
+        <div class="col-md-6">
+          <label class="form-label" for="cd-min">预算下限</label
+          ><InputNumber id="cd-min" v-model:value="createForm.budgetMin" :min="0" class="w-100" />
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="cd-max">预算上限</label
+          ><InputNumber id="cd-max" v-model:value="createForm.budgetMax" :min="0" class="w-100" />
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="cd-adult">成人</label
+          ><InputNumber
+            id="cd-adult"
+            v-model:value="createForm.adultCount"
             :min="0"
             class="w-100"
           />
         </div>
-        <div class="col-12">
-          <label class="form-label" for="lead-remark">{{ $t('leads.formRemark') }}</label>
-          <Textarea
-            id="lead-remark"
-            v-model:value="createForm.remark"
-            :maxlength="500"
-            :rows="2"
-            show-count
+        <div class="col-md-6">
+          <label class="form-label" for="cd-child">儿童</label
+          ><InputNumber
+            id="cd-child"
+            v-model:value="createForm.childCount"
+            :min="0"
+            class="w-100"
           />
         </div>
-      </div>
-    </Modal>
-
-    <Modal
-      :cancel-text="$t('common.cancel')"
-      :confirm-loading="saving"
-      :ok-text="$t('common.confirm')"
-      :open="followUpOpen"
-      :title="$t('leads.followUpTitle')"
-      @cancel="followUpOpen = false"
-      @ok="submitFollowUp"
-    >
-      <div class="mb-3">
-        <label class="form-label" for="fu-stage">{{ $t('leads.formStage') }}</label>
-        <Select id="fu-stage" v-model:value="followUpForm.stage" class="w-100">
-          <SelectOption
-            v-for="option in followUpStageOptions"
-            :key="option.value"
-            :value="option.value"
+        <div class="col-md-6">
+          <label class="form-label" for="cd-intent">意向</label
+          ><Select id="cd-intent" v-model:value="createForm.intentLevel" class="w-100"
+            ><SelectOption value="高">高</SelectOption><SelectOption value="中">中</SelectOption
+            ><SelectOption value="低">低</SelectOption></Select
           >
-            {{ option.label }}
-          </SelectOption>
-        </Select>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="cd-trip">行程</label
+          ><Input id="cd-trip" v-model:value="createForm.tripType" class="oms-input-rounded" />
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="cd-wechat">微信</label
+          ><Input id="cd-wechat" v-model:value="createForm.wechat" class="oms-input-rounded" />
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="cd-email">邮箱</label
+          ><Input id="cd-email" v-model:value="createForm.email" class="oms-input-rounded" />
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="cd-remark">备注</label
+          ><Input id="cd-remark" v-model:value="createForm.remark" class="oms-input-rounded" />
+        </div>
       </div>
-      <div class="mb-3">
-        <label class="form-label" for="fu-detail">{{ $t('leads.formFollowUpDetail') }}</label>
-        <Textarea
-          id="fu-detail"
-          v-model:value="followUpForm.detail"
-          :maxlength="500"
-          :rows="3"
-          show-count
-        />
-      </div>
-      <div>
-        <label class="form-label" for="fu-next">{{ $t('leads.formNextFollowUp') }}</label>
-        <Input id="fu-next" v-model:value="followUpForm.nextFollowUpAt" type="datetime-local" />
-      </div>
-    </Modal>
-
-    <Modal
-      :cancel-text="$t('common.cancel')"
-      :confirm-loading="saving"
-      :ok-text="$t('leads.assign')"
-      :open="assignOpen"
-      :title="$t('leads.assignTitle')"
-      @cancel="assignOpen = false"
-      @ok="submitAssign"
-    >
-      <div v-if="membersError" class="alert alert-warning" data-testid="leads-members-error">
-        {{ membersError }}
-      </div>
-      <div
-        v-else-if="!membersLoading && members.length === 0"
-        class="alert alert-info"
-        data-testid="leads-no-members"
-      >
-        {{ $t('leads.assignNoMembers') }}
-      </div>
-      <label class="form-label" for="assign-owner">{{ $t('leads.assignOwner') }}</label>
-      <Select
-        id="assign-owner"
-        v-model:value="assignOwnerId"
-        :loading="membersLoading"
-        :options="memberOptions"
-        :placeholder="$t('leads.assignPick')"
-        class="w-100"
-      />
     </Modal>
   </div>
 </template>
 <style scoped>
-.target-page .oms-funnel-summary {
-  margin-top: 0.45rem;
-  padding-top: 0.55rem;
-  border-top: 1px solid #eef2f7;
+.crm-dashboard .min-w-0 {
+  min-width: 0;
 }
-.target-page .oms-action {
-  font-size: 0.73rem;
+.crm-dashboard .oms-primary-tabs .btn,
+.crm-dashboard .oms-crm-tabs .btn {
+  font-size: 0.78rem;
   padding: 0.3rem 0.7rem;
-  border-radius: 0.35rem;
-  white-space: nowrap;
 }
-.target-page .oms-filter-select {
-  min-width: 130px;
+.crm-dashboard .oms-crm-task {
+  background: #f8fafc;
 }
-.target-page :deep(.ant-modal-body) {
-  max-height: 68vh;
-  overflow: auto;
+.crm-dashboard .oms-stat-num {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 </style>
