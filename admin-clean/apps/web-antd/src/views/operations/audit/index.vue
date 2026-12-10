@@ -23,6 +23,8 @@ import {
   buildAuditCsv,
   exportPages,
   levelLabelKey,
+  actionLabelOf,
+  entityLabelOf,
   levelSourceOf,
   objectDisplayOf,
   objectOf,
@@ -260,7 +262,7 @@ onMounted(() => {
               @change="applyFilters"
             >
               <SelectOption v-for="action in actions" :key="action" :value="action">{{
-                action
+                actionLabelOf(action)
               }}</SelectOption>
             </Select>
             <Select
@@ -272,7 +274,7 @@ onMounted(() => {
               @change="applyFilters"
             >
               <SelectOption v-for="type in entityTypes" :key="type" :value="type">{{
-                type
+                entityLabelOf(type)
               }}</SelectOption>
             </Select>
             <button
@@ -306,7 +308,7 @@ onMounted(() => {
                     <span v-else class="text-muted">{{ $t('audit.objectEmpty') }}</span>
                   </td>
                   <td>
-                    <code :title="event.action ?? ''">{{ displayText(event.action) }}</code>
+                    <span :title="event.action ?? ''">{{ actionLabelOf(event.action) }}</span>
                   </td>
                   <td>
                     <span class="badge bg-light text-dark border">{{ levelTextOf(event) }}</span>

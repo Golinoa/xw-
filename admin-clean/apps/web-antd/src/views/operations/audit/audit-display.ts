@@ -99,6 +99,50 @@ const ENTITY_LABELS: Record<string, string> = {
   user: '成员',
 };
 
+/**
+ * action → 中文短语。服务端写的是「entity.action」形式的内部代号（见 audit_event_enrichment 等
+ * 迁移里真实写入的值），直接印在表格和筛选项里用户读不懂；未收录的原样返回，方便排查新动作。
+ */
+const ACTION_LABELS: Record<string, string> = {
+  'auth.login': '登录',
+  'customer.contact_changed': '客户联系方式变更',
+  'customer.created': '新建客户',
+  'customer.read': '查看客户',
+  'customer.restore': '恢复客户',
+  'customer.transitioned': '客户阶段变更',
+  'customer.updated': '编辑客户',
+  'customer.write': '编辑客户',
+  'finance.approve': '审批收付款',
+  'finance.write': '提交收付款申请',
+  'member.invitation_accepted': '接受邀请',
+  'member.invited': '邀请成员',
+  'member.manage': '管理成员',
+  'member.role_changed': '变更成员角色',
+  'order.amount_changed': '订单金额变更',
+  'order.create': '新建订单',
+  'order.owners_assigned': '分配订单负责人',
+  'order.read': '查看订单',
+  'order.resource_arranged': '安排订单资源',
+  'order.restore': '恢复订单',
+  'order.status_changed': '订单状态变更',
+  'order.write': '编辑订单',
+  'organization.read': '查看公司与成员',
+  'route.read': '查看线路',
+  'route.write': '编辑线路',
+  'settings.item': '修改设置项',
+  'settings.manage': '管理设置',
+  'settings.updated': '更新设置',
+  'supplier.read': '查看供应商',
+  'supplier.write': '编辑供应商',
+  'system.cleanup': '系统清理',
+};
+
+export function actionLabelOf(action: string | null): string {
+  const key = (action ?? '').trim();
+  if (!key) return '';
+  return ACTION_LABELS[key] ?? key;
+}
+
 export function entityLabelOf(entityType: string | null): string {
   const type = (entityType ?? '').trim();
   if (!type) return '';

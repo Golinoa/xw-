@@ -2,6 +2,7 @@ import { auditEventSchema } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  actionLabelOf,
   actorOf,
   auditCsvFilename,
   auditQueryOf,
@@ -132,6 +133,12 @@ describe('objectOf / actorOf / hasActor', () => {
 
   it('都没有时是空串', () => {
     expect(objectOf(eventFixture({ entityId: null, entityType: null }))).toBe('');
+  });
+
+  it('action 代号翻成中文，未收录的原样返回', () => {
+    expect(actionLabelOf('order.status_changed')).toBe('订单状态变更');
+    expect(actionLabelOf('finance_application.approve')).toBe('finance_application.approve');
+    expect(actionLabelOf(null)).toBe('');
   });
 
   it('表格里把 entityType 翻成中文、uuid 只留前 8 位', () => {
