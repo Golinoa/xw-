@@ -10,10 +10,12 @@ import {
   csvCell,
   csvRow,
   EMPTY_AUDIT_FILTERS,
+  entityLabelOf,
   exportPages,
   hasActor,
   levelLabelKey,
   levelSourceOf,
+  objectDisplayOf,
   objectOf,
   toCsvRows,
   transitionOf,
@@ -88,8 +90,14 @@ describe('transitionOf', () => {
   it('箭头两侧的空白（含全角空格、BOM）被吃掉，不进入前后状态词', () => {
     // 服务端 summarize 用 `${from} → ${to}` 拼接，但 summary 走文本链路时可能夹全角空格；
     // 级次列要还原成「pending → approved」，而不是「\u3000pending」这种带空白的键。
-    expect(transitionOf('pending\u3000→\u3000approved')).toEqual({ from: 'pending', to: 'approved' });
-    expect(transitionOf('\uFEFFpending -> approved\u00A0')).toEqual({ from: 'pending', to: 'approved' });
+    expect(transitionOf('pending\u3000→\u3000approved')).toEqual({
+      from: 'pending',
+      to: 'approved',
+    });
+    expect(transitionOf('\uFEFFpending -> approved\u00A0')).toEqual({
+      from: 'pending',
+      to: 'approved',
+    });
   });
 
   it('只有一行的箭头也能识别；两侧都是状态词时原样拆分', () => {
@@ -124,6 +132,28 @@ describe('objectOf / actorOf / hasActor', () => {
 
   it('都没有时是空串', () => {
     expect(objectOf(eventFixture({ entityId: null, entityType: null }))).toBe('');
+  });
+
+  it('表格里把 entityType 翻成中文、uuid 只留前 8 位', () => {
+    const event = eventFixture({
+      entityId: '1da5bafc-aba1-4856-9dc6-682ef0e190ff',
+      entityType: 'order',
+    });
+    expect(objectDisplayOf(event)).toBe('订单 1da5bafc');
+    // 完整 id 仍由 objectOf 提供，导出 CSV 用它。
+    expect(objectOf(event)).toBe('order 1da5bafc-aba1-4856-9dc6-682ef0e190ff');
+  });
+
+  it('未知 entityType 原样显示，不编中文名', () => {
+    expect(entityLabelOf('mystery_thing')).toBe('mystery_thing');
+    expect(objectDisplayOf(eventFixture({ entityId: 'x-1', entityType: 'mystery_thing' }))).toBe(
+      'mystery_thing x-1',
+    );
+  });
+
+  it('只有 id 或只有类型时都还能显示', () => {
+    expect(objectDisplayOf(eventFixture({ entityType: null }))).toBe('app-9');
+    expect(objectDisplayOf(eventFixture({ entityId: null }))).toBe('收付款申请');
   });
 
   it('操作者原样返回，空串才算缺失', () => {

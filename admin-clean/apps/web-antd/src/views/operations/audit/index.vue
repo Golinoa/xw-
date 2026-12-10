@@ -24,6 +24,7 @@ import {
   exportPages,
   levelLabelKey,
   levelSourceOf,
+  objectDisplayOf,
   objectOf,
 } from './audit-display';
 
@@ -299,7 +300,9 @@ onMounted(() => {
                   <td>{{ formatDateTime(event.createdAt) }}</td>
                   <td>{{ displayText(actorOf(event)) }}</td>
                   <td>
-                    <span v-if="objectOf(event)">{{ objectOf(event) }}</span>
+                    <span v-if="objectOf(event)" :title="objectOf(event)">{{
+                      objectDisplayOf(event)
+                    }}</span>
                     <span v-else class="text-muted">{{ $t('audit.objectEmpty') }}</span>
                   </td>
                   <td>

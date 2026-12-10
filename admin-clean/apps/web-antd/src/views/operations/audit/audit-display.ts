@@ -13,12 +13,7 @@ import type { AuditEvent } from '@erp/contracts';
  *   不编一个「一级/二级」出来。这是契约缺口，已在汇报里列出。
  */
 
-export type AuditLevelKind =
-  | 'amount_change'
-  | 'approval'
-  | 'none'
-  | 'operation'
-  | 'status_change';
+export type AuditLevelKind = 'amount_change' | 'approval' | 'none' | 'operation' | 'status_change';
 
 /** action 名 → 级次分类。键取自服务端真实写入的 action（见 audit_event_enrichment 迁移）。 */
 const ACTION_LEVELS: Record<string, AuditLevelKind> = {
@@ -85,6 +80,41 @@ export function objectOf(event: AuditEvent): string {
   const entityId = (event.entityId ?? '').trim();
   if (entityType && entityId) return `${entityType} ${entityId}`;
   return entityType || entityId;
+}
+
+/**
+ * entityType → 中文名。表格里直接印 `order 1da5bafc-…` 这种内部代号，用户读不懂；
+ * 未知类型原样返回，不编造。
+ */
+const ENTITY_LABELS: Record<string, string> = {
+  customer: '客户',
+  finance_application: '收付款申请',
+  lead: '线索',
+  order: '订单',
+  order_itinerary: '行程',
+  organization: '公司',
+  route: '线路',
+  supplier: '供应商',
+  system: '系统',
+  user: '成员',
+};
+
+export function entityLabelOf(entityType: string | null): string {
+  const type = (entityType ?? '').trim();
+  if (!type) return '';
+  return ENTITY_LABELS[type] ?? type;
+}
+
+/**
+ * 表格「对象」列：中文类型 + 短 id（uuid 前 8 位），完整值放在 title 里。
+ * 完整 id 仍由 objectOf 提供，导出 CSV 用它，避免截断后无法核对。
+ */
+export function objectDisplayOf(event: AuditEvent): string {
+  const label = entityLabelOf(event.entityType);
+  const id = (event.entityId ?? '').trim();
+  const shortId = id.length > 8 ? id.slice(0, 8) : id;
+  if (label && shortId) return `${label} ${shortId}`;
+  return label || shortId;
 }
 
 /** 操作者缺失时服务端也给 '系统'，这里只在空串时兜底，不覆盖真名。 */
@@ -163,7 +193,10 @@ export interface AuditCsvRow {
 }
 
 /** 导出用的行：时间转本地字符串，列序与页面表格一致（时间/操作者/对象/动作/级次）。 */
-export function toCsvRows(events: AuditEvent[], levelOf: (event: AuditEvent) => string): AuditCsvRow[] {
+export function toCsvRows(
+  events: AuditEvent[],
+  levelOf: (event: AuditEvent) => string,
+): AuditCsvRow[] {
   return events.map((event) => {
     const time = new Date(event.createdAt);
     return {
@@ -182,7 +215,12 @@ export function buildAuditCsv(
   rows: AuditCsvRow[],
   headers: [string, string, string, string, string, string],
 ): string {
-  const lines = [csvRow(headers), ...rows.map((row) => csvRow([row.time, row.actor, row.object, row.action, row.level, row.summary]))];
+  const lines = [
+    csvRow(headers),
+    ...rows.map((row) =>
+      csvRow([row.time, row.actor, row.object, row.action, row.level, row.summary]),
+    ),
+  ];
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }
 
