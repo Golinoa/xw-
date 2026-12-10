@@ -863,3 +863,26 @@ pre code {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+/* 筛选行里的控件高度统一到 32px
+   同一条筛选栏里混着 antd 的 InputSearch / Select / DatePicker（32px）、Bootstrap 的
+   .btn-sm（29px）、.form-select-sm（36px，见 oms-layout.css:292）和 antd 的 size="small"
+   按钮（24px），一行里四种高度看着像没对齐。这里把小的那一档统一抬到 32px，
+   与 antd 默认控件一致；不动的只有 antd 的 .ant-input 内部输入层（它跟着外层容器走）。 */
+.btn.btn-sm,
+.ant-btn.ant-btn-sm,
+.form-control.form-control-sm,
+.form-select.form-select-sm {
+    height: 32px !important;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+.form-control.form-control-sm,
+.form-select.form-select-sm {
+    padding-left: .55rem;
+    padding-right: .55rem;
+}
+.ant-btn.ant-btn-sm {
+    padding-inline: 10px;
+    line-height: 30px;
+}
