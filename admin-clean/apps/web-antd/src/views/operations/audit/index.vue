@@ -254,7 +254,7 @@ onMounted(() => {
               v-model:value="filters.action"
               allow-clear
               aria-label="audit-action-filter"
-              class="w-240"
+              class="w-60"
               :placeholder="$t('audit.actionPlaceholder')"
               @change="applyFilters"
             >
@@ -266,7 +266,7 @@ onMounted(() => {
               v-model:value="filters.entityType"
               allow-clear
               aria-label="audit-entity-filter"
-              class="w-200"
+              class="w-48"
               :placeholder="$t('audit.entityPlaceholder')"
               @change="applyFilters"
             >

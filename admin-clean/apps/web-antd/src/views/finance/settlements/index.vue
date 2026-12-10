@@ -464,7 +464,7 @@ function statusLabel(status: SettlementStatus): string {
           <Select
             v-model:value="state.supplierId"
             allow-clear
-            class="w-208"
+            class="w-56"
             :options="supplierOptions"
             :placeholder="$t('finance-pages.settlements.supplierPlaceholder')"
             show-search
@@ -474,7 +474,7 @@ function statusLabel(status: SettlementStatus): string {
           <Select
             :value="state.status === 'all' ? undefined : state.status"
             allow-clear
-            class="w-160"
+            class="w-44"
             :options="statusOptions"
             :placeholder="$t('finance-pages.settlements.statusPlaceholder')"
             @change="onStatusSelect"

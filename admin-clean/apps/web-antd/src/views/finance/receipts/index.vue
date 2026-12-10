@@ -339,14 +339,14 @@ const columns = computed<ColumnSpec[]>(() => {
           <InputSearch
             v-model:value="keywordInput"
             allow-clear
-            class="w-240"
+            class="w-64"
             :maxlength="100"
             :placeholder="$t('finance-pages.receipts.keywordPlaceholder')"
             @search="submitKeyword"
           />
           <Select
             v-model:value="outstandingSelect"
-            class="w-160"
+            class="w-44"
             :options="outstandingOptions"
             @change="onOutstandingChange"
           />

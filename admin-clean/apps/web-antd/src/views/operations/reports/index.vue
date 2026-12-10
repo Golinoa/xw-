@@ -284,7 +284,7 @@ onMounted(load);
             <Input
               v-model:value="dates.from"
               aria-label="report-from"
-              class="w-160"
+              class="w-44"
               type="date"
               @change="load"
             />
@@ -292,7 +292,7 @@ onMounted(load);
             <Input
               v-model:value="dates.to"
               aria-label="report-to"
-              class="w-160"
+              class="w-44"
               type="date"
               @change="load"
             />
