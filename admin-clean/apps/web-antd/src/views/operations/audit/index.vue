@@ -288,7 +288,7 @@ onMounted(() => {
           </div>
 
           <div class="oms-table-scroll">
-            <table class="oms-data-table">
+            <table class="table table-hover oms-data-table">
               <thead>
                 <tr>
                   <th v-for="column in columns" :key="column.key">{{ column.title }}</th>

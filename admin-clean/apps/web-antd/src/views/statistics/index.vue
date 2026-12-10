@@ -327,7 +327,7 @@ onMounted(load);
 
           <h3 class="h6 fw-semibold mb-3">{{ $t('basic-system.statistics.statusTitle') }}</h3>
           <div class="oms-table-scroll">
-            <table class="oms-data-table">
+            <table class="table table-hover oms-data-table">
               <thead>
                 <tr>
                   <th v-for="column in statusColumns" :key="column.key">{{ column.title }}</th>
