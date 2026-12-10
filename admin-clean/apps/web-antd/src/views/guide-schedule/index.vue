@@ -348,7 +348,8 @@ onMounted(load);
                     <div
                       v-for="entry in cellOfDate(current).entries"
                       :key="entry.orderId"
-                      class="mb-1 text-truncate"
+                      class="mb-1"
+                      style="overflow-wrap: anywhere"
                       :class="
                         cellOfDate(current).conflicts.some(
                           (conflict) => conflict.guideId === entry.guideId,

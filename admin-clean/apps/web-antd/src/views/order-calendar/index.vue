@@ -345,8 +345,8 @@ onMounted(load);
                 @select="onCalendarSelect"
               >
                 <template #dateCellRender="{ current }">
+                  <!-- 日期数字由 antd Calendar 自己在格子右上角渲染，这里只放当天的出团/回团标记，避免同一个日期印两遍。 -->
                   <div class="small lh-sm">
-                    <div class="fw-medium">{{ current.date() }}</div>
                     <Tag v-if="countsOf(current).dep > 0" class="me-1 mt-1" color="blue">
                       {{ $t('calendar.departureTag', { count: countsOf(current).dep }) }}
                     </Tag>

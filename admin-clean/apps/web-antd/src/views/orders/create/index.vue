@@ -1344,11 +1344,18 @@ onMounted(() => {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* RadioGroup 默认是 inline-flex，宽度只按内容撑开，两个按钮各取 50% 时会把「正式订单」压成两行；
+   这里让它占满整行，两个阶段按钮各半。 */
+.stage-radio {
+  display: flex;
+  width: 100%;
+}
 .stage-radio :deep(.ant-radio-button-wrapper) {
+  flex: 1 1 50%;
   height: 60px;
   line-height: 58px;
-  width: 50%;
   text-align: center;
+  white-space: nowrap;
 }
 .oms-fee-select {
   width: 130px;
