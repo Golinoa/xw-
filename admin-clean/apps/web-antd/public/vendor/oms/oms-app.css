@@ -822,3 +822,26 @@ a.oms-guide-task:hover{color:var(--guide-tone);filter:brightness(.96);text-decor
     .oms-registration-search-fields:has(.oms-registration-search-store){grid-template-columns:repeat(2,minmax(0,1fr))}
     .oms-registration-search-fields:has(.oms-registration-search-store) .oms-filter-actions{grid-column:1/-1}
 }
+
+/* 宽度工具类在 antd 输入框上失效的补丁
+   模板用 w-NN（N×0.25rem）给筛选控件定宽，但 antd 的 .ant-input / .ant-input-group-wrapper /
+   .ant-input-affix-wrapper / .ant-input-number / .ant-picker 自带 width:100%，且是运行时注入到
+   head 里的，同优先级下把静态样式表里的工具类盖掉，搜索框和日期框就撑满整行。
+   这里用「antd 类名 + 工具类」的两级选择器（0,2,0）把宽度还给工具类。
+   w-50 与 w-100 不在此列：它们由 Bootstrap 的 .w-50/.w-100（带 !important）按百分比接管。 */
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-24{width:6rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-32{width:8rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-36{width:9rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-40{width:10rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-44{width:11rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-48{width:12rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-56{width:14rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-60{width:15rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-64{width:16rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-70{width:17.5rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-80{width:20rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-96{width:24rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-160{width:40rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-200{width:50rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-208{width:52rem}
+:is(.ant-input, .ant-input-group-wrapper, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select).w-240{width:60rem}

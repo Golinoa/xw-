@@ -1,6 +1,11 @@
 {
+  "cancel": "Cancel",
+  "confirm": "Confirm",
+  "empty": "No data",
   "export": "Export",
+  "loading": "Loading…",
   "notAvailable": "—",
   "reload": "Reload",
+  "reset": "Reset",
   "status": "Status"
 }

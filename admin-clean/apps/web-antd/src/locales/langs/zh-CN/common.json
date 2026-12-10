@@ -1,6 +1,11 @@
 {
+  "cancel": "取消",
+  "confirm": "确定",
+  "empty": "暂无数据",
   "export": "导出",
+  "loading": "加载中…",
   "notAvailable": "—",
   "reload": "重新加载",
+  "reset": "重置",
   "status": "状态"
 }
