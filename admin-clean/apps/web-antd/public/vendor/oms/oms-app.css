@@ -853,6 +853,11 @@ code {
     border-radius: 4px;
     font-size: .875em;
 }
+/* 链接里的 code 会被 Bootstrap 的 a>code{color:inherit} 盖掉（权重 0,1,1 高于裸 code），
+   帮助页的接口路径就包在 RouterLink 里，这里按同权重后插入把主色抢回来。 */
+a > code {
+    color: #3b82f6;
+}
 pre code {
     display: block;
     padding: .6rem .75rem;
