@@ -753,7 +753,8 @@ onMounted(load);
               $t('business-orders.common.total', { total: filteredProducts.length })
             }}</span>
             <select
-              class="form-select form-select-sm oms-filter-select"
+              class="form-select form-select-sm oms-filter-select flex-grow-0"
+              style="width: 96px; min-width: 96px"
               :value="pageSize"
               @change="onPageChange(page, Number(($event.target as HTMLSelectElement).value))"
             >

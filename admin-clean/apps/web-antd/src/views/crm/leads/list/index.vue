@@ -599,7 +599,8 @@ onMounted(() => {
               </button>
             </div>
             <select
-              class="form-select form-select-sm oms-filter-select"
+              class="form-select form-select-sm oms-filter-select flex-grow-0"
+              style="width: 168px; min-width: 168px"
               aria-label="lead-stage-filter"
               :value="filters.stage"
               @change="onStageSelect"
@@ -766,7 +767,8 @@ onMounted(() => {
       >
         <span class="text-muted tx-sm">{{ $t('leads.total', { total }) }}</span>
         <select
-          class="form-select form-select-sm oms-filter-select"
+          class="form-select form-select-sm oms-filter-select flex-grow-0"
+          style="width: 96px; min-width: 96px"
           :value="filters.pageSize"
           @change="onPageSizeChange"
         >

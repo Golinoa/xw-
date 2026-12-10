@@ -285,7 +285,8 @@ onMounted(load);
         </div>
         <div v-if="total > 0" class="d-flex justify-content-end align-items-center gap-2 p-3">
           <select
-            class="form-select form-select-sm oms-filter-select"
+            class="form-select form-select-sm oms-filter-select flex-grow-0"
+            style="width: 96px; min-width: 96px"
             :value="filters.pageSize"
             @change="changePage(1, Number(($event.target as HTMLSelectElement).value))"
           >
