@@ -157,7 +157,7 @@ function setRememberDevice(remember: boolean) {
 }
 .login-brand {
   flex: 0 0 400px;
-  background: linear-gradient(150deg, #1a73e8 0%, #0d47a1 100%);
+  background: linear-gradient(150deg, #3b82f6 0%, #0d47a1 100%);
   color: #fff;
   display: flex;
   flex-direction: column;
@@ -288,12 +288,12 @@ function setRememberDevice(remember: boolean) {
   background: #fafbfc;
 }
 .form-control:focus {
-  border-color: #1a73e8;
+  border-color: #3b82f6;
   box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.1);
   background: #fff;
 }
 .input-group:focus-within .input-group-text {
-  border-color: #1a73e8;
+  border-color: #3b82f6;
   background: #fff;
 }
 .login-remember {
@@ -307,7 +307,7 @@ function setRememberDevice(remember: boolean) {
   font-size: 15px;
   border: none;
   border-radius: 8px;
-  background: linear-gradient(150deg, #1a73e8, #0d47a1);
+  background: linear-gradient(150deg, #3b82f6, #0d47a1);
   color: #fff;
   cursor: pointer;
   margin-top: 8px;

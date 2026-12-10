@@ -847,7 +847,7 @@ a.oms-guide-task:hover{color:var(--guide-tone);filter:brightness(.96);text-decor
    Bootstrap 的默认 code 色是品红 #d63384，在浅色 OMS 里读起来像报错。
    统一成主色蓝的浅底胶囊，权限代码、接口路径、命令这类片段才不会抢走视线。 */
 code {
-    color: #1a73e8;
+    color: #3b82f6;
     background: #eef4ff;
     padding: .08em .35em;
     border-radius: 4px;

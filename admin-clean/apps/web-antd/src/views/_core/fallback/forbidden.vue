@@ -69,7 +69,7 @@ function back() {
 }
 
 .fallback-code {
-  color: #1a73e8;
+  color: #3b82f6;
   font-size: 56px;
   font-weight: 700;
   line-height: 1;
@@ -101,8 +101,8 @@ function back() {
   font-family: inherit;
   font-size: 14px;
   line-height: 1.5;
-  background: #1a73e8;
-  border: 1px solid #1a73e8;
+  background: #3b82f6;
+  border: 1px solid #3b82f6;
   border-radius: 6px;
   cursor: pointer;
   transition:
