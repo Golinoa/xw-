@@ -84,11 +84,14 @@ test('parity dashboard capture', async ({ page }, testInfo) => {
   const logoWidth = await logo.evaluate((img: HTMLImageElement) => img.naturalWidth);
   expect(logoWidth).toBeGreaterThan(0);
   await page.evaluate(() => document.fonts.ready);
-  // Chart.js 实例的响应式 resize 在约 2s 才完成；等到 canvas 真正被 Chart 接管再截图，
-  // 否则会把目标站的空数据图表拍成空白 canvas（harness 时序错配，不是实现差异）。
+  // 空数据下两张图表改为显示空态文案（不再画空 canvas），有数据时才由 Chart.js 接管；
+  // 两种状态都要等到稳定后再截图，否则会把首帧空白拍成实现差异。
   await page.waitForFunction(
     () => {
       const w = window as any;
+      const emptyTrend = !!document.querySelector('[data-testid="trend-chart-empty"]');
+      const emptyStatus = !!document.querySelector('[data-testid="status-chart-empty"]');
+      if (emptyTrend && emptyStatus) return true;
       const t = document.getElementById('trendChart') as HTMLCanvasElement | null;
       const s = document.getElementById('statusChart') as HTMLCanvasElement | null;
       return (

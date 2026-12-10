@@ -55,6 +55,12 @@ const kpiValue = (key: string) => {
   return c.format === 'money' ? `¥${Number(c.value).toFixed(2)}` : String(c.value);
 };
 const statusRows = computed(() => statusSlices(overview.value?.byStatus));
+// 没有任何有效订单时环形图没有可画的弧段，画布会留一片空白，改为显示空态文案。
+const statusChartEmpty = computed(() => statusRows.value.every((row) => row.count <= 0));
+// 本月既没收款也没付款时柱状图是一排空柱、y 轴只剩「¥1/¥0」两个假刻度，改为显示空态文案。
+const trendChartEmpty = computed(() =>
+  (overview.value?.daily ?? []).every((day) => (day.received ?? 0) === 0 && (day.paid ?? 0) === 0),
+);
 
 async function loadReport() {
   if (!canReadOrders.value) return;
@@ -131,6 +137,8 @@ function axisMoney(v: number): string {
   const a = Math.abs(v);
   if (a >= 1000000) return '¥' + (v / 1000000).toFixed(a >= 10000000 ? 0 : 1) + 'm';
   if (a >= 1000) return '¥' + (v / 1000).toFixed(a >= 100000 ? 0 : 1) + 'k';
+  // 全零区间里 Chart.js 会给出 0.1、0.2 这类刻度，四舍五入后会印成一串重复的「¥1」，不如留空。
+  if (a > 0 && a < 1) return '';
   return '¥' + Number(Math.round(v * 100) / 100).toFixed(0);
 }
 async function renderCharts() {
@@ -140,74 +148,97 @@ async function renderCharts() {
   chartInstances = [];
   const trend = document.getElementById('trendChart') as HTMLCanvasElement | null;
   const status = document.getElementById('statusChart') as HTMLCanvasElement | null;
-  if (!trend || !status) return;
   const days = overview.value?.daily ?? [];
   const labels = Array.from({ length: 7 }, (_, i) => i + 1 + '日');
   const values = (field: 'paid' | 'received') =>
     Array.from({ length: 7 }, (_, i) => days[i]?.[field] ?? 0);
-  chartInstances.push(
-    new w.Chart(trend.getContext('2d'), {
-      type: 'bar',
-      data: {
-        labels,
-        datasets: [
-          {
-            label: '已收款',
-            data: values('received'),
-            backgroundColor: 'rgba(34,197,94,.7)',
-            borderColor: '#22c55e',
-            borderWidth: 1,
-            borderRadius: 4,
-          },
-          {
-            label: '退款',
-            data: Array(7).fill(0),
-            backgroundColor: 'rgba(251,146,60,.8)',
-            borderColor: '#f97316',
-            borderWidth: 1,
-            borderRadius: 4,
-          },
-          {
-            label: '已付款',
-            data: values('paid'),
-            backgroundColor: 'rgba(239,68,68,.7)',
-            borderColor: '#ef4444',
-            borderWidth: 1,
-            borderRadius: 4,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'top', labels: { boxWidth: 10, padding: 8, font: { size: 10 } } },
+  if (trend && !trendChartEmpty.value) {
+    chartInstances.push(
+      new w.Chart(trend.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: '已收款',
+              data: values('received'),
+              backgroundColor: 'rgba(34,197,94,.7)',
+              borderColor: '#22c55e',
+              borderWidth: 1,
+              borderRadius: 4,
+            },
+            {
+              label: '退款',
+              data: Array(7).fill(0),
+              backgroundColor: 'rgba(251,146,60,.8)',
+              borderColor: '#f97316',
+              borderWidth: 1,
+              borderRadius: 4,
+            },
+            {
+              label: '已付款',
+              data: values('paid'),
+              backgroundColor: 'rgba(239,68,68,.7)',
+              borderColor: '#ef4444',
+              borderWidth: 1,
+              borderRadius: 4,
+            },
+          ],
         },
-        scales: { y: { beginAtZero: true, ticks: { callback: axisMoney, font: { size: 9 } } } },
-      },
-    }),
-  );
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 10, padding: 8, font: { size: 10 } } },
+          },
+          scales: { y: { beginAtZero: true, ticks: { callback: axisMoney, font: { size: 9 } } } },
+        },
+      }),
+    );
+  }
   const bg = ['#f59e0b', '#3b82f6', '#22c55e', '#ef4444'];
   const keys = ['booking', 'active', 'completed', 'cancelled'];
   const names = ['预订单', '进行中', '已锁团', '已取消'];
   const counts = keys.map((k) => statusRows.value.find((s) => s.status === k)?.count ?? 0);
-  chartInstances.push(
-    new w.Chart(status.getContext('2d'), {
-      type: 'doughnut',
-      data: {
-        labels: names,
-        datasets: [{ data: counts, backgroundColor: bg, borderWidth: 2, borderColor: '#fff' }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: 0,
-        layout: { padding: { left: 60, right: 60, top: 25, bottom: 25 } },
-        plugins: { legend: { display: false } },
-      },
-    }),
-  );
+  renderStatusLegend(keys, names, bg, counts);
+  if (status && counts.some((count) => count > 0)) {
+    chartInstances.push(
+      new w.Chart(status.getContext('2d'), {
+        type: 'doughnut',
+        data: {
+          labels: names,
+          datasets: [{ data: counts, backgroundColor: bg, borderWidth: 2, borderColor: '#fff' }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: 0,
+          layout: { padding: { left: 60, right: 60, top: 25, bottom: 25 } },
+          plugins: { legend: { display: false } },
+        },
+      }),
+    );
+  }
   chartReady.value = true;
+}
+/** 环形图自己的图例：画布不画图例，改在下方用 HTML 列出状态与单数。 */
+function renderStatusLegend(keys: string[], names: string[], colors: string[], counts: number[]) {
+  const box = document.getElementById('statusChartLegend');
+  if (!box) return;
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  if (total <= 0) {
+    box.innerHTML = '';
+    return;
+  }
+  // 只列出真正有单的状态，避免「0 单 · 0%」占满一行。
+  box.innerHTML = keys
+    .map((_key, index) => ({ count: counts[index] ?? 0, color: colors[index], name: names[index] }))
+    .filter((row) => row.count > 0)
+    .map((row) => {
+      const percent = Math.round((row.count / total) * 1000) / 10;
+      return `<span style="display:inline-flex;align-items:center;gap:4px;margin:0 6px;font-size:11px;color:#4b5563"><i style="width:8px;height:8px;border-radius:2px;background:${row.color};display:inline-block"></i>${row.name} ${row.count} 单 · ${percent}%</span>`;
+    })
+    .join('');
 }
 function loadChartLib(): Promise<void> {
   const w = window as any;
@@ -414,8 +445,16 @@ onBeforeUnmount(() => {
                 ><i class="bi bi-graph-up me-1 c-blue"></i>本月资金收付趋势</span
               ><span class="text-muted tx-sm">已审核收付款</span>
             </div>
-            <div class="card-body py-1 px-2">
-              <div style="height: 240px; position: relative">
+            <div class="card-body py-1 px-2 d-flex flex-column justify-content-center">
+              <div
+                v-if="trendChartEmpty"
+                class="text-center text-muted py-5"
+                data-testid="trend-chart-empty"
+              >
+                <i class="bi bi-bar-chart d-block mb-2" style="font-size: 30px; opacity: 0.35"></i>
+                <span class="tx-sm">本月暂无收付款记录</span>
+              </div>
+              <div v-else style="height: 240px; position: relative">
                 <canvas id="trendChart" height="240"></canvas>
               </div>
             </div>
@@ -428,11 +467,21 @@ onBeforeUnmount(() => {
                 ><i class="bi bi-pie-chart me-1 c-sky"></i>有效订单状态</span
               >
             </div>
-            <div class="card-body py-1 px-2">
-              <div style="height: 260px; position: relative">
-                <canvas id="statusChart" height="260"></canvas>
+            <div class="card-body py-1 px-2 d-flex flex-column justify-content-center">
+              <div
+                v-if="statusChartEmpty"
+                class="text-center text-muted py-5"
+                data-testid="status-chart-empty"
+              >
+                <i class="bi bi-pie-chart d-block mb-2" style="font-size: 30px; opacity: 0.35"></i>
+                <span class="tx-sm">暂无有效订单</span>
               </div>
-              <div id="statusChartLegend" style="margin-top: 6px; text-align: center"></div>
+              <template v-else>
+                <div style="height: 260px; position: relative">
+                  <canvas id="statusChart" height="260"></canvas>
+                </div>
+                <div id="statusChartLegend" style="margin-top: 6px; text-align: center"></div>
+              </template>
             </div>
           </div>
         </div>
