@@ -185,7 +185,7 @@ onMounted(load);
           </label>
           <button
             type="button"
-            class="btn btn-primary ms-auto"
+            class="btn btn-sm btn-primary ms-auto"
             :disabled="!report"
             @click="exportCsv"
           >

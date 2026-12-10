@@ -114,7 +114,7 @@ onMounted(load);
             <h6 class="mb-3">{{ $t('leadSettings.companyTitle') }}</h6>
             <div class="row g-3">
               <div class="col-12 col-md-4">
-                <div class="text-muted small">{{ $t('leadSettings.companyTitle') }}</div>
+                <div class="text-muted small">{{ $t('leadSettings.companyName') }}</div>
                 <div class="fw-semibold">{{ displayText(data?.companyName) }}</div>
               </div>
               <div class="col-12 col-md-4">

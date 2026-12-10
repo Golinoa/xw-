@@ -5,6 +5,7 @@
   "attachmentMaxEntity": "At most {count} per entity",
   "businessDictTitle": "Business dictionary",
   "companyTitle": "Company profile",
+  "companyName": "Company name",
   "contactPhone": "Contact phone",
   "isDefault": "Default policy",
   "description": "Read-only view of lead-related configuration from the company settings endpoint.",

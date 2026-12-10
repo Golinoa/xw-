@@ -5,6 +5,7 @@
   "attachmentMaxEntity": "单对象最多 {count} 个",
   "businessDictTitle": "业务字典",
   "companyTitle": "公司基本信息",
+  "companyName": "公司名称",
   "contactPhone": "联系电话",
   "isDefault": "默认策略",
   "description": "线索相关配置只读视图：数据来自公司设置端点，线索侧没有独立字典。",
