@@ -1,4 +1,4 @@
-import type { AuthRole, Permission, RolePermissionEntry } from '@erp/contracts';
+import type { AuthRole, DataScope, Permission, RolePermissionEntry } from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
 import { RestRequestError, createRestClient } from '../../lib/rest-client';
@@ -32,11 +32,20 @@ export function createRolePermissionsRepository(
 
   async function readMatrix(organizationId: string): Promise<RolePermissionEntry[]> {
     try {
-      return await client().rest<RolePermissionEntry[]>('rpc/get_role_permissions', {
+      // PostgREST 返回 RPC 的原样列名（data_scope），契约要求 camelCase（dataScope）。
+      // 不转换会让整个响应在契约校验时以 dataScope.invalid_value 失败。
+      const rows = await client().rest<
+        { role: AuthRole; permissions: Permission[]; data_scope: DataScope }[]
+      >('rpc/get_role_permissions', {
         method: 'POST',
         body: { requested_organization_id: organizationId },
         organizationId,
       });
+      return (rows ?? []).map((row) => ({
+        role: row.role,
+        permissions: row.permissions,
+        dataScope: row.data_scope,
+      }));
     } catch (cause) {
       if (cause instanceof RestRequestError && cause.status === 403) {
         throw new ApiHttpError(
