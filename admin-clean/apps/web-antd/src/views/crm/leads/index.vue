@@ -2,8 +2,19 @@
 import type { Lead, LeadStage } from '@erp/contracts';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { authorizationForRole, PERMISSIONS, type Permission } from '@erp/contracts';
-import { Input, InputNumber, message, Modal, Select, SelectOption } from 'ant-design-vue';
+import {
+  authorizationForRole,
+  PERMISSIONS,
+  type Permission,
+} from '@erp/contracts';
+import {
+  Input,
+  InputNumber,
+  message,
+  Modal,
+  Select,
+  SelectOption,
+} from 'ant-design-vue';
 import { ApiClientError, ContractViolationError } from '#/lib/api-client';
 import { formatMoney, formatRatio } from '#/lib/format';
 import { $t } from '#/locales';
@@ -21,28 +32,16 @@ defineOptions({ name: 'CrmDashboard' });
 const authStore = useAuthStore();
 const router = useRouter();
 
-const primaryTabs = [
-  { label: '仪表盘', to: '/' },
-  { label: 'CRM仪表盘', to: '/leads' },
-  { label: '审核工作台', to: '/review' },
-  { label: '新建订单', to: '/orders/create' },
-];
-const crmTabs = [
-  { label: '仪表盘', to: '/leads', icon: 'bi-speedometer2' },
-  { label: '线索列表', to: '/leads/list', icon: 'bi-list-ul' },
-  { label: '工作表', to: '/leads/list', icon: 'bi-calendar3' },
-  { label: '公海', to: '/leads/pool', icon: 'bi-waves' },
-  { label: '来源分析', to: '/leads/list', icon: 'bi-bar-chart' },
-  { label: '线索回收站', to: '/leads/trash', icon: 'bi-trash' },
-  { label: '设置', to: '/leads/settings', icon: 'bi-gear' },
-];
-
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
 });
-const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
-const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRITE));
+const canRead = computed(() =>
+  permissions.value.includes(PERMISSIONS.ORDER_READ),
+);
+const canWrite = computed(() =>
+  permissions.value.includes(PERMISSIONS.ORDER_WRITE),
+);
 
 const loading = ref(true);
 const errorText = ref('');
@@ -80,7 +79,8 @@ function isToday(value: null | string | undefined): boolean {
   return Boolean(value && String(value).slice(0, 10) === todayIso());
 }
 function isOverdue(lead: Lead): boolean {
-  if (!lead.nextFollowUpAt || lead.stage === 'won' || lead.stage === 'lost') return false;
+  if (!lead.nextFollowUpAt || lead.stage === 'won' || lead.stage === 'lost')
+    return false;
   return new Date(lead.nextFollowUpAt).getTime() < Date.now();
 }
 function inStages(lead: Lead, stages: LeadStage[]): boolean {
@@ -167,12 +167,18 @@ const taskTiles = computed(() => {
   return [
     {
       label: '待跟进客户',
-      value: rows.filter((l) => inStages(l, ['new', 'contacting']) && Boolean(l.nextFollowUpAt))
-        .length,
+      value: rows.filter(
+        (l) => inStages(l, ['new', 'contacting']) && Boolean(l.nextFollowUpAt),
+      ).length,
       icon: 'bi-person-lines-fill',
       tone: 'blue',
     },
-    { label: '超时客户', value: rows.filter(isOverdue).length, icon: 'bi-alarm', tone: 'red' },
+    {
+      label: '超时客户',
+      value: rows.filter(isOverdue).length,
+      icon: 'bi-alarm',
+      tone: 'red',
+    },
     {
       label: '待报价客户',
       value: rows.filter((l) => inStages(l, ['quoting'])).length,
@@ -185,10 +191,16 @@ const taskTiles = computed(() => {
       icon: 'bi-patch-check',
       tone: 'green',
     },
-    { label: '今日出发', value: departureTotal.value, icon: 'bi-airplane', tone: 'sky' },
+    {
+      label: '今日出发',
+      value: departureTotal.value,
+      icon: 'bi-airplane',
+      tone: 'sky',
+    },
     {
       label: '今日返团',
-      value: rows.filter((l) => isToday(l.expectedDate) && l.stage === 'won').length,
+      value: rows.filter((l) => isToday(l.expectedDate) && l.stage === 'won')
+        .length,
       icon: 'bi-bus-front',
       tone: 'purple',
     },
@@ -206,7 +218,9 @@ async function loadFunnel() {
     funnel.value = null;
     return;
   }
-  funnel.value = await authStore.api.call('getLeadFunnel', { body: monthRangeOf() });
+  funnel.value = await authStore.api.call('getLeadFunnel', {
+    body: monthRangeOf(),
+  });
 }
 async function loadLeads() {
   if (!canRead.value) {
@@ -214,7 +228,13 @@ async function loadLeads() {
     return;
   }
   const result = await authStore.api.call('listLeads', {
-    body: { inPool: false, order: 'desc', page: 1, pageSize: 100, sort: 'createdAt' },
+    body: {
+      inPool: false,
+      order: 'desc',
+      page: 1,
+      pageSize: 100,
+      sort: 'createdAt',
+    },
   });
   leads.value = result.items;
 }
@@ -235,7 +255,9 @@ async function loadAmount() {
     return;
   }
   try {
-    const r = await authStore.api.call('getTenantReport', { body: monthRangeOf() });
+    const r = await authStore.api.call('getTenantReport', {
+      body: monthRangeOf(),
+    });
     conversionAmount.value = Number(r?.finance?.confirmedIn ?? 0);
   } catch {
     conversionAmount.value = 0;
@@ -250,7 +272,8 @@ async function load() {
     loadDepartures(),
     loadAmount(),
   ]);
-  if (results.some((x) => x.status === 'rejected')) errorText.value = 'CRM 仪表盘数据加载失败';
+  if (results.some((x) => x.status === 'rejected'))
+    errorText.value = 'CRM 仪表盘数据加载失败';
   loading.value = false;
   await nextTick();
   void renderChart();
@@ -258,12 +281,15 @@ async function load() {
 
 function trendDays(): string[] {
   const n = new Date();
-  const count = trendRange.value === '7' ? 7 : trendRange.value === '30' ? 30 : n.getDate();
+  const count =
+    trendRange.value === '7' ? 7 : trendRange.value === '30' ? 30 : n.getDate();
   const out: string[] = [];
   for (let i = count - 1; i >= 0; i -= 1) {
     const d = new Date(n.getFullYear(), n.getMonth(), n.getDate() - i);
     out.push(
-      String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0'),
+      String(d.getMonth() + 1).padStart(2, '0') +
+        '/' +
+        String(d.getDate()).padStart(2, '0'),
     );
   }
   return out;
@@ -274,7 +300,12 @@ function trendData(): { added: number[]; converted: number[] } {
   const converted = days.map(() => 0);
   const start = new Date();
   start.setHours(0, 0, 0, 0);
-  const span = trendRange.value === '7' ? 7 : trendRange.value === '30' ? 30 : start.getDate();
+  const span =
+    trendRange.value === '7'
+      ? 7
+      : trendRange.value === '30'
+        ? 30
+        : start.getDate();
   start.setDate(start.getDate() - (span - 1));
   for (const lead of leads.value) {
     const created = new Date(lead.createdAt);
@@ -291,7 +322,9 @@ function trendData(): { added: number[]; converted: number[] } {
 async function renderChart() {
   const w = window as any;
   if (!w.Chart) return;
-  const canvas = document.getElementById('crmTrendChart') as HTMLCanvasElement | null;
+  const canvas = document.getElementById(
+    'crmTrendChart',
+  ) as HTMLCanvasElement | null;
   if (!canvas) return;
   if (chartInstance) chartInstance.destroy();
   const { added, converted } = trendData();
@@ -326,7 +359,10 @@ async function renderChart() {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { position: 'bottom', labels: { boxWidth: 10, padding: 8, font: { size: 10 } } },
+        legend: {
+          position: 'bottom',
+          labels: { boxWidth: 10, padding: 8, font: { size: 10 } },
+        },
       },
       scales: {
         y: { beginAtZero: true, ticks: { stepSize: 0.5, font: { size: 9 } } },
@@ -390,7 +426,9 @@ async function createLead() {
     .filter(([key]) => String((createForm as any)[key] ?? '').trim() === '')
     .map(([, label]) => $t(label));
   if (missing.length > 0) {
-    errorText.value = $t('leads.createRequired', { fields: missing.join('、') });
+    errorText.value = $t('leads.createRequired', {
+      fields: missing.join('、'),
+    });
     return;
   }
   saving.value = true;
@@ -410,8 +448,12 @@ async function createLead() {
         source: createForm.source.trim(),
         tripType: createForm.tripType.trim(),
         ...(createForm.email.trim() ? { email: createForm.email.trim() } : {}),
-        ...(createForm.remark.trim() ? { remark: createForm.remark.trim() } : {}),
-        ...(createForm.wechat.trim() ? { wechat: createForm.wechat.trim() } : {}),
+        ...(createForm.remark.trim()
+          ? { remark: createForm.remark.trim() }
+          : {}),
+        ...(createForm.wechat.trim()
+          ? { wechat: createForm.wechat.trim() }
+          : {}),
       },
     });
     createOpen.value = false;
@@ -420,7 +462,9 @@ async function createLead() {
   } catch (error) {
     if (error instanceof ApiClientError) errorText.value = error.message;
     else if (error instanceof ContractViolationError)
-      errorText.value = error.issues.map((i) => i.path + ':' + i.code).join('、');
+      errorText.value = error.issues
+        .map((i) => i.path + ':' + i.code)
+        .join('、');
     else errorText.value = $t('leads.createFailed');
   } finally {
     saving.value = false;
@@ -440,42 +484,49 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="crm-dashboard">
-    <nav class="oms-primary-tabs d-flex align-items-center gap-1 mb-2" aria-label="主导航">
-      <button
-        v-for="tab in primaryTabs"
-        :key="tab.label"
-        type="button"
-        class="btn btn-sm"
-        :class="tab.to === '/leads' ? 'btn-primary' : 'btn-light'"
-        @click="go(tab.to)"
+    <nav
+      class="crm-nav d-flex align-items-center gap-1 pb-2 mb-3"
+      aria-label="CRM 导航"
+    >
+      <a
+        href="/leads"
+        class="crm-nav-btn crm-btn-p"
+        @click.prevent="go('/leads')"
+        ><i class="bi bi-speedometer2"></i> 仪表盘</a
       >
-        {{ tab.label }}
-      </button>
+      <a
+        href="/leads/list"
+        class="crm-nav-btn crm-btn-o"
+        @click.prevent="go('/leads/list')"
+        ><i class="bi bi-list-ul"></i> 线索列表</a
+      >
+      <a
+        href="/leads/pool"
+        class="crm-nav-btn crm-btn-o"
+        @click.prevent="go('/leads/pool')"
+        ><i class="bi bi-water"></i> 公海</a
+      >
+      <a
+        href="/leads/trash"
+        class="crm-nav-btn crm-btn-o"
+        @click.prevent="go('/leads/trash')"
+        ><i class="bi bi-trash"></i> 回收站</a
+      >
+      <a
+        href="/leads/settings"
+        class="crm-nav-btn crm-btn-o"
+        @click.prevent="go('/leads/settings')"
+        ><i class="bi bi-gear"></i> 设置</a
+      >
     </nav>
 
-    <div class="card oms-card mb-3">
-      <div class="card-body py-2 px-3">
-        <nav class="oms-crm-tabs d-flex flex-wrap align-items-center gap-1" aria-label="CRM 子导航">
-          <button
-            v-for="tab in crmTabs"
-            :key="tab.label + tab.to"
-            type="button"
-            class="btn btn-sm"
-            :class="tab.to === '/leads' && tab.label === '仪表盘' ? 'btn-primary' : 'btn-light'"
-            @click="go(tab.to)"
-          >
-            <i class="bi me-1" :class="tab.icon"></i>{{ tab.label }}
-          </button>
-        </nav>
-      </div>
-    </div>
-
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
-      <div class="ov-page-title" data-testid="crm-dashboard-title">
-        <span class="ov-page-title-icon"><i class="bi bi-person-badge"></i></span>
-        <div>
-          <h5 class="mb-0 fw-600 c-dark">CRM 仪表盘</h5>
-          <p>{{ todayLabel }} · 本月 {{ monthLeads }} 条线索/{{ monthOrders }} 单</p>
+    <div
+      class="d-flex flex-wrap justify-content-between align-items-start mb-3"
+    >
+      <div data-testid="crm-dashboard-title">
+        <h1 class="crm-title mb-0">CRM 仪表盘</h1>
+        <div class="crm-sm mt-0">
+          {{ todayLabel }} · 本月 {{ monthOrders }} 单成交
         </div>
       </div>
       <div class="d-flex gap-2">
@@ -506,7 +557,11 @@ onBeforeUnmount(() => {
       data-testid="crm-dashboard-error"
     >
       <i class="bi bi-exclamation-triangle me-1"></i>{{ errorText }}
-      <button type="button" class="btn btn-sm btn-outline-secondary ms-2" @click="refresh">
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-secondary ms-2"
+        @click="refresh"
+      >
         重新加载
       </button>
     </div>
@@ -516,7 +571,10 @@ onBeforeUnmount(() => {
         <div v-for="kpi in kpis" :key="kpi.key" class="col-6 col-md-4 col-xl-2">
           <div class="card oms-card stat-card h-100">
             <div class="card-body d-flex align-items-center py-2 px-3">
-              <div class="stat-icon me-2 oms-stat-icon" :class="'oms-stat-icon-' + kpi.tone">
+              <div
+                class="stat-icon me-2 oms-stat-icon"
+                :class="'oms-stat-icon-' + kpi.tone"
+              >
                 <i class="bi" :class="kpi.icon"></i>
               </div>
               <div class="min-w-0">
@@ -544,7 +602,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="alert alert-light py-2 px-3 mb-3 small text-muted" role="note">
+      <div
+        class="alert alert-light py-2 px-3 mb-3 small text-muted"
+        role="note"
+      >
         转单按订单或报名统计，金额不代表实收。新增转单率按本月新增线索计算；缺少历史转单记录的线索不纳入转单统计。
       </div>
 
@@ -554,8 +615,14 @@ onBeforeUnmount(() => {
             <div
               class="card-header bg-white d-flex justify-content-between align-items-center py-2 px-3"
             >
-              <span class="tx-md c-text"><i class="bi bi-graph-up me-1 c-blue"></i>客户趋势</span>
-              <div class="btn-group btn-group-sm" role="group" aria-label="trend range">
+              <span class="tx-md c-text"
+                ><i class="bi bi-graph-up me-1 c-blue"></i>客户趋势</span
+              >
+              <div
+                class="btn-group btn-group-sm"
+                role="group"
+                aria-label="trend range"
+              >
                 <button
                   type="button"
                   class="btn"
@@ -586,14 +653,18 @@ onBeforeUnmount(() => {
               <div style="height: 240px; position: relative">
                 <canvas id="crmTrendChart" height="240"></canvas>
               </div>
-              <p v-if="!chartReady" class="text-center text-muted tx-xs mb-0">图表加载中…</p>
+              <p v-if="!chartReady" class="text-center text-muted tx-xs mb-0">
+                图表加载中…
+              </p>
             </div>
           </div>
         </div>
         <div class="col-lg-4">
           <div class="card oms-card dash-panel h-100">
             <div class="card-header bg-white py-2 px-3">
-              <span class="tx-md c-text"><i class="bi bi-pie-chart me-1 c-sky"></i>阶段分布</span>
+              <span class="tx-md c-text"
+                ><i class="bi bi-pie-chart me-1 c-sky"></i>阶段分布</span
+              >
             </div>
             <div class="card-body py-2 px-3">
               <div
@@ -644,9 +715,16 @@ onBeforeUnmount(() => {
             </div>
             <div class="card-body py-2 px-3">
               <div class="row g-2">
-                <div v-for="tile in taskTiles" :key="tile.label" class="col-4 col-md-2">
+                <div
+                  v-for="tile in taskTiles"
+                  :key="tile.label"
+                  class="col-4 col-md-2"
+                >
                   <div class="text-center py-2 rounded-3 oms-crm-task">
-                    <i class="bi d-block mb-1" :class="[tile.icon, 'c-' + tile.tone]"></i>
+                    <i
+                      class="bi d-block mb-1"
+                      :class="[tile.icon, 'c-' + tile.tone]"
+                    ></i>
                     <div class="fw-600">{{ tile.value }}</div>
                     <div class="tx-xs text-muted">{{ tile.label }}</div>
                   </div>
@@ -656,13 +734,21 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="col-lg-4">
-          <div class="card oms-card h-100" style="background: #fffdf5; border: 1px solid #fde68a">
+          <div
+            class="card oms-card h-100"
+            style="background: #fffdf5; border: 1px solid #fde68a"
+          >
             <div class="card-header bg-transparent py-2 px-3">
-              <span class="tx-md c-text"><i class="bi bi-lightbulb me-1 c-amber"></i>工作建议</span>
+              <span class="tx-md c-text"
+                ><i class="bi bi-lightbulb me-1 c-amber"></i>工作建议</span
+              >
             </div>
             <div class="card-body py-2 px-3">
               <p class="tx-sm mb-2">
-                <i class="bi bi-circle-fill c-emerald me-2" style="font-size: 0.5rem"></i
+                <i
+                  class="bi bi-circle-fill c-emerald me-2"
+                  style="font-size: 0.5rem"
+                ></i
                 >{{ adviceText }}
               </p>
               <button
@@ -678,7 +764,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </template>
-    <div v-else class="alert alert-warning" data-testid="crm-dashboard-no-permission">
+    <div
+      v-else
+      class="alert alert-warning"
+      data-testid="crm-dashboard-no-permission"
+    >
       <i class="bi bi-shield-lock me-2"></i>{{ $t('leads.noPermission') }}
     </div>
 
@@ -694,27 +784,59 @@ onBeforeUnmount(() => {
     >
       <div class="row g-3">
         <div class="col-md-6">
-          <label class="form-label" for="cd-name">{{ $t('leads.formName') }}</label
-          ><Input id="cd-name" v-model:value="createForm.name" class="oms-input-rounded" />
+          <label class="form-label" for="cd-name">{{
+            $t('leads.formName')
+          }}</label
+          ><Input
+            id="cd-name"
+            v-model:value="createForm.name"
+            class="oms-input-rounded"
+          />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="cd-phone">{{ $t('leads.formPhone') }}</label
-          ><Input id="cd-phone" v-model:value="createForm.phone" class="oms-input-rounded" />
+          <label class="form-label" for="cd-phone">{{
+            $t('leads.formPhone')
+          }}</label
+          ><Input
+            id="cd-phone"
+            v-model:value="createForm.phone"
+            class="oms-input-rounded"
+          />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="cd-source">{{ $t('leads.formSource') }}</label
-          ><Input id="cd-source" v-model:value="createForm.source" class="oms-input-rounded" />
+          <label class="form-label" for="cd-source">{{
+            $t('leads.formSource')
+          }}</label
+          ><Input
+            id="cd-source"
+            v-model:value="createForm.source"
+            class="oms-input-rounded"
+          />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="cd-dest">{{ $t('leads.formDestination') }}</label
-          ><Input id="cd-dest" v-model:value="createForm.destination" class="oms-input-rounded" />
+          <label class="form-label" for="cd-dest">{{
+            $t('leads.formDestination')
+          }}</label
+          ><Input
+            id="cd-dest"
+            v-model:value="createForm.destination"
+            class="oms-input-rounded"
+          />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="cd-city">{{ $t('leads.formDepartureCity') }}</label
-          ><Input id="cd-city" v-model:value="createForm.departureCity" class="oms-input-rounded" />
+          <label class="form-label" for="cd-city">{{
+            $t('leads.formDepartureCity')
+          }}</label
+          ><Input
+            id="cd-city"
+            v-model:value="createForm.departureCity"
+            class="oms-input-rounded"
+          />
         </div>
         <div class="col-md-6">
-          <label class="form-label" for="cd-date">{{ $t('leads.formExpectedDate') }}</label
+          <label class="form-label" for="cd-date">{{
+            $t('leads.formExpectedDate')
+          }}</label
           ><Input
             id="cd-date"
             v-model:value="createForm.expectedDate"
@@ -724,11 +846,21 @@ onBeforeUnmount(() => {
         </div>
         <div class="col-md-6">
           <label class="form-label" for="cd-min">预算下限</label
-          ><InputNumber id="cd-min" v-model:value="createForm.budgetMin" :min="0" class="w-100" />
+          ><InputNumber
+            id="cd-min"
+            v-model:value="createForm.budgetMin"
+            :min="0"
+            class="w-100"
+          />
         </div>
         <div class="col-md-6">
           <label class="form-label" for="cd-max">预算上限</label
-          ><InputNumber id="cd-max" v-model:value="createForm.budgetMax" :min="0" class="w-100" />
+          ><InputNumber
+            id="cd-max"
+            v-model:value="createForm.budgetMax"
+            :min="0"
+            class="w-100"
+          />
         </div>
         <div class="col-md-6">
           <label class="form-label" for="cd-adult">成人</label
@@ -750,26 +882,46 @@ onBeforeUnmount(() => {
         </div>
         <div class="col-md-6">
           <label class="form-label" for="cd-intent">意向</label
-          ><Select id="cd-intent" v-model:value="createForm.intentLevel" class="w-100"
-            ><SelectOption value="高">高</SelectOption><SelectOption value="中">中</SelectOption
+          ><Select
+            id="cd-intent"
+            v-model:value="createForm.intentLevel"
+            class="w-100"
+            ><SelectOption value="高">高</SelectOption
+            ><SelectOption value="中">中</SelectOption
             ><SelectOption value="低">低</SelectOption></Select
           >
         </div>
         <div class="col-md-6">
           <label class="form-label" for="cd-trip">行程</label
-          ><Input id="cd-trip" v-model:value="createForm.tripType" class="oms-input-rounded" />
+          ><Input
+            id="cd-trip"
+            v-model:value="createForm.tripType"
+            class="oms-input-rounded"
+          />
         </div>
         <div class="col-md-6">
           <label class="form-label" for="cd-wechat">微信</label
-          ><Input id="cd-wechat" v-model:value="createForm.wechat" class="oms-input-rounded" />
+          ><Input
+            id="cd-wechat"
+            v-model:value="createForm.wechat"
+            class="oms-input-rounded"
+          />
         </div>
         <div class="col-md-6">
           <label class="form-label" for="cd-email">邮箱</label
-          ><Input id="cd-email" v-model:value="createForm.email" class="oms-input-rounded" />
+          ><Input
+            id="cd-email"
+            v-model:value="createForm.email"
+            class="oms-input-rounded"
+          />
         </div>
         <div class="col-12">
           <label class="form-label" for="cd-remark">备注</label
-          ><Input id="cd-remark" v-model:value="createForm.remark" class="oms-input-rounded" />
+          ><Input
+            id="cd-remark"
+            v-model:value="createForm.remark"
+            class="oms-input-rounded"
+          />
         </div>
       </div>
     </Modal>
@@ -779,10 +931,45 @@ onBeforeUnmount(() => {
 .crm-dashboard .min-w-0 {
   min-width: 0;
 }
-.crm-dashboard .oms-primary-tabs .btn,
-.crm-dashboard .oms-crm-tabs .btn {
-  font-size: 0.78rem;
-  padding: 0.3rem 0.7rem;
+/* 目标站 CRM 导航：leads.html:733-741（.crm-nav-btn + .crm-btn-p/.crm-btn-o） */
+.crm-dashboard .crm-nav {
+  border-bottom: 1px solid #e8ecf0;
+}
+.crm-dashboard .crm-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 31px;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.crm-dashboard .crm-btn-p {
+  background: #3b82f6;
+  color: #fff;
+}
+.crm-dashboard .crm-btn-o {
+  background: #fff;
+  color: #334155;
+  border: 1px solid #e8ecf0;
+}
+.crm-dashboard .crm-btn-o:hover {
+  background: #f8fafc;
+  color: #2563eb;
+}
+.crm-dashboard .crm-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  color: #1e293b;
+}
+.crm-dashboard .crm-sm {
+  font-size: 0.72rem;
+  color: #94a3b8;
 }
 .crm-dashboard .oms-crm-task {
   background: #f8fafc;

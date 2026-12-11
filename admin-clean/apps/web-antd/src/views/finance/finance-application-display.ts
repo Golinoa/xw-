@@ -17,21 +17,33 @@ import { sumMoney } from './finance-totals';
  * 金额、状态、级次以服务端为准，前端不推断；文案键统一走 finance-pages 命名空间。
  */
 
-export const APPLICATION_KIND_LABEL_KEYS: Record<FinanceApplicationKind, string> = {
+export const APPLICATION_KIND_LABEL_KEYS: Record<
+  FinanceApplicationKind,
+  string
+> = {
   receipt: 'finance-pages.applications.kindReceipt',
   payment: 'finance-pages.applications.kindPayment',
 };
 
-export const APPLICATION_KINDS: readonly FinanceApplicationKind[] = ['receipt', 'payment'];
+export const APPLICATION_KINDS: readonly FinanceApplicationKind[] = [
+  'receipt',
+  'payment',
+];
 
-export const APPLICATION_STATUS_LABEL_KEYS: Record<FinanceApplicationStatus, string> = {
+export const APPLICATION_STATUS_LABEL_KEYS: Record<
+  FinanceApplicationStatus,
+  string
+> = {
   pending: 'finance-pages.applications.statusPending',
   approved: 'finance-pages.applications.statusApproved',
   rejected: 'finance-pages.applications.statusRejected',
   withdrawn: 'finance-pages.applications.statusWithdrawn',
 };
 
-export const APPLICATION_STATUS_TAG_COLORS: Record<FinanceApplicationStatus, string> = {
+export const APPLICATION_STATUS_TAG_COLORS: Record<
+  FinanceApplicationStatus,
+  string
+> = {
   pending: 'orange',
   approved: 'green',
   rejected: 'red',
@@ -63,64 +75,66 @@ export const PAYMENT_METHOD_LABEL_KEYS: Record<PaymentMethod, string> = {
 
 export const PAYMENT_METHODS_ORDER: readonly PaymentMethod[] = PAYMENT_METHODS;
 
-export function isApplicationKind(value: string): value is FinanceApplicationKind {
+export function isApplicationKind(
+  value: string,
+): value is FinanceApplicationKind {
   return value === 'receipt' || value === 'payment';
 }
 
-export function isStatusFilter(value: string): value is ApplicationStatusFilter {
-  return value === 'all' || (FINANCE_APPLICATION_STATUSES as readonly string[]).includes(value);
+export function isStatusFilter(
+  value: string,
+): value is ApplicationStatusFilter {
+  return (
+    value === 'all' ||
+    (FINANCE_APPLICATION_STATUSES as readonly string[]).includes(value)
+  );
 }
 
-export function isArchivedStatus(value: string): value is FinanceApplicationStatus {
+export function isArchivedStatus(
+  value: string,
+): value is FinanceApplicationStatus {
   return (ARCHIVED_STATUS_FILTERS as readonly string[]).includes(value);
 }
 
 /* ------------------------------------------------------------------ 页签 */
 
 /**
- * 三个页签对应三种「我在这一屏要做什么」，不是三种状态：
- * 待我审=全部待审（自己提交的只显示撤回）、我提交的=本页里自己提交的、已完成=终态。
- * 契约只有单个 status 过滤、没有 createdBy 过滤，所以「我提交的」只能按当前页筛，
- * 这一点在界面上明说，不假装是全量。
+ * 三个页签与目标站审核工作台一致：待我处理 / 已完成 / 已驳回。
+ * 「我提交的」不再是独立页签——撤回按钮由 canWithdraw 在待我处理页直接给出，
+ * 契约只有单个 status 过滤、没有 createdBy 过滤，少一个页签也就少一处名不副实的筛选。
  */
-export const FINANCE_APPLICATION_TABS = ['todo', 'mine', 'done'] as const;
+export const FINANCE_APPLICATION_TABS = ['todo', 'done', 'rejected'] as const;
 export type ApplicationTab = (typeof FINANCE_APPLICATION_TABS)[number];
 
 export const APPLICATION_TAB_LABEL_KEYS: Record<ApplicationTab, string> = {
   todo: 'finance-pages.applications.tabTodo',
-  mine: 'finance-pages.applications.tabMine',
   done: 'finance-pages.applications.tabDone',
+  rejected: 'finance-pages.applications.tabRejected',
 };
 
 export const APPLICATION_TAB_HINT_KEYS: Record<ApplicationTab, string> = {
   todo: 'finance-pages.applications.tabTodoHint',
-  mine: 'finance-pages.applications.tabMineHint',
   done: 'finance-pages.applications.tabDoneHint',
+  rejected: 'finance-pages.applications.tabRejectedHint',
 };
 
 export const APPLICATION_TAB_EMPTY_KEYS: Record<ApplicationTab, string> = {
   todo: 'finance-pages.applications.emptyTodo',
-  mine: 'finance-pages.applications.emptyMine',
   done: 'finance-pages.applications.emptyDone',
+  rejected: 'finance-pages.applications.emptyRejected',
 };
 
 export function isApplicationTab(value: string): value is ApplicationTab {
   return (FINANCE_APPLICATION_TABS as readonly string[]).includes(value);
 }
 
-/** 页签决定请求里带什么状态：待审两页都是 pending，已完成页由状态筛选决定。 */
-export function tabStatus(tab: ApplicationTab, doneStatus: FinanceApplicationStatus): FinanceApplicationStatus {
-  return tab === 'done' ? doneStatus : 'pending';
-}
-
-/** 「我提交的」只从当前页里挑自己提交的行；其余页签原样展示。 */
-export function tabRows(
+/** 页签决定请求里带什么状态：待我处理查 pending，已完成按状态筛选，已驳回固定 rejected。 */
+export function tabStatus(
   tab: ApplicationTab,
-  items: readonly FinanceApplicationItem[],
-  currentUserId: null | string,
-): readonly FinanceApplicationItem[] {
-  if (tab !== 'mine' || currentUserId === null) return items;
-  return items.filter((item) => item.createdBy === currentUserId);
+  doneStatus: FinanceApplicationStatus,
+): FinanceApplicationStatus {
+  if (tab === 'done') return doneStatus;
+  return tab === 'rejected' ? 'rejected' : 'pending';
 }
 
 /* -------------------------------------------------------------- 级次展示 */
@@ -154,7 +168,10 @@ export function stepChainOf(item: FinanceApplicationItem): null | StageChain {
 
 /* ------------------------------------------------------------ 动作可见性 */
 
-export function hasPermission(permissions: readonly Permission[], permission: Permission): boolean {
+export function hasPermission(
+  permissions: readonly Permission[],
+  permission: Permission,
+): boolean {
   return permissions.includes(permission);
 }
 
@@ -173,8 +190,15 @@ export function canDecide(
 }
 
 /** 撤回只给创建人，且只对待审有效。 */
-export function canWithdraw(item: FinanceApplicationItem, currentUserId: null | string): boolean {
-  return item.status === 'pending' && item.createdBy !== null && item.createdBy === currentUserId;
+export function canWithdraw(
+  item: FinanceApplicationItem,
+  currentUserId: null | string,
+): boolean {
+  return (
+    item.status === 'pending' &&
+    item.createdBy !== null &&
+    item.createdBy === currentUserId
+  );
 }
 
 /** 撤销终审只对已通过的申请，要求审批权限（管理员校验在库函数里）。 */
@@ -182,18 +206,27 @@ export function canUndo(
   item: FinanceApplicationItem,
   permissions: readonly Permission[],
 ): boolean {
-  return item.status === 'approved' && hasPermission(permissions, PERMISSIONS.FINANCE_APPROVE);
+  return (
+    item.status === 'approved' &&
+    hasPermission(permissions, PERMISSIONS.FINANCE_APPROVE)
+  );
 }
 
-export const APPLICATION_ACTIONS = ['approve', 'reject', 'withdraw', 'undo'] as const;
+export const APPLICATION_ACTIONS = [
+  'approve',
+  'reject',
+  'withdraw',
+  'undo',
+] as const;
 export type ApplicationAction = (typeof APPLICATION_ACTIONS)[number];
 
-export const APPLICATION_ACTION_LABEL_KEYS: Record<ApplicationAction, string> = {
-  approve: 'finance-pages.applications.decideApprove',
-  reject: 'finance-pages.applications.decideReject',
-  withdraw: 'finance-pages.applications.decideWithdraw',
-  undo: 'finance-pages.applications.decideUndo',
-};
+export const APPLICATION_ACTION_LABEL_KEYS: Record<ApplicationAction, string> =
+  {
+    approve: 'finance-pages.applications.decideApprove',
+    reject: 'finance-pages.applications.decideReject',
+    withdraw: 'finance-pages.applications.decideWithdraw',
+    undo: 'finance-pages.applications.decideUndo',
+  };
 
 export const APPLICATION_ACTION_HINT_KEYS: Record<ApplicationAction, string> = {
   approve: 'finance-pages.applications.hintApprove',
@@ -214,7 +247,8 @@ export function applicationActions(
   currentUserId: null | string,
 ): ApplicationAction[] {
   const actions: ApplicationAction[] = [];
-  if (canDecide(item, permissions, currentUserId)) actions.push('approve', 'reject');
+  if (canDecide(item, permissions, currentUserId))
+    actions.push('approve', 'reject');
   if (canWithdraw(item, currentUserId)) actions.push('withdraw');
   if (canUndo(item, permissions)) actions.push('undo');
   return actions;
@@ -245,6 +279,12 @@ export function applicantLabelKey(
  * 待审占用额度：只是「这些钱还没入账但已经占着该行的可申请额度」，
  * 所以只对当前展示的待审页求和，不掺已通过/已驳回。全量占用契约没有给汇总字段。
  */
-export function sumPendingAmount(items: readonly FinanceApplicationItem[]): number {
-  return sumMoney(items.filter((item) => item.status === 'pending').map((item) => item.amount));
+export function sumPendingAmount(
+  items: readonly FinanceApplicationItem[],
+): number {
+  return sumMoney(
+    items
+      .filter((item) => item.status === 'pending')
+      .map((item) => item.amount),
+  );
 }

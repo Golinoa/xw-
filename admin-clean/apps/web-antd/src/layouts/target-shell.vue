@@ -1,7 +1,7 @@
 <!-- 目标站 1:1 浅色壳：替换 Vben BasicLayout，保留真实认证/路由链，菜单文案与顺序严格对齐目标页证据。 -->
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { AuthenticationLoginExpiredModal } from '@vben/common-ui';
 import { useAccessStore, useUserStore } from '@vben/stores';
 
@@ -13,6 +13,7 @@ import LoginForm from '#/views/_core/authentication/login.vue';
 defineOptions({ name: 'TargetShell' });
 
 const router = useRouter();
+const route = useRoute();
 const authStore = useAuthStore();
 const accessStore = useAccessStore();
 const userStore = useUserStore();
@@ -40,7 +41,12 @@ const nav: NavNode[] = [
     to: '',
     icon: '',
     children: [
-      { label: '新建订单', to: '/orders/create', icon: 'bi-plus-circle', create: true },
+      {
+        label: '新建订单',
+        to: '/orders/create',
+        icon: 'bi-plus-circle',
+        create: true,
+      },
       { label: '散拼订单', to: '/orders', icon: 'bi-file-text' },
     ],
   },
@@ -56,7 +62,11 @@ const nav: NavNode[] = [
         create: true,
       },
       { label: '地接订单', to: '/local-tours', icon: 'bi-people' },
-      { label: '报名管理', to: '/local-tours/registrations', icon: 'bi-search' },
+      {
+        label: '报名管理',
+        to: '/local-tours/registrations',
+        icon: 'bi-search',
+      },
       { label: '出团资源', to: '/travel-resources', icon: 'bi-collection' },
       { label: '导游排期', to: '/guide-schedule', icon: 'bi-calendar3' },
       { label: '导游报账', to: '/guide-fund-records', icon: 'bi-receipt' },
@@ -68,8 +78,16 @@ const nav: NavNode[] = [
     icon: '',
     children: [
       { label: '收款管理', to: '/customer-payments', icon: 'bi-cash-stack' },
-      { label: '付款管理', to: '/supplier-payments', icon: 'bi-credit-card-2-front' },
-      { label: '批量结算', to: '/supplier-payments/batch-settle', icon: 'bi-calculator' },
+      {
+        label: '付款管理',
+        to: '/supplier-payments',
+        icon: 'bi-credit-card-2-front',
+      },
+      {
+        label: '批量结算',
+        to: '/supplier-payments/batch-settle',
+        icon: 'bi-calculator',
+      },
       { label: '账户余额', to: '/account-balances', icon: 'bi-wallet2' },
     ],
   },
@@ -118,18 +136,84 @@ const roleLabel = computed(() => {
       : $t(`shell.role.${role}`);
 });
 
+/* 标签页模式：目标站顶栏「标签」按钮（page.html:148-182 #tabModeToggle → #tabBar/#tabList）。
+   目标站用 iframe 承载每个标签；这里是 SPA，标签只负责导航与记忆，内容仍走 RouterView。 */
+const TAB_MODE_KEY = 'oms-tab-mode';
+interface TabItem {
+  path: string;
+  title: string;
+}
+const tabMode = ref(false);
+const tabs = ref<TabItem[]>([]);
+
+function labelOf(path: string): null | string {
+  for (const group of nav) {
+    for (const child of group.children ?? []) {
+      if (child.to.split('?')[0] === path) {
+        return child.label;
+      }
+    }
+  }
+  return null;
+}
+
+function rememberTab(path: string) {
+  if (tabs.value.some((tab) => tab.path === path)) return;
+  const title =
+    labelOf(path) ?? (route.meta?.title as string | undefined) ?? path;
+  tabs.value = [...tabs.value, { path, title }];
+}
+
+function toggleTabMode() {
+  tabMode.value = !tabMode.value;
+  try {
+    localStorage.setItem(TAB_MODE_KEY, tabMode.value ? '1' : '0');
+  } catch {
+    /* 隐私模式写入失败不影响本次开关 */
+  }
+  if (tabMode.value) rememberTab(route.path);
+}
+
+function openTab(path: string) {
+  if (path !== route.path) void router.push(path);
+}
+
+function closeTab(path: string) {
+  const index = tabs.value.findIndex((tab) => tab.path === path);
+  if (index < 0) return;
+  const rest = tabs.value.filter((tab) => tab.path !== path);
+  tabs.value = rest;
+  if (path !== route.path) return;
+  const next = rest[Math.min(index, rest.length - 1)];
+  void router.push(next ? next.path : '/');
+}
+
+watch(
+  () => route.path,
+  (path) => {
+    if (tabMode.value) rememberTab(path);
+  },
+);
+
 async function logout() {
   await authStore.logout(false);
 }
 function onKeydown(event: KeyboardEvent) {
-  if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'q') {
+  if (
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    event.key.toLowerCase() === 'q'
+  ) {
     event.preventDefault();
     void logout();
   }
 }
 async function loadUnread() {
   try {
-    unreadCount.value = (await authStore.api.call('notificationUnreadCount')).count;
+    unreadCount.value = (
+      await authStore.api.call('notificationUnreadCount')
+    ).count;
   } catch {
     unreadCount.value = 0;
   }
@@ -140,6 +224,12 @@ function onRead(count: number) {
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
   void loadUnread();
+  try {
+    tabMode.value = localStorage.getItem(TAB_MODE_KEY) === '1';
+  } catch {
+    tabMode.value = false;
+  }
+  if (tabMode.value) rememberTab(route.path);
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 
@@ -167,7 +257,11 @@ async function logoutFromMenu() {
     <link rel="stylesheet" href="/vendor/oms/oms-tables.css" />
     <aside class="sidebar sidebar-light" id="sidebar">
       <div class="brand">
-        <img src="/vendor/logo/logo.png" alt="有单·旅游管理系统" class="sidebar-logo" />
+        <img
+          src="/vendor/logo/logo.png"
+          alt="有单·旅游管理系统"
+          class="sidebar-logo"
+        />
         <div>有单·旅游管理系统</div>
       </div>
       <div class="sidebar-nav-wrap oms-sidebar-scroll">
@@ -178,7 +272,8 @@ async function logoutFromMenu() {
               href="javascript:void(0)"
               class="nav-link"
               :class="{
-                active: item.to === '/' && router.currentRoute.value.path === '/',
+                active:
+                  item.to === '/' && router.currentRoute.value.path === '/',
                 'nav-create': item.create,
               }"
               @click="navTo(item.to)"
@@ -191,18 +286,28 @@ async function logoutFromMenu() {
       <div class="sidebar-footer">有单OMS v3.8.18 © 2026</div>
     </aside>
     <div class="main">
-      <nav class="navbar-top d-flex justify-content-between align-items-center flex-wrap">
-        <button class="navbar-toggle-btn d-xl-none me-1" aria-label="切换侧边栏">
+      <nav
+        class="navbar-top d-flex justify-content-between align-items-center flex-wrap"
+      >
+        <button
+          class="navbar-toggle-btn d-xl-none me-1"
+          aria-label="切换侧边栏"
+        >
           <i class="bi bi-list"></i>
         </button>
         <div class="d-flex align-items-center gap-2">
-          <span class="navbar-quote d-none d-xl-inline-flex align-items-center gap-2 px-3 py-1"
-            ><i class="bi bi-lightbulb-fill"></i>成功没有捷径，唯有坚持不懈。</span
+          <span
+            class="navbar-quote d-none d-xl-inline-flex align-items-center gap-2 px-3 py-1"
+            ><i class="bi bi-lightbulb-fill"></i
+            >成功没有捷径，唯有坚持不懈。</span
           >
         </div>
         <div class="d-flex align-items-center gap-2 oms-navbar-actions">
-          <span class="saas-expiry-badge saas-expiry-warning" title="服务有效期至 2026-12-14 00:00"
-            ><i class="bi bi-exclamation-triangle-fill tx-xxs"></i>有效期至 2026-12-14</span
+          <span
+            class="saas-expiry-badge saas-expiry-warning"
+            title="服务有效期至 2026-12-14 00:00"
+            ><i class="bi bi-exclamation-triangle-fill tx-xxs"></i>有效期至
+            2026-12-14</span
           >
           <button
             class="btn btn-sm position-relative d-flex align-items-center oms-notif-button"
@@ -221,8 +326,11 @@ async function logoutFromMenu() {
           </button>
           <button
             class="btn btn-sm d-flex align-items-center oms-tab-toggle"
+            :class="{ active: tabMode }"
             title="标签页模式"
             aria-label="标签页模式"
+            data-testid="tab-mode-toggle"
+            @click="toggleTabMode"
           >
             <i class="bi bi-window-stack me-1" aria-hidden="true"></i
             ><span class="oms-navbar-tab-name">标签</span>
@@ -233,17 +341,27 @@ async function logoutFromMenu() {
               data-testid="account-menu"
               @click="accountMenuOpen = !accountMenuOpen"
             >
-              <i class="bi bi-person-circle c-muted"></i><span class="oms-navbar-user-name">温</span
-              ><span class="badge bg-secondary ms-1 tx-xxs">{{ roleLabel }}</span>
+              <i class="bi bi-person-circle c-muted"></i
+              ><span class="oms-navbar-user-name">温</span
+              ><span class="badge bg-secondary ms-1 tx-xxs">{{
+                roleLabel
+              }}</span>
             </button>
             <ul
               class="dropdown-menu dropdown-menu-end shadow-sm notif-dropdown-sm"
               data-testid="account-dropdown"
               :class="{ show: accountMenuOpen }"
             >
-              <li><span class="dropdown-item-text text-muted small">admin_55</span></li>
               <li>
-                <a class="dropdown-item" href="javascript:void(0)" @click="accountMenuOpen = false"
+                <span class="dropdown-item-text text-muted small"
+                  >admin_55</span
+                >
+              </li>
+              <li>
+                <a
+                  class="dropdown-item"
+                  href="javascript:void(0)"
+                  @click="accountMenuOpen = false"
                   ><i class="bi bi-key"></i> 修改密码</a
                 >
               </li>
@@ -282,6 +400,32 @@ async function logoutFromMenu() {
           </div>
         </div>
       </nav>
+      <div
+        v-if="tabMode"
+        id="tabBar"
+        class="oms-tab-bar"
+        data-testid="oms-tab-bar"
+        aria-label="标签栏"
+      >
+        <div id="tabList" class="oms-tab-list">
+          <button
+            v-for="tab in tabs"
+            :key="tab.path"
+            type="button"
+            class="oms-tab-item"
+            :class="{ active: tab.path === route.path }"
+            data-testid="oms-tab-item"
+            @click="openTab(tab.path)"
+          >
+            <span>{{ tab.title }}</span>
+            <i
+              class="bi bi-x"
+              aria-hidden="true"
+              @click.stop="closeTab(tab.path)"
+            ></i>
+          </button>
+        </div>
+      </div>
       <main class="content"><RouterView /></main>
     </div>
     <NotificationDrawer v-model:open="drawerOpen" @read="onRead" />
@@ -294,6 +438,32 @@ async function logoutFromMenu() {
   </div>
 </template>
 <style>
+.target-app-shell .oms-tab-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 30px;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border, #e5e7eb);
+  border-bottom: none;
+  border-radius: 0.4rem 0.4rem 0 0;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.target-app-shell .oms-tab-item.active {
+  background: #fff;
+  color: #2563eb;
+  font-weight: 600;
+}
+.target-app-shell .oms-tab-item .bi-x {
+  font-size: 0.7rem;
+  opacity: 0.6;
+}
+.target-app-shell .oms-tab-item .bi-x:hover {
+  opacity: 1;
+}
 .target-app-shell {
   --primary: #3b82f6;
   --bg: #f5f7fb;

@@ -17,7 +17,6 @@ import {
   isStatusFilter,
   stepChainOf,
   sumPendingAmount,
-  tabRows,
   tabStatus,
 } from '../finance-application-display';
 
@@ -66,9 +65,15 @@ describe('审批动作可见性', () => {
   });
 
   it('非待审状态不能审批', () => {
-    expect(canDecide(item({ status: 'approved' }), approve, APPROVER)).toBe(false);
-    expect(canDecide(item({ status: 'rejected' }), approve, APPROVER)).toBe(false);
-    expect(canDecide(item({ status: 'withdrawn' }), approve, APPROVER)).toBe(false);
+    expect(canDecide(item({ status: 'approved' }), approve, APPROVER)).toBe(
+      false,
+    );
+    expect(canDecide(item({ status: 'rejected' }), approve, APPROVER)).toBe(
+      false,
+    );
+    expect(canDecide(item({ status: 'withdrawn' }), approve, APPROVER)).toBe(
+      false,
+    );
   });
 
   it('createdBy 为空时不算自审（系统创建的记录仍可审批）', () => {
@@ -94,11 +99,16 @@ describe('撤回与撤销终审', () => {
 
 describe('动作矩阵：角色 × 状态 × 是否本人', () => {
   it('审批人看别人的待审：通过+驳回，没有撤回', () => {
-    expect(applicationActions(item(), approve, APPROVER)).toEqual(['approve', 'reject']);
+    expect(applicationActions(item(), approve, APPROVER)).toEqual([
+      'approve',
+      'reject',
+    ]);
   });
 
   it('创建人看自己的待审：只有撤回，没有通过/驳回', () => {
-    expect(applicationActions(item(), approve, APPLICANT)).toEqual(['withdraw']);
+    expect(applicationActions(item(), approve, APPLICANT)).toEqual([
+      'withdraw',
+    ]);
   });
 
   it('无审批权限的旁观者：待审也没有任何动作', () => {
@@ -107,17 +117,21 @@ describe('动作矩阵：角色 × 状态 × 是否本人', () => {
   });
 
   it('审计员看已通过：只有撤销终审，与审批动作互斥', () => {
-    expect(applicationActions(item({ status: 'approved' }), approve, APPROVER)).toEqual([
-      'undo',
-    ]);
-    expect(applicationActions(item({ status: 'approved' }), noApprove, APPROVER)).toEqual(
-      [],
-    );
+    expect(
+      applicationActions(item({ status: 'approved' }), approve, APPROVER),
+    ).toEqual(['undo']);
+    expect(
+      applicationActions(item({ status: 'approved' }), noApprove, APPROVER),
+    ).toEqual([]);
   });
 
   it('已驳回/已撤回没有任何后续动作', () => {
-    expect(applicationActions(item({ status: 'rejected' }), approve, APPROVER)).toEqual([]);
-    expect(applicationActions(item({ status: 'withdrawn' }), approve, APPROVER)).toEqual([]);
+    expect(
+      applicationActions(item({ status: 'rejected' }), approve, APPROVER),
+    ).toEqual([]);
+    expect(
+      applicationActions(item({ status: 'withdrawn' }), approve, APPROVER),
+    ).toEqual([]);
   });
 
   it('只有通过可以留空原因，驳回/撤回/撤销终审都必须写', () => {
@@ -145,8 +159,12 @@ describe('两级审批链', () => {
   });
 
   it('终态不显示级次：最后停在哪一级不等于还在等谁', () => {
-    expect(applicationStageLabelKey(item({ currentStep: 2, status: 'approved' }))).toBe('');
-    expect(applicationStageLabelKey(item({ currentStep: 2, status: 'rejected' }))).toBe('');
+    expect(
+      applicationStageLabelKey(item({ currentStep: 2, status: 'approved' })),
+    ).toBe('');
+    expect(
+      applicationStageLabelKey(item({ currentStep: 2, status: 'rejected' })),
+    ).toBe('');
     expect(stepChainOf(item({ status: 'withdrawn' }))).toBeNull();
   });
 
@@ -156,29 +174,25 @@ describe('两级审批链', () => {
       labelKey: 'finance-pages.applications.stepFinance',
       total: 2,
     });
-    expect(stepChainOf(item({ currentStep: 2, status: 'pending' }))?.current).toBe(2);
+    expect(
+      stepChainOf(item({ currentStep: 2, status: 'pending' }))?.current,
+    ).toBe(2);
   });
 });
 
 describe('页签语义', () => {
-  it('待审两页都只查 pending，已完成页按状态筛选查', () => {
+  it('待我处理只查 pending，已完成按状态筛选，已驳回固定 rejected', () => {
     expect(tabStatus('todo', 'approved')).toBe('pending');
-    expect(tabStatus('mine', 'approved')).toBe('pending');
+    expect(tabStatus('done', 'approved')).toBe('approved');
     expect(tabStatus('done', 'rejected')).toBe('rejected');
+    expect(tabStatus('rejected', 'approved')).toBe('rejected');
   });
 
-  it('「我提交的」只从当前页挑自己提交的行，其余页签原样返回', () => {
-    const mine = item({ id: 'app-mine' });
-    const other = item({ createdBy: APPROVER, id: 'app-other' });
-    expect(tabRows('mine', [mine, other], APPLICANT).map((row) => row.id)).toEqual(['app-mine']);
-    expect(tabRows('todo', [mine, other], APPLICANT)).toHaveLength(2);
-    // 未登录拿不到身份时不能把别人的申请伪装成自己的
-    expect(tabRows('mine', [mine, other], null)).toHaveLength(2);
-  });
-
-  it('页签值只认三个枚举，其他回落到待审', () => {
+  it('页签值只认三个枚举，我提交的已并入待我处理', () => {
     expect(isApplicationTab('todo')).toBe(true);
     expect(isApplicationTab('done')).toBe(true);
+    expect(isApplicationTab('rejected')).toBe(true);
+    expect(isApplicationTab('mine')).toBe(false);
     expect(isApplicationTab('archive')).toBe(false);
   });
 
@@ -209,15 +223,24 @@ describe('待审占用额度', () => {
   });
 
   it('浮点相加不产生尾差，空页为 0', () => {
-    expect(sumPendingAmount([item({ amount: 0.1 }), item({ amount: 0.2, id: 'app-2' })])).toBe(0.3);
+    expect(
+      sumPendingAmount([
+        item({ amount: 0.1 }),
+        item({ amount: 0.2, id: 'app-2' }),
+      ]),
+    ).toBe(0.3);
     expect(sumPendingAmount([])).toBe(0);
   });
 });
 
 describe('展示文案键', () => {
   it('申请人只区分你/其他成员，不暴露姓名', () => {
-    expect(applicantLabelKey(item(), APPLICANT)).toBe('finance-pages.applications.applicantYou');
-    expect(applicantLabelKey(item(), APPROVER)).toBe('finance-pages.applications.applicantOther');
+    expect(applicantLabelKey(item(), APPLICANT)).toBe(
+      'finance-pages.applications.applicantYou',
+    );
+    expect(applicantLabelKey(item(), APPROVER)).toBe(
+      'finance-pages.applications.applicantOther',
+    );
     expect(applicantLabelKey(item({ createdBy: null }), APPROVER)).toBe(
       'finance-pages.applications.applicantNone',
     );
@@ -239,7 +262,11 @@ describe('申请 kind 守卫（第 11.21 节 RECEIPT :1489、第 11.22 节 PAYME
       item({ kind: 'receipt', amount: 1000 }),
       item({ id: 'app-2', kind: 'payment', amount: 250.5 }),
     ];
-    expect(rows.filter((row) => isApplicationKind(row.kind) && row.kind === 'payment')).toHaveLength(1);
+    expect(
+      rows.filter(
+        (row) => isApplicationKind(row.kind) && row.kind === 'payment',
+      ),
+    ).toHaveLength(1);
     expect(sumPendingAmount(rows)).toBe(1250.5);
   });
 });

@@ -44,14 +44,13 @@ import {
   PAYMENT_METHOD_LABEL_KEYS,
   stepChainOf,
   sumPendingAmount,
-  tabRows,
   tabStatus,
 } from '../finance-application-display';
 
 defineOptions({ name: 'FinanceApplications' });
 
 /**
- * 三个页签回答三种不同的「我现在要做什么」：待我审 / 我提交的 / 已完成。
+ * 三个页签回答三种不同的「我现在要做什么」：待我处理 / 已完成 / 已驳回。
  * 两级审批（财务初审 → 公司管理员终审）由服务端 currentStep 给，页面只负责把它摆出来；
  * 按钮可见性不是权限，只是少给点错机会，真正的判定在服务端与库函数里。
  */
@@ -74,7 +73,9 @@ const permissions = computed(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
 });
-const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
+const canRead = computed(() =>
+  permissions.value.includes(PERMISSIONS.ORDER_READ),
+);
 const currentUserId = computed(() => authStore.session?.user.id ?? null);
 
 const rows = ref<FinanceApplicationItem[]>([]);
@@ -120,7 +121,9 @@ function toPage(value: string | undefined): number {
 }
 function toPageSize(value: string | undefined): number {
   const parsed = Number(value);
-  return (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed) ? parsed : DEFAULT_PAGE_SIZE;
+  return (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed)
+    ? parsed
+    : DEFAULT_PAGE_SIZE;
 }
 
 /** URL 是筛选状态唯一来源：刷新、返回、分享链接都回到同一屏。 */
@@ -128,7 +131,8 @@ function readState(): void {
   const tabValue = firstQuery(route.query.tab);
   state.tab = tabValue && isApplicationTab(tabValue) ? tabValue : 'todo';
   const doneValue = firstQuery(route.query.doneStatus);
-  state.doneStatus = doneValue && isArchivedStatus(doneValue) ? doneValue : 'approved';
+  state.doneStatus =
+    doneValue && isArchivedStatus(doneValue) ? doneValue : 'approved';
   const kindValue = firstQuery(route.query.kind);
   state.kind = kindValue && isApplicationKind(kindValue) ? kindValue : 'all';
   state.keyword = (firstQuery(route.query.keyword) ?? '').slice(0, 100);
@@ -137,7 +141,9 @@ function readState(): void {
   state.order = firstQuery(route.query.order) === 'asc' ? 'asc' : 'desc';
   const sortValue = firstQuery(route.query.sort);
   state.sort =
-    sortValue === 'amount' || sortValue === 'occurredOn' || sortValue === SORT_FIELD
+    sortValue === 'amount' ||
+    sortValue === 'occurredOn' ||
+    sortValue === SORT_FIELD
       ? sortValue
       : SORT_FIELD;
   keywordInput.value = state.keyword;
@@ -175,7 +181,10 @@ async function load(): Promise<void> {
     order: state.order,
     page: state.page,
     pageSize: state.pageSize,
-    sort: state.sort === 'amount' || state.sort === 'occurredOn' ? state.sort : SORT_FIELD,
+    sort:
+      state.sort === 'amount' || state.sort === 'occurredOn'
+        ? state.sort
+        : SORT_FIELD,
     status: tabStatus(state.tab, state.doneStatus),
     ...(state.kind === 'all' ? {} : { kind: state.kind }),
     ...(state.keyword ? { keyword: state.keyword } : {}),
@@ -220,7 +229,9 @@ function queryMatchesState(query: Record<string, unknown>): boolean {
   for (const key of keys) {
     const left = expected[key] ?? '';
     const right =
-      typeof query[key] === 'string' ? (query[key] as string) : (firstQuery(query[key]) ?? '');
+      typeof query[key] === 'string'
+        ? (query[key] as string)
+        : (firstQuery(query[key]) ?? '');
     if (left !== right) return false;
   }
   return true;
@@ -258,7 +269,10 @@ function onTabChange(key: number | string): void {
 }
 
 function submitKeyword(): void {
-  void applyState({ keyword: keywordInput.value.trim().slice(0, 100), page: 1 });
+  void applyState({
+    keyword: keywordInput.value.trim().slice(0, 100),
+    page: 1,
+  });
 }
 
 function onKindChange(value: unknown): void {
@@ -270,7 +284,8 @@ function onKindChange(value: unknown): void {
 
 function onDoneStatusChange(value: unknown): void {
   void applyState({
-    doneStatus: typeof value === 'string' && isArchivedStatus(value) ? value : 'approved',
+    doneStatus:
+      typeof value === 'string' && isArchivedStatus(value) ? value : 'approved',
     page: 1,
   });
 }
@@ -294,7 +309,11 @@ function onTableChange(
     void applyState({ order: 'desc', page: 1, sort: SORT_FIELD });
     return;
   }
-  void applyState({ order: active.order === 'ascend' ? 'asc' : 'desc', page: 1, sort: key });
+  void applyState({
+    order: active.order === 'ascend' ? 'asc' : 'desc',
+    page: 1,
+    sort: key,
+  });
 }
 
 function rowSortOrder(key: string): 'ascend' | 'descend' | null {
@@ -307,17 +326,21 @@ function asApplicationRow(record: unknown): FinanceApplicationItem {
   return record as FinanceApplicationItem;
 }
 
-// tabRows 返回 readonly，Table 的 data-source 需要可变数组，这里复制一份。
-const visibleRows = computed<FinanceApplicationItem[]>(() => [
-  ...tabRows(state.tab, rows.value, currentUserId.value),
-]);
+const visibleRows = computed<FinanceApplicationItem[]>(() => [...rows.value]);
 const occupancyTotal = computed(() =>
   state.tab === 'todo' ? sumPendingAmount(visibleRows.value) : 0,
 );
 
+const TAB_ICONS: Record<ApplicationTab, string> = {
+  todo: 'bi-list-check',
+  done: 'bi-check2-circle',
+  rejected: 'bi-x-circle',
+};
+
 const tabItems = computed(() =>
   FINANCE_APPLICATION_TABS.map((tab) => ({
     key: tab,
+    icon: TAB_ICONS[tab],
     label: $t(APPLICATION_TAB_LABEL_KEYS[tab]),
   })),
 );
@@ -351,8 +374,17 @@ const columns = computed(() => [
     title: $t('finance-pages.applications.colCustomer'),
     width: 130,
   },
-  { dataIndex: 'kind', key: 'kind', title: $t('finance-pages.applications.colKind'), width: 90 },
-  { dataIndex: 'lineName', key: 'lineName', title: $t('finance-pages.applications.colLine') },
+  {
+    dataIndex: 'kind',
+    key: 'kind',
+    title: $t('finance-pages.applications.colKind'),
+    width: 90,
+  },
+  {
+    dataIndex: 'lineName',
+    key: 'lineName',
+    title: $t('finance-pages.applications.colLine'),
+  },
   {
     align: 'right' as const,
     dataIndex: 'amount',
@@ -394,11 +426,22 @@ const columns = computed(() => [
     title: $t('finance-pages.applications.colOccurredOn'),
     width: 120,
   },
-  { key: 'voucher', title: $t('finance-pages.applications.colVoucher'), width: 90 },
-  { key: 'action', title: $t('finance-pages.applications.colAction'), width: 220 },
+  {
+    key: 'voucher',
+    title: $t('finance-pages.applications.colVoucher'),
+    width: 90,
+  },
+  {
+    key: 'action',
+    title: $t('finance-pages.applications.colAction'),
+    width: 220,
+  },
 ]);
 
-function openDictation(action: ApplicationAction, target: FinanceApplicationItem): void {
+function openDictation(
+  action: ApplicationAction,
+  target: FinanceApplicationItem,
+): void {
   dictation.action = action;
   dictation.target = target;
   dictation.text = '';
@@ -417,7 +460,9 @@ const dictationTitle = computed(() =>
 const dictationHint = computed(() =>
   dictation.action ? $t(APPLICATION_ACTION_HINT_KEYS[dictation.action]) : '',
 );
-const textRequired = computed(() => dictation.action !== null && dictation.action !== 'approve');
+const textRequired = computed(
+  () => dictation.action !== null && dictation.action !== 'approve',
+);
 
 async function submitDictation(): Promise<void> {
   const target = dictation.target;
@@ -435,7 +480,11 @@ async function submitDictation(): Promise<void> {
   try {
     if (action === 'approve' || action === 'reject') {
       await authStore.api.call('decideFinanceApplication', {
-        body: { action, version: target.version, ...(text ? { opinion: text } : {}) },
+        body: {
+          action,
+          version: target.version,
+          ...(text ? { opinion: text } : {}),
+        },
         params: { applicationId: target.id },
       });
     } else if (action === 'withdraw') {
@@ -484,13 +533,17 @@ function openVoucher(id: string): void {
 
 <template>
   <div class="target-page">
-    <div class="d-flex justify-content-between align-items-start mb-3 ov-page-heading">
-      <div class="ov-page-title">
-        <span class="ov-page-title-icon"><i class="bi bi-check2-circle"></i></span>
-        <div>
-          <h5 class="mb-0">{{ $t('finance-pages.menu.review') }}</h5>
-          <p>{{ $t('finance-pages.applications.description') }}</p>
-        </div>
+    <div
+      class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2"
+    >
+      <div>
+        <h5 class="mb-0 fw-600 c-dark">
+          <i class="bi bi-check2-square me-2 c-blue"></i
+          >{{ $t('shell.menu.review') }}
+        </h5>
+        <p class="text-muted mb-0 tx-s">
+          {{ $t('finance-pages.applications.description') }}
+        </p>
       </div>
     </div>
 
@@ -499,39 +552,51 @@ function openVoucher(id: string): void {
       class="alert alert-warning"
       data-testid="review-forbidden"
     >
-      <i class="bi bi-shield-lock me-2"></i>{{ $t('finance-pages.applications.forbidden') }}
+      <i class="bi bi-shield-lock me-2"></i
+      >{{ $t('finance-pages.applications.forbidden') }}
     </div>
 
     <template v-else>
-      <div class="card oms-card mb-3">
+      <div
+        v-if="viewState === 'error'"
+        class="alert alert-danger py-2 px-3 mb-3"
+        data-testid="workbench-error"
+      >
+        {{ errorText || $t('finance-pages.applications.loadFailed') }}
+      </div>
+
+      <div class="card mb-3">
         <div class="card-body py-2 px-3">
-          <div
-            v-if="viewState === 'error'"
-            class="alert alert-danger py-2 px-3 mb-2"
-            data-testid="workbench-error"
-          >
-            {{ errorText || $t('finance-pages.applications.loadFailed') }}
+          <div class="rv-tabs">
+            <button
+              v-for="tab in tabItems"
+              :key="tab.key"
+              type="button"
+              class="rv-tab"
+              :class="[
+                `rv-tab-${tab.key}`,
+                state.tab === tab.key ? 'active' : '',
+              ]"
+              role="tab"
+              :aria-selected="state.tab === tab.key"
+              @click="onTabChange(tab.key)"
+            >
+              <i class="bi me-1" :class="tab.icon"></i>{{ tab.label }}
+              <span v-if="state.tab === tab.key" class="badge rv-tab-badge">{{
+                total
+              }}</span>
+            </button>
           </div>
-          <ul class="nav nav-tabs oms-review-tabs" role="tablist">
-            <li v-for="tab in tabItems" :key="tab.key" class="nav-item" role="presentation">
-              <button
-                class="nav-link"
-                :class="state.tab === tab.key ? 'active' : ''"
-                type="button"
-                role="tab"
-                :aria-selected="state.tab === tab.key"
-                @click="onTabChange(tab.key)"
-              >
-                {{ tab.label }}
-              </button>
-            </li>
-          </ul>
-          <p class="text-muted tx-sm mb-0 mt-2">{{ tabHint }}</p>
-          <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+        </div>
+      </div>
+
+      <form class="card mb-3" @submit.prevent="submitKeyword">
+        <div class="card-body py-2 px-3">
+          <div class="d-flex gap-2 align-items-end flex-wrap rv-filter-bar">
             <InputSearch
               v-model:value="keywordInput"
               allow-clear
-              class="w-56"
+              class="w-56 rv-filter-keyword"
               :maxlength="100"
               :placeholder="$t('finance-pages.applications.keywordPlaceholder')"
               @search="submitKeyword"
@@ -549,12 +614,17 @@ function openVoucher(id: string): void {
               class="w-32"
               @change="onDoneStatusChange"
             />
-            <span class="text-muted tx-sm">{{
+            <button class="btn btn-sm btn-primary" type="submit">
+              <i class="bi bi-search me-1"></i
+              >{{ $t('finance-pages.applications.search') }}
+            </button>
+            <span class="text-muted tx-sm ms-auto">{{
               $t('finance-pages.applications.total', { total })
             }}</span>
           </div>
+          <p class="text-muted tx-xs mb-0 mt-2">{{ tabHint }}</p>
         </div>
-      </div>
+      </form>
 
       <div
         v-if="state.tab === 'todo'"
@@ -562,9 +632,13 @@ function openVoucher(id: string): void {
         data-testid="review-occupancy"
       >
         <div class="fw-600">
-          {{ $t('finance-pages.applications.occupancyLabel') }}：{{ formatMoney(occupancyTotal) }}
+          {{ $t('finance-pages.applications.occupancyLabel') }}：{{
+            formatMoney(occupancyTotal)
+          }}
         </div>
-        <div class="tx-xs">{{ $t('finance-pages.applications.occupancyHint') }}</div>
+        <div class="tx-xs">
+          {{ $t('finance-pages.applications.occupancyHint') }}
+        </div>
       </div>
       <p v-else class="text-muted tx-sm mb-3">
         {{ $t('finance-pages.applications.stepChainHint') }}
@@ -579,12 +653,19 @@ function openVoucher(id: string): void {
                   v-for="col in columns"
                   :key="col.key"
                   :style="col.width ? { width: col.width + 'px' } : undefined"
-                  :class="col.key === 'amount' || col.key === 'occurredOn' ? 'oms-sortable' : ''"
+                  :class="
+                    col.key === 'amount' || col.key === 'occurredOn'
+                      ? 'oms-sortable'
+                      : ''
+                  "
                   @click="
                     col.key === 'amount' || col.key === 'occurredOn'
                       ? onTableChange(null, null, {
                           columnKey: col.key,
-                          order: rowSortOrder(col.key) === 'ascend' ? 'descend' : 'ascend',
+                          order:
+                            rowSortOrder(col.key) === 'ascend'
+                              ? 'descend'
+                              : 'ascend',
                         })
                       : undefined
                   "
@@ -593,7 +674,11 @@ function openVoucher(id: string): void {
                   <i
                     v-if="rowSortOrder(col.key)"
                     class="bi"
-                    :class="rowSortOrder(col.key) === 'ascend' ? 'bi-arrow-up' : 'bi-arrow-down'"
+                    :class="
+                      rowSortOrder(col.key) === 'ascend'
+                        ? 'bi-arrow-up'
+                        : 'bi-arrow-down'
+                    "
                   ></i>
                 </th>
               </tr>
@@ -613,21 +698,37 @@ function openVoucher(id: string): void {
                 </td>
                 <td>{{ row.lineName }}</td>
                 <td>{{ formatMoney(asApplicationRow(row).amount) }}</td>
-                <td>{{ $t(PAYMENT_METHOD_LABEL_KEYS[asApplicationRow(row).method]) }}</td>
+                <td>
+                  {{
+                    $t(PAYMENT_METHOD_LABEL_KEYS[asApplicationRow(row).method])
+                  }}
+                </td>
                 <td>
                   <span
                     class="badge"
                     :style="{
                       backgroundColor:
-                        APPLICATION_STATUS_TAG_COLORS[asApplicationRow(row).status] || '#6b7280',
+                        APPLICATION_STATUS_TAG_COLORS[
+                          asApplicationRow(row).status
+                        ] || '#6b7280',
                     }"
                   >
-                    {{ $t(APPLICATION_STATUS_LABEL_KEYS[asApplicationRow(row).status]) }}
+                    {{
+                      $t(
+                        APPLICATION_STATUS_LABEL_KEYS[
+                          asApplicationRow(row).status
+                        ],
+                      )
+                    }}
                   </span>
                 </td>
                 <td>
-                  <template v-if="applicationStageLabelKey(asApplicationRow(row))">
-                    <div>{{ $t(applicationStageLabelKey(asApplicationRow(row))!) }}</div>
+                  <template
+                    v-if="applicationStageLabelKey(asApplicationRow(row))"
+                  >
+                    <div>
+                      {{ $t(applicationStageLabelKey(asApplicationRow(row))!) }}
+                    </div>
                     <div class="text-muted tx-xs">
                       {{
                         $t('finance-pages.applications.stepChain', {
@@ -637,12 +738,22 @@ function openVoucher(id: string): void {
                       }}
                     </div>
                   </template>
-                  <span v-else class="text-muted">{{ $t('finance-pages.common.none') }}</span>
+                  <span v-else class="text-muted">{{
+                    $t('finance-pages.common.none')
+                  }}</span>
                 </td>
-                <td>{{ $t(applicantLabelKey(asApplicationRow(row), currentUserId)) }}</td>
+                <td>
+                  {{
+                    $t(applicantLabelKey(asApplicationRow(row), currentUserId))
+                  }}
+                </td>
                 <td>{{ asApplicationRow(row).occurredOn }}</td>
                 <td>
-                  <Button size="small" type="link" @click="openVoucher(asApplicationRow(row).id)">
+                  <Button
+                    size="small"
+                    type="link"
+                    @click="openVoucher(asApplicationRow(row).id)"
+                  >
                     {{ $t('finance-pages.applications.viewVoucher') }}
                   </Button>
                 </td>
@@ -664,8 +775,11 @@ function openVoucher(id: string): void {
                     </Button>
                     <span
                       v-if="
-                        applicationActions(asApplicationRow(row), permissions, currentUserId)
-                          .length === 0
+                        applicationActions(
+                          asApplicationRow(row),
+                          permissions,
+                          currentUserId,
+                        ).length === 0
                       "
                       class="text-muted tx-xs"
                     >
@@ -698,7 +812,9 @@ function openVoucher(id: string): void {
         />
       </nav>
 
-      <p class="mt-3 text-muted tx-sm">{{ $t('finance-pages.applications.stepChainHint') }}</p>
+      <p class="mt-3 text-muted tx-sm">
+        {{ $t('finance-pages.applications.stepChainHint') }}
+      </p>
     </template>
 
     <Modal
@@ -736,21 +852,50 @@ function openVoucher(id: string): void {
         :rows="3"
         show-count
       />
-      <div v-if="dictation.error" class="alert alert-danger mt-3" data-testid="review-action-error">
+      <div
+        v-if="dictation.error"
+        class="alert alert-danger mt-3"
+        data-testid="review-action-error"
+      >
         {{ dictation.error }}
       </div>
     </Modal>
   </div>
 </template>
 <style scoped>
-.target-page .oms-review-tabs .nav-link {
-  padding: 0.45rem 0.9rem;
-  font-size: 0.8rem;
-  color: var(--muted, #64748b);
+.target-page .rv-tabs {
+  display: inline-flex;
+  padding: 3px;
+  background: #f1f5f9;
+  border-radius: 0.5rem;
 }
-.target-page .oms-review-tabs .nav-link.active {
-  color: #1d4ed8;
+.target-page .rv-tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.5rem 1.1rem;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.78rem;
   font-weight: 600;
+}
+.target-page .rv-tab.active {
+  color: #fff;
+}
+.target-page .rv-tab-todo.active {
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+}
+.target-page .rv-tab-done.active {
+  background: linear-gradient(135deg, #10b981, #059669);
+}
+.target-page .rv-tab-rejected.active {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+}
+.target-page .rv-tab-badge {
+  margin-left: 0.4rem;
+  font-size: 0.65rem;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
 }
 .target-page :deep(.ant-modal-body) {
   max-height: 68vh;
