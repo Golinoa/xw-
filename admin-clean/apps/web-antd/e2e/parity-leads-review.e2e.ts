@@ -57,7 +57,9 @@ async function prep(page: Page) {
     }),
   );
   await page.route('**/api/leads**', (route) => {
-    const body = route.request().url().includes('/funnel') ? emptyFunnel : emptyList;
+    const body = route.request().url().includes('/funnel')
+      ? emptyFunnel
+      : emptyList;
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -97,7 +99,9 @@ async function assertShell(page: Page) {
     .locator('img.sidebar-logo')
     .evaluate((img: HTMLImageElement) => img.naturalWidth);
   expect(logoWidth).toBeGreaterThan(0);
-  const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const bodyBg = await page.evaluate(
+    () => getComputedStyle(document.body).backgroundColor,
+  );
   expect(bodyBg).toBe('rgb(245, 247, 251)');
   await expect(page.getByText('有单OMS v3.8.18 © 2026').first()).toBeVisible();
   await expect(page.getByText('服务暂时不可用，请稍后重试')).toHaveCount(0);
@@ -110,10 +114,13 @@ test('parity CRM dashboard capture', async ({ page }, testInfo) => {
   await page.waitForURL(/\/leads$/);
   await assertShell(page);
   await expect(page.getByRole('heading', { name: 'CRM 仪表盘' })).toBeVisible();
-  const subnav = page.getByRole('navigation', { name: 'CRM 子导航' });
-  for (const tab of ['仪表盘', '线索列表', '工作表', '公海', '来源分析', '线索回收站', '设置']) {
-    await expect(subnav.getByRole('button', { name: tab })).toBeVisible();
+  // 目标站 leads.html:733-741：一行 5 个 a.crm-nav-btn，没有「工作表 / 来源分析」死链。
+  const subnav = page.getByRole('navigation', { name: 'CRM 导航' });
+  for (const item of ['仪表盘', '线索列表', '公海', '回收站', '设置']) {
+    await expect(subnav.getByRole('link', { name: item })).toBeVisible();
   }
+  await expect(subnav.getByRole('link', { name: '工作表' })).toHaveCount(0);
+  await expect(subnav.getByRole('link', { name: '来源分析' })).toHaveCount(0);
   for (const kpi of [
     '今日已跟进',
     '已逾期跟进',
@@ -130,7 +137,10 @@ test('parity CRM dashboard capture', async ({ page }, testInfo) => {
   await expect(page.getByText('CRM 仪表盘数据加载失败')).toHaveCount(0);
   await expect(page.locator('#crmTrendChart')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: testInfo.outputPath('crm-dashboard-clone.png'), fullPage: true });
+  await page.screenshot({
+    path: testInfo.outputPath('crm-dashboard-clone.png'),
+    fullPage: true,
+  });
 });
 
 test('parity review workspace capture', async ({ page }, testInfo) => {
@@ -138,12 +148,16 @@ test('parity review workspace capture', async ({ page }, testInfo) => {
   await page.locator('.nav-link', { hasText: '审核工作台' }).click();
   await page.waitForURL(/\/review/);
   await assertShell(page);
-  await expect(page.getByRole('heading', { name: '财务审批' })).toBeVisible();
-  for (const tab of ['待我审', '我提交的', '已完成']) {
+  // 目标站 review.html:731-753：h5「审核工作台」+ 三页签 待我处理 / 已完成 / 已驳回。
+  await expect(page.getByRole('heading', { name: '审核工作台' })).toBeVisible();
+  for (const tab of ['待我处理', '已完成', '已驳回']) {
     await expect(page.getByRole('tab', { name: tab })).toBeVisible();
   }
   await expect(page.getByText('当前没有等待你审批的申请。')).toBeVisible();
   await expect(page.locator('table.oms-data-table')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  await page.screenshot({ path: testInfo.outputPath('review-clone.png'), fullPage: true });
+  await page.screenshot({
+    path: testInfo.outputPath('review-clone.png'),
+    fullPage: true,
+  });
 });
