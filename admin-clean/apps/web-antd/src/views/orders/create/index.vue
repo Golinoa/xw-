@@ -4,8 +4,8 @@ import type {
   CustomerSource,
   OrderAiFieldName,
   OrderAiFieldStatus,
-  OrderAiSuggestResponse,
   OrderAiNotice,
+  OrderAiSuggestResponse,
   OrderType,
 } from '@erp/contracts';
 
@@ -47,6 +47,15 @@ import { useAuthStore } from '#/store';
 import { useCustomerOptions } from '#/views/trade/order/customer-options';
 
 import {
+  canAppendLine,
+  computeOrderMeasure,
+  isReturnDateValid,
+  isValidPersonCount,
+  MAX_ORDER_LINES,
+  MAX_PERSON_COUNT,
+  toCount,
+} from '../order-calc';
+import {
   AI_FIELD_STATUS_LABEL_KEYS,
   AI_NOTICE_LABEL_KEYS,
   customerMatchOptions,
@@ -66,15 +75,6 @@ import {
   quickCustomerSourceOptions,
   validateQuickCustomer,
 } from './quick-customer';
-import {
-  canAppendLine,
-  computeOrderMeasure,
-  isReturnDateValid,
-  isValidPersonCount,
-  MAX_ORDER_LINES,
-  MAX_PERSON_COUNT,
-  toCount,
-} from '../order-calc';
 
 defineOptions({ name: 'OrdersCreate' });
 
@@ -124,7 +124,7 @@ const lookupFailed = ref('');
 const aiRawText = ref('');
 const aiAnalyzing = ref(false);
 const aiFailed = ref('');
-const aiResult = ref<OrderAiSuggestResponse | null>(null);
+const aiResult = ref<null | OrderAiSuggestResponse>(null);
 
 const aiNoticeKeys = computed<OrderAiNotice[]>(() => aiResult.value?.notices ?? []);
 const aiFields = computed<{ key: OrderAiFieldName; status: OrderAiFieldStatus }[]>(() => {
@@ -784,33 +784,41 @@ onMounted(() => {
               <div class="row g-3">
                 <div class="col-md-6">
                   <FormItem label="客户名称"
-                    ><Input v-model:value="customerName" placeholder="选择客户后自动带出"
-                  /></FormItem>
+                    >
+<Input v-model:value="customerName" placeholder="选择客户后自动带出"
+                  />
+</FormItem>
                 </div>
                 <div class="col-md-6">
                   <FormItem label="联系电话"
-                    ><Input v-model:value="customerPhone" placeholder="客户联系电话"
-                  /></FormItem>
+                    >
+<Input v-model:value="customerPhone" placeholder="客户联系电话"
+                  />
+</FormItem>
                 </div>
                 <div class="col-md-6">
                   <FormItem :label="$t('business-orders.createOrder.fieldAdultCount')" required
-                    ><InputNumber
+                    >
+<InputNumber
                       v-model:value="form.adultCount"
                       class="w-full"
                       :max="MAX_PERSON_COUNT"
                       :min="0"
                       :precision="0"
-                  /></FormItem>
+                  />
+</FormItem>
                 </div>
                 <div class="col-md-6">
                   <FormItem :label="$t('business-orders.createOrder.fieldChildCount')" required
-                    ><InputNumber
+                    >
+<InputNumber
                       v-model:value="form.childCount"
                       class="w-full"
                       :max="MAX_PERSON_COUNT"
                       :min="0"
                       :precision="0"
-                  /></FormItem>
+                  />
+</FormItem>
                 </div>
               </div>
             </Form>
@@ -826,42 +834,52 @@ onMounted(() => {
               <div class="row g-3">
                 <div class="col-md-6">
                   <FormItem label="目的地"
-                    ><Input v-model:value="destination" placeholder="不限"
-                  /></FormItem>
+                    >
+<Input v-model:value="destination" placeholder="不限"
+                  />
+</FormItem>
                 </div>
                 <div class="col-md-6">
                   <FormItem :label="$t('business-orders.createOrder.fieldRouteName')"
-                    ><AutoComplete
+                    >
+<AutoComplete
                       v-model:value="form.routeName"
                       class="w-full"
                       :options="routeOptions"
                       placeholder="请选择线路"
-                  /></FormItem>
+                  />
+</FormItem>
                 </div>
                 <div class="col-md-6">
                   <FormItem label="团号"
-                    ><Input v-model:value="tourCode" placeholder="YN-0501"
-                  /></FormItem>
+                    >
+<Input v-model:value="tourCode" placeholder="YN-0501"
+                  />
+</FormItem>
                 </div>
                 <div class="col-md-6">
                   <FormItem :label="$t('business-orders.createOrder.fieldDepartureDate')"
-                    ><DatePicker
+                    >
+<DatePicker
                       v-model:value="form.departureDate"
                       class="w-full"
                       :placeholder="$t('business-orders.createOrder.datePlaceholder')"
                       value-format="YYYY-MM-DD"
-                  /></FormItem>
+                  />
+</FormItem>
                 </div>
                 <div class="col-md-6">
                   <FormItem :label="$t('business-orders.createOrder.fieldReturnDate')"
-                    ><DatePicker
+                    >
+<DatePicker
                       v-model:value="form.returnDate"
                       class="w-full"
                       :placeholder="$t('business-orders.createOrder.datePlaceholder')"
                       value-format="YYYY-MM-DD"
                     /><span v-if="fieldErrors.returnDate" class="text-xs text-red-600">{{
                       fieldErrors.returnDate
-                    }}</span></FormItem
+                    }}</span>
+</FormItem
                   >
                 </div>
               </div>
@@ -927,9 +945,13 @@ onMounted(() => {
                 :ok-text="$t('business-orders.createOrder.removeLine')"
                 :title="$t('business-orders.createOrder.removeLineConfirm')"
                 @confirm="removeReceivable(index)"
-                ><Button danger size="small" type="text">{{
+                >
+<Button danger size="small" type="text">
+{{
                   $t('business-orders.createOrder.removeLine')
-                }}</Button></Popconfirm
+                }}
+</Button>
+</Popconfirm
               >
               <span v-if="receivableError(index)" class="w-full text-xs text-red-600">{{
                 receivableError(index)
@@ -941,8 +963,10 @@ onMounted(() => {
               size="small"
               type="dashed"
               @click="appendReceivable"
-              ><i class="bi bi-plus me-1"></i
-              >{{ $t('business-orders.createOrder.addReceivable') }}</Button
+              >
+<i class="bi bi-plus me-1"></i
+              >{{ $t('business-orders.createOrder.addReceivable') }}
+</Button
             >
           </div>
         </div>
@@ -994,9 +1018,13 @@ onMounted(() => {
                 :ok-text="$t('business-orders.createOrder.removeLine')"
                 :title="$t('business-orders.createOrder.removeLineConfirm')"
                 @confirm="removePayable(index)"
-                ><Button danger size="small" type="text">{{
+                >
+<Button danger size="small" type="text">
+{{
                   $t('business-orders.createOrder.removeLine')
-                }}</Button></Popconfirm
+                }}
+</Button>
+</Popconfirm
               >
               <span v-if="payableError(index)" class="w-full text-xs text-red-600">{{
                 payableError(index)
@@ -1008,8 +1036,10 @@ onMounted(() => {
               size="small"
               type="dashed"
               @click="appendPayable"
-              ><i class="bi bi-plus me-1"></i
-              >{{ $t('business-orders.createOrder.addPayable') }}</Button
+              >
+<i class="bi bi-plus me-1"></i
+              >{{ $t('business-orders.createOrder.addPayable') }}
+</Button
             >
           </div>
         </div>
@@ -1020,23 +1050,31 @@ onMounted(() => {
             type="primary"
             data-testid="order-submit-bottom"
             @click="submit"
-            >{{
+            >
+{{
               submitting
                 ? $t('business-orders.createOrder.submitting')
                 : $t('business-orders.createOrder.submit')
-            }}</Button
+            }}
+</Button
           >
-          <Button :disabled="submitting" @click="back">{{
+          <Button :disabled="submitting" @click="back">
+{{
             $t('business-orders.createOrder.backToList')
-          }}</Button>
+          }}
+</Button>
           <Popconfirm
             :cancel-text="$t('business-orders.common.cancel')"
             :ok-text="$t('business-orders.createOrder.resetForm')"
             :title="$t('business-orders.createOrder.resetConfirm')"
             @confirm="resetForm"
-            ><Button :disabled="submitting" type="text">{{
+            >
+<Button :disabled="submitting" type="text">
+{{
               $t('business-orders.createOrder.resetForm')
-            }}</Button></Popconfirm
+            }}
+</Button>
+</Popconfirm
           >
         </div>
       </div>
@@ -1146,9 +1184,11 @@ onMounted(() => {
                   class="d-flex align-items-center justify-content-between gap-2 py-1 small"
                 >
                   <span>{{ item.name }}（{{ item.phoneMasked }}）</span
-                  ><Button size="small" type="link" @click="useCustomerMatch(item.id, item.name)">{{
+                  ><Button size="small" type="link" @click="useCustomerMatch(item.id, item.name)">
+{{
                     $t('business-orders.createOrder.aiUseCustomer')
-                  }}</Button>
+                  }}
+</Button>
                 </div>
               </div>
               <div
@@ -1165,9 +1205,11 @@ onMounted(() => {
                   class="d-flex align-items-center justify-content-between gap-2 py-1 small"
                 >
                   <span>{{ item.label }}</span
-                  ><Button size="small" type="link" @click="useRouteMatch(item.value)">{{
+                  ><Button size="small" type="link" @click="useRouteMatch(item.value)">
+{{
                     $t('business-orders.createOrder.aiUseRoute')
-                  }}</Button>
+                  }}
+</Button>
                 </div>
               </div>
               <div class="mt-2">
@@ -1176,7 +1218,9 @@ onMounted(() => {
                   data-testid="ai-apply"
                   type="primary"
                   @click="applySuggestion"
-                  >{{ $t('business-orders.createOrder.aiApply') }}</Button
+                  >
+{{ $t('business-orders.createOrder.aiApply') }}
+</Button
                 >
               </div>
             </template>

@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+
 import { fulfillJson, installAuthStub, signIn } from './support/session';
 
 const emptyList = { items: [], page: 1, pageSize: 15, total: 0 };
@@ -30,7 +31,7 @@ async function prep(page: Page) {
   await page.goto('/auth/login');
   await signIn(page);
   await page.waitForURL('/');
-  await expect(page.locator('.target-app-shell')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('.target-app-shell')).toBeVisible({ timeout: 20_000 });
 }
 
 test('inline code uses unified primary color on docs and roles', async ({ page }) => {
@@ -39,7 +40,7 @@ test('inline code uses unified primary color on docs and roles', async ({ page }
   let seen = 0;
   for (const route of ['/docs', '/roles']) {
     await page.goto(route);
-    await expect(page.locator('.target-page').first()).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('.target-page').first()).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(900);
     const codes = await page.evaluate(() =>
       [...document.querySelectorAll('main code')].map((c) => ({

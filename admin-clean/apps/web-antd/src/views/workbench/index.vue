@@ -8,8 +8,8 @@ import { Page } from '@vben/common-ui';
 
 import {
   authorizationForRole,
-  PERMISSIONS,
   type Permission,
+  PERMISSIONS,
 } from '@erp/contracts';
 import { Alert, Badge, Button, Card, Table, Tag } from 'ant-design-vue';
 
@@ -23,13 +23,13 @@ import DashboardCharts from './dashboard-charts.vue';
 import MemberManagementPanel from './member-management-panel.vue';
 import {
   buildKpiCards,
-  monthRangeOf,
   type KpiCard,
-  type ReportKpi,
+  monthRangeOf,
   recentActivities,
+  type ReportKpi,
   sumTotals,
-  TODO_LEAD_STAGES,
   todayIso,
+  TODO_LEAD_STAGES,
   todoRows,
 } from './workbench-display';
 
@@ -64,7 +64,7 @@ const canReadAudit = computed(() => permissions.value.includes(PERMISSIONS.AUDIT
 const loading = ref(true);
 const errorText = ref('');
 const report = ref<null | ReportResponse>(null);
-const overview = ref<null | DashboardOverviewResponse>(null);
+const overview = ref<DashboardOverviewResponse | null>(null);
 const pendingApplications = ref<null | number>(null);
 const todoLeadTotal = ref<null | number>(null);
 const departuresToday = ref<null | number>(null);

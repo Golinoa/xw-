@@ -21,17 +21,17 @@ import { useAuthStore } from '#/store';
 
 import {
   clearColumns,
+  type ColumnDirection,
   describeOrderSettings,
   mergeOrderSettings,
   moveColumn,
   ORDER_COLUMN_LABELS,
+  type OrderSettings,
   orderSettingsOf,
   selectAllColumns,
   STANDARD_ORDER_COLUMN_KEYS,
-  TOUR_ORDER_COLUMN_KEYS,
   toggleColumn,
-  type ColumnDirection,
-  type OrderSettings,
+  TOUR_ORDER_COLUMN_KEYS,
   versionConflictMessage,
 } from './order-settings-display';
 

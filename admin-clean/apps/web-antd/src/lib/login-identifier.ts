@@ -7,7 +7,7 @@
 
 export type LoginIdentifierResolver = (
   identifier: string,
-) => Promise<string | null> | string | null;
+) => null | Promise<null | string> | string;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^\+?[0-9][0-9\s\-()]{5,20}$/;
@@ -17,7 +17,7 @@ const RESOLVER_KEY = 'erp.loginIdentifierResolver';
 export function normalizeIdentifier(value: unknown): string {
   return String(value ?? '')
     .trim()
-    .replace(/^[\uFEFF]+|[\uFEFF]+$/g, '')
+    .replaceAll(/^[\uFEFF]+|[\uFEFF]+$/g, '')
     .trim();
 }
 
@@ -41,7 +41,7 @@ export function createRpcLoginIdentifierResolver(client: {
   rpc: (
     fn: string,
     args: { p_identifier: string },
-  ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+  ) => Promise<{ data: unknown; error: null | { message?: string } }>;
 }): LoginIdentifierResolver {
   return async (identifier: string) => {
     const normalized = normalizeIdentifier(identifier);
@@ -68,7 +68,9 @@ export function readBrowserLoginIdentifierResolver(): LoginIdentifierResolver | 
       map?: Record<string, string>;
       seen?: string[];
     };
-    const directEmails = (config.directEmails ?? []).map(normalizeIdentifier).filter(isEmail);
+    const directEmails = (config.directEmails ?? [])
+      .map((value) => normalizeIdentifier(value))
+      .filter((value) => isEmail(value));
     const map = Object.fromEntries(
       Object.entries(config.map ?? {}).map(([key, value]) => [
         normalizeIdentifier(key).toLowerCase(),

@@ -6,11 +6,12 @@ import type { VbenFormSchema } from '#/adapter/form';
 import { computed, onMounted, ref } from 'vue';
 
 import { ProfileBaseSetting } from '@vben/common-ui';
-import { Button, message } from 'ant-design-vue';
 import { useUserStore } from '@vben/stores';
 
-import { $t } from '#/locales';
+import { Button, message } from 'ant-design-vue';
+
 import { supabase } from '#/lib/supabase';
+import { $t } from '#/locales';
 
 const profileBaseSettingRef = ref();
 const userStore = useUserStore();

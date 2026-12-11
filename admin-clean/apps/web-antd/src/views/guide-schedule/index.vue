@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import type { OrderListItem, Permission } from '@erp/contracts';
 
+import type { ScheduleEntry, ScheduleQuery } from './schedule-grid';
+
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
 import { Button, Calendar, Tag } from 'ant-design-vue';
 import dayjs, { type Dayjs } from 'dayjs';
+
 import { ApiClientError } from '#/lib/api-client';
 import { displayText } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
-import type { ScheduleEntry, ScheduleQuery } from './schedule-grid';
 import {
   conflictGroups,
   entriesForDate,
@@ -407,11 +410,11 @@ onMounted(load);
                     {{ $t('business-resources.guideSchedule.loadEmpty') }}
                   </p>
                   <ul v-else class="list-unstyled mb-3" style="font-size: 11px">
-                    <li v-for="load in selectedLoad" :key="load.guideId">
+                    <li v-for="item in selectedLoad" :key="item.guideId">
                       {{
                         $t('business-resources.guideSchedule.loadItem', {
-                          count: load.count,
-                          guide: load.guideName,
+                          count: item.count,
+                          guide: item.guideName,
                         })
                       }}
                     </li>

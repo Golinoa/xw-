@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   availableOrderActions,
+  CSV_BOM,
   csvCell,
   csvDocument,
-  CSV_BOM,
   exportFilename,
   isEditable,
   ORDER_ACTION_EFFECT_KEYS,
@@ -23,7 +23,7 @@ import {
 
 describe('订单状态与动作', () => {
   it('四种状态都有文案键与标签色', () => {
-    expect(Object.keys(ORDER_STATUS_LABEL_KEYS).sort()).toEqual([
+    expect(Object.keys(ORDER_STATUS_LABEL_KEYS).toSorted()).toEqual([
       'active',
       'booking',
       'cancelled',

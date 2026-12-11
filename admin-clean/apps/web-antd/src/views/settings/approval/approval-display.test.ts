@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-
 import type { ApprovalFlow, ApprovalStream, ApprovalStreams } from '@erp/contracts';
+
+import { describe, expect, it } from 'vitest';
 
 import {
   addStep,

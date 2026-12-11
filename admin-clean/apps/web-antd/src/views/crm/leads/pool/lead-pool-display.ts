@@ -68,11 +68,10 @@ export type PoolSort = 'createdDesc' | 'idleDesc';
 
 /** 默认按「闲置最久」排：公海里最该先被接手的，就是放得最久的那条。 */
 export function sortPoolRows(rows: readonly PoolRow[], sort: PoolSort): PoolRow[] {
-  const copy = [...rows];
   if (sort === 'createdDesc') {
-    return copy.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return rows.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
-  return copy.sort((a, b) => b.idleDays - a.idleDays || a.id.localeCompare(b.id));
+  return rows.toSorted((a, b) => b.idleDays - a.idleDays || a.id.localeCompare(b.id));
 }
 
 export interface PoolSummary {

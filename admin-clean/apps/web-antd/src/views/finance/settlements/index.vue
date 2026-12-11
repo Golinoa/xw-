@@ -26,8 +26,8 @@ import { useAuthStore } from '#/store';
 import { PAYMENT_METHOD_LABEL_KEYS } from '../finance-application-display';
 import SettlementCreateModal from './settlement-create-modal.vue';
 import {
-  cancelNeedsReason,
   canCancelSettlement,
+  cancelNeedsReason,
   canConfirmSettlement,
   formatPeriodMonth,
   isSettlementSortField,

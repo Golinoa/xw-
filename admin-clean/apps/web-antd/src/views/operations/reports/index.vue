@@ -17,8 +17,8 @@ import {
   describeRange,
   orderedStatusEntries,
   REPORT_RATIO_KEYS,
-  reportMetricRows,
   type ReportMetricKey,
+  reportMetricRows,
   type ReportMetrics,
   statusCountTotal,
 } from './report-display';
@@ -196,9 +196,8 @@ function exportCsv() {
   const current = report.value;
   const currentMetrics = metrics.value;
   if (!current || !currentMetrics) return;
-  const lines: string[] = [];
-  lines.push([csvCell($t('reports.csvMetric')), csvCell($t('reports.csvValue'))].join(','));
-  lines.push(
+  const lines: string[] = [
+    [csvCell($t('reports.csvMetric')), csvCell($t('reports.csvValue'))].join(','),
     [
       csvCell($t('reports.csvBasis')),
       csvCell(
@@ -209,24 +208,22 @@ function exportCsv() {
         }),
       ),
     ].join(','),
-  );
-  lines.push([csvCell($t('reports.csvFrom')), csvCell(current.from)].join(','));
-  lines.push([csvCell($t('reports.csvTo')), csvCell(current.to)].join(','));
-  lines.push(
+    [csvCell($t('reports.csvFrom')), csvCell(current.from)].join(','),
+    [csvCell($t('reports.csvTo')), csvCell(current.to)].join(','),
     [csvCell($t('reports.csvRange')), csvCell(describeRange(current.from, current.to))].join(','),
-  );
+  ];
   for (const row of reportMetricRows(currentMetrics)) {
     const label = $t(METRIC_LABEL_KEYS[row.key]);
     const value =
       row.value === null
         ? ''
-        : REPORT_RATIO_KEYS.has(row.key)
+        : (REPORT_RATIO_KEYS.has(row.key)
           ? formatRatio(row.value)
-          : String(row.value);
+          : String(row.value));
     lines.push([csvCell(label), csvCell(value)].join(','));
   }
-  lines.push('');
   lines.push(
+    '',
     [
       csvCell($t('reports.colSupplier')),
       csvCell($t('reports.colOrderCount')),
@@ -344,7 +341,7 @@ onMounted(load);
                   v-for="row in metricRows.filter((item) => section.keys.includes(item.key))"
                   :key="row.key"
                   class="col-6 col-md-4 col-xl-2"
-                  :data-testid="'report-metric-' + row.key"
+                  :data-testid="`report-metric-${ row.key}`"
                 >
                   <div class="card oms-card h-100">
                     <div class="card-body">

@@ -1,6 +1,8 @@
 <script lang="ts" setup>
 import type { LeadStage, Permission } from '@erp/contracts';
 
+import type { PoolRow, PoolSort } from './lead-pool-display';
+
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import {
@@ -17,7 +19,6 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import { budgetFilled, stageLabelKey, stageTagColor } from '../lead-display';
-import type { PoolRow, PoolSort } from './lead-pool-display';
 import { poolSummary, sortPoolRows, staleHintKey, toPoolRows } from './lead-pool-display';
 
 /**

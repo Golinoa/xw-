@@ -195,12 +195,16 @@ async function onImported() {
       <Space :size="8" wrap>
         <Button size="small" @click="exportRoster">{{ $t('shell.tourists.export') }}</Button>
         <template v-if="canWrite">
-          <Button size="small" @click="importOpen = true">{{
+          <Button size="small" @click="importOpen = true">
+{{
             $t('shell.tourists.importCsv')
-          }}</Button>
-          <Button size="small" type="primary" @click="openCreate">{{
+          }}
+</Button>
+          <Button size="small" type="primary" @click="openCreate">
+{{
             $t('shell.tourists.add')
-          }}</Button>
+          }}
+</Button>
         </template>
       </Space>
     </div>

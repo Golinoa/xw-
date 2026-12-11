@@ -1,6 +1,5 @@
-import type { Page } from '@playwright/test';
-
 import type { MeResponse } from '@erp/contracts';
+import type { Page } from '@playwright/test';
 
 import {
   CALENDAR_MAX_ROWS,
@@ -17,24 +16,24 @@ function calendarFixture(options: {
   days: {
     date: string;
     departures: {
+      customerName: string;
       orderId: string;
       orderNumber: string;
-      customerName: string;
-      routeName?: string | null;
+      orderType?: 'active' | 'booking';
       personCount: number;
       receivableTotal: number;
+      routeName?: null | string;
       status?: 'active' | 'booking' | 'cancelled' | 'completed';
-      orderType?: 'active' | 'booking';
     }[];
     returns?: {
+      customerName: string;
       orderId: string;
       orderNumber: string;
-      customerName: string;
-      routeName?: string | null;
+      orderType?: 'active' | 'booking';
       personCount: number;
       receivableTotal: number;
+      routeName?: null | string;
       status?: 'active' | 'booking' | 'cancelled' | 'completed';
-      orderType?: 'active' | 'booking';
     }[];
   }[];
   from: string;
@@ -183,11 +182,7 @@ async function openCalendar(page: Page, options: { memberships?: MeResponse['mem
   await installAuthStub(page, { memberships: options.memberships });
   await page.goto('/auth/login');
   await signIn(page);
-  if (options.monthKey) {
-    await page.goto(`/calendar?monthKey=${options.monthKey}`);
-  } else {
-    await page.goto('/calendar');
-  }
+  await (options.monthKey ? page.goto(`/calendar?monthKey=${options.monthKey}`) : page.goto('/calendar'));
 }
 
 // Playwright 自带 console/pageerror 事件监听；这几条用例统一收集错误，并用轮询等待异步请求。

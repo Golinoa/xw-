@@ -1,13 +1,13 @@
 import {
-  approvalFlowSchema,
   apiErrorBodySchema,
+  type ApprovalFlow,
+  approvalFlowSchema,
+  type CompanySettings,
   companySettingsSchema,
   PERMISSIONS,
   updateCompanySettingsRequestSchema,
-  type ApprovalFlow,
-  type CompanySettings,
 } from '@erp/contracts';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { fulfillJson, installAuthStub, signIn } from './support/session';
 
@@ -136,7 +136,7 @@ function topSwitch(page: Page, label: string): Locator {
   return page.getByText(label, { exact: true }).locator('xpath=..').getByRole('switch');
 }
 
-function streamSection(page: Page, key: 'receipt' | 'payment'): Locator {
+function streamSection(page: Page, key: 'payment' | 'receipt'): Locator {
   return page.getByTestId(`approval-stream-${key}`);
 }
 
@@ -423,7 +423,7 @@ test('F34/F35 角色只读：operator/sales 无 SETTINGS_MANAGE 不发任何写�
   }
   await expect(page.getByTestId('approval-save')).toBeDisabled();
   for (const key of ['receipt', 'payment']) {
-    const stream = streamSection(page, key as 'receipt' | 'payment');
+    const stream = streamSection(page, key as 'payment' | 'receipt');
     await expect(stream.getByRole('button', { name: '增加一级' })).toBeDisabled();
     await expect(stream.getByRole('button', { name: '删除这一级' }).first()).toBeDisabled();
   }

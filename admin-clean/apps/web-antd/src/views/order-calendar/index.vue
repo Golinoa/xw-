@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { OrderCalendarDay, OrderCalendarEntry, OrderType, Permission } from '@erp/contracts';
 
+import type { CalendarState, QueryInput } from './calendar-display';
+
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+
 import {
   authorizationForRole,
   CALENDAR_MAX_ROWS,
@@ -19,7 +22,6 @@ import { displayText, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
-import type { CalendarState, QueryInput } from './calendar-display';
 import {
   busyLevel,
   calendarQuery,
@@ -103,7 +105,7 @@ const orderTypeOptions = computed(() => [
 
 const selectedOrderType = computed({
   get: () => state.orderType ?? 'all',
-  set: (value: OrderType | 'all') => {
+  set: (value: 'all' | OrderType) => {
     void applyState({ orderType: value === 'all' ? undefined : value });
   },
 });
@@ -306,9 +308,11 @@ onMounted(load);
             $t('calendar.monthLabel', { month: state.month, year: state.year })
           }}</span>
           <Button size="small" @click="changeMonth(1)">{{ $t('calendar.nextMonth') }}</Button>
-          <Button size="small" @click="backToThisMonth">{{
+          <Button size="small" @click="backToThisMonth">
+{{
             $t('calendar.backToThisMonth')
-          }}</Button>
+          }}
+</Button>
           <Button size="small" data-testid="calendar-today" @click="jumpToToday">
             {{ $t('calendar.today') }}
           </Button>

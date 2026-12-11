@@ -1,6 +1,5 @@
-import { describe, expect, it } from 'vitest';
-
 import { reportResponseSchema } from '@erp/contracts';
+import { describe, expect, it } from 'vitest';
 
 import { formatMoney, formatRatio } from '#/lib/format';
 

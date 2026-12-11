@@ -2,10 +2,10 @@ import {
   DEFAULT_PAGE_SIZE,
   ORDER_STATUSES,
   ORDER_TYPES,
-  PAGE_SIZE_OPTIONS,
   type OrderRecycleBinItem,
   type OrderStatus,
   type OrderType,
+  PAGE_SIZE_OPTIONS,
 } from '@erp/contracts';
 
 import { ORDER_STATUS_LABEL_KEYS, ORDER_TYPE_LABEL_KEYS } from '#/views/trade/order/order-display';
@@ -123,14 +123,12 @@ export interface RecycleSummary {
  * 空列表给全 0，不是 undefined——页面要直接渲染它。
  */
 export function summarizeRecycle(items: readonly OrderRecycleBinItem[]): RecycleSummary {
-  const sums = items.reduce(
-    (acc, item) => ({
-      payable: acc.payable + Math.round(item.payableTotal * 100),
-      profit: acc.profit + Math.round(item.profit * 100),
-      receivable: acc.receivable + Math.round(item.receivableTotal * 100),
-    }),
-    { payable: 0, profit: 0, receivable: 0 },
-  );
+  const sums = { payable: 0, profit: 0, receivable: 0 };
+  for (const item of items) {
+    sums.payable += Math.round(item.payableTotal * 100);
+    sums.profit += Math.round(item.profit * 100);
+    sums.receivable += Math.round(item.receivableTotal * 100);
+  }
   return {
     count: items.length,
     payableTotal: sums.payable / 100,

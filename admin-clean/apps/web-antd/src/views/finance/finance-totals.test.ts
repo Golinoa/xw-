@@ -22,7 +22,7 @@ describe('roundMoney', () => {
   });
 
   it('已经两位小数的不再漂移', () => {
-    for (const value of [0.01, 0.1, 1.15, 36.5, 999999.99]) {
+    for (const value of [0.01, 0.1, 1.15, 36.5, 999_999.99]) {
       expect(roundMoney(value)).toBe(value);
     }
   });
@@ -49,6 +49,6 @@ describe('sumMoney', () => {
 
   it('只做相加，不做业务减法', () => {
     // 应收与应付是两条独立口径，混在一起加没有业务含义，函数本身也不该替调用方判断。
-    expect(sumMoney([7500, 4800])).toBe(12300);
+    expect(sumMoney([7500, 4800])).toBe(12_300);
   });
 });

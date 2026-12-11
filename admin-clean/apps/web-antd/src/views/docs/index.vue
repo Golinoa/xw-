@@ -10,8 +10,8 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import {
-  DOC_NAV,
   dataScopeKey,
+  DOC_NAV,
   financeStatusRows,
   orderActionRows,
   orderStatusRows,

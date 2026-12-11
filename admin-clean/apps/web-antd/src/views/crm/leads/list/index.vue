@@ -8,6 +8,7 @@ import type {
 } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 
 import {
   authorizationForRole,
@@ -26,8 +27,6 @@ import {
   Textarea,
   Tooltip,
 } from 'ant-design-vue';
-
-import { useRouter } from 'vue-router';
 
 import { ApiClientError, ContractViolationError } from '#/lib/api-client';
 import { displayText, formatDateTime, formatMoney, formatRatio } from '#/lib/format';
@@ -77,7 +76,7 @@ const current = ref<Lead | null>(null);
 const members = ref<OrganizationMember[]>([]);
 const membersLoading = ref(false);
 const membersError = ref('');
-const assignOwnerId = ref<undefined | string>(undefined);
+const assignOwnerId = ref<string | undefined>(undefined);
 
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
@@ -637,7 +636,7 @@ onMounted(() => {
                 <th
                   v-for="col in columns"
                   :key="col.key"
-                  :style="col.width ? { width: col.width + 'px' } : undefined"
+                  :style="col.width ? { width: `${col.width }px` } : undefined"
                 >
                   {{ col.title }}
                 </th>

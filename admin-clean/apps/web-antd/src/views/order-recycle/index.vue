@@ -199,9 +199,11 @@ const showTotal = (count: number) => $t('shell.orderRecycle.total', { total: cou
           <span class="text-muted small">{{ showTotal(total) }}</span>
           <div class="ms-auto d-flex gap-2">
             <Button :loading="loading" @click="load">{{ $t('shell.orderRecycle.refresh') }}</Button>
-            <Button @click="router.push('/orders')">{{
+            <Button @click="router.push('/orders')">
+{{
               $t('shell.orderRecycle.backToList')
-            }}</Button>
+            }}
+</Button>
           </div>
         </div>
       </div>

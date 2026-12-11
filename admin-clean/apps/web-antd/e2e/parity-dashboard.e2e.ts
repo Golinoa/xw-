@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+
 import { installAuthStub, signIn } from './support/session';
 
 test('parity dashboard capture', async ({ page }, testInfo) => {
@@ -92,14 +93,14 @@ test('parity dashboard capture', async ({ page }, testInfo) => {
       const emptyTrend = !!document.querySelector('[data-testid="trend-chart-empty"]');
       const emptyStatus = !!document.querySelector('[data-testid="status-chart-empty"]');
       if (emptyTrend && emptyStatus) return true;
-      const t = document.getElementById('trendChart') as HTMLCanvasElement | null;
-      const s = document.getElementById('statusChart') as HTMLCanvasElement | null;
+      const t = document.querySelector('#trendChart') as HTMLCanvasElement | null;
+      const s = document.querySelector('#statusChart') as HTMLCanvasElement | null;
       return (
         !!w.Chart && !!t && !!s && !!w.Chart.getChart(t) && !!w.Chart.getChart(s) && t.width > 300
       );
     },
     null,
-    { timeout: 15000 },
+    { timeout: 15_000 },
   );
   await page.waitForTimeout(400);
   await page.screenshot({

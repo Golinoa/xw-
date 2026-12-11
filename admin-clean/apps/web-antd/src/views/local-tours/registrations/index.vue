@@ -277,7 +277,7 @@ onMounted(load);
                 <th
                   v-for="col in columns"
                   :key="col.key"
-                  :style="col.width ? { width: col.width + 'px' } : undefined"
+                  :style="col.width ? { width: `${col.width }px` } : undefined"
                 >
                   {{ col.title }}
                 </th>
@@ -368,21 +368,29 @@ onMounted(load);
       <p class="mb-3 text-sm text-muted">{{ bookingForm.departureLabel }}</p>
       <Form layout="vertical">
         <FormItem :label="$t('business-orders.registrations.customerNameLabel')" required
-          ><Input v-model:value="bookingForm.customerName" :maxlength="100"
-        /></FormItem>
+          >
+<Input v-model:value="bookingForm.customerName" :maxlength="100"
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.registrations.phoneLabel')"
-          ><Input v-model:value="bookingForm.phone" :maxlength="20"
-        /></FormItem>
+          >
+<Input v-model:value="bookingForm.phone" :maxlength="20"
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.registrations.peopleLabel')" required
-          ><InputNumber
+          >
+<InputNumber
             v-model:value="bookingForm.participantCount"
             class="w-full"
             :min="1"
             :precision="0"
-        /></FormItem>
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.registrations.noteLabel')"
-          ><Input v-model:value="bookingForm.note" :maxlength="500"
-        /></FormItem>
+          >
+<Input v-model:value="bookingForm.note" :maxlength="500"
+        />
+</FormItem>
       </Form>
     </Modal>
   </div>

@@ -2,9 +2,9 @@ import { financeApplicationItemSchema, PERMISSIONS } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
-  APPLICATION_ACTION_LABEL_KEYS,
   actionNeedsReason,
   applicantLabelKey,
+  APPLICATION_ACTION_LABEL_KEYS,
   applicationActions,
   applicationStageLabelKey,
   canDecide,
@@ -12,8 +12,8 @@ import {
   canWithdraw,
   hasRowActions,
   isApplicationKind,
-  isArchivedStatus,
   isApplicationTab,
+  isArchivedStatus,
   isStatusFilter,
   stepChainOf,
   sumPendingAmount,

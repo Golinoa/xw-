@@ -159,7 +159,7 @@ describe('导出指标', () => {
   });
 
   it('三个比率键走 formatRatio，金额键走 formatMoney', () => {
-    expect([...REPORT_RATIO_KEYS].sort()).toEqual(['collectionRate', 'grossMargin', 'paymentRate']);
+    expect([...REPORT_RATIO_KEYS].toSorted()).toEqual(['collectionRate', 'grossMargin', 'paymentRate']);
   });
 });
 

@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
 import type { OrderAiDraft, OrderAiFieldName, OrderAiFieldStatus } from '@erp/contracts';
+
+import { describe, expect, it } from 'vitest';
+
 import {
   AI_FORM_FIELDS,
   customerMatchOptions,

@@ -2,12 +2,13 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+
 import { AuthenticationLoginExpiredModal } from '@vben/common-ui';
 import { useAccessStore, useUserStore } from '@vben/stores';
 
+import NotificationDrawer from '#/components/notification-drawer.vue';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
-import NotificationDrawer from '#/components/notification-drawer.vue';
 import LoginForm from '#/views/_core/authentication/login.vue';
 
 defineOptions({ name: 'TargetShell' });
@@ -131,9 +132,9 @@ const roleLabel = computed(() => {
   const role = authStore.currentOrganization?.role;
   return role === 'admin'
     ? '管理员'
-    : role === 'operator'
+    : (role === 'operator'
       ? '业务操作员'
-      : $t(`shell.role.${role}`);
+      : $t(`shell.role.${role}`));
 });
 
 /* 标签页模式：目标站顶栏「标签」按钮（page.html:148-182 #tabModeToggle → #tabBar/#tabList）。
@@ -180,7 +181,7 @@ function openTab(path: string) {
 
 function closeTab(path: string) {
   const index = tabs.value.findIndex((tab) => tab.path === path);
-  if (index < 0) return;
+  if (index === -1) return;
   const rest = tabs.value.filter((tab) => tab.path !== path);
   tabs.value = rest;
   if (path !== route.path) return;
@@ -211,9 +212,8 @@ function onKeydown(event: KeyboardEvent) {
 }
 async function loadUnread() {
   try {
-    unreadCount.value = (
-      await authStore.api.call('notificationUnreadCount')
-    ).count;
+    const result = await authStore.api.call('notificationUnreadCount');
+    unreadCount.value = result.count;
   } catch {
     unreadCount.value = 0;
   }
@@ -278,7 +278,7 @@ async function logoutFromMenu() {
               }"
               @click="navTo(item.to)"
             >
-              <i :class="['bi', item.icon]"></i> {{ item.label }}
+              <i class="bi" :class="[item.icon]"></i> {{ item.label }}
             </a>
           </template>
         </template>

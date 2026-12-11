@@ -28,11 +28,11 @@ import { useAuthStore } from '#/store';
 
 import {
   BUSINESS_DICTIONARY_PREFIXES,
+  type BusinessDictionaryGroup,
   createDictionaryGroup,
   dictionaryGroups,
   flattenDictionaryGroups,
   groupBusinessDictionary,
-  type BusinessDictionaryGroup,
   type GroupedDictionary,
   updateDictionaryGroup,
 } from './company-settings-display';
@@ -186,9 +186,9 @@ async function savePaymentMethods() {
   } catch (error) {
     errorText.value = isVersionConflict(error)
       ? $t('shell.companySettings.versionConflict')
-      : error instanceof ApiClientError
+      : (error instanceof ApiClientError
         ? error.message
-        : $t('shell.companySettings.saveFailed');
+        : $t('shell.companySettings.saveFailed'));
   } finally {
     saving.value = false;
   }
@@ -197,7 +197,7 @@ async function savePaymentMethods() {
 /** 与后端 details.reason 对齐；错误文案被 ErrorCode 映射后只剩通用中文，必须读 details。 */
 function isVersionConflict(error: unknown): boolean {
   if (!(error instanceof ApiClientError) || error.status !== 409) return false;
-  const details = error.details as { reason?: string } | null | undefined;
+  const details = error.details as null | undefined | { reason?: string };
   return details?.reason === 'VERSION_MISMATCH';
 }
 

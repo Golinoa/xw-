@@ -580,7 +580,7 @@ onMounted(load);
                   <th
                     v-for="col in productColumns"
                     :key="col.key"
-                    :style="col.width ? { width: col.width + 'px' } : undefined"
+                    :style="col.width ? { width: `${col.width }px` } : undefined"
                   >
                     {{ col.title }}
                   </th>
@@ -671,7 +671,7 @@ onMounted(load);
                             <th
                               v-for="col in departureColumns"
                               :key="col.key"
-                              :style="col.width ? { width: col.width + 'px' } : undefined"
+                              :style="col.width ? { width: `${col.width }px` } : undefined"
                             >
                               {{ col.title }}
                             </th>
@@ -804,7 +804,7 @@ onMounted(load);
                   <th
                     v-for="col in departureColumns"
                     :key="col.key"
-                    :style="col.width ? { width: col.width + 'px' } : undefined"
+                    :style="col.width ? { width: `${col.width }px` } : undefined"
                   >
                     {{ col.title }}
                   </th>
@@ -870,14 +870,20 @@ onMounted(load);
       />
       <Form layout="vertical">
         <FormItem :label="$t('business-orders.localTours.nameLabel')" required
-          ><Input v-model:value="productForm.name" :maxlength="100"
-        /></FormItem>
+          >
+<Input v-model:value="productForm.name" :maxlength="100"
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.routeSummaryLabel')"
-          ><Input v-model:value="productForm.routeSummary" :maxlength="500"
-        /></FormItem>
+          >
+<Input v-model:value="productForm.routeSummary" :maxlength="500"
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.priceLabel')" required
-          ><InputNumber v-model:value="productForm.price" class="w-full" :min="0" :precision="2"
-        /></FormItem>
+          >
+<InputNumber v-model:value="productForm.price" class="w-full" :min="0" :precision="2"
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.activeLabel')">
           <Select
             :options="activeSelectOptions"
@@ -936,29 +942,37 @@ onMounted(load);
           />
         </FormItem>
         <FormItem :label="$t('business-orders.localTours.minPeopleLabel')" required
-          ><InputNumber
+          >
+<InputNumber
             v-model:value="departureForm.minParticipants"
             class="w-full"
             :min="1"
             :precision="0"
-        /></FormItem>
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.maxPeopleLabel')"
-          ><InputNumber
+          >
+<InputNumber
             v-model:value="departureForm.maxParticipants"
             class="w-full"
             :min="1"
             :precision="0"
-        /></FormItem>
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.deadlineLabel')"
-          ><DatePicker
+          >
+<DatePicker
             v-model:value="departureForm.deadlineInput"
             class="w-full"
             show-time
             value-format="YYYY-MM-DD HH:mm:ss"
-        /></FormItem>
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.statusLabel')" required
-          ><Select v-model:value="departureForm.status" :options="statusOptions"
-        /></FormItem>
+          >
+<Select v-model:value="departureForm.status" :options="statusOptions"
+        />
+</FormItem>
       </Form>
     </Modal>
 
@@ -983,21 +997,29 @@ onMounted(load);
       <p class="mb-3 text-sm text-muted">{{ bookingForm.departureLabel }}</p>
       <Form layout="vertical">
         <FormItem :label="$t('business-orders.localTours.customerNameLabel')" required
-          ><Input v-model:value="bookingForm.customerName" :maxlength="100"
-        /></FormItem>
+          >
+<Input v-model:value="bookingForm.customerName" :maxlength="100"
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.phoneLabel')"
-          ><Input v-model:value="bookingForm.phone" :maxlength="20"
-        /></FormItem>
+          >
+<Input v-model:value="bookingForm.phone" :maxlength="20"
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.peopleLabel')" required
-          ><InputNumber
+          >
+<InputNumber
             v-model:value="bookingForm.participantCount"
             class="w-full"
             :min="1"
             :precision="0"
-        /></FormItem>
+        />
+</FormItem>
         <FormItem :label="$t('business-orders.localTours.noteLabel')"
-          ><Input v-model:value="bookingForm.note" :maxlength="500"
-        /></FormItem>
+          >
+<Input v-model:value="bookingForm.note" :maxlength="500"
+        />
+</FormItem>
       </Form>
     </Modal>
   </div>

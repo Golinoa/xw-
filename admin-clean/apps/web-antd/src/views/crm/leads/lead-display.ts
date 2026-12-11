@@ -104,7 +104,7 @@ export function canClaimLead(lead: PoolCandidate): boolean {
  * 「首字符 + * + 尾字符」——宁可多遮，也不要把原号漏出来。
  */
 export function maskPhone(value: null | string | undefined): string {
-  const raw = (value ?? '').replace(/\s+/g, '');
+  const raw = (value ?? '').replaceAll(/\s+/g, '');
   if (raw === '') return '';
   if (!/^\d+$/.test(raw)) {
     if (raw.length <= 2) return '*'.repeat(raw.length);
@@ -137,7 +137,7 @@ export interface FunnelRow {
  * 服务端 stages 是 jsonb（可能缺键、可能带未知键），缺键不能当成「没有这个阶段」
  * 就不显示——漏斗少一格会被读成「这条路径不存在」。
  */
-export function funnelRows(funnel: null | LeadFunnelResponse | undefined): FunnelRow[] {
+export function funnelRows(funnel: LeadFunnelResponse | null | undefined): FunnelRow[] {
   if (!funnel) return [];
   const stages: Record<string, number> = funnel.stages ?? {};
   return LEAD_STAGES_ORDER.map((stage) => {
@@ -148,11 +148,11 @@ export function funnelRows(funnel: null | LeadFunnelResponse | undefined): Funne
 }
 
 /** 漏斗里服务端给了、但不在六态白名单里的键：暴露出来而不是静默丢弃。 */
-export function unknownFunnelStages(funnel: null | LeadFunnelResponse | undefined): string[] {
+export function unknownFunnelStages(funnel: LeadFunnelResponse | null | undefined): string[] {
   if (!funnel) return [];
   return Object.keys(funnel.stages ?? {})
     .filter((stage) => !isLeadStage(stage))
-    .sort();
+    .toSorted();
 }
 
 /** 预算区间文案：两端都没填就是「未填」，只填一端就只显示那一端。 */
@@ -175,7 +175,7 @@ export function toIsoDateTime(value: null | string | undefined): null | string {
 /** 跟进正文的契约要求：trim 后 1..500 字符。 */
 export function isFollowUpDetailValid(detail: null | string | undefined): boolean {
   const text = (detail ?? '').trim();
-  return text.length >= 1 && text.length <= 500;
+  return text.length > 0 && text.length <= 500;
 }
 
 /** 距上次动作的天数：没有 lastFollowUpAt 就从创建时间算，与服务端回收口径一致。 */

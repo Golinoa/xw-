@@ -12,8 +12,8 @@ import type {
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import {
-  APPROVAL_ROLES,
   APPROVAL_ROLE_PERMISSION,
+  APPROVAL_ROLES,
   APPROVAL_STREAMS,
   authorizationForRole,
   PERMISSIONS,
@@ -48,7 +48,7 @@ import {
 defineOptions({ name: 'ApprovalSettings' });
 
 type ApprovalForm = ApprovalFlow & { streams: ApprovalStreams };
-type MemberOption = { label: string; value: string | null };
+type MemberOption = { label: string; value: null | string };
 
 const authStore = useAuthStore();
 
@@ -92,11 +92,11 @@ const form = reactive<ApprovalForm>({
   steps: initial.steps,
   streams: {
     receipt: {
-      steps: initial.streams?.receipt.steps.map(ensureStepDefaults) ?? [],
+      steps: initial.streams?.receipt.steps.map((step) => ensureStepDefaults(step)) ?? [],
       executor: { enabled: false, role: null },
     },
     payment: {
-      steps: initial.streams?.payment.steps.map(ensureStepDefaults) ?? [],
+      steps: initial.streams?.payment.steps.map((step) => ensureStepDefaults(step)) ?? [],
       executor: { enabled: false, role: null },
     },
   },
@@ -116,11 +116,11 @@ function fill(flow: ApprovalFlow): void {
   form.allowWithdraw = normalized.allowWithdraw;
   form.streams = {
     receipt: {
-      steps: normalized.streams?.receipt.steps.map(ensureStepDefaults) ?? [],
+      steps: normalized.streams?.receipt.steps.map((step) => ensureStepDefaults(step)) ?? [],
       executor: { ...(normalized.streams?.receipt.executor ?? { enabled: false, role: null }) },
     },
     payment: {
-      steps: normalized.streams?.payment.steps.map(ensureStepDefaults) ?? [],
+      steps: normalized.streams?.payment.steps.map((step) => ensureStepDefaults(step)) ?? [],
       executor: { ...(normalized.streams?.payment.executor ?? { enabled: false, role: null }) },
     },
   };
@@ -156,7 +156,7 @@ async function load(): Promise<void> {
 }
 
 function isApprovalRole(value: unknown): value is ApprovalRole {
-  return typeof value === 'string' && APPROVAL_ROLES.some((role) => role === value);
+  return typeof value === 'string' && (APPROVAL_ROLES as readonly string[]).includes(value);
 }
 
 function streamTitle(key: ApprovalStreamKey): string {
@@ -173,7 +173,7 @@ function onAddStep(key: ApprovalStreamKey): void {
     return;
   }
   errorText.value = '';
-  stream.steps = result.steps.map(ensureStepDefaults);
+  stream.steps = result.steps.map((step) => ensureStepDefaults(step));
   syncTopSteps();
 }
 
@@ -188,7 +188,7 @@ function onRemoveStep(key: ApprovalStreamKey, index: number): void {
     return;
   }
   errorText.value = '';
-  stream.steps = result.steps.map(ensureStepDefaults);
+  stream.steps = result.steps.map((step) => ensureStepDefaults(step));
   syncTopSteps();
 }
 

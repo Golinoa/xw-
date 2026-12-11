@@ -1,6 +1,5 @@
-import type { Page } from '@playwright/test';
-
 import type { MeResponse, OrderRecycleBinItem } from '@erp/contracts';
+import type { Page } from '@playwright/test';
 
 import {
   meResponseSchema,

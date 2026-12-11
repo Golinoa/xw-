@@ -9,7 +9,6 @@ import {
   canTransition,
   funnelRows,
   idleDays,
-  unknownFunnelStages,
   isFollowUpDetailValid,
   isLeadStage,
   isPoolLead,
@@ -22,6 +21,7 @@ import {
   stageLabelKey,
   stageTagColor,
   toIsoDateTime,
+  unknownFunnelStages,
 } from './lead-display';
 
 describe('阶段展示口径', () => {

@@ -109,7 +109,7 @@ export function orderedStatusEntries(
   }));
   const unknown = Object.keys(byStatus)
     .filter((status) => !(REPORT_STATUS_ORDER as readonly string[]).includes(status))
-    .sort()
+    .toSorted()
     .map((status) => ({ count: byStatus[status] ?? 0, status }));
   return [...known, ...unknown];
 }
@@ -194,8 +194,8 @@ export function reportMetricRows(
 
 /** 比率键：导出与卡片都据此选 formatRatio，而不是硬编码一堆 if。 */
 export const REPORT_RATIO_KEYS: ReadonlySet<ReportMetricKey> = new Set<ReportMetricKey>([
-  'grossMargin',
   'collectionRate',
+  'grossMargin',
   'paymentRate',
 ]);
 

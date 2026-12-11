@@ -78,7 +78,7 @@ test('用户名登录先解析成邮箱再调用 signIn，并落到首页', asyn
 
   const rpcRequests: string[] = [];
   await page.route('**/rest/v1/rpc/resolve_login_identifier', async (route) => {
-    let identifier = '';
+    let identifier: string;
     try {
       identifier = String(JSON.parse(route.request().postData() ?? '{}').p_identifier ?? '');
     } catch {

@@ -5,17 +5,17 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BATCH_SIZE,
-  ORDER_LIMIT,
   chunk,
   filterRows,
   groupByType,
   isResourceStatus,
   isResourceType,
+  ORDER_LIMIT,
   readResourceQuery,
   resourceQueryToOrderParams,
   resourceQueryToRoute,
-  rowsOfOrders,
   rowOfPayable,
+  rowsOfOrders,
   summarizeRows,
   toIsoDate,
 } from './resource-display';
@@ -158,7 +158,7 @@ describe('枚举与日期校验', () => {
   it('服务端不接受非法日期，非法值一律丢成 undefined', () => {
     expect(toIsoDate('2026-11-20')).toBe('2026-11-20');
     expect(toIsoDate('2026-11-20T00:00:00Z')).toBeUndefined();
-    expect(toIsoDate(20261120)).toBeUndefined();
+    expect(toIsoDate(20_261_120)).toBeUndefined();
   });
 });
 
@@ -234,7 +234,7 @@ describe('查询串读写', () => {
     // 不拿数组第二项顶替：那会让一串垃圾参数被读成有效筛选，刷新后又变成另一屏。
     const query = readResourceQuery(
       {
-        from: [20261102, '2026-11-02'],
+        from: [20_261_102, '2026-11-02'],
         status: [7, 'pending'],
         to: [null, '2026-11-25'],
         type: [true, 'hotel'],

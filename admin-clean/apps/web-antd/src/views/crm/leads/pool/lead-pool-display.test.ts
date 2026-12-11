@@ -1,7 +1,8 @@
+import type { PoolRow } from './lead-pool-display';
+
 import { describe, expect, it } from 'vitest';
 
 import { LEAD_RECYCLE_DAYS } from '../lead-display';
-import type { PoolRow } from './lead-pool-display';
 import {
   canClaim,
   poolSummary,

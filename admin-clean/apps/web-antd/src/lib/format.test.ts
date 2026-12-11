@@ -6,7 +6,7 @@ describe('formatMoney', () => {
   it('金额带人民币符号与千分位，固定两位小数', () => {
     expect(formatMoney(7500)).toBe('¥7,500.00');
     expect(formatMoney(2700)).toBe('¥2,700.00');
-    expect(formatMoney(1234567.891)).toBe('¥1,234,567.89');
+    expect(formatMoney(1_234_567.891)).toBe('¥1,234,567.89');
   });
 
   it('负数把负号放在货币符号之前', () => {

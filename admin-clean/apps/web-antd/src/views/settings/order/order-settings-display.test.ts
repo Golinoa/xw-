@@ -2,13 +2,10 @@ import { companySettingsDataSchema } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
-  DEFAULT_ORDER_RULES,
-  DEFAULT_ORDER_SETTINGS,
-  ORDER_COLUMN_LABELS,
-  STANDARD_ORDER_COLUMN_KEYS,
-  TOUR_ORDER_COLUMN_KEYS,
   businessModeOptions,
   clearColumns,
+  DEFAULT_ORDER_RULES,
+  DEFAULT_ORDER_SETTINGS,
   defaultOrderTypeOptions,
   describeOrderRules,
   describeOrderSettings,
@@ -16,10 +13,13 @@ import {
   mergeOrderSettings,
   moveColumn,
   normalizeColumns,
+  ORDER_COLUMN_LABELS,
   orderRulesOf,
   orderSettingsOf,
   selectAllColumns,
+  STANDARD_ORDER_COLUMN_KEYS,
   toggleColumn,
+  TOUR_ORDER_COLUMN_KEYS,
   versionConflictDetails,
   versionConflictMessage,
 } from './order-settings-display';

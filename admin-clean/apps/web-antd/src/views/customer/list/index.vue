@@ -466,29 +466,39 @@ async function onBatchApplied() {
             <span class="text-muted small">{{ $t('shell.customers.total', { total }) }}</span>
             <div class="ms-auto d-flex gap-2">
               <Button :loading="loading" @click="load">{{ $t('shell.customers.refresh') }}</Button>
-              <Button v-if="canRestore" @click="router.push('/customers/recycle')">{{
+              <Button v-if="canRestore" @click="router.push('/customers/recycle')">
+{{
                 $t('shell.customers.recycleBin')
-              }}</Button>
-              <Button v-if="canWrite" @click="tagManagerOpen = true">{{
+              }}
+</Button>
+              <Button v-if="canWrite" @click="tagManagerOpen = true">
+{{
                 $t('shell.customers.tagManager')
-              }}</Button>
-              <Button v-if="canWrite" type="primary" @click="openCreate">{{
+              }}
+</Button>
+              <Button v-if="canWrite" type="primary" @click="openCreate">
+{{
                 $t('shell.customers.create')
-              }}</Button>
+              }}
+</Button>
             </div>
           </div>
           <p v-if="tagsError" class="text-danger small mb-0 mt-2" role="alert">
             {{ tagsError }}
-            <Button size="small" type="link" @click="loadTags">{{
+            <Button size="small" type="link" @click="loadTags">
+{{
               $t('shell.customers.retry')
-            }}</Button>
+            }}
+</Button>
           </p>
           <div v-if="loadFailed" class="alert alert-danger mt-2 mb-0" role="alert">
             {{ loadFailed }}
             <span class="small d-block">{{ $t('shell.customers.errorHint') }}</span>
-            <Button size="small" class="mt-2" @click="load">{{
+            <Button size="small" class="mt-2" @click="load">
+{{
               $t('shell.customers.retry')
-            }}</Button>
+            }}
+</Button>
           </div>
         </div>
       </div>
@@ -498,9 +508,11 @@ async function onBatchApplied() {
       >
         <span>{{ $t('shell.customers.selectedCount', { count: selectedRowKeys.length }) }}</span>
         <Button size="small" @click="batchOpen = true">{{ $t('shell.customers.batchTag') }}</Button>
-        <Button size="small" type="text" @click="selectedRowKeys = []">{{
+        <Button size="small" type="text" @click="selectedRowKeys = []">
+{{
           $t('shell.customers.clearSelection')
-        }}</Button>
+        }}
+</Button>
       </div>
       <div class="card oms-card oms-list-card">
         <div class="card-body p-0">
@@ -549,19 +561,29 @@ async function onBatchApplied() {
                   </td>
                   <td v-for="col in columns" :key="String(col.key)">
                     <template v-if="col.key === 'name'"
-                      ><Button type="link" class="p-0" @click.stop="openDetail(record)">{{
+                      >
+<Button type="link" class="p-0" @click.stop="openDetail(record)">
+{{
                         record.name
-                      }}</Button></template
+                      }}
+</Button>
+</template
                     >
-                    <template v-else-if="col.key === 'phone'">{{
+                    <template v-else-if="col.key === 'phone'">
+{{
                       record.phoneMasked ?? '—'
-                    }}</template>
-                    <template v-else-if="col.key === 'email'">{{
+                    }}
+</template>
+                    <template v-else-if="col.key === 'email'">
+{{
                       record.emailMasked ?? '—'
-                    }}</template>
-                    <template v-else-if="col.key === 'source'">{{
+                    }}
+</template>
+                    <template v-else-if="col.key === 'source'">
+{{
                       record.sourceName ?? '—'
-                    }}</template>
+                    }}
+</template>
                     <template v-else-if="col.key === 'tags'">
                       <span
                         v-for="tag in record.tags"
@@ -574,9 +596,11 @@ async function onBatchApplied() {
                       >
                       <span v-if="record.tags.length === 0">—</span>
                     </template>
-                    <template v-else-if="col.key === 'createdAt'">{{
+                    <template v-else-if="col.key === 'createdAt'">
+{{
                       formatDateTime(record.createdAt)
-                    }}</template>
+                    }}
+</template>
                   </td>
                 </tr>
                 <tr v-if="items.length === 0">

@@ -6,46 +6,46 @@ import { describe, expect, it } from 'vitest';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const TARGET_PATHS = new Set([
-  '/leads',
-  '/review',
-  '/orders/create',
-  '/orders',
-  '/local-tours',
-  '/local-tours/registrations',
-  '/travel-resources',
-  '/guide-schedule',
-  '/guide-fund-records',
-  '/customer-payments',
-  '/supplier-payments',
-  '/supplier-payments/batch-settle',
   '/account-balances',
-  '/reports',
-  '/statistics',
-  '/regions',
-  '/suppliers',
-  '/routes',
-  '/customers',
   '/audit-logs',
-  '/settings/company',
-  '/users',
-  '/roles',
-  '/settings/approval',
-  '/settings/order',
-  '/settings/password',
-  '/settings/attachments',
-  '/settings/operation',
-  '/settings/payment-methods',
-  '/settings/route-types',
-  '/settings/supplier-types',
-  '/settings/departure-cities',
-  '/settings/customer-sources',
-  '/settings/tour-options',
   '/calendar',
-  '/orders/recycle',
+  '/customer-payments',
+  '/customers',
   '/customers/recycle',
   '/customers/sources',
   '/docs',
   '/docs/changelog',
+  '/guide-fund-records',
+  '/guide-schedule',
+  '/leads',
+  '/local-tours',
+  '/local-tours/registrations',
+  '/orders',
+  '/orders/create',
+  '/orders/recycle',
+  '/regions',
+  '/reports',
+  '/review',
+  '/roles',
+  '/routes',
+  '/settings/approval',
+  '/settings/attachments',
+  '/settings/company',
+  '/settings/customer-sources',
+  '/settings/departure-cities',
+  '/settings/operation',
+  '/settings/order',
+  '/settings/password',
+  '/settings/payment-methods',
+  '/settings/route-types',
+  '/settings/supplier-types',
+  '/settings/tour-options',
+  '/statistics',
+  '/supplier-payments',
+  '/supplier-payments/batch-settle',
+  '/suppliers',
+  '/travel-resources',
+  '/users',
 ]);
 function moduleSources(): string[] {
   return ['dashboard.ts', 'crm.ts', 'business.ts', 'basic.ts', 'system.ts'].map((f) =>
@@ -107,7 +107,7 @@ describe('IA routes', () => {
     );
     const label = (key: string): string =>
       key.startsWith('nav.') ? zh.nav[key.slice(4)] : zh.menu[key.slice(5)];
-    const top: Array<{ order: number; name: string }> = [];
+    const top: Array<{ name: string; order: number; }> = [];
     for (const source of moduleSources()) {
       for (const line of source.split('\n')) {
         if (!/^    meta: \{/.test(line) || /hideInMenu: true/.test(line)) continue;
@@ -116,7 +116,7 @@ describe('IA routes', () => {
         if (tm && om) top.push({ order: Number(om[1]), name: label(tm[1]!) });
       }
     }
-    expect(top.sort((a, b) => a.order - b.order).map((x) => x.name)).toStrictEqual([
+    expect(top.toSorted((a, b) => a.order - b.order).map((x) => x.name)).toStrictEqual([
       '仪表盘',
       'CRM管理',
       '审核工作台',
@@ -132,14 +132,17 @@ describe('IA routes', () => {
       expect(start, path).toBeGreaterThan(-1);
       const childStart = source.indexOf('children: [', start);
       const end = source.indexOf('\n    ],', childStart);
-      return source
-        .slice(childStart, end)
-        .split('\n')
-        .filter((line) => !line.includes('hideInMenu: true'))
-        .flatMap((line) => {
-          const m = line.match(/title: \$t\('shell\.([^']+)'\)/);
-          return m ? [label(m[1]!)] : [];
-        });
+      // hideInMenu 与 title 不在同一行：按记录边界追踪当前这一条是否隐藏，
+      // 嵌套子记录重新开一段（系统设置下挂着 12 个二级设置页）。
+      let hidden = false;
+      const out: string[] = [];
+      for (const line of source.slice(childStart, end).split('\n')) {
+        if (/^\s{6,}\{\s*$/.test(line)) hidden = false;
+        if (line.includes('hideInMenu: true')) hidden = true;
+        const m = line.match(/title: \$t\('shell\.([^']+)'\)/);
+        if (m && !hidden) out.push(label(m[1]!));
+      }
+      return out;
     };
     const [, crm, business, basic, system] = moduleSources();
     expect(labels(crm!, '/crm')).toStrictEqual([]);

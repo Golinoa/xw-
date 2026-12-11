@@ -74,8 +74,8 @@ const PERMISSION_LABEL_KEYS: Record<ApprovalStepPermission, string> = {
 
 /** 级次只是顺序标记，重排后一律按数组位置从 1 编号；角色和指定人原样保留。 */
 export function normalizeSteps(steps: readonly ApprovalStep[]): ApprovalStep[] {
-  return [...steps]
-    .sort((left, right) => left.step - right.step)
+  return steps
+    .toSorted((left, right) => left.step - right.step)
     .map((item, index) => {
       const normalized: ApprovalStep = { permission: item.permission, step: index + 1 };
       if (item.role !== undefined) normalized.role = item.role;
@@ -254,7 +254,7 @@ export function isStreamValid(flow: unknown): FlowValidation {
 function explainFlowIssue(issues: readonly FlowIssueLike[]): string {
   const issue = issues[0];
   if (!issue) return '审批配置不合法，请检查后再保存';
-  const path = issue.path.map((part) => String(part));
+  const path = issue.path.map(String);
   if (path[0] === 'steps' && issue.message?.includes('streams.receipt.steps')) {
     return '顶层 steps 必须与收款流的级次一致';
   }

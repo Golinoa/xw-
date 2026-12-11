@@ -1,27 +1,30 @@
 <script setup lang="ts">
 import type { OrderDetail, Permission } from '@erp/contracts';
 
+import type { ResourceQuery, ResourceRow } from './resource-display';
+
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
 import { Button, DatePicker, Select, Tag } from 'ant-design-vue';
 import dayjs from 'dayjs';
+
 import { ApiClientError } from '#/lib/api-client';
 import { displayText } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
-import type { ResourceQuery, ResourceRow } from './resource-display';
 import {
   BATCH_SIZE,
-  ORDER_LIMIT,
-  RESOURCE_STATUS_LABEL_KEYS,
-  RESOURCE_STATUS_TAG_COLORS,
-  RESOURCE_TYPE_LABEL_KEYS,
   chunk,
   filterRows,
   groupByType,
+  ORDER_LIMIT,
   readResourceQuery,
+  RESOURCE_STATUS_LABEL_KEYS,
+  RESOURCE_STATUS_TAG_COLORS,
+  RESOURCE_TYPE_LABEL_KEYS,
   resourceQueryToOrderParams,
   resourceQueryToRoute,
   rowsOfOrders,

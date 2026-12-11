@@ -15,7 +15,7 @@ export const BUSINESS_DICTIONARY_PREFIXES = {
   routeType: 'routeType:',
 } as const;
 
-export type BusinessDictionaryGroup = keyof typeof BUSINESS_DICTIONARY_PREFIXES | 'other';
+export type BusinessDictionaryGroup = 'other' | keyof typeof BUSINESS_DICTIONARY_PREFIXES;
 
 export interface DictionaryEntry {
   key: string;

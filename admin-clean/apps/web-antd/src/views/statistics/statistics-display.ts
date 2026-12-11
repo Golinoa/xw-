@@ -75,7 +75,7 @@ export function statusRows(report: ReportResponse): StatusRow[] {
   }));
   const extras = Object.keys(counts)
     .filter((key) => !(ORDER_STATUSES as readonly string[]).includes(key))
-    .sort((a, b) => a.localeCompare(b, 'zh-CN'))
+    .toSorted((a, b) => a.localeCompare(b, 'zh-CN'))
     .map((key) => ({ count: counts[key] ?? 0, key, share: safeDivide(counts[key] ?? 0, total) }));
   return [...known, ...extras];
 }

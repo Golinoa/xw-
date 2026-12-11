@@ -4,8 +4,8 @@ import { useRoute, useRouter } from 'vue-router';
 
 import {
   authorizationForRole,
-  PAGE_SIZE_OPTIONS,
   type OutstandingFilter,
+  PAGE_SIZE_OPTIONS,
   PERMISSIONS,
   type SortOrder,
 } from '@erp/contracts';
@@ -18,13 +18,13 @@ import { useAuthStore } from '#/store';
 
 import {
   batchSettleQuery,
-  type FinanceKind,
   financeDescriptionKey,
+  type FinanceKind,
   type FinanceQueryState,
   type FinanceRow,
-  type FinanceSortField,
   financeRowStatusLabelKey,
   financeRowStatusOf,
+  type FinanceSortField,
   financeSummaryLabels,
   financeTitleKey,
   OUTSTANDING_CHOICES,

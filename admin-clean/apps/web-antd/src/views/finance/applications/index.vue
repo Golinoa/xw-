@@ -1,13 +1,12 @@
 <script lang="ts" setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
 import {
   type FinanceApplicationItem,
   type FinanceApplicationStatus,
   type SortOrder,
 } from '@erp/contracts';
-
-import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-
 import {
   authorizationForRole,
   DEFAULT_PAGE_SIZE,
@@ -23,6 +22,7 @@ import { useAuthStore } from '#/store';
 
 import AttachmentPanel from '../attachment-panel.vue';
 import {
+  applicantLabelKey,
   APPLICATION_ACTION_HINT_KEYS,
   APPLICATION_ACTION_LABEL_KEYS,
   APPLICATION_STATUS_LABEL_KEYS,
@@ -30,13 +30,12 @@ import {
   APPLICATION_TAB_EMPTY_KEYS,
   APPLICATION_TAB_HINT_KEYS,
   APPLICATION_TAB_LABEL_KEYS,
-  applicationActions,
-  applicantLabelKey,
-  applicationStageLabelKey,
-  ARCHIVED_STATUS_FILTERS,
   type ApplicationAction,
+  applicationActions,
+  applicationStageLabelKey,
   type ApplicationStatusFilter,
   type ApplicationTab,
+  ARCHIVED_STATUS_FILTERS,
   FINANCE_APPLICATION_TABS,
   isApplicationKind,
   isApplicationTab,
@@ -652,7 +651,7 @@ function openVoucher(id: string): void {
                 <th
                   v-for="col in columns"
                   :key="col.key"
-                  :style="col.width ? { width: col.width + 'px' } : undefined"
+                  :style="col.width ? { width: `${col.width }px` } : undefined"
                   :class="
                     col.key === 'amount' || col.key === 'occurredOn'
                       ? 'oms-sortable'

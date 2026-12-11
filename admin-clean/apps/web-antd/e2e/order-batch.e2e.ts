@@ -1,6 +1,7 @@
+import type { MeResponse, OrderExportRow, OrderListItem } from '@erp/contracts';
 import type { Page, Request } from '@playwright/test';
 
-import type { MeResponse, OrderExportRow, OrderListItem } from '@erp/contracts';
+import { readFile } from 'node:fs/promises';
 
 import {
   meResponseSchema,
@@ -11,7 +12,6 @@ import {
   orderReconcileResponseSchema,
 } from '@erp/contracts';
 import { expect, test } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 
 import { fulfillJson, installAuthStub, signIn } from './support/session';
 

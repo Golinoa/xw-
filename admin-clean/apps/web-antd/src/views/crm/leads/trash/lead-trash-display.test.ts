@@ -1,6 +1,7 @@
+import type { TrashRow } from './lead-trash-display';
+
 import { describe, expect, it } from 'vitest';
 
-import type { TrashRow } from './lead-trash-display';
 import {
   canRestore,
   clampRestoreDetail,

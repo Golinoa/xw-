@@ -170,7 +170,7 @@ export function guideLoad(entries: readonly ScheduleEntry[]): GuideLoad[] {
       });
     }
   }
-  return [...byGuide.values()].sort((a, b) => b.count - a.count);
+  return [...byGuide.values()].toSorted((a, b) => b.count - a.count);
 }
 
 export interface GuideConflict {

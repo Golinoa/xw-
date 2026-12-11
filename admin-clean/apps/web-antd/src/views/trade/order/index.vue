@@ -768,7 +768,7 @@ async function onChanged() {
                 <th
                   v-for="col in columns"
                   :key="col.key"
-                  :style="col.width ? { width: col.width + 'px' } : undefined"
+                  :style="col.width ? { width: `${col.width }px` } : undefined"
                   :class="col.align === 'right' ? 'text-end' : ''"
                 >
                   <button

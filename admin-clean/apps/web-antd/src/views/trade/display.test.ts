@@ -16,7 +16,7 @@ describe('供应商枚举文案', () => {
   });
 
   it('自定义类型不在词表里时取到 undefined，界面据此回显原始 key', () => {
-    expect(SUPPLIER_TYPE_LABEL_KEYS['guide_service']).toBeUndefined();
+    expect(SUPPLIER_TYPE_LABEL_KEYS.guide_service).toBeUndefined();
   });
 
   it('结算方式顺序按「按团 → 按月」固定', () => {

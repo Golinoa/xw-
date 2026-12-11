@@ -1,6 +1,8 @@
 <script lang="ts" setup>
 import type { LeadStage, Permission } from '@erp/contracts';
 
+import type { TrashRow } from './lead-trash-display';
+
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import {
@@ -17,7 +19,6 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import { stageLabelKey, stageTagColor } from '../lead-display';
-import type { TrashRow } from './lead-trash-display';
 import {
   canRestore,
   clampRestoreDetail,

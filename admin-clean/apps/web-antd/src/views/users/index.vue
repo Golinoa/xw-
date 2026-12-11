@@ -258,9 +258,11 @@ onMounted(load);
                 disabled: counts.disabled,
               })
             }}</span>
-            <Button v-if="canManage" type="primary" @click="openInvite">{{
+            <Button v-if="canManage" type="primary" @click="openInvite">
+{{
               $t('basic-system.users.inviteTitle')
-            }}</Button>
+            }}
+</Button>
           </div>
         </div>
       </div>
@@ -278,11 +280,14 @@ onMounted(load);
                   <td v-for="col in columns" :key="String(col.key)">
                     <template v-if="col.key === 'displayName'">{{ memberName(record) }}</template>
                     <template v-else-if="col.key === 'userId'">{{ record.userId }}</template>
-                    <template v-else-if="col.key === 'role'">{{
+                    <template v-else-if="col.key === 'role'">
+{{
                       $t(memberRoleLabelKey(record.role))
-                    }}</template>
+                    }}
+</template>
                     <template v-else-if="col.key === 'status'"
-                      ><span
+                      >
+<span
                         :class="
                           record.status === 'active'
                             ? 'badge bg-success-subtle text-success'
@@ -293,29 +298,36 @@ onMounted(load);
                             ? $t('basic-system.users.statusActive')
                             : $t('basic-system.users.statusDisabled')
                         }}</span
-                      ></template
+                      >
+</template
                     >
                     <template v-else-if="col.key === 'action'">
                       <div v-if="canManage" class="d-flex gap-2">
-                        <Button size="small" @click="openEdit(record)">{{
+                        <Button size="small" @click="openEdit(record)">
+{{
                           $t('basic-system.users.edit')
-                        }}</Button>
+                        }}
+</Button>
                         <Popconfirm
                           v-if="record.status === 'active'"
                           :ok-text="$t('basic-system.users.disable')"
                           :title="$t('basic-system.users.disableConfirm')"
                           @confirm="setStatus(record, 'disabled')"
                         >
-                          <Button danger size="small">{{
+                          <Button danger size="small">
+{{
                             $t('basic-system.users.disable')
-                          }}</Button>
+                          }}
+</Button>
                         </Popconfirm>
                         <Button
                           v-else
                           :loading="busy"
                           size="small"
                           @click="setStatus(record, 'active')"
-                          >{{ $t('basic-system.users.enable') }}</Button
+                          >
+{{ $t('basic-system.users.enable') }}
+</Button
                         >
                       </div>
                       <span v-else class="text-muted">—</span>

@@ -29,6 +29,7 @@
     "reports": "经营分析",
     "statistics": "业绩统计",
     "leads": "CRM 线索",
+    "leadsList": "线索列表",
     "leadsPool": "公海",
     "leadsTrash": "线索回收站",
     "leadsSettings": "线索设置",
@@ -946,6 +947,7 @@
   },
   "groupTours": {
     "title": "散拼团",
+    "description": "散拼团产品、团期与报名管理",
     "productsTitle": "散拼团产品",
     "departuresTitle": "团期与报名",
     "addProduct": "新增产品",

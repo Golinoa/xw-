@@ -30,17 +30,17 @@ export function classifyAction(action: string): AuditLevelKind {
 /** 按分类给出语言包键；none 表示这条事件本身没有级次概念。 */
 export function levelLabelKey(kind: AuditLevelKind): string {
   switch (kind) {
-    case 'approval': {
-      return 'audit.stageApproval';
-    }
     case 'amount_change': {
       return 'audit.stageAmountChange';
     }
-    case 'status_change': {
-      return 'audit.stageStatusChange';
+    case 'approval': {
+      return 'audit.stageApproval';
     }
     case 'operation': {
       return 'audit.stageOperation';
+    }
+    case 'status_change': {
+      return 'audit.stageStatusChange';
     }
     default: {
       return 'audit.stageNone';
@@ -54,7 +54,7 @@ export function levelLabelKey(kind: AuditLevelKind): string {
  */
 const TRANSITION = /(\S+)\s*(?:→|->)\s*(\S+)/u;
 
-export function transitionOf(summary: string): { from: string; to: string } | null {
+export function transitionOf(summary: string): null | { from: string; to: string } {
   const match = TRANSITION.exec(summary ?? '');
   if (!match) return null;
   const from = (match[1] ?? '').trim();
@@ -137,13 +137,13 @@ const ACTION_LABELS: Record<string, string> = {
   'system.cleanup': '系统清理',
 };
 
-export function actionLabelOf(action: string | null): string {
+export function actionLabelOf(action: null | string): string {
   const key = (action ?? '').trim();
   if (!key) return '';
   return ACTION_LABELS[key] ?? key;
 }
 
-export function entityLabelOf(entityType: string | null): string {
+export function entityLabelOf(entityType: null | string): string {
   const type = (entityType ?? '').trim();
   if (!type) return '';
   return ENTITY_LABELS[type] ?? type;

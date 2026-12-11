@@ -1,8 +1,7 @@
 import type { TourRoute } from '@erp/contracts';
 
-import { describe, expect, it } from 'vitest';
-
 import { tourRouteSchema } from '@erp/contracts';
+import { describe, expect, it } from 'vitest';
 
 import {
   aggregateRegions,

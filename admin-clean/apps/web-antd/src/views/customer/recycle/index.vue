@@ -185,20 +185,26 @@ const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
             <Button @click="resetKeyword">{{ $t('shell.customerRecycle.reset') }}</Button>
             <span class="text-muted small">{{ $t('shell.customerRecycle.total', { total }) }}</span>
             <div class="ms-auto d-flex gap-2">
-              <Button :loading="loading" @click="load">{{
+              <Button :loading="loading" @click="load">
+{{
                 $t('shell.customerRecycle.refresh')
-              }}</Button>
-              <Button @click="router.push('/customer/list')">{{
+              }}
+</Button>
+              <Button @click="router.push('/customer/list')">
+{{
                 $t('shell.customerRecycle.backToList')
-              }}</Button>
+              }}
+</Button>
             </div>
           </div>
           <div v-if="loadFailed" class="alert alert-danger mt-2 mb-0" role="alert">
             {{ loadFailed }}
             <span class="small d-block">{{ $t('shell.customerRecycle.errorHint') }}</span>
-            <Button size="small" class="mt-2" @click="load">{{
+            <Button size="small" class="mt-2" @click="load">
+{{
               $t('shell.customerRecycle.retry')
-            }}</Button>
+            }}
+</Button>
           </div>
         </div>
       </div>
@@ -215,15 +221,21 @@ const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
                 <tr v-for="record in items" :key="record.id">
                   <td v-for="col in columns" :key="String(col.key)">
                     <template v-if="col.key === 'name'">{{ record.name }}</template>
-                    <template v-else-if="col.key === 'phone'">{{
+                    <template v-else-if="col.key === 'phone'">
+{{
                       record.phoneMasked ?? '—'
-                    }}</template>
-                    <template v-else-if="col.key === 'email'">{{
+                    }}
+</template>
+                    <template v-else-if="col.key === 'email'">
+{{
                       record.emailMasked ?? '—'
-                    }}</template>
-                    <template v-else-if="col.key === 'source'">{{
+                    }}
+</template>
+                    <template v-else-if="col.key === 'source'">
+{{
                       record.sourceName ?? '—'
-                    }}</template>
+                    }}
+</template>
                     <template v-else-if="col.key === 'tags'">
                       <span
                         v-for="tag in record.tags"
@@ -236,9 +248,11 @@ const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
                       >
                       <span v-if="record.tags.length === 0">—</span>
                     </template>
-                    <template v-else-if="col.key === 'deletedAt'">{{
+                    <template v-else-if="col.key === 'deletedAt'">
+{{
                       formatDateTime(record.deletedAt)
-                    }}</template>
+                    }}
+</template>
                     <template v-else-if="col.key === 'action'">
                       <Popconfirm
                         :cancel-text="$t('shell.customerRecycle.cancel')"
@@ -246,9 +260,11 @@ const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
                         :title="$t('shell.customerRecycle.restoreConfirm')"
                         @confirm="restore(record)"
                       >
-                        <Button :loading="restoringId === record.id" size="small" type="link">{{
+                        <Button :loading="restoringId === record.id" size="small" type="link">
+{{
                           $t('shell.customerRecycle.restore')
-                        }}</Button>
+                        }}
+</Button>
                       </Popconfirm>
                     </template>
                   </td>

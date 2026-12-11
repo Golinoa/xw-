@@ -1,11 +1,13 @@
 <script lang="ts" setup>
 import type { Lead, LeadStage } from '@erp/contracts';
+
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+
 import {
   authorizationForRole,
-  PERMISSIONS,
   type Permission,
+  PERMISSIONS,
 } from '@erp/contracts';
 import {
   Input,
@@ -15,10 +17,12 @@ import {
   Select,
   SelectOption,
 } from 'ant-design-vue';
+
 import { ApiClientError, ContractViolationError } from '#/lib/api-client';
 import { formatMoney, formatRatio } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+
 import { monthRangeOf, todayIso } from '../../workbench/workbench-display';
 import { funnelRows, shareOf, stageLabelKey } from './lead-display';
 
@@ -47,12 +51,12 @@ const loading = ref(true);
 const errorText = ref('');
 const leads = ref<Lead[]>([]);
 const funnel = ref<null | {
-  from: string;
-  to: string;
-  total: number;
-  stages: Record<string, number>;
   convertedCustomers: number;
   convertedOrders: number;
+  from: string;
+  stages: Record<string, number>;
+  to: string;
+  total: number;
 }>(null);
 const departureTotal = ref(0);
 const conversionAmount = ref(0);
@@ -103,7 +107,7 @@ const kpis = computed(() => {
     {
       key: 'overdue',
       label: '已逾期跟进',
-      value: rows.filter(isOverdue).length,
+      value: rows.filter((l) => isOverdue(l)).length,
       sub: '需处理',
       zero: true,
       tone: 'red',
@@ -143,7 +147,7 @@ const kpis = computed(() => {
 function kpiText(kpi: {
   money?: boolean;
   ratio?: boolean;
-  value: number | null;
+  value: null | number;
   zero?: boolean;
   zeroAsPercent?: boolean;
 }): string {
@@ -175,7 +179,7 @@ const taskTiles = computed(() => {
     },
     {
       label: '超时客户',
-      value: rows.filter(isOverdue).length,
+      value: rows.filter((l) => isOverdue(l)).length,
       icon: 'bi-alarm',
       tone: 'red',
     },
@@ -206,7 +210,7 @@ const taskTiles = computed(() => {
     },
   ];
 });
-const overdueCount = computed(() => leads.value.filter(isOverdue).length);
+const overdueCount = computed(() => leads.value.filter((l) => isOverdue(l)).length);
 const adviceText = computed(() =>
   overdueCount.value > 0
     ? '有 ' + overdueCount.value + ' 条线索跟进超时，请及时处理。'
@@ -282,7 +286,7 @@ async function load() {
 function trendDays(): string[] {
   const n = new Date();
   const count =
-    trendRange.value === '7' ? 7 : trendRange.value === '30' ? 30 : n.getDate();
+    trendRange.value === '7' ? 7 : (trendRange.value === '30' ? 30 : n.getDate());
   const out: string[] = [];
   for (let i = count - 1; i >= 0; i -= 1) {
     const d = new Date(n.getFullYear(), n.getMonth(), n.getDate() - i);
@@ -303,9 +307,9 @@ function trendData(): { added: number[]; converted: number[] } {
   const span =
     trendRange.value === '7'
       ? 7
-      : trendRange.value === '30'
+      : (trendRange.value === '30'
         ? 30
-        : start.getDate();
+        : start.getDate());
   start.setDate(start.getDate() - (span - 1));
   for (const lead of leads.value) {
     const created = new Date(lead.createdAt);
@@ -322,8 +326,8 @@ function trendData(): { added: number[]; converted: number[] } {
 async function renderChart() {
   const w = window as any;
   if (!w.Chart) return;
-  const canvas = document.getElementById(
-    'crmTrendChart',
+  const canvas = document.querySelector(
+    '#crmTrendChart',
   ) as HTMLCanvasElement | null;
   if (!canvas) return;
   if (chartInstance) chartInstance.destroy();
@@ -378,9 +382,9 @@ function loadChartLib(): Promise<void> {
   return new Promise((resolve) => {
     const s = document.createElement('script');
     s.src = '/vendor/chartjs/chart.umd.min.js';
-    s.onload = () => resolve();
-    s.onerror = () => resolve();
-    document.head.appendChild(s);
+    s.addEventListener('load', () => resolve());
+    s.addEventListener('error', () => resolve());
+    document.head.append(s);
   });
 }
 function setRange(range: '7' | '30' | 'month') {
@@ -474,7 +478,7 @@ async function createLead() {
 onMounted(async () => {
   await loadChartLib();
   await load();
-  timer = setInterval(() => void refresh(), 60000);
+  timer = setInterval(() => void refresh(), 60_000);
 });
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
@@ -573,13 +577,13 @@ onBeforeUnmount(() => {
             <div class="card-body d-flex align-items-center py-2 px-3">
               <div
                 class="stat-icon me-2 oms-stat-icon"
-                :class="'oms-stat-icon-' + kpi.tone"
+                :class="`oms-stat-icon-${ kpi.tone}`"
               >
                 <i class="bi" :class="kpi.icon"></i>
               </div>
               <div class="min-w-0">
                 <div class="text-muted tx-m">{{ kpi.label }}</div>
-                <div class="oms-stat-num" :data-testid="'crm-kpi-' + kpi.key">
+                <div class="oms-stat-num" :data-testid="`crm-kpi-${ kpi.key}`">
                   {{ kpiText(kpi) }}
                 </div>
                 <div
@@ -676,14 +680,14 @@ onBeforeUnmount(() => {
                   ><i
                     class="bi bi-circle-fill me-2"
                     :class="
-                      'c-' +
-                      (row.stage === 'new'
+                      `c-${ 
+                      row.stage === 'new'
                         ? 'blue'
                         : row.stage === 'contacting'
                           ? 'amber'
                           : row.stage === 'quoting'
                             ? 'purple'
-                            : 'sky')
+                            : 'sky'}`
                     "
                   ></i
                   >{{ $t(stageLabelKey(row.stage)) }}</span
@@ -723,7 +727,7 @@ onBeforeUnmount(() => {
                   <div class="text-center py-2 rounded-3 oms-crm-task">
                     <i
                       class="bi d-block mb-1"
-                      :class="[tile.icon, 'c-' + tile.tone]"
+                      :class="[tile.icon, `c-${ tile.tone}`]"
                     ></i>
                     <div class="fw-600">{{ tile.value }}</div>
                     <div class="tx-xs text-muted">{{ tile.label }}</div>
@@ -886,9 +890,11 @@ onBeforeUnmount(() => {
             id="cd-intent"
             v-model:value="createForm.intentLevel"
             class="w-100"
-            ><SelectOption value="高">高</SelectOption
+            >
+<SelectOption value="高">高</SelectOption
             ><SelectOption value="中">中</SelectOption
-            ><SelectOption value="低">低</SelectOption></Select
+            ><SelectOption value="低">低</SelectOption>
+</Select
           >
         </div>
         <div class="col-md-6">

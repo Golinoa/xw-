@@ -39,6 +39,7 @@ export const DOC_NAV: readonly DocNavItem[] = [
   { menuKey: 'shell.menu.customerSources', path: '/customers/sources', readPermission: PERMISSIONS.CUSTOMER_READ, writePermission: PERMISSIONS.CUSTOMER_WRITE },
   { menuKey: 'shell.menu.auditLogs', path: '/audit-logs', readPermission: PERMISSIONS.AUDIT_READ },
   { menuKey: 'shell.menu.leads', path: '/leads', readPermission: PERMISSIONS.CUSTOMER_READ, writePermission: PERMISSIONS.CUSTOMER_WRITE },
+  { menuKey: 'shell.menu.leadsList', path: '/leads/list', readPermission: PERMISSIONS.CUSTOMER_READ, writePermission: PERMISSIONS.CUSTOMER_WRITE },
   { menuKey: 'shell.menu.leadsPool', path: '/leads/pool', readPermission: PERMISSIONS.CUSTOMER_READ, writePermission: PERMISSIONS.CUSTOMER_WRITE },
   { menuKey: 'shell.menu.leadsTrash', path: '/leads/trash', readPermission: PERMISSIONS.CUSTOMER_RESTORE },
   { menuKey: 'shell.menu.leadsSettings', path: '/leads/settings', readPermission: PERMISSIONS.CUSTOMER_READ, writePermission: PERMISSIONS.CUSTOMER_WRITE },

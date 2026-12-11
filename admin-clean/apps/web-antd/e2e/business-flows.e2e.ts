@@ -1,13 +1,11 @@
-import type { Locator, Page } from '@playwright/test';
-
 import type {
   OrderDetail,
   OrderFinanceSummary,
   OrderListItem,
   TouristRoster,
 } from '@erp/contracts';
+import type { Locator, Page } from '@playwright/test';
 
-import { expect, test } from '@playwright/test';
 import {
   accountBalanceListResponseSchema,
   companySettingsSchema,
@@ -34,6 +32,7 @@ import {
   touristRosterResponseSchema,
   z,
 } from '@erp/contracts';
+import { expect, test } from '@playwright/test';
 
 import { fulfillJson, installAuthStub, signIn } from './support/session';
 
@@ -62,7 +61,7 @@ interface AttachmentStub {
 
 interface OrderStubs {
   attachments: AttachmentStub[];
-  finance: OrderFinanceSummary | null;
+  finance: null | OrderFinanceSummary;
   order: OrderDetail;
   roster: TouristRoster;
 }
@@ -702,7 +701,7 @@ test('§7-13 上传合同后附件计数与存储展示变化，请求体带订�
 
 test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 2300、未付 0）', async ({ page }) => {
   const created: Record<string, unknown>[] = [];
-  let batchStatus: 'draft' | 'confirmed' = 'draft';
+  let batchStatus: 'confirmed' | 'draft' = 'draft';
 
   await page.route('**/api/suppliers**', (route) =>
     fulfillJson(

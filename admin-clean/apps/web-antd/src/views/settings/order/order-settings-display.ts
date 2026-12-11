@@ -80,8 +80,8 @@ export function defaultOrderTypeOptions(): { labelKey: string; value: OrderType 
   return ORDER_TYPES.map((value) => ({ labelKey: ORDER_TYPE_LABEL_KEYS[value], value }));
 }
 
-export function describeOrderRules(rules: OrderRules | null | undefined): string {
-  const resolved: OrderRules = { ...DEFAULT_ORDER_RULES, ...(rules ?? {}) };
+export function describeOrderRules(rules: null | OrderRules | undefined): string {
+  const resolved: OrderRules = { ...DEFAULT_ORDER_RULES, ...rules };
   const typeLabel = ORDER_TYPE_LABELS[resolved.defaultOrderType] ?? resolved.defaultOrderType;
   const deposit = resolved.requireDeposit ? '新建订单需要定金' : '新建订单不需要定金';
   return '默认' + typeLabel + '，' + deposit;
@@ -107,7 +107,7 @@ interface VersionConflictDetails {
  */
 export function versionConflictDetails(
   error: ApiErrorLike | null | undefined,
-): VersionConflictDetails | null {
+): null | VersionConflictDetails {
   if (!error) return null;
   const details = (error.details ?? null) as null | VersionConflictDetails;
   if (details && typeof details.reason === 'string') {
@@ -149,8 +149,8 @@ export function businessModeOptions(): { labelKey: string; value: BusinessMode }
   return BUSINESS_MODES.map((value) => ({ labelKey: BUSINESS_MODE_LABEL_KEYS[value], value }));
 }
 
-export type ColumnDirection = 'up' | 'down';
-export type ColumnSource = readonly string[] | ReadonlySet<string>;
+export type ColumnDirection = 'down' | 'up';
+export type ColumnSource = ReadonlySet<string> | readonly string[];
 
 export interface OrderSettings {
   defaultOrderType: OrderType;
@@ -215,7 +215,7 @@ export function moveColumn(
 ): string[] {
   const result = [...keys];
   const index = result.indexOf(key);
-  if (index < 0) return result;
+  if (index === -1) return result;
   const target = direction === 'up' ? index - 1 : index + 1;
   if (target < 0 || target >= result.length) return result;
   const current = result[index] as string;
@@ -225,7 +225,7 @@ export function moveColumn(
   return result;
 }
 
-function resolveSettings(value: OrderSettingsPatch | null | undefined): OrderSettings {
+function resolveSettings(value: null | OrderSettingsPatch | undefined): OrderSettings {
   const base = DEFAULT_ORDER_SETTINGS;
   return {
     defaultOrderType: value?.defaultOrderType ?? base.defaultOrderType,
@@ -268,7 +268,7 @@ export function mergeOrderSettings(
   return { ...base, orderRules: next };
 }
 
-export function describeOrderSettings(settings: OrderSettingsPatch | null | undefined): string {
+export function describeOrderSettings(settings: null | OrderSettingsPatch | undefined): string {
   const resolved = resolveSettings(settings);
   const modeLabel = BUSINESS_MODE_LABELS[resolved.businessMode] ?? resolved.businessMode;
   return (

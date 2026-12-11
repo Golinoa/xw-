@@ -17,7 +17,7 @@ const routes: RouteRecordRaw[] = [
       hideInMenu: true,
       icon: 'lucide:list',
       order: 3,
-      title: '线索列表',
+      title: $t('shell.menu.leadsList'),
     },
     name: 'LeadsList',
     path: '/leads/list',

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-
 import type { CustomerSource } from '@erp/contracts';
+
+import { describe, expect, it } from 'vitest';
 
 import { ApiClientError } from '#/lib/api-client';
 
@@ -13,7 +13,7 @@ import {
   validateQuickCustomer,
 } from './quick-customer';
 
-const source = (id: string, parentId: string | null, name: string, isActive: boolean): CustomerSource => ({ id, isActive, name, parentId, sortOrder: 0 });
+const source = (id: string, parentId: null | string, name: string, isActive: boolean): CustomerSource => ({ id, isActive, name, parentId, sortOrder: 0 });
 
 describe('quick customer helpers', () => {
   it('validates required name and optional contact fields', () => {

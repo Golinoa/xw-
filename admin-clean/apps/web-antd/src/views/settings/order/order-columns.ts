@@ -58,10 +58,6 @@ export const TOUR_ORDER_COLUMN_KEYS: readonly string[] = TOUR_ORDER_COLUMNS.map(
   (column) => column.key,
 );
 
-export const ORDER_COLUMN_LABELS: Readonly<Record<string, string>> = [
-  ...STANDARD_ORDER_COLUMNS,
-  ...TOUR_ORDER_COLUMNS,
-].reduce<Record<string, string>>((labels, column) => {
-  labels[column.key] = column.label;
-  return labels;
-}, {});
+export const ORDER_COLUMN_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  [...STANDARD_ORDER_COLUMNS, ...TOUR_ORDER_COLUMNS].map((column) => [column.key, column.label]),
+);

@@ -1,4 +1,5 @@
 import type { OrderCalendarDay, OrderCalendarEntry } from '@erp/contracts';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -32,8 +33,8 @@ function entry(orderId: string): OrderCalendarEntry {
 function day(date: string, dep: string[] = [], ret: string[] = []): OrderCalendarDay {
   return {
     date,
-    departures: dep.map(entry),
-    returns: ret.map(entry),
+    departures: dep.map((value) => entry(value)),
+    returns: ret.map((value) => entry(value)),
   };
 }
 

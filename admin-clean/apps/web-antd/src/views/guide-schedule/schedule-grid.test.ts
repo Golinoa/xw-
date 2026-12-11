@@ -11,8 +11,8 @@ import {
   hasConflict,
   isSchedulable,
   monthFirstDay,
-  monthLastDay,
   monthGrid,
+  monthLastDay,
   parseMonthKey,
   readScheduleQuery,
   scheduleQueryToRoute,
@@ -227,7 +227,7 @@ describe('排期查询串', () => {
   });
 
   it('数组首元素不是字符串时按缺失处理，回落到当月且不选日期', () => {
-    const query = readScheduleQuery({ date: [3, '2026-12-05'], month: [202612, '2026-12'] }, '2026-11');
+    const query = readScheduleQuery({ date: [3, '2026-12-05'], month: [202_612, '2026-12'] }, '2026-11');
     expect(query).toEqual({ date: undefined, month: '2026-11' });
   });
 });
@@ -244,7 +244,7 @@ describe('月首末日期', () => {
     expect(monthLastDay(2026, 12)).toBe('2026-12-31');
     // 末日与网格里最后一个当月格子一致，日期区间不会漏掉月末那天。
     const grid = monthGrid(2026, 11);
-    const lastInMonth = grid.filter((cell) => cell.inMonth).at(-1)!;
+    const lastInMonth = grid.findLast((cell) => cell.inMonth)!;
     expect(lastInMonth.date).toBe(monthLastDay(2026, 11));
   });
 });

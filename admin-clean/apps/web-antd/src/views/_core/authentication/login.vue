@@ -11,8 +11,8 @@ import { preferences } from '@vben/preferences';
 import { Alert, Button, Form, FormItem, InputPassword } from 'ant-design-vue';
 
 import AuthCaptcha from '#/components/auth-captcha.vue';
-import { $t } from '#/locales';
 import { setRememberDevice } from '#/lib/supabase';
+import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import { classifyLoginError, loginErrorMessageKey } from './login-error';

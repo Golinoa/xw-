@@ -21,8 +21,8 @@ vi.mock('@supabase/supabase-js', () => ({
 import {
   getRememberDevice,
   setRememberDevice,
-  SUPABASE_STORAGE_KEY,
   supabase,
+  SUPABASE_STORAGE_KEY,
 } from './supabase';
 
 const REMEMBER_KEY = 'erp.auth.remember';

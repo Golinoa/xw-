@@ -20,7 +20,7 @@ export const REGION_MAX_PAGES = 20;
 
 /** 服务端存的是自由文本：trim 后把连续空白压成一个空格，避免「 广东」「广东 」成为两行。 */
 export function normalizeRegion(raw?: null | string): string {
-  return (raw ?? '').trim().replace(/\s+/g, ' ');
+  return (raw ?? '').trim().replaceAll(/\s+/g, ' ');
 }
 
 export interface RegionAggregate {
@@ -55,7 +55,7 @@ function buildRow(region: string, routes: readonly TourRoute[]): RegionAggregate
   const isUnclassified = region === '';
   const names = routes
     .map((route) => route.name)
-    .sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    .toSorted((a, b) => a.localeCompare(b, 'zh-CN'));
   return {
     hiddenNameCount: Math.max(0, names.length - REGION_NAME_PREVIEW_LIMIT),
     inactiveCount: routes.filter((route) => !route.isActive).length,

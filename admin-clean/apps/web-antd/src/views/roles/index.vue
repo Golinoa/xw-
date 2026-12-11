@@ -4,7 +4,6 @@ import type { AuthRole, Permission, RolePermissionEntry } from '@erp/contracts';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import { authorizationForRole, PERMISSIONS, ROLE_CODES } from '@erp/contracts';
-
 import { Button, message, Spin } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -58,7 +57,7 @@ const roleViews = computed(() =>
         ? 'basic-system.roles.dataScopeAll'
         : 'basic-system.roles.dataScopeOwn',
     permissionCount: draft.value[row.code as AuthRole]?.size ?? 0,
-    granted: new Set<string>(draft.value[row.code as AuthRole] ?? []),
+    granted: new Set<string>(draft.value[row.code as AuthRole]),
   })),
 );
 
@@ -146,8 +145,8 @@ async function loadMatrix(): Promise<void> {
 
 const changedRoles = computed<AuthRole[]>(() =>
   ROLE_CODES.filter((role) => {
-    const current = [...draft.value[role]].sort().join('|');
-    const baseline = [...original.value[role]].sort().join('|');
+    const current = [...draft.value[role]].toSorted().join('|');
+    const baseline = [...original.value[role]].toSorted().join('|');
     return current !== baseline;
   }),
 );
@@ -210,9 +209,11 @@ watch(organizationId, (id) => {
             <span v-if="changedRoles.length > 0" class="text-warning small">{{
               $t('basic-system.roles.unsaved')
             }}</span>
-            <Button type="primary" :loading="saving" @click="save">{{
+            <Button type="primary" :loading="saving" @click="save">
+{{
               $t('basic-system.roles.savePermissions')
-            }}</Button>
+            }}
+</Button>
           </div>
           <p v-else class="alert alert-info small" role="note">
             {{ $t('basic-system.roles.readOnlyEdit') }}
@@ -228,22 +229,27 @@ watch(organizationId, (id) => {
                 <tr v-for="row in matrixRows" :key="row.key">
                   <td v-for="col in columns" :key="String(col.key)">
                     <template v-if="col.key === 'permission'"
-                      ><code class="small">{{ row.permission }}</code></template
+                      >
+<code class="small">{{ row.permission }}</code>
+</template
                     >
-                    <template v-else-if="col.key === 'permissionLabel'">{{
+                    <template v-else-if="col.key === 'permissionLabel'">
+{{
                       permissionLabel(row.permission)
-                    }}</template>
+                    }}
+</template>
                     <template v-else-if="canEdit">
                       <input
                         class="form-check-input"
                         type="checkbox"
-                        :aria-label="String(col.key).slice(5) + ' ' + row.permission"
+                        :aria-label="`${String(col.key).slice(5) } ${ row.permission}`"
                         :checked="isGranted(String(col.key).slice(5), row.permission)"
                         @change="onPermissionToggle(String(col.key).slice(5), row.permission, $event)"
                       />
                     </template>
                     <template v-else
-                      ><span
+                      >
+<span
                         :class="
                           isGranted(String(col.key).slice(5), row.permission)
                             ? 'badge bg-success-subtle text-success'
@@ -254,7 +260,8 @@ watch(organizationId, (id) => {
                             ? $t('basic-system.roles.granted')
                             : $t('basic-system.roles.notGranted')
                         }}</span
-                      ></template
+                      >
+</template
                     >
                   </td>
                 </tr>

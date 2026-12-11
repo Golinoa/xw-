@@ -34,7 +34,7 @@ const authStore = useAuthStore();
 
 const loading = ref(true);
 const errorText = ref('');
-const settings = ref<null | CompanySettings>(null);
+const settings = ref<CompanySettings | null>(null);
 
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
@@ -165,9 +165,11 @@ onMounted(load);
                 <div class="text-muted small">{{ $t('leadSettings.attachmentAllowedTypes') }}</div>
                 <div class="fw-semibold">
                   {{ attachment.allowedTypes.join(', ') }}
-                  <Tag v-if="attachment.isDefault" class="ms-2">{{
+                  <Tag v-if="attachment.isDefault" class="ms-2">
+{{
                     $t('leadSettings.isDefault')
-                  }}</Tag>
+                  }}
+</Tag>
                 </div>
               </div>
             </div>

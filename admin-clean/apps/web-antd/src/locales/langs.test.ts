@@ -44,11 +44,11 @@ function flatten(tree: Tree, prefix = ''): Map<string, string> {
 }
 
 function placeholders(text: string): string[] {
-  return [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!).sort();
+  return [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!).toSorted();
 }
 
-const zhFiles = readdirSync(ZHS).filter((file) => file.endsWith('.json')).sort();
-const enFiles = readdirSync(ENS).filter((file) => file.endsWith('.json')).sort();
+const zhFiles = readdirSync(ZHS).filter((file) => file.endsWith('.json')).toSorted();
+const enFiles = readdirSync(ENS).filter((file) => file.endsWith('.json')).toSorted();
 
 describe('语言包中英对齐', () => {
   it('两边的命名空间文件一一对应', () => {
@@ -61,8 +61,8 @@ describe('语言包中英对齐', () => {
       const en = flatten(readJson(ENS, file));
 
       it('键路径完全一致', () => {
-        const onlyZh = [...zh.keys()].filter((key) => !en.has(key)).sort();
-        const onlyEn = [...en.keys()].filter((key) => !zh.has(key)).sort();
+        const onlyZh = [...zh.keys()].filter((key) => !en.has(key)).toSorted();
+        const onlyEn = [...en.keys()].filter((key) => !zh.has(key)).toSorted();
         expect({ onlyEn, onlyZh }).toStrictEqual({ onlyEn: [], onlyZh: [] });
       });
 
@@ -158,7 +158,7 @@ describe('页面引用的文案键都能解析', () => {
     const missing = [...used.entries()]
       .filter(([key]) => resolvePath(tree, key) === undefined)
       .map(([key, from]) => key + '  (引用于 ' + from + ')')
-      .sort();
+      .toSorted();
     expect(missing).toStrictEqual([]);
   });
 });

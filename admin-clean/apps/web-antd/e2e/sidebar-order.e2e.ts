@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import { installAuthStub, signIn } from './support/session';
 
@@ -26,12 +26,12 @@ const TARGET_TREE: SidebarNode[] = [
   { label: '系统设置', links: ['操作日志', '系统设置', '用户管理', '角色权限'] },
 ];
 
-async function readSidebar(page: Page): Promise<SidebarNode[] | null> {
+async function readSidebar(page: Page): Promise<null | SidebarNode[]> {
   return page.evaluate(() => {
     const root = document.querySelector('.sidebar-nav-wrap');
     if (!root) return null;
     const sections: SidebarNode[] = [];
-    for (const el of Array.from(root.children)) {
+    for (const el of root.children) {
       if (el.classList.contains('nav-section')) {
         sections.push({ label: (el.textContent ?? '').trim(), links: [] });
       } else if (el.classList.contains('nav-link') && sections.length > 0) {

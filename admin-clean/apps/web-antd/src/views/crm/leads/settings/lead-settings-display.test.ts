@@ -1,9 +1,8 @@
-import { describe, expect, it } from 'vitest';
-
 import {
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SUPPLIER_TYPES,
 } from '@erp/contracts';
+import { describe, expect, it } from 'vitest';
 
 import {
   approvalView,

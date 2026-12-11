@@ -95,6 +95,6 @@ export function hasLeadDictionary(): boolean {
   return false;
 }
 
-export function settingsVersionText(settings: null | CompanySettings): string {
+export function settingsVersionText(settings: CompanySettings | null): string {
   return settings ? `v${settings.version}` : '—';
 }

@@ -11,8 +11,8 @@ import {
   orderResponseSchema,
   summarizeOrderFinance,
   supplierListResponseSchema,
-  tourRouteListResponseSchema,
   touristRosterResponseSchema,
+  tourRouteListResponseSchema,
 } from '@erp/contracts';
 import { expect, test } from '@playwright/test';
 
@@ -95,7 +95,7 @@ const supplierList = supplierListResponseSchema.parse({
 /** §4 的验收样例：2 成人 + 1 儿童，应收 7500、应付 4800。 */
 function orderWith(overrides: Partial<OrderDetail>): OrderDetail {
   return orderDetailSchema.parse({
-    ...{
+    
       adultCount: 2,
       childCount: 1,
       createdAt: NOW,
@@ -138,8 +138,8 @@ function orderWith(overrides: Partial<OrderDetail>): OrderDetail {
       uncollectedAmount: 4500,
       unpaidAmount: 4800,
       updatedAt: NOW,
-      version: 3,
-    },
+      version: 3
+    ,
     ...overrides,
   });
 }
@@ -303,7 +303,8 @@ async function pickDate(page: Page, label: string, value: string) {
   await expect(panel.locator('.ant-picker-header-view').first()).toBeVisible();
   const header = panel.locator('.ant-picker-header-view').first();
   for (let step = 0; step < 36; step += 1) {
-    const nums = (await header.innerText()).match(/\d+/g)?.map(Number) ?? [];
+    const headerText = await header.innerText();
+    const nums = headerText.match(/\d+/g)?.map(Number) ?? [];
     const shown = (nums[0] ?? 0) * 12 + (nums[1] ?? 0);
     const want = year * 12 + month;
     if (shown === want) break;

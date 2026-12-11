@@ -24,7 +24,7 @@ const HEALTH = {
 const EMPTY_PAGE = { items: [], total: 0, page: 1, pageSize: 15 };
 
 function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     headers: { 'Content-Type': 'application/json' },
     status,
   });
@@ -129,7 +129,7 @@ describe('api client 请求构造', () => {
 
   it('缺路径参数被请求契约拦下，不发请求', async () => {
     const { api, calls } = makeClient([jsonResponse({ deletedCustomerId: 'x' })]);
-    const error = await api.call('deleteCustomer', { params: {} }).catch((e: unknown) => e);
+    const error = await api.call('deleteCustomer', { params: {} }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(ContractViolationError);
     expect((error as ContractViolationError).issues.some((i) => i.path === 'customerId')).toBe(true);
     expect(calls).toHaveLength(0);
@@ -172,7 +172,7 @@ describe('api client 失败与重试', () => {
     const { api, calls } = makeClient([
       jsonResponse({ code: 'INTERNAL_ERROR', message: 'boom', requestId: 'r1' }, 500),
     ]);
-    const error = await api.call('health').catch((e: unknown) => e);
+    const error = await api.call('health').catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(ApiClientError);
     // 1 次首发 + 2 次重试
     expect(calls).toHaveLength(3);
@@ -192,7 +192,7 @@ describe('api client 失败与重试', () => {
         409,
       ),
     ]);
-    const error = await api.call('health').catch((e: unknown) => e);
+    const error = await api.call('health').catch((error_: unknown) => error_);
     expect(calls).toHaveLength(1);
     expect(error).toBeInstanceOf(ApiClientError);
     expect((error as ApiClientError).code).toBe('FINANCE_AMOUNT_EXCEEDS_AVAILABLE');
@@ -217,7 +217,7 @@ describe('api client 契约校验', () => {
     const { api, calls } = makeClient([jsonResponse({ updated: 0 })]);
     const error = await api
       .call('markNotificationsRead', { body: { ids: [] as string[] } })
-      .catch((e: unknown) => e);
+      .catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(ContractViolationError);
     expect((error as ContractViolationError).direction).toBe('request');
     expect(calls).toHaveLength(0);
@@ -227,7 +227,7 @@ describe('api client 契约校验', () => {
     const { api } = makeClient([jsonResponse({ updated: -1 })]);
     const error = await api
       .call('markNotificationsRead', { body: { ids: ['a'] } })
-      .catch((e: unknown) => e);
+      .catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(ContractViolationError);
     expect((error as ContractViolationError).direction).toBe('response');
     expect((error as ContractViolationError).issues.some((i) => i.path === 'updated')).toBe(true);
@@ -273,7 +273,7 @@ describe('api client 幂等键与路径参数兜底', () => {
     // listOrderItinerary 是 GET + 路径参数、契约未声明 request，
     // 请求校验拦不住它，只能靠 buildPath 自己兜住。
     const { api, calls } = makeClient([jsonResponse({ days: [] })]);
-    const error = await api.call('listOrderItinerary', {}).catch((e: unknown) => e);
+    const error = await api.call('listOrderItinerary', {}).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain('缺少路径参数 orderId');
     expect(calls).toHaveLength(0);
@@ -288,7 +288,7 @@ describe('api client 无 window（SSR / 预渲染）', () => {
     try {
       expect(typeof window).toBe('undefined');
       const { api } = makeClient([new Response('not json', { status: 503 })]);
-      const error = await api.call('health').catch((e: unknown) => e);
+      const error = await api.call('health').catch((error_: unknown) => error_);
       expect(error).toBeInstanceOf(ApiClientError);
       expect((error as ApiClientError).code).toBe('INTERNAL_ERROR');
       expect((error as ApiClientError).status).toBe(503);
@@ -304,7 +304,7 @@ describe('api client 5xx 的全局提示事件', () => {
     window.addEventListener(SERVER_ERROR_EVENT, handler as EventListener);
     const { api } = makeClient([new Response('<html>502 Bad Gateway</html>', { status: 502 })]);
     try {
-      const error = await api.call('health').catch((e: unknown) => e);
+      const error = await api.call('health').catch((error_: unknown) => error_);
       expect((error as ApiClientError).code).toBe('INTERNAL_ERROR');
       // 非 ok 的非 JSON 响应不能把「无法解析」当文案给用户看：那是开发者措辞。
       expect((error as ApiClientError).message).toBe('服务暂时不可用，请稍后重试');
@@ -321,7 +321,7 @@ describe('api client 5xx 的全局提示事件', () => {
     window.addEventListener(SERVER_ERROR_EVENT, handler as EventListener);
     const { api } = makeClient([new Response('not json', { status: 200 })]);
     try {
-      const error = await api.call('health').catch((e: unknown) => e);
+      const error = await api.call('health').catch((error_: unknown) => error_);
       expect((error as ApiClientError).message).toBe('服务返回了无法解析的内容');
       expect(handler).not.toHaveBeenCalled();
     } finally {
@@ -335,7 +335,7 @@ describe('api client 5xx 的全局提示事件', () => {
     // 网关/反代自己吐的错误页形状（没有 code/requestId），要走兜底分支。
     const { api } = makeClient([jsonResponse({ error: 'upstream timeout' }, 500)]);
     try {
-      const error = await api.call('health').catch((e: unknown) => e);
+      const error = await api.call('health').catch((error_: unknown) => error_);
       expect(error).toBeInstanceOf(ApiClientError);
       expect((error as ApiClientError).code).toBe('INTERNAL_ERROR');
       expect((error as ApiClientError).message).toBe('服务暂时不可用，请稍后重试');
@@ -355,7 +355,7 @@ describe('api client 5xx 的全局提示事件', () => {
     window.addEventListener(SERVER_ERROR_EVENT, handler as EventListener);
     const { api, calls } = makeClient([jsonResponse({ error: 'bad' }, 400)]);
     try {
-      const error = await api.call('health').catch((e: unknown) => e);
+      const error = await api.call('health').catch((error_: unknown) => error_);
       expect((error as ApiClientError).code).toBe('INTERNAL_ERROR');
       expect((error as ApiClientError).status).toBe(400);
       // 4xx 不重试，也不该惊动全局 toast——那是用户操作本身的问题。
@@ -411,7 +411,7 @@ describe('api client 请求构造的分支兜底', () => {
     const { api, calls } = makeClient([jsonResponse({ updated: 0 })]);
     const error = await api
       .call('markNotificationsRead', { body: 'not-an-object' })
-      .catch((e: unknown) => e);
+      .catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(ContractViolationError);
     expect((error as ContractViolationError).issues).toContainEqual({ path: '(root)', code: 'invalid_type' });
     expect(calls).toHaveLength(0);
@@ -441,7 +441,7 @@ describe('api client 请求构造的分支兜底', () => {
     const { api } = makeClient([
       jsonResponse({ code: 'IDEMPOTENCY_CONFLICT', message: '该幂等键已用于其他内容', requestId: 'r9' }, 409),
     ]);
-    const error = await api.call('health').catch((e: unknown) => e);
+    const error = await api.call('health').catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(ApiClientError);
     expect((error as ApiClientError).code).toBe('IDEMPOTENCY_CONFLICT');
     expect((error as ApiClientError).message).toBe('该幂等键已用于其他内容');

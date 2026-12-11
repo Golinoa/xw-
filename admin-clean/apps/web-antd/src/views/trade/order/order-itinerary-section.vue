@@ -272,9 +272,11 @@ onMounted(() => {
           closable
           @close="remove(image.attachmentId)"
         >
-          <Button type="link" size="small" @click="download(image.attachmentId)">{{
+          <Button type="link" size="small" @click="download(image.attachmentId)">
+{{
             image.fileName
-          }}</Button>
+          }}
+</Button>
           <span v-if="image.status !== 'stored'" class="ml-1 text-xs text-warning">
             ({{ $t('shell.itinerary.pending') }})
           </span>

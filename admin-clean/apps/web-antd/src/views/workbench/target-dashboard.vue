@@ -1,19 +1,22 @@
 <script lang="ts" setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
 import type { AuditEvent, DashboardOverviewResponse, ReportResponse } from '@erp/contracts';
 
-import { PERMISSIONS, authorizationForRole, type Permission } from '@erp/contracts';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+
+import { authorizationForRole, type Permission, PERMISSIONS } from '@erp/contracts';
+
+import NotificationDrawer from '#/components/notification-drawer.vue';
 import { useAuthStore } from '#/store';
+
+import MemberManagementPanel from './member-management-panel.vue';
 import {
   buildKpiCards,
+  type KpiCard,
   monthRangeOf,
   statusSlices,
   todayIso,
-  type KpiCard,
 } from './workbench-display';
-import MemberManagementPanel from './member-management-panel.vue';
-import NotificationDrawer from '#/components/notification-drawer.vue';
 
 defineOptions({ name: 'Workbench' });
 
@@ -31,7 +34,7 @@ const canReadAudit = computed(() => permissions.value.includes(PERMISSIONS.AUDIT
 const loading = ref(true);
 const errorText = ref('');
 const report = ref<null | ReportResponse>(null);
-const overview = ref<null | DashboardOverviewResponse>(null);
+const overview = ref<DashboardOverviewResponse | null>(null);
 const pendingApplications = ref<null | number>(null);
 const todoLeadTotal = ref<null | number>(null);
 const departuresToday = ref<null | number>(null);
@@ -82,11 +85,12 @@ async function loadTodoLeads() {
   if (!canReadOrders.value || !ownerId) return;
   const stages = ['new', 'contacting', 'quoting', 'proposal'];
   const totals = await Promise.all(
-    stages.map(
-      async (stage) =>
-        (await authStore.api.call('listLeads', { body: { ownerId, page: 1, pageSize: 15, stage } }))
-          .total,
-    ),
+    stages.map(async (stage) => {
+      const page = await authStore.api.call('listLeads', {
+        body: { ownerId, page: 1, pageSize: 15, stage },
+      });
+      return page.total;
+    }),
   );
   todoLeadTotal.value = totals.reduce((sum, n) => sum + (Number.isFinite(n) ? n : 0), 0);
 }
@@ -111,7 +115,8 @@ async function loadActivities() {
 }
 async function loadUnread() {
   try {
-    unreadCount.value = (await authStore.api.call('notificationUnreadCount')).count;
+    const result = await authStore.api.call('notificationUnreadCount');
+    unreadCount.value = result.count;
   } catch {
     unreadCount.value = 0;
   }
@@ -135,8 +140,8 @@ async function load() {
 }
 function axisMoney(v: number): string {
   const a = Math.abs(v);
-  if (a >= 1000000) return '¥' + (v / 1000000).toFixed(a >= 10000000 ? 0 : 1) + 'm';
-  if (a >= 1000) return '¥' + (v / 1000).toFixed(a >= 100000 ? 0 : 1) + 'k';
+  if (a >= 1_000_000) return '¥' + (v / 1_000_000).toFixed(a >= 10_000_000 ? 0 : 1) + 'm';
+  if (a >= 1000) return '¥' + (v / 1000).toFixed(a >= 100_000 ? 0 : 1) + 'k';
   // 全零区间里 Chart.js 会给出 0.1、0.2 这类刻度，四舍五入后会印成一串重复的「¥1」，不如留空。
   if (a > 0 && a < 1) return '';
   return '¥' + Number(Math.round(v * 100) / 100).toFixed(0);
@@ -146,8 +151,8 @@ async function renderCharts() {
   if (!w.Chart) return;
   chartInstances.forEach((c) => c.destroy());
   chartInstances = [];
-  const trend = document.getElementById('trendChart') as HTMLCanvasElement | null;
-  const status = document.getElementById('statusChart') as HTMLCanvasElement | null;
+  const trend = document.querySelector('#trendChart') as HTMLCanvasElement | null;
+  const status = document.querySelector('#statusChart') as HTMLCanvasElement | null;
   const days = overview.value?.daily ?? [];
   const labels = Array.from({ length: 7 }, (_, i) => i + 1 + '日');
   const values = (field: 'paid' | 'received') =>
@@ -169,7 +174,7 @@ async function renderCharts() {
             },
             {
               label: '退款',
-              data: Array(7).fill(0),
+              data: Array.from({length: 7}).fill(0),
               backgroundColor: 'rgba(251,146,60,.8)',
               borderColor: '#f97316',
               borderWidth: 1,
@@ -223,7 +228,7 @@ async function renderCharts() {
 }
 /** 环形图自己的图例：画布不画图例，改在下方用 HTML 列出状态与单数。 */
 function renderStatusLegend(keys: string[], names: string[], colors: string[], counts: number[]) {
-  const box = document.getElementById('statusChartLegend');
+  const box = document.querySelector('#statusChartLegend');
   if (!box) return;
   const total = counts.reduce((sum, count) => sum + count, 0);
   if (total <= 0) {
@@ -246,9 +251,9 @@ function loadChartLib(): Promise<void> {
   return new Promise((resolve) => {
     const s = document.createElement('script');
     s.src = '/vendor/chartjs/chart.umd.min.js';
-    s.onload = () => resolve();
-    s.onerror = () => resolve();
-    document.head.appendChild(s);
+    s.addEventListener('load', () => resolve());
+    s.addEventListener('error', () => resolve());
+    document.head.append(s);
   });
 }
 async function refresh() {
@@ -262,7 +267,7 @@ function onRead(count: number) {
 onMounted(async () => {
   await loadChartLib();
   await Promise.all([load(), loadActivities(), loadUnread()]);
-  timer = setInterval(() => void refresh(), 60000);
+  timer = setInterval(() => void refresh(), 60_000);
 });
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
@@ -290,7 +295,8 @@ onBeforeUnmount(() => {
         :data-account="authStore.session?.user.email ?? ''"
       >
         <button class="btn btn-sm btn-submit" @click="router.push('/review')">
-          <i class="bi bi-check2-circle me-1"></i>去审核</button
+          <i class="bi bi-check2-circle me-1"></i>去审核
+</button
         ><button class="btn btn-sm btn-view" @click="router.push('/reports')">
           <i class="bi bi-graph-up me-1"></i>查看经营分析
         </button>

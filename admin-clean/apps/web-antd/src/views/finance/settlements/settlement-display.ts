@@ -2,8 +2,8 @@ import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   SETTLEMENT_SORT_FIELDS,
-  type SettlementCandidate,
   SETTLEMENT_STATUSES,
+  type SettlementCandidate,
   type SettlementStatus,
   type SortOrder,
 } from '@erp/contracts';
@@ -90,7 +90,7 @@ export interface SettlementDraftItem {
 }
 
 /** 输入框未填时是 undefined/null，页面直接把这个映射传进校验，不在这里造假 0。 */
-export type SettlementAmountDraft = Readonly<Record<string, number | null | undefined>>;
+export type SettlementAmountDraft = Readonly<Record<string, null | number | undefined>>;
 
 export interface SelectedSettlementTotal {
   /** 勾选行数。 */
@@ -118,10 +118,10 @@ export function sumSelectedSettlement(
 }
 
 export type SettlementDraftProblem =
-  | 'none'
-  | 'no-items'
-  | 'amount-invalid'
   | 'amount-exceeds'
+  | 'amount-invalid'
+  | 'no-items'
+  | 'none'
   | 'period-required'
   | 'supplier-required';
 
@@ -149,8 +149,8 @@ export function checkSettlementDraft(
   const wanted = new Set(selectedIds);
   const selected = candidates.filter((candidate) => wanted.has(candidate.payableId));
   if (selected.length === 0) return { max: 0, problem: 'no-items', rowIndex: 0 };
-  for (let index = 0; index < selected.length; index += 1) {
-    const candidate = selected[index]!;
+  for (const [index, element] of selected.entries()) {
+    const candidate = element!;
     const amount = amounts[candidate.payableId];
     if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
       return { max: candidate.remainingAmount, problem: 'amount-invalid', rowIndex: index + 1 };

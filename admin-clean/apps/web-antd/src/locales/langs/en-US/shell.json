@@ -29,6 +29,7 @@
     "reports": "Business Analysis",
     "statistics": "Performance Statistics",
     "leads": "CRM Leads",
+    "leadsList": "Lead List",
     "leadsPool": "Lead Pool",
     "leadsTrash": "Lead Recycle Bin",
     "leadsSettings": "Lead Settings",
@@ -946,6 +947,7 @@
   },
   "groupTours": {
     "title": "Group tours",
+    "description": "Group tour products, departures and bookings",
     "productsTitle": "Group tour products",
     "departuresTitle": "Departures and bookings",
     "addProduct": "Add product",

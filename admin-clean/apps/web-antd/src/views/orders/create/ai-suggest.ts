@@ -1,10 +1,10 @@
 import type {
+  OrderAiCustomerMatch,
   OrderAiDraft,
   OrderAiFieldName,
   OrderAiFieldStatus,
   OrderAiNotice,
   OrderAiRouteMatch,
-  OrderAiCustomerMatch,
 } from '@erp/contracts';
 
 /**
@@ -129,7 +129,7 @@ export function routeMatchOptions(
  */
 export function receivableFromDraft(
   draft: OrderAiDraft,
-): { amount: number; name: string } | null {
+): null | { amount: number; name: string } {
   if (draft.totalAmount === null || draft.totalAmount <= 0) return null;
   const name = draft.routeName === null ? '总团款' : `${draft.routeName} 团款`;
   return { amount: draft.totalAmount, name };

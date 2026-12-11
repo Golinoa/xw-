@@ -1,13 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { FINANCE_APPLICATION_STATUSES, ORDER_ACTIONS, ORDER_STATUSES } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { FINANCE_APPLICATION_STATUSES, ORDER_ACTIONS, ORDER_STATUSES } from '@erp/contracts';
-
 import {
-  DOC_NAV,
   dataScopeKey,
+  DOC_NAV,
   financeStatusRows,
   orderActionRows,
   orderStatusRows,

@@ -201,16 +201,6 @@ export function orderExportCell(
   const raw: unknown = row[column.field];
   if (raw === null || raw === undefined) return '';
   switch (column.kind) {
-    case 'enum': {
-      const labelKey = column.enumLabelKeys?.[String(raw)];
-      return labelKey ? translate(labelKey) : String(raw);
-    }
-    case 'money': {
-      return typeof raw === 'number' && Number.isFinite(raw) ? raw.toFixed(2) : '';
-    }
-    case 'number': {
-      return typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : '';
-    }
     case 'datetime': {
       // 目标站口径 `YYYY-MM-DD HH:mm`（本地时间）。解析失败就原样输出，
       // 让异常值在表里露出来，而不是被格式化成 'Invalid Date' 混进数据。
@@ -224,6 +214,16 @@ export function orderExportCell(
         ' ' + pad(parsed.getHours()) +
         ':' + pad(parsed.getMinutes())
       );
+    }
+    case 'enum': {
+      const labelKey = column.enumLabelKeys?.[String(raw)];
+      return labelKey ? translate(labelKey) : String(raw);
+    }
+    case 'money': {
+      return typeof raw === 'number' && Number.isFinite(raw) ? raw.toFixed(2) : '';
+    }
+    case 'number': {
+      return typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : '';
     }
     default: {
       return String(raw);

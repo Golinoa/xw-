@@ -37,7 +37,7 @@ export function validateQuickCustomer(draft: QuickCustomerDraft): QuickCustomerV
   const phoneOk = !phone || (phone.length >= QUICK_CUSTOMER_PHONE_MIN && phone.length <= QUICK_CUSTOMER_PHONE_MAX);
   return {
     email: emailOk ? '' : 'email',
-    name: !name ? 'name' : name.length > QUICK_CUSTOMER_NAME_MAX ? 'nameTooLong' : '',
+    name: name ? (name.length > QUICK_CUSTOMER_NAME_MAX ? 'nameTooLong' : '') : 'name',
     phone: phoneOk ? '' : 'phone',
     remark: remark.length > QUICK_CUSTOMER_REMARK_MAX ? 'remarkTooLong' : '',
     valid: Boolean(name) && name.length <= QUICK_CUSTOMER_NAME_MAX && phoneOk && emailOk && remark.length <= QUICK_CUSTOMER_REMARK_MAX,
@@ -81,10 +81,10 @@ export function quickCustomerSourceOptions(sources: readonly CustomerSource[], d
 }
 
 export type QuickCustomerOutcome =
-  | { kind: 'created'; customer: { id: string; name: string }; duplicates: CustomerDuplicate[] }
+  | { customer: { id: string; name: string }; duplicates: CustomerDuplicate[]; kind: 'created'; }
   | { kind: 'duplicate'; message: string }
-  | { kind: 'invalid'; message: string }
-  | { kind: 'failed'; message: string };
+  | { kind: 'failed'; message: string }
+  | { kind: 'invalid'; message: string };
 
 interface QuickCustomerResult {
   customer?: { id?: unknown; name?: unknown };

@@ -1,11 +1,15 @@
 <script lang="ts" setup>
 import type { DashboardOverviewResponse } from '@erp/contracts';
+
 import { computed } from 'vue';
+
 import { Empty } from 'ant-design-vue';
+
 import { $t } from '#/locales';
+
 import { donutArcs, flowPoints, linePathOf, overviewIsEmpty, statusSlices } from './workbench-display';
 
-const props = defineProps<{ overview: null | DashboardOverviewResponse }>();
+const props = defineProps<{ overview: DashboardOverviewResponse | null }>();
 
 const points = computed(() => flowPoints(props.overview?.daily));
 const slices = computed(() => statusSlices(props.overview?.byStatus));

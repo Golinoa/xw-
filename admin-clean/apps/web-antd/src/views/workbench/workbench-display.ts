@@ -11,7 +11,7 @@ export interface StatusSlice extends DashboardStatusSlice {
   ratio: number;
 }
 
-function clampMoney(value: number | null | undefined): number {
+function clampMoney(value: null | number | undefined): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.max(0, value);
 }
@@ -59,7 +59,7 @@ export function donutArcs(slices: StatusSlice[], radius: number) {
   });
 }
 
-export function overviewIsEmpty(overview: null | DashboardOverviewResponse | undefined): boolean {
+export function overviewIsEmpty(overview: DashboardOverviewResponse | null | undefined): boolean {
   return !overview || (flowPoints(overview.daily).length === 0 && statusSlices(overview.byStatus).length === 0);
 }
 
@@ -98,13 +98,13 @@ export interface KpiCard {
   format: KpiFormat;
   key: KpiKey;
   /** null 表示该项本轮拿不到（无权限或端点失败），页面显示占位符而不是 0。 */
-  value: number | null;
+  value: null | number;
 }
 
 export type TodoKey = 'applications' | 'departures' | 'leads';
 
 export interface TodoRow {
-  count: number | null;
+  count: null | number;
   key: TodoKey;
   /** 真实路由路径，页面直接 router.push，不在模板里拼字符串。 */
   to: string;
@@ -121,9 +121,9 @@ export interface ActivityRow {
 }
 
 export interface ReportKpi {
-  orderCount: number | null;
-  receivableTotal: number | null;
-  receivedTotal: number | null;
+  orderCount: null | number;
+  receivableTotal: null | number;
+  receivedTotal: null | number;
 }
 
 export const EMPTY_REPORT_KPI: ReportKpi = {
@@ -159,7 +159,7 @@ export function kpiFromReport(report: null | ReportResponse | undefined): Report
   };
 }
 
-function toCount(value: null | number | undefined): number | null {
+function toCount(value: null | number | undefined): null | number {
   if (value === null || value === undefined) return null;
   if (!Number.isFinite(value)) return null;
   return Math.max(0, Math.trunc(value));
@@ -221,7 +221,7 @@ function compareActivity(left: AuditEvent, right: AuditEvent): number {
   const rightValid = Number.isFinite(rightTime);
   if (leftValid && rightValid && leftTime !== rightTime) return rightTime - leftTime;
   if (leftValid !== rightValid) return leftValid ? -1 : 1;
-  return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
+  return left.id < right.id ? 1 : (left.id > right.id ? -1 : 0);
 }
 
 /** 最近动态：倒序取前 limit 条（默认 8）。 */
@@ -231,7 +231,7 @@ export function recentActivities(
 ): ActivityRow[] {
   const max = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : RECENT_ACTIVITY_LIMIT;
   if (max === 0) return [];
-  return [...events].sort(compareActivity).slice(0, max).map((event) => ({
+  return events.toSorted(compareActivity).slice(0, max).map((event) => ({
     action: event.action,
     actor: (event.actorName ?? '').trim(),
     createdAt: event.createdAt,

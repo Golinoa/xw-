@@ -17,14 +17,14 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import {
+  actionLabelOf,
   actorOf,
   auditCsvFilename,
   auditQueryOf,
   buildAuditCsv,
+  entityLabelOf,
   exportPages,
   levelLabelKey,
-  actionLabelOf,
-  entityLabelOf,
   levelSourceOf,
   objectDisplayOf,
   objectOf,
@@ -144,7 +144,7 @@ function onPageChange(page: number, pageSize: number) {
 
 function levelTextOf(event: AuditEvent): string {
   const source = levelSourceOf(event);
-  return source.text !== '' ? source.text : $t(levelLabelKey(source.kind));
+  return source.text === '' ? $t(levelLabelKey(source.kind)) : source.text;
 }
 
 /**
@@ -181,7 +181,7 @@ async function exportCsv() {
       return {
         action: (event.action ?? '').trim(),
         actor: actorOf(event),
-        level: source.text !== '' ? source.text : $t(levelLabelKey(source.kind)),
+        level: source.text === '' ? $t(levelLabelKey(source.kind)) : source.text,
         object: objectOf(event),
         summary: (event.summary ?? '').trim(),
         time: Number.isNaN(Date.parse(event.createdAt))
@@ -261,9 +261,11 @@ onMounted(() => {
               :placeholder="$t('audit.actionPlaceholder')"
               @change="applyFilters"
             >
-              <SelectOption v-for="action in actions" :key="action" :value="action">{{
+              <SelectOption v-for="action in actions" :key="action" :value="action">
+{{
                 actionLabelOf(action)
-              }}</SelectOption>
+              }}
+</SelectOption>
             </Select>
             <Select
               v-model:value="filters.entityType"
@@ -273,9 +275,11 @@ onMounted(() => {
               :placeholder="$t('audit.entityPlaceholder')"
               @change="applyFilters"
             >
-              <SelectOption v-for="type in entityTypes" :key="type" :value="type">{{
+              <SelectOption v-for="type in entityTypes" :key="type" :value="type">
+{{
                 entityLabelOf(type)
-              }}</SelectOption>
+              }}
+</SelectOption>
             </Select>
             <button
               type="button"
