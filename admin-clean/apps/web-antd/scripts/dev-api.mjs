@@ -6,6 +6,7 @@
  * 真实服务端错误仍由页面自己处理，本夹具不吞错。
  */
 import { createServer } from 'node:http';
+import process from 'node:process';
 
 const PORT = Number(process.env.PORT ?? 5320);
 const ORG_ID = 'a0000000-0000-4000-8000-000000000001';

@@ -58,9 +58,9 @@ function allPaths(source: string): string[] {
 describe('IA routes', () => {
   it('所有目标地址均存在且路径与名称不重复', () => {
     const sources = moduleSources();
-    const found = new Set(sources.flatMap(allPaths));
+    const found = new Set(sources.flatMap((source) => allPaths(source)));
     for (const path of TARGET_PATHS) expect(found.has(path), path).toBe(true);
-    const paths = sources.flatMap(allPaths);
+    const paths = sources.flatMap((source) => allPaths(source));
     const names = sources.flatMap((s) =>
       [...s.matchAll(/^\s+name: '([^']+)'/gm)].map((m) => m[1]!),
     );

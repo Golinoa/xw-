@@ -6,6 +6,8 @@ import type {
 } from '@erp/contracts';
 import type { Locator, Page } from '@playwright/test';
 
+import { Buffer } from 'node:buffer';
+
 import {
   accountBalanceListResponseSchema,
   companySettingsSchema,
