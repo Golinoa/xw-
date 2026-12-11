@@ -7,23 +7,40 @@ import { fulfillJson, installAuthStub, signIn } from './support/session';
  * 这些用例只验证界面行为，响应体用最小形状回放；契约字段由契约测试单独覆盖。
  */
 
+const EMPTY_PAGE = { items: [], total: 0, page: 1, pageSize: 15 };
+
+/** 带内容的端点：回 `{}` 会被 api-client 的 safeParse 判违约，反过来制造 console error。 */
+const shellBodies: Record<string, unknown> = {
+  '**/api/dashboard/overview**': {
+    dateField: 'createdAt',
+    from: '2026-12-01',
+    to: '2026-12-11',
+    daily: [],
+    byStatus: [],
+  },
+  '**/api/leads**': EMPTY_PAGE,
+  '**/api/orders**': EMPTY_PAGE,
+};
+
 const shellRoutes = [
   '**/api/company-settings',
   '**/api/customers**',
   '**/api/customers',
   '**/api/reports/**',
-  '**/api/dashboard/overview',
   '**/api/finance-applications**',
   '**/api/users**',
   '**/api/roles**',
   '**/api/approvals/flow**',
   '**/api/audit-events**',
+  '**/api/dashboard/overview**',
+  '**/api/leads**',
+  '**/api/orders**',
 ] as const;
 
 async function stubShell(page: Parameters<typeof installAuthStub>[0]) {
   await installAuthStub(page);
   for (const pattern of shellRoutes) {
-    await page.route(pattern, (route) => fulfillJson(route, {}));
+    await page.route(pattern, (route) => fulfillJson(route, shellBodies[pattern] ?? {}));
   }
 }
 
