@@ -129,4 +129,37 @@ describe('SupabaseAuthVerifier', () => {
     );
     await expect(verifier.hasPermission(context, PERMISSIONS.MEMBER_MANAGE)).resolves.toBe(false);
   });
+
+  it.each(['sales', 'departure'] as const)(
+    'accepts the %s role returned by the edge-role split migration',
+    async (role) => {
+      const token = tokenFor({ sub: 'user-fixture', session_id: 'session-fixture' });
+      const fetcher = vi
+        .fn()
+        .mockResolvedValueOnce(response({ id: 'user-fixture' }))
+        .mockResolvedValueOnce(
+          response([
+            {
+              organization_id: 'org-role-split',
+              role,
+              permissions: ['organization.read'],
+              data_scope: 'own',
+            },
+          ]),
+        );
+      const verifier = createSupabaseAuthVerifier(
+        {
+          SUPABASE_URL: 'https://fixture.supabase.co',
+          SUPABASE_PUBLISHABLE_KEY: 'fixture-key',
+        },
+        fetcher,
+      );
+
+      await expect(verifier.verify(token, 'org-role-split')).resolves.toMatchObject({
+        organizationId: 'org-role-split',
+        role,
+        permissions: ['organization.read'],
+      });
+    },
+  );
 });

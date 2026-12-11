@@ -28,6 +28,7 @@ export * from './ops';
 export * from './organizations';
 export * from './pagination';
 export * from './permissions';
+export * from './role-permissions';
 export * from './reports';
 export * from './routes';
 export * from './settlements';

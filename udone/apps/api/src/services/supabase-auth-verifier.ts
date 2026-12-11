@@ -27,7 +27,13 @@ function decodeClaims(token: string): { sub: string; session_id: string } | null
 }
 
 function isAuthRole(value: unknown): value is AuthRole {
-  return value === 'admin' || value === 'operator' || value === 'finance';
+  return (
+    value === 'admin' ||
+    value === 'operator' ||
+    value === 'finance' ||
+    value === 'sales' ||
+    value === 'departure'
+  );
 }
 
 export function createSupabaseAuthVerifier(

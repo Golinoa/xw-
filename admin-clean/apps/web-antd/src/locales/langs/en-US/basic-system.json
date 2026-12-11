@@ -89,7 +89,7 @@
     "manageReadOnly": "This account can view members but not manage them."
   },
   "roles": {
-    "description": "Roles and the permission matrix come from the frontend contract ROLE_AUTHORIZATION and are the single source of truth. There is no role CRUD endpoint, so this page is read-only.",
+    "description": "The role permission matrix is saved per organization. Administrators can edit and save it; a reload always reads back the server matrix.",
     "note": "{permissions} permission codes across {roles} roles. Codes only drive display control here; the server and RLS enforce them separately.",
     "dataScope": "Data scope",
     "dataScopeAll": "All data",
@@ -127,7 +127,13 @@
     },
     "granted": "Granted",
     "notGranted": "None",
-    "colPermissionLabel": "Description"
+    "colPermissionLabel": "Description",
+    "savePermissions": "Save permissions",
+    "permissionsSaved": "Permissions saved",
+    "unsaved": "You have unsaved changes",
+    "readOnlyEdit": "Your account lacks settings.manage, so the matrix is read-only.",
+    "loadFailed": "Failed to load the permission matrix. Please try again.",
+    "saveFailed": "Failed to save permissions. Please try again."
   },
   "password": {
     "description": "Change the password of the signed-in account. After saving, the session is signed out and the new password is required to sign in again.",

@@ -17,6 +17,10 @@ import {
   leadListResponseSchema,
 } from './crm';
 import { orderAiSuggestRequestSchema, orderAiSuggestResponseSchema } from './order-ai';
+import {
+  rolePermissionsResponseSchema,
+  updateRolePermissionsRequestSchema,
+} from './role-permissions';
 import { reportQuerySchema, reportResponseSchema, supplierReportResponseSchema } from './reports';
 import { dashboardOverviewQuerySchema, dashboardOverviewResponseSchema } from './dashboard';
 import {
@@ -604,6 +608,18 @@ export const ROUTES = {
     method: 'GET',
     path: '/api/organizations/:id/members',
     response: memberListResponseSchema,
+  }),
+  /** 组织级角色权限矩阵：读优先租户覆盖，回退全局默认。 */
+  getRolePermissions: defineRoute({
+    method: 'GET',
+    path: '/api/organizations/:id/role-permissions',
+    response: rolePermissionsResponseSchema,
+  }),
+  updateRolePermissions: defineRoute({
+    method: 'PATCH',
+    path: '/api/organizations/:id/role-permissions',
+    request: updateRolePermissionsRequestSchema,
+    response: rolePermissionsResponseSchema,
   }),
   inviteMember: defineRoute({
     method: 'POST',

@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 82
-- Tables discovered: 77
-- Functions discovered: 317
+- Migration sources scanned: 83
+- Tables discovered: 78
+- Functions discovered: 321
 - Indexes discovered: 113
 - RLS policies discovered: 94
 - Triggers discovered: 16
@@ -94,3 +94,4 @@
 | `20261209000004_company_settings_select_grant.sql` | — | — | — | — | — |
 | `20261209000005_approval_flow_select_grant.sql` | — | — | — | — | — |
 | `20261209000006_fund_accounts_select_grant.sql` | — | — | — | — | — |
+| `20261210000001_tenant_role_permissions.sql` | `public.organization_role_permission_overrides` | `public.get_role_permissions`, `public.set_role_permissions`, `public.has_permission`, `public.get_current_auth_context` | — | — | — |

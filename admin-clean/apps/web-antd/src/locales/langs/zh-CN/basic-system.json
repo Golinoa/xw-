@@ -89,7 +89,7 @@
     "manageReadOnly": "当前账号没有成员管理权限，只能查看。"
   },
   "roles": {
-    "description": "角色与权限矩阵来自前端契约包 erp/contracts 的 ROLE_AUTHORIZATION，是唯一真源。系统没有角色增删改接口，因此本页只读。",
+    "description": "角色权限矩阵按当前公司独立保存；管理员可勾选后保存，刷新仍以服务端矩阵为准。",
     "note": "共 {permissions} 个功能权限码、{roles} 个角色。权限码只用于界面展示控制，服务端与 RLS 各自强制。",
     "dataScope": "数据范围",
     "dataScopeAll": "全部数据",
@@ -127,7 +127,13 @@
     },
     "granted": "有",
     "notGranted": "无",
-    "colPermissionLabel": "权限说明"
+    "colPermissionLabel": "权限说明",
+    "savePermissions": "保存权限",
+    "permissionsSaved": "权限已保存",
+    "unsaved": "有未保存的修改",
+    "readOnlyEdit": "当前账号没有「公司设置」权限，只能查看权限矩阵。",
+    "loadFailed": "读取权限矩阵失败，请稍后重试。",
+    "saveFailed": "保存权限失败，请稍后重试。"
   },
   "password": {
     "description": "修改当前登录账号的密码。保存成功后会话会被注销，需要用新密码重新登录。",
