@@ -83,7 +83,16 @@ type ActionRow = {
   created_at: string;
 };
 
-type OrderBriefRow = { id: string; order_number: string; customer_id: string };
+type OrderBriefRow = {
+  id: string;
+  order_number: string;
+  customer_id: string;
+  /**
+   * 订单状态原值。列表上要显示「订单已确认/已完成」，而申请表里没有任何一列能推出来；
+   * 顺着同一次 orders 查询一起取回来，比让前端逐条再请求一次便宜得多。
+   */
+  status: string | null;
+};
 
 export interface FinanceApplicationListFilter {
   organizationId: string;
@@ -93,6 +102,8 @@ export interface FinanceApplicationListFilter {
   keyword?: string;
   method?: PaymentMethod;
   createdBy?: string;
+  /** 供应商 id：先查该供应商的应付明细，再按 payable_id 收窄。 */
+  supplierId?: string;
   page: number;
   pageSize: number;
   sort: string;
@@ -227,6 +238,8 @@ export function createSupabaseFinanceApplicationRepository(
     orders: Map<string, OrderBriefRow>;
     customers: Map<string, string>;
     lines: Map<string, string>;
+    /** 应付明细 id → 供应商名。键是明细而不是供应商：申请这一行只知道自己挂在哪条明细上。 */
+    lineSuppliers: Map<string, string>;
   }> {
     const orderIds = [...new Set(rows.map((row) => row.order_id))].filter(Boolean);
     const receivableIds = rows
@@ -240,10 +253,14 @@ export function createSupabaseFinanceApplicationRepository(
       const orders = new Map<string, OrderBriefRow>();
       const customers = new Map<string, string>();
       const lines = new Map<string, string>();
+      const suppliers = new Map<string, string>();
+      const lineSuppliers = new Map<string, string>();
+      /** 应付明细 id → 供应商 id，供下面一次性把名字批量查回来。 */
+      const payableSuppliers = new Map<string, string>();
 
       if (orderIds.length > 0) {
         const orderRows = await client.rest<OrderBriefRow[]>(
-          `orders?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(orderIds)}&select=id,order_number,customer_id`,
+          `orders?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(orderIds)}&select=id,order_number,customer_id,status`,
           { organizationId },
         );
         for (const row of orderRows) orders.set(row.id, row);
@@ -275,18 +292,37 @@ export function createSupabaseFinanceApplicationRepository(
       if (payableIds.length > 0) {
         lineQueries.push(
           client
-            .rest<Array<{ id: string; name: string }>>(
-              `order_payables?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(payableIds)}&select=id,name`,
+            .rest<Array<{ id: string; name: string; supplier_id: string }>>(
+              `order_payables?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(payableIds)}&select=id,name,supplier_id`,
               { organizationId },
             )
             .then((lineRows) => {
-              for (const row of lineRows) lines.set(row.id, row.name);
+              for (const row of lineRows) {
+                lines.set(row.id, row.name);
+                payableSuppliers.set(row.id, row.supplier_id);
+              }
             }),
         );
       }
       await Promise.all(lineQueries);
 
-      return { orders, customers, lines };
+      // 供应商名单独一次批量查询：付款申请要显示「钱付给谁」，而 supplier_id 只在
+      // 应付明细上。租户过滤不能省——供应商 id 是全局唯一的，但让 RLS 之外再有一道
+      // 显式 organization_id 过滤，跨租户的 id 到这里就停住了。
+      const supplierIds = [...new Set(payableSuppliers.values())].filter(Boolean);
+      if (supplierIds.length > 0) {
+        const supplierRows = await client.rest<Array<{ id: string; name: string }>>(
+          `suppliers?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(supplierIds)}&select=id,name`,
+          { organizationId },
+        );
+        for (const row of supplierRows) suppliers.set(row.id, row.name);
+        for (const [payableId, supplierId] of payableSuppliers) {
+          const name = suppliers.get(supplierId);
+          if (name) lineSuppliers.set(payableId, name);
+        }
+      }
+
+      return { orders, customers, lines, lineSuppliers };
     })();
   }
 
@@ -296,6 +332,7 @@ export function createSupabaseFinanceApplicationRepository(
       orders: Map<string, OrderBriefRow>;
       customers: Map<string, string>;
       lines: Map<string, string>;
+      lineSuppliers: Map<string, string>;
     },
   ): FinanceApplicationItem {
     const order = decoration.orders.get(row.order_id);
@@ -313,6 +350,11 @@ export function createSupabaseFinanceApplicationRepository(
       // 优先用申请自己快照的名称：明细被删（脱钩）之后，行表里查不到原名，
       // 而财务事后核账必须看得出这笔是什么费用。
       lineName: row.line_name ?? decoration.lines.get(lineId) ?? '（明细已删除）',
+      // 收款申请挂的是应收明细，本来就没有供应商，这里必须是 null 而不是空串：
+      // 空串会在界面上显示成一列空白，看起来像「供应商没查到」。
+      supplierName: row.payable_id ? (decoration.lineSuppliers.get(row.payable_id) ?? null) : null,
+      // 订单读不到（权限边界外）时同样给 null：`—` 是展示层的事，契约层只说「不知道」。
+      orderStatus: order?.status ?? null,
       amount: row.amount,
       method: row.method,
       occurredOn: row.occurred_on,
@@ -407,6 +449,31 @@ export function createSupabaseFinanceApplicationRepository(
     query.set('or', `(${conditions.join(',')})`);
   }
 
+  /**
+   * 按供应商收窄。
+   *
+   * 供应商只存在于应付明细上，申请表没有这一列，所以第一步查 order_payables 拿 id，
+   * 第二步才在申请查询里用 `payable_id=in.(...)`。
+   *
+   * 一条应付都没有时必须让查询**必然为空**：如果就这么跳过筛选，用户选了一个没有业务的
+   * 供应商，看到的却是全部申请——那比报错更糟，因为它看起来像真的。
+   */
+  async function applySupplier(
+    query: URLSearchParams,
+    organizationId: string,
+    supplierId: string,
+  ): Promise<void> {
+    const payableRows = await client.rest<Array<{ id: string }>>(
+      `order_payables?organization_id=eq.${encodeURIComponent(organizationId)}&supplier_id=eq.${encodeURIComponent(supplierId)}&select=id`,
+      { organizationId },
+    );
+    if (payableRows.length === 0) {
+      query.set('id', 'eq.00000000-0000-0000-0000-000000000000');
+      return;
+    }
+    query.set('payable_id', inList(payableRows.map((row) => row.id)));
+  }
+
   return {
     async list(filter) {
       const query = new URLSearchParams();
@@ -420,6 +487,9 @@ export function createSupabaseFinanceApplicationRepository(
       if (filter.orderId) query.set('order_id', `eq.${filter.orderId}`);
       if (filter.method) query.set('method', `eq.${filter.method}`);
       if (filter.createdBy) query.set('created_by', `eq.${filter.createdBy}`);
+      if (filter.supplierId) {
+        await applySupplier(query, filter.organizationId, filter.supplierId);
+      }
       await applyKeyword(query, filter.organizationId, filter.keyword ?? '');
 
       const page = await client.restPage<ApplicationRow>(

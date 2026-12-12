@@ -446,7 +446,7 @@ test('§7-5 申请收款 3000：走订单明细提交，已收不变、未收降
   // 审批页：这条申请落在「待审核 / 待确认」分区，流程停在第一级（待财务审核）。
   await page.goto('/review');
   await expect(page.getByText('待审核 / 待确认').first()).toBeVisible();
-  await expect(page.locator('.rv-flow-current').first()).toContainText('待财务审核');
+  await expect(page.locator('.rv-status-pill').first()).toContainText('待财务审核');
 });
 
 test('§7-6 财务审批后进入管理员级，二级通过后变成已通过', async ({ page }) => {
@@ -498,13 +498,10 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
   await enter(page);
   await page.goto('/review');
   await expect(page.getByText('待审核 / 待确认').first()).toBeVisible();
-  await expect(page.locator('.rv-flow-current').first()).toContainText('待财务审核');
+  await expect(page.locator('.rv-status-pill').first()).toContainText('待财务审核');
 
   // 第一级：财务审批通过 —— 目标站弹窗只有「确认审核通过 + 金额 + 重算提示」，不收集备注。
-  await page
-    .getByRole('button', { name: /通\s*过/ })
-    .first()
-    .click();
+  await page.getByTestId('review-row-review').first().click();
   const dialog = page.getByTestId('review-approve-modal');
   await expect(dialog.getByText('确认审核通过')).toBeVisible();
   await expect(dialog.getByText('收款 ¥3,000.00')).toBeVisible();
@@ -518,12 +515,8 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
   });
 
   // 第二级：流程前进到「管理员审核」，第一步标为已完成。
-  await expect(page.locator('.rv-flow-current').first()).toContainText('管理员审核');
-  await expect(page.locator('.rv-flow-done').first()).toContainText('待财务审核');
-  await page
-    .getByRole('button', { name: /通\s*过/ })
-    .first()
-    .click();
+  await expect(page.locator('.rv-status-pill').first()).toContainText('待管理员审核');
+  await page.getByTestId('review-row-review').first().click();
   await page.getByTestId('review-confirm-approve').click();
   await expect.poll(() => patches.length).toBe(2);
   expect(decideFinanceApplicationRequestSchema.safeParse(patches[1]!.body).success).toBe(true);
@@ -531,8 +524,8 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
 
   // 终审通过：两步流程都标完成，订单徽章变「已完成」，管理员可撤销终审。
   status = 'approved';
-  await expect(page.locator('.rv-flow-done')).toHaveCount(2);
-  await expect(page.locator('.rv-order-hdr .badge-status').first()).toHaveText('已完成');
+  await expect(page.locator('.rv-status-pill').first()).toContainText('已通过');
+  await expect(page.locator('.rv-order-status').first()).toHaveText('已完成');
   await expect(page.getByRole('button', { name: '撤销终审' })).toBeVisible();
 });
 

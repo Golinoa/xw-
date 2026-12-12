@@ -156,7 +156,7 @@ test('parity review workspace capture', async ({ page }, testInfo) => {
   await expect(page.getByText('当前没有等待你审批的申请。')).toBeVisible();
   // 结果区已改成「分区头 + 按订单分组卡」，平铺表不再存在
   await expect(page.locator('table.oms-data-table')).toHaveCount(0);
-  await expect(page.locator('.rv-tabs')).toBeVisible();
+  await expect(page.locator('.rv-kpi-row')).toBeVisible();
   await expect(page.locator('.rv-filter-bar')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({

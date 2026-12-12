@@ -136,6 +136,17 @@ export const financeApplicationItemSchema = z.object({
   lineId: z.string().min(1),
   /** 明细行名称的快照，不随订单编辑而漂移。 */
   lineName: z.string(),
+  /**
+   * 应付明细的供应商名。收款申请挂的是应收明细，没有供应商，写 null；
+   * 字段本身可选，是为了让已经返回过条目、还没升级的调用方继续解析得动。
+   */
+  supplierName: z.string().nullable().optional(),
+  /**
+   * `orders.status` 的原值。申请表自己只有审批状态，订单走到哪一步（草稿、已确认、
+   * 已完成……）在同一行里看不到，财务得挨个点开订单才知道这笔钱该不该付。原值透出
+   * 而不是在这里翻译成中文：状态机的定义在订单模块，契约层再存一份就会漂移。
+   */
+  orderStatus: z.string().nullable().optional(),
   amount: z.number(),
   method: paymentMethodSchema,
   occurredOn: z.string(),
@@ -177,6 +188,14 @@ export const financeApplicationListQuerySchema = listQuerySchema(
   method: paymentMethodSchema.optional(),
   /** 提交人过滤：二级审批要单独看某个人交的单据，列表里没有姓名字段，只能按 id 筛。 */
   createdBy: z.string().trim().min(1).max(64).optional(),
+  /**
+   * 供应商过滤：对账时问的是「这家地接社的钱付到哪一步了」。
+   *
+   * 供应商只挂在应付明细上（`order_payables.supplier_id`），申请本身没有这一列，
+   * 服务端要先查出该供应商的应付 id 再收窄。所以这里必须是 uuid——非法值进到
+   * PostgREST 的 `eq.` 表达式不会报错，只会静默返回空列表，看起来像「这家没单据」。
+   */
+  supplierId: z.string().uuid().optional(),
 });
 export type FinanceApplicationListQuery = z.infer<typeof financeApplicationListQuerySchema>;
 

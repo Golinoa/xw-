@@ -114,7 +114,7 @@ describe('list finance applications', () => {
     const { testApp, env } = setup({ applications: repositoryStub({ list }) });
 
     const response = await testApp.request(
-      '/api/finance-applications?status=pending&kind=receipt&page=2&pageSize=20&keyword=SO-2026&method=wechat&createdBy=user-a',
+      '/api/finance-applications?status=pending&kind=receipt&page=2&pageSize=20&keyword=SO-2026&method=wechat&createdBy=user-a&supplierId=a1b2c3d4-0000-4000-8000-000000000001',
       { headers: authHeaders },
       env,
     );
@@ -136,6 +136,7 @@ describe('list finance applications', () => {
         keyword: 'SO-2026',
         method: 'wechat',
         createdBy: 'user-a',
+        supplierId: 'a1b2c3d4-0000-4000-8000-000000000001',
         page: 2,
         pageSize: 20,
       }),

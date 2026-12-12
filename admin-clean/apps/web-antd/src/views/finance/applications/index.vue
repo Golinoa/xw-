@@ -27,15 +27,11 @@ import {
   APPLICATION_ACTION_LABEL_KEYS,
   APPLICATION_STATUS_LABEL_KEYS,
   APPLICATION_TAB_EMPTY_KEYS,
-  APPLICATION_TAB_HINT_KEYS,
   APPLICATION_TAB_LABEL_KEYS,
   type ApplicationAction,
   applicationActions,
   type ApplicationTab,
-  ARCHIVED_STATUS_FILTERS,
   FINANCE_APPLICATION_TABS,
-  FLOW_STATE_CLASS,
-  flowStepsOf,
   isApplicationKind,
   isApplicationTab,
   isArchivedStatus,
@@ -47,7 +43,6 @@ import {
   PAYMENT_METHODS_ORDER,
   signedAmountOf,
   submitterIdsOf,
-  sumPendingAmount,
   tabStatus,
   typeBadgeClass,
 } from '../finance-application-display';
@@ -105,6 +100,7 @@ const state = reactive({
   keyword: '',
   method: 'all' as 'all' | PaymentMethod,
   createdBy: '',
+  supplierId: '',
   order: 'desc' as SortOrder,
   page: 1,
   pageSize: DEFAULT_PAGE_SIZE as number,
@@ -158,6 +154,7 @@ function readState(): void {
       ? (methodValue as PaymentMethod)
       : 'all';
   state.createdBy = (firstQuery(route.query.createdBy) ?? '').slice(0, 64);
+  state.supplierId = (firstQuery(route.query.supplierId) ?? '').slice(0, 64);
   state.keyword = (firstQuery(route.query.keyword) ?? '').slice(0, 100);
   state.page = toPage(firstQuery(route.query.page));
   state.pageSize = toPageSize(firstQuery(route.query.pageSize));
@@ -184,6 +181,7 @@ function stateQuery(): Record<string, string> {
   if (state.kind !== 'all') query.kind = state.kind;
   if (state.method !== 'all') query.method = state.method;
   if (state.createdBy) query.createdBy = state.createdBy;
+  if (state.supplierId) query.supplierId = state.supplierId;
   if (state.keyword) query.keyword = state.keyword;
   if (state.sort !== SORT_FIELD || state.order !== 'desc') {
     query.order = state.order;
@@ -288,6 +286,7 @@ watch(
 onMounted(() => {
   readState();
   void loadApprovalFlow();
+  void loadSuppliers();
   void load();
 });
 
@@ -327,14 +326,6 @@ function onSubmitterChange(value: unknown): void {
   });
 }
 
-function onDoneStatusChange(value: unknown): void {
-  void applyState({
-    doneStatus:
-      typeof value === 'string' && isArchivedStatus(value) ? value : 'approved',
-    page: 1,
-  });
-}
-
 function onPageChange(page: number, pageSize: number): void {
   void applyState({ page: pageSize === state.pageSize ? page : 1, pageSize });
 }
@@ -364,15 +355,16 @@ function rowSortOrder(key: string): 'ascend' | 'descend' | null {
   return state.order === 'asc' ? 'ascend' : 'descend';
 }
 
-const visibleRows = computed<FinanceApplicationItem[]>(() => [...rows.value]);
-const occupancyTotal = computed(() =>
-  state.tab === 'todo' ? sumPendingAmount(visibleRows.value) : 0,
-);
-
 const TAB_ICONS: Record<ApplicationTab, string> = {
   todo: 'bi-list-check',
-  done: 'bi-check2-circle',
-  rejected: 'bi-x-circle',
+  done: 'bi-check-lg',
+  rejected: 'bi-x-lg',
+};
+
+const TAB_DESC_KEYS: Record<ApplicationTab, string> = {
+  done: 'finance-pages.applications.kpiDescDone',
+  rejected: 'finance-pages.applications.kpiDescRejected',
+  todo: 'finance-pages.applications.kpiDescTodo',
 };
 
 const tabItems = computed(() =>
@@ -380,18 +372,11 @@ const tabItems = computed(() =>
     key: tab,
     icon: TAB_ICONS[tab],
     label: $t(APPLICATION_TAB_LABEL_KEYS[tab]),
+    desc: $t(TAB_DESC_KEYS[tab]),
   })),
 );
 
-const tabHint = computed(() => $t(APPLICATION_TAB_HINT_KEYS[state.tab]));
 const emptyText = computed(() => $t(APPLICATION_TAB_EMPTY_KEYS[state.tab]));
-
-const doneStatusOptions = computed(() =>
-  ARCHIVED_STATUS_FILTERS.map((value) => ({
-    label: $t(APPLICATION_STATUS_LABEL_KEYS[value]),
-    value,
-  })),
-);
 
 const kindOptions = computed(() => [
   { label: $t('finance-pages.applications.kindAll'), value: 'all' },
@@ -402,7 +387,6 @@ const kindOptions = computed(() => [
 /* -------------------------------------------------------- 分组与展示 */
 
 const groups = computed<OrderGroup[]>(() => orderGroupsOf(rows.value));
-const groupCount = computed(() => groups.value.length);
 
 /** 折叠只是本屏「先收起来」，不进 URL：换页或刷新回到全展开。 */
 const collapsed = ref<Set<string>>(new Set());
@@ -413,31 +397,13 @@ function toggleGroup(orderId: string): void {
   collapsed.value = next;
 }
 
-const SECTION_TONES: Record<ApplicationTab, string> = {
-  done: 'rv-sec-green',
-  rejected: 'rv-sec-red',
-  todo: 'rv-sec-amber',
-};
-const SECTION_ICONS: Record<ApplicationTab, string> = {
-  done: 'bi-check2-circle',
-  rejected: 'bi-x-circle',
-  todo: 'bi-hourglass-split',
-};
 const SECTION_LABEL_KEYS: Record<ApplicationTab, string> = {
   done: 'finance-pages.applications.sectionDone',
   rejected: 'finance-pages.applications.sectionRejected',
   todo: 'finance-pages.applications.sectionTodo',
 };
-const SECTION_BADGE_CLASSES: Record<ApplicationTab, string> = {
-  done: 'rv-sec-badge-green',
-  rejected: 'rv-sec-badge-red',
-  todo: 'rv-sec-badge-amber',
-};
 
-const sectionTone = computed(() => SECTION_TONES[state.tab]);
-const sectionIcon = computed(() => SECTION_ICONS[state.tab]);
 const sectionLabel = computed(() => $t(SECTION_LABEL_KEYS[state.tab]));
-const sectionBadgeClass = computed(() => SECTION_BADGE_CLASSES[state.tab]);
 
 const ORDER_STATUS_LABEL_KEYS: Record<OrderStatusTone, string> = {
   approved: 'finance-pages.applications.orderStatusApproved',
@@ -456,13 +422,6 @@ function groupStatusLabelKey(group: OrderGroup): string {
 function groupStatusClass(group: OrderGroup): string {
   return ORDER_STATUS_CLASSES[orderStatusOf(group)];
 }
-function groupSummary(group: OrderGroup): string {
-  return $t('finance-pages.applications.orderSummary', {
-    payment: group.paymentCount,
-    receipt: group.receiptCount,
-  });
-}
-
 /** 卡头只报净额，行里带符号：收款 +、付款 −，与目标站一致。 */
 function signedMoney(item: FinanceApplicationItem): string {
   const value = signedAmountOf(item);
@@ -489,12 +448,6 @@ function shortTime(item: FinanceApplicationItem): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-const ACTION_BUTTON_CLASS: Record<ApplicationAction, string> = {
-  approve: 'rv-btn rv-btn-approve',
-  reject: 'rv-btn rv-btn-reject',
-  undo: 'rv-btn rv-btn-confirm',
-  withdraw: 'rv-btn rv-btn-confirm',
-};
 const ACTION_ICONS: Record<ApplicationAction, string> = {
   approve: 'bi-check2',
   reject: 'bi-x-circle',
@@ -526,6 +479,133 @@ const submitterOptions = computed(() => [
     value: id,
   })),
 ]);
+
+/* -------------------------------------------------- 供应商 / 复核 / 状态 */
+
+/** 地接导游结算与退款审核区块：本仓后端尚无对应单据读口，只渲染空态，不造假数据。 */
+const guideRows = ref<readonly unknown[]>([]);
+
+const supplierOptions = ref<Array<{ label: string; value: string }>>([]);
+
+async function loadSuppliers(): Promise<void> {
+  if (!canRead.value) return;
+  try {
+    const page = await authStore.api.call('listSuppliers', {
+      body: { order: 'asc' as SortOrder, page: 1, pageSize: 100, sort: 'name' },
+    });
+    supplierOptions.value = [
+      { label: $t('finance-pages.applications.supplierAll'), value: '' },
+      ...page.items.map((item) => ({ label: item.name, value: item.id })),
+    ];
+  } catch {
+    supplierOptions.value = [
+      { label: $t('finance-pages.applications.supplierAll'), value: '' },
+    ];
+  }
+}
+
+function onSupplierChange(value: unknown): void {
+  void applyState({
+    page: 1,
+    supplierId: typeof value === 'string' ? value.slice(0, 64) : '',
+  });
+}
+
+function resetFilters(): void {
+  keywordInput.value = '';
+  void applyState({
+    createdBy: '',
+    kind: 'all',
+    keyword: '',
+    method: 'all',
+    page: 1,
+    supplierId: '',
+  });
+}
+
+/** 复核按钮只在「当前登录人此刻真的能批这一级」时出现，判定仍以服务端为准。 */
+function canReview(row: FinanceApplicationItem): boolean {
+  return applicationActions(
+    row,
+    permissions.value,
+    currentUserId.value,
+    allowSelfApproval.value,
+  ).includes('approve');
+}
+
+/** 目标站每行只露一个「审核」；驳回降级成同排图标按钮，撤回/撤销终审仍走文字按钮。 */
+function visibleSecondaryActions(row: FinanceApplicationItem): ApplicationAction[] {
+  const actions = secondaryActions(row);
+  return canReview(row) ? actions.filter((action) => action === 'reject') : actions;
+}
+
+function secondaryActions(row: FinanceApplicationItem): ApplicationAction[] {
+  return applicationActions(
+    row,
+    permissions.value,
+    currentUserId.value,
+    allowSelfApproval.value,
+  ).filter(
+    (action) => action !== 'approve',
+  );
+}
+
+const STATUS_PILL_LABELS: Record<string, string> = {
+  approved: 'rv-status-approved',
+  pending: 'rv-status-pending',
+  rejected: 'rv-status-rejected',
+  withdrawn: 'rv-status-withdrawn',
+};
+
+const STATUS_PILL_ICONS: Record<string, string> = {
+  approved: 'bi-check-circle',
+  pending: 'bi-hourglass-split',
+  rejected: 'bi-x-circle',
+  withdrawn: 'bi-arrow-counterclockwise',
+};
+
+function statusPillLabelKey(row: FinanceApplicationItem): string {
+  return row.status === 'pending'
+    ? flowStepLabelKey(row.currentStep)
+    : APPLICATION_STATUS_LABEL_KEYS[row.status];
+}
+
+function statusPillIcon(row: FinanceApplicationItem): string {
+  return STATUS_PILL_ICONS[row.status] ?? 'bi-hourglass-split';
+}
+
+function statusPillClass(row: FinanceApplicationItem): string {
+  return STATUS_PILL_LABELS[row.status] ?? 'rv-status-pending';
+}
+
+const ORDER_STATUS_TEXT_KEYS: Record<string, string> = {
+  active: 'finance-pages.applications.orderStatusActive',
+  booking: 'finance-pages.applications.orderStatusBooking',
+  cancelled: 'finance-pages.applications.orderStatusCancelled',
+  completed: 'finance-pages.applications.orderStatusCompleted',
+};
+
+function groupBadgeLabel(group: OrderGroup): string {
+  const status = group.items[0]?.orderStatus;
+  const key = status ? ORDER_STATUS_TEXT_KEYS[status] : undefined;
+  return key ? $t(key) : $t(groupStatusLabelKey(group));
+}
+
+function groupBadgeClass(group: OrderGroup): string {
+  const status = group.items[0]?.orderStatus;
+  return status ? `rv-order-status-${status}` : groupStatusClass(group);
+}
+
+/** 收款看客户、付款看供应商；供应商名由后端经应付行带出。 */
+function partyNameOf(row: FinanceApplicationItem): string {
+  return row.kind === 'payment'
+    ? (row.supplierName ?? row.customerName)
+    : row.customerName;
+}
+
+function groupLineName(group: OrderGroup): string {
+  return group.items[0]?.lineName ?? '';
+}
 
 function onSortClick(key: 'amount' | 'occurredOn'): void {
   onTableChange(null, null, {
@@ -704,11 +784,6 @@ async function submitDictation(): Promise<void> {
   }
 }
 
-/** 与目标站一致：「查看」跳到订单详情，锚在收款/付款记录那一行。 */
-function orderHref(row: FinanceApplicationItem): string {
-  return `/orders?keyword=${encodeURIComponent(row.orderNumber)}&open=${row.orderId}`;
-}
-
 function openOrder(row: FinanceApplicationItem): void {
   void router.push({
     path: '/orders',
@@ -751,76 +826,84 @@ function openOrder(row: FinanceApplicationItem): void {
         {{ errorText || $t('finance-pages.applications.loadFailed') }}
       </div>
 
-      <div class="card mb-3">
-        <div class="card-body py-2 px-3">
-          <div class="rv-tabs">
-            <button
-              v-for="tab in tabItems"
-              :key="tab.key"
-              type="button"
-              class="rv-tab"
-              :class="[
-                `rv-tab-${tab.key}`,
-                state.tab === tab.key ? 'active' : '',
-              ]"
-              role="tab"
-              :aria-selected="state.tab === tab.key"
-              @click="onTabChange(tab.key)"
+      <div class="rv-kpi-row">
+        <button
+          v-for="card in tabItems"
+          :key="card.key"
+          type="button"
+          class="rv-kpi"
+          :class="[`rv-kpi-${card.key}`, state.tab === card.key ? 'active' : '']"
+          role="tab"
+          :aria-selected="state.tab === card.key"
+          :data-testid="`review-kpi-${card.key}`"
+          @click="onTabChange(card.key)"
+        >
+          <span class="rv-kpi-icon"><i class="bi" :class="card.icon"></i></span>
+          <span class="rv-kpi-main">
+            <span class="rv-kpi-title">{{ card.label }}</span>
+            <span class="rv-kpi-value"
+              >{{ tabCounts[card.key]
+              }}<span class="rv-kpi-unit">{{ $t('finance-pages.applications.kpiUnit') }}</span></span
             >
-              <i class="bi me-1" :class="tab.icon"></i>{{ tab.label }}
-              <span class="badge rv-tab-badge">{{ tabCounts[tab.key] }}</span>
-            </button>
-          </div>
-        </div>
+            <span class="rv-kpi-desc">{{ card.desc }}</span>
+          </span>
+          <i
+            class="bi rv-kpi-mark"
+            :class="
+              state.tab === card.key
+                ? 'bi-check-circle-fill'
+                : 'bi-chevron-right'
+            "
+          ></i>
+        </button>
       </div>
 
-      <form class="card mb-3" @submit.prevent="submitKeyword">
-        <div class="card-body py-2 px-3">
-          <div class="d-flex gap-2 align-items-end flex-wrap rv-filter-bar">
-            <InputSearch
-              v-model:value="keywordInput"
-              allow-clear
-              class="w-56 rv-filter-keyword"
-              :maxlength="100"
-              :placeholder="$t('finance-pages.applications.keywordPlaceholder')"
-              @search="submitKeyword"
-            />
-            <Select
-              :options="methodOptions"
-              :value="state.method"
-              class="w-40"
-              @change="onMethodChange"
-            />
-            <Select
-              :options="kindOptions"
-              :value="state.kind"
-              class="w-32"
-              @change="onKindChange"
-            />
-            <Select
-              :options="submitterOptions"
-              :value="state.createdBy"
-              class="w-40"
-              option-filter-prop="label"
-              show-search
-              @change="onSubmitterChange"
-            />
-            <Select
-              v-if="state.tab === 'done'"
-              :options="doneStatusOptions"
-              :value="state.doneStatus"
-              class="w-32"
-              @change="onDoneStatusChange"
-            />
-            <button class="btn btn-sm btn-primary" type="submit">
-              <i class="bi bi-search me-1"></i
-              >{{ $t('finance-pages.applications.search') }}
-            </button>
-            <span class="text-muted tx-sm ms-auto">{{
-              $t('finance-pages.applications.total', { total })
-            }}</span>
-          </div>
-          <p class="text-muted tx-xs mb-0 mt-2">{{ tabHint }}</p>
+      <form class="rv-filter-card" @submit.prevent="submitKeyword">
+        <div class="rv-filter-bar">
+          <InputSearch
+            v-model:value="keywordInput"
+            allow-clear
+            class="rv-filter-keyword"
+            :maxlength="100"
+            :placeholder="$t('finance-pages.applications.keywordPlaceholder')"
+            @search="submitKeyword"
+          />
+          <Select
+            :options="methodOptions"
+            :value="state.method"
+            class="rv-filter-select"
+            @change="onMethodChange"
+          />
+          <Select
+            v-model:value="state.supplierId"
+            :options="supplierOptions"
+            class="rv-filter-select"
+            option-filter-prop="label"
+            show-search
+            @change="onSupplierChange"
+          />
+          <Select
+            :options="kindOptions"
+            :value="state.kind"
+            class="rv-filter-select"
+            @change="onKindChange"
+          />
+          <Select
+            :options="submitterOptions"
+            :value="state.createdBy"
+            class="rv-filter-select"
+            option-filter-prop="label"
+            show-search
+            @change="onSubmitterChange"
+          />
+          <button class="btn rv-btn-query" type="submit">
+            <i class="bi bi-search me-1"></i
+            >{{ $t('finance-pages.applications.query') }}
+          </button>
+          <button class="btn rv-btn-reset" type="button" @click="resetFilters">
+            <i class="bi bi-arrow-clockwise me-1"></i
+            >{{ $t('finance-pages.applications.reset') }}
+          </button>
         </div>
       </form>
 
@@ -830,28 +913,14 @@ function openOrder(row: FinanceApplicationItem): void {
         </div>
       </div>
 
-      <div v-else class="card mb-3 oms-card" data-testid="review-groups">
-        <div class="rv-section-hdr" :class="sectionTone">
-          <i class="bi tx-base c-blue" :class="sectionIcon"></i>
-          <span class="fw-600">{{ sectionLabel }}</span>
-          <span class="badge" :class="sectionBadgeClass">
-            {{
-              $t('finance-pages.applications.orderCount', { count: groupCount })
-            }}
-          </span>
-          <span
-            v-if="state.tab === 'todo'"
-            class="ms-auto tx-xs c-muted"
-            data-testid="review-occupancy"
-          >
-            {{
-              $t('finance-pages.applications.occupancyShort', {
-                amount: formatMoney(occupancyTotal),
-              })
-            }}
-          </span>
+      <div v-else class="rv-section" data-testid="review-groups">
+        <div class="rv-section-hdr">
+          <span class="rv-section-title">{{ sectionLabel }}</span>
+          <span class="rv-section-count" data-testid="review-section-count">{{
+            $t('finance-pages.applications.itemCount', { count: total })
+          }}</span>
         </div>
-        <div class="p-2">
+        <div class="rv-group-list">
           <div
             v-for="group in groups"
             :key="group.orderId"
@@ -859,23 +928,35 @@ function openOrder(row: FinanceApplicationItem): void {
             data-testid="review-order-card"
           >
             <div class="rv-order-hdr" @click="toggleGroup(group.orderId)">
-              <i
-                class="bi rv-toggle"
-                :class="
-                  collapsed.has(group.orderId)
-                    ? 'bi-chevron-right'
-                    : 'bi-chevron-down'
-                "
-              ></i>
-              <span class="badge tx-s fw-400" :class="groupStatusClass(group)">{{
-                $t(groupStatusLabelKey(group))
+              <span class="rv-toggle" :class="{ collapsed: collapsed.has(group.orderId) }">
+                <i
+                  class="bi"
+                  :class="
+                    collapsed.has(group.orderId)
+                      ? 'bi-chevron-right'
+                      : 'bi-chevron-down'
+                  "
+                ></i>
+              </span>
+              <span class="rv-order-no-label">{{ $t('finance-pages.applications.orderNoLabel') }}</span>
+              <button type="button" class="rv-order-no" @click.stop="openOrder(group.items[0]!)">
+                {{ group.orderNumber }}
+              </button>
+              <span class="badge rv-order-status" :class="groupBadgeClass(group)">{{
+                groupBadgeLabel(group)
               }}</span>
-              <span class="fw-semibold c-blue tx-s">{{ group.orderNumber }}</span>
-              <span class="fw-semibold tx-s">{{
-                formatMoney(group.netAmount)
-              }}</span>
-              <span class="tx-s c-text">{{ group.customerName }}</span>
-              <span class="rv-order-summary">{{ groupSummary(group) }}</span>
+              <span class="rv-order-customer">
+                <i class="bi bi-person"></i>
+                {{ group.customerName }}<template v-if="groupLineName(group)"
+                  ><span class="rv-dot">·</span>{{ groupLineName(group) }}</template
+                >
+              </span>
+              <span class="rv-order-amount">
+                <span class="rv-order-amount-label">{{ $t('finance-pages.applications.orderAmountLabel') }}</span>
+                <span class="rv-order-amount-value">{{ formatMoney(group.netAmount) }}</span>
+              </span>
+              <span class="rv-chip rv-chip-in">{{ $t('finance-pages.applications.receiptChip', { count: group.receiptCount }) }}</span>
+              <span class="rv-chip rv-chip-out">{{ $t('finance-pages.applications.paymentChip', { count: group.paymentCount }) }}</span>
             </div>
             <div
               v-show="!collapsed.has(group.orderId)"
@@ -889,11 +970,11 @@ function openOrder(row: FinanceApplicationItem): void {
                   >
                     <thead>
                       <tr>
-                        <th style="width: 4%">
+                        <th style="width: 6%">
                           {{ $t('finance-pages.applications.colKind') }}
                         </th>
                         <th
-                          style="width: 10%"
+                          style="width: 9%"
                           class="oms-sortable"
                           @click="onSortClick('amount')"
                         >
@@ -911,7 +992,7 @@ function openOrder(row: FinanceApplicationItem): void {
                         <th style="width: 11%">
                           {{ $t('finance-pages.applications.colMethod') }}
                         </th>
-                        <th style="width: 14%">
+                        <th style="width: 13%">
                           {{
                             $t('finance-pages.applications.colCustomerSupplier')
                           }}
@@ -922,7 +1003,7 @@ function openOrder(row: FinanceApplicationItem): void {
                         <th style="width: 19%">
                           {{ $t('finance-pages.applications.colPurpose') }}
                         </th>
-                        <th style="width: 6%">
+                        <th style="width: 8%">
                           {{ $t('finance-pages.applications.colSubmitter') }}
                         </th>
                         <th
@@ -941,7 +1022,7 @@ function openOrder(row: FinanceApplicationItem): void {
                             "
                           ></i>
                         </th>
-                        <th style="width: 16%">
+                        <th style="width: 14%">
                           {{ $t('finance-pages.applications.colAction') }}
                         </th>
                       </tr>
@@ -959,55 +1040,44 @@ function openOrder(row: FinanceApplicationItem): void {
                         <td class="tx-s">
                           {{ $t(PAYMENT_METHOD_LABEL_KEYS[row.method]) }}
                         </td>
-                        <td class="tx-s">{{ row.customerName }}</td>
-                        <td class="rv-flow-col tx-xs">
-                          <template
-                            v-for="(step, index) in flowStepsOf(row)"
-                            :key="step.step"
-                          >
-                            <span :class="FLOW_STATE_CLASS[step.state]">
-                              <i
-                                v-if="step.state === 'current'"
-                                class="bi bi-hourglass-split"
-                              ></i>
-                              {{ $t(flowStepLabelKey(step.step)) }}
-                            </span>
-                            <span v-if="index === 0" class="c-muted">&rarr;</span>
-                          </template>
+                        <td class="tx-s">{{ partyNameOf(row) }}</td>
+                        <td>
+                          <span class="rv-status-pill" :class="statusPillClass(row)">
+                            <i class="bi" :class="statusPillIcon(row)"></i>
+                            {{ $t(statusPillLabelKey(row)) }}
+                          </span>
                         </td>
                         <td class="tx-xs c-muted">{{ row.lineName }}</td>
                         <td class="tx-s">
                           {{ $t(applicantLabelKey(row, currentUserId)) }}
                         </td>
                         <td class="tx-xs c-muted">{{ shortTime(row) }}</td>
-                        <td>
-                          <div class="d-flex flex-nowrap gap-1">
-                            <a
-                              class="rv-btn rv-btn-view"
-                              :href="orderHref(row)"
-                              @click.prevent="openOrder(row)"
-                            >
-                              <i class="bi bi-eye"></i>
-                              {{
-                                $t('finance-pages.applications.viewApplication')
-                              }}
-                            </a>
-                            <button
-                              v-for="action in applicationActions(
-                                row,
-                                permissions,
-                                currentUserId,
-                                allowSelfApproval,
-                              )"
-                              :key="action"
-                              type="button"
-                              :class="ACTION_BUTTON_CLASS[action]"
-                              @click="openDictation(action, row)"
-                            >
-                              <i class="bi" :class="ACTION_ICONS[action]"></i>
-                              {{ $t(APPLICATION_ACTION_LABEL_KEYS[action]) }}
-                            </button>
-                          </div>
+                        <td class="rv-col-action">
+                          <button
+                            v-if="canReview(row)"
+                            type="button"
+                            class="rv-btn-review"
+                            data-testid="review-row-review"
+                            @click="openDictation('approve', row)"
+                          >
+                            <i class="bi bi-shield-check me-1"></i
+                            >{{ $t('finance-pages.applications.reviewAction') }}
+                          </button>
+                          <button
+                            v-for="action in visibleSecondaryActions(row)"
+                            :key="action"
+                            type="button"
+                            class="rv-btn-ghost"
+                            :class="{ 'rv-btn-ghost-icon': canReview(row) }"
+                            :aria-label="$t(APPLICATION_ACTION_LABEL_KEYS[action])"
+                            :title="$t(APPLICATION_ACTION_LABEL_KEYS[action])"
+                            @click="openDictation(action, row)"
+                          >
+                            <i class="bi" :class="ACTION_ICONS[action]"></i>
+                            <span v-if="!canReview(row)">{{
+                              $t(APPLICATION_ACTION_LABEL_KEYS[action])
+                            }}</span>
+                          </button>
                         </td>
                       </tr>
                     </tbody>
@@ -1031,6 +1101,40 @@ function openOrder(row: FinanceApplicationItem): void {
           @change="onPageChange"
         />
       </nav>
+
+      <div class="card rv-guide-card" data-testid="review-guide-section">
+        <div class="rv-guide-hdr">
+          <span class="rv-guide-title">{{
+            $t('finance-pages.applications.guideSectionTitle')
+          }}</span>
+          <span class="rv-guide-count">{{ guideRows.length }}</span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-borderless rv-guide-table">
+            <thead>
+              <tr>
+                <th style="width: 9%">{{ $t('finance-pages.applications.guideColVoucher') }}</th>
+                <th style="width: 10%">{{ $t('finance-pages.applications.guideColOrder') }}</th>
+                <th style="width: 10%">{{ $t('finance-pages.applications.guideColGuide') }}</th>
+                <th style="width: 8%">{{ $t('finance-pages.applications.guideColAmount') }}</th>
+                <th style="width: 9%">{{ $t('finance-pages.applications.guideColDate') }}</th>
+                <th style="width: 10%">{{ $t('finance-pages.applications.guideColAccount') }}</th>
+                <th style="width: 18%">{{ $t('finance-pages.applications.guideColRemark') }}</th>
+                <th style="width: 7%">{{ $t('finance-pages.applications.guideColAttachment') }}</th>
+                <th style="width: 8%">{{ $t('finance-pages.applications.guideColStatus') }}</th>
+                <th style="width: 11%">{{ $t('finance-pages.applications.guideColAction') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="guideRows.length === 0">
+                <td colspan="10" class="rv-guide-empty">
+                  {{ $t('finance-pages.applications.guideEmpty') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </template>
 
     <div
@@ -1323,28 +1427,6 @@ function openOrder(row: FinanceApplicationItem): void {
 .target-page .rv-sub-table tbody tr:last-child td {
   border-bottom: none;
 }
-.target-page .rv-flow-col {
-  line-height: 1.5;
-  /* 目标站这一列会被 ov-trunc-row 截成「待财务审核 → 管理…」，
-     两级审批状态是这一屏最该看清的东西，这里允许折行。 */
-  white-space: normal !important;
-}
-.target-page .rv-flow-done {
-  font-size: 0.68rem;
-  color: #10b981;
-}
-.target-page .rv-flow-current {
-  font-size: 0.68rem;
-  color: #3b82f6;
-}
-.target-page .rv-flow-pending {
-  font-size: 0.68rem;
-  color: #cbd5e1;
-}
-.target-page .rv-flow-stopped {
-  font-size: 0.68rem;
-  color: #ef4444;
-}
 .target-page .rv-btn {
   display: inline-flex;
   align-items: center;
@@ -1434,5 +1516,483 @@ function openOrder(row: FinanceApplicationItem): void {
   color: #475569;
   background: #f1f5f9;
   border-color: #e2e8f0;
+}
+
+/* ---------------------------------------------- 目标站 /review 1:1 样式 */
+
+.target-page .rv-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.target-page .rv-kpi {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  background: #fff;
+  border: 1px solid #e5e9f2;
+  border-radius: 12px;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.target-page .rv-kpi:hover {
+  border-color: #c7d7f5;
+  box-shadow: 0 4px 14px rgb(37 99 235 / 8%);
+}
+
+.target-page .rv-kpi.active {
+  background: #f8fbff;
+  border-color: #3b82f6;
+  box-shadow: 0 4px 14px rgb(37 99 235 / 12%);
+}
+
+.target-page .rv-kpi-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  font-size: 1.1rem;
+  flex: none;
+}
+
+.target-page .rv-kpi-todo .rv-kpi-icon {
+  background: #e8f0fe;
+  color: #2563eb;
+}
+
+.target-page .rv-kpi-done .rv-kpi-icon {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.target-page .rv-kpi-rejected .rv-kpi-icon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.target-page .rv-kpi-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.target-page .rv-kpi-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.target-page .rv-kpi-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #0f172a;
+}
+
+.target-page .rv-kpi-unit {
+  margin-left: 4px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.target-page .rv-kpi-desc {
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.target-page .rv-kpi-mark {
+  margin-left: auto;
+  align-self: center;
+  font-size: 1rem;
+  color: #cbd5e1;
+}
+
+.target-page .rv-kpi.active .rv-kpi-mark {
+  color: #2563eb;
+}
+
+.target-page .rv-filter-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  background: #fff;
+  border: 1px solid #e5e9f2;
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+
+.target-page .rv-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.target-page .rv-filter-keyword {
+  width: 320px;
+}
+
+.target-page .rv-filter-select {
+  width: 150px;
+}
+
+.target-page .rv-filter-bar .ant-select-selector {
+  border-radius: 8px !important;
+  min-height: 34px !important;
+  font-size: 0.8rem;
+}
+
+.target-page .rv-btn-query {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 16px;
+  font-size: 0.8rem;
+  color: #2563eb;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+}
+
+.target-page .rv-btn-reset {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  font-size: 0.8rem;
+  color: #475569;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.target-page .rv-section {
+  margin-bottom: 16px;
+}
+
+.target-page .rv-section-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.target-page .rv-section-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.target-page .rv-section-count {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.target-page .rv-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.target-page .rv-order-card {
+  background: #fff;
+  border: 1px solid #e8edf5;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 4%);
+  overflow: hidden;
+}
+
+.target-page .rv-order-hdr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  cursor: pointer;
+}
+
+.target-page .rv-order-hdr:hover {
+  background: #fbfdff;
+}
+
+.target-page .rv-order-hdr .rv-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 0.7rem;
+  flex: none;
+}
+
+.target-page .rv-order-no-label {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.target-page .rv-order-no {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #2563eb;
+}
+
+.target-page .rv-order-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+.target-page .rv-order-status-active,
+.target-page .rv-order-status-booking {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.target-page .rv-order-status-completed {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.target-page .rv-order-status-cancelled {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.target-page .rv-order-customer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: #475569;
+  min-width: 0;
+}
+
+.target-page .rv-dot {
+  margin: 0 4px;
+  color: #cbd5e1;
+}
+
+.target-page .rv-order-amount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.target-page .rv-order-amount-label {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.target-page .rv-order-amount-value {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.target-page .rv-chip {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.target-page .rv-chip-in {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.target-page .rv-chip-out {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.target-page .rv-order-body {
+  padding: 0 18px 16px;
+}
+
+.target-page .rv-sub-table {
+  width: 100%;
+  table-layout: fixed;
+  margin-bottom: 0;
+}
+
+.target-page .rv-sub-table thead th {
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #0f172a;
+  background: #e8f0fb;
+  border: 0;
+  text-align: left;
+}
+
+.target-page .rv-sub-table thead th:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.target-page .rv-sub-table thead th:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.target-page .rv-sub-table tbody td {
+  padding: 12px;
+  font-size: 0.8rem;
+  color: #334155;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.target-page .rv-sub-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.target-page .rv-sub-table tbody tr:hover td {
+  background: #fafcff;
+}
+
+.target-page .rv-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.target-page .rv-status-pending {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.target-page .rv-status-approved {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.target-page .rv-status-rejected {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.target-page .rv-status-withdrawn {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.target-page .rv-col-action {
+  white-space: nowrap;
+}
+
+.target-page .rv-btn-review {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 14px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+}
+
+.target-page .rv-btn-review:hover {
+  background: #dcfce7;
+}
+
+.target-page .rv-btn-ghost-icon {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+.target-page .rv-btn-ghost {
+  margin-left: 6px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  color: #64748b;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.target-page .rv-guide-card {
+  border: 1px solid #e5e9f2;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.target-page .rv-guide-hdr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px;
+}
+
+.target-page .rv-guide-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.target-page .rv-guide-count {
+  color: #2563eb;
+  background: #eff6ff;
+  min-width: 18px;
+  padding: 0 7px;
+  font-size: 0.72rem;
+  line-height: 18px;
+  text-align: center;
+  color: #2563eb;
+  background: #eff6ff;
+  border-radius: 999px;
+}
+
+.target-page .rv-guide-table {
+  margin-bottom: 0;
+}
+
+.target-page .rv-guide-table thead th {
+  padding: 10px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #0f172a;
+  background: #e8f0fb;
+  border: 0;
+  text-align: left;
+}
+
+.target-page .rv-guide-table thead th:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.target-page .rv-guide-table thead th:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.target-page .rv-guide-empty {
+  padding: 44px 12px !important;
+  text-align: center;
+  font-size: 0.8rem;
+  color: #94a3b8;
 }
 </style>

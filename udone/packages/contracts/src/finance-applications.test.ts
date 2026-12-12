@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createFinanceApplicationRequestSchema,
   decideFinanceApplicationRequestSchema,
+  financeApplicationItemSchema,
   financeApplicationListQuerySchema,
   financeApplicationReasonRequestSchema,
 } from './finance-applications';
@@ -203,5 +204,78 @@ describe('finance application list query', () => {
     // PostgREST 的 order 参数在标识符位置，不能参数化绑定，只能白名单。
     const result = financeApplicationListQuerySchema.safeParse({ sort: 'status' });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('finance application item contract', () => {
+  /**
+   * 供应商名与订单状态都不是申请表上的列：一个在 suppliers、一个在 orders，
+   * 由服务层查出后挂到条目上。契约把它们都写成可空可选——供应商在收款申请上
+   * 本来就不存在（应付明细才有 supplier_id），旧调用方也不会突然因为多了两个
+   * 必填字段而解析失败。
+   */
+  function item(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'app-1',
+      kind: 'payment',
+      status: 'pending',
+      currentStep: 1,
+      orderId: 'order-1',
+      orderNumber: 'SO-20261029-000009',
+      customerName: '张三',
+      lineId: 'pay-1',
+      lineName: '地接费',
+      amount: 3000,
+      method: 'bank',
+      occurredOn: '2026-10-29',
+      referenceNo: null,
+      voucherUrl: null,
+      remark: null,
+      createdBy: 'user-a',
+      createdAt: '2026-10-29T00:00:00Z',
+      updatedAt: '2026-10-29T00:00:00Z',
+      version: 1,
+      ...overrides,
+    };
+  }
+
+  it('carries the supplier name and the raw order status', () => {
+    const parsed = financeApplicationItemSchema.parse(
+      item({ supplierName: '云南地接社', orderStatus: 'confirmed' }),
+    );
+    expect(parsed.supplierName).toBe('云南地接社');
+    expect(parsed.orderStatus).toBe('confirmed');
+  });
+
+  it('accepts a receipt row that has no supplier', () => {
+    const parsed = financeApplicationItemSchema.parse(
+      item({ kind: 'receipt', lineId: 'rec-1', supplierName: null, orderStatus: null }),
+    );
+    expect(parsed.supplierName).toBeNull();
+    expect(parsed.orderStatus).toBeNull();
+  });
+
+  it('keeps both fields optional so older callers still parse', () => {
+    const parsed = financeApplicationItemSchema.parse(item());
+    expect(parsed.supplierName).toBeUndefined();
+    expect(parsed.orderStatus).toBeUndefined();
+  });
+});
+
+describe('finance application supplier filter contract', () => {
+  it('accepts a uuid supplier id', () => {
+    const parsed = financeApplicationListQuerySchema.parse({
+      supplierId: 'a1b2c3d4-0000-4000-8000-000000000001',
+    });
+    expect(parsed.supplierId).toBe('a1b2c3d4-0000-4000-8000-000000000001');
+  });
+
+  it('rejects a supplier id that is not a uuid', () => {
+    // 供应商 id 会直接进 PostgREST 的 eq. 表达式；不在这里拦住，非法值会变成一次空结果
+    // 而不是 400——用户看到的是「这家供应商没有单据」，那是错的结论。
+    for (const supplierId of ['云南地接社', 'supplier-1', 'a1b2c3d4']) {
+      const result = financeApplicationListQuerySchema.safeParse({ supplierId });
+      expect(result.success).toBe(false);
+    }
   });
 });

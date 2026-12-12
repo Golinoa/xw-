@@ -2,46 +2,41 @@ import { expect, test } from '@playwright/test';
 
 import { fulfillJson, installAuthStub, signIn } from './support/session';
 
-/**
- * 目标站审核工作台（/review）顶部：标题用 h5 + bi-check2-square，
- * 页签是独立的 rv-tabs 卡片（待我处理 / 已完成 / 已驳回，三个都带计数），
- * 筛选用另一张卡。证据：D:/Coding/UdoneOMS/.wrangler-tmp-clean/target-pages/review.html:731-753
- */
 const FLOW = {
-  steps: [
-    { step: 1, permission: 'finance.approve' },
-    { step: 2, permission: 'settings.manage' },
-  ],
   allowSelfApproval: false,
   allowWithdraw: true,
+  steps: [
+    { permission: 'finance.approve', step: 1 },
+    { permission: 'settings.manage', step: 2 },
+  ],
   streams: {
-    receipt: {
-      steps: [
-        { step: 1, permission: 'finance.approve' },
-        { step: 2, permission: 'settings.manage' },
-      ],
-      executor: { enabled: false, role: null },
-    },
     payment: {
-      steps: [
-        { step: 1, permission: 'finance.approve' },
-        { step: 2, permission: 'settings.manage' },
-      ],
       executor: { enabled: false, role: null },
+      steps: [{ permission: 'finance.approve', step: 1 }],
+    },
+    receipt: {
+      executor: { enabled: false, role: null },
+      steps: [{ permission: 'finance.approve', step: 1 }],
     },
   },
 };
 
-test('审核工作台顶部对齐目标站：标题 + 三页签卡 + 独立筛选卡', async ({
+/**
+ * 目标站审核工作台顶部：标题 h5 + bi-check2-square，三张 KPI 卡（待我处理/已完成/已驳回），
+ * 一行筛选卡（含供应商与重置），分区头在卡外。证据：用户截图
+ * D:/Coding/UdoneOMS/.wrangler-tmp-clean/capture/t1_head_kpi.png、t2_filter.png
+ */
+test('审核工作台顶部对齐目标站：标题 + 三张 KPI 卡 + 一行筛选卡', async ({
   page,
 }) => {
   await installAuthStub(page);
-  await page.route('**/api/approvals/flow**', (route) =>
-    fulfillJson(route, { ...FLOW, allowSelfApproval: false }),
+  await page.route('**/api/finance-applications**', (route) =>
+    fulfillJson(route, { items: [], page: 1, pageSize: 20, total: 0 }),
   );
-  await page.route('**/api/finance-applications**', async (route) => {
-    return fulfillJson(route, { items: [], page: 1, pageSize: 20, total: 0 });
-  });
+  await page.route('**/api/approvals/flow**', (route) => fulfillJson(route, FLOW));
+  await page.route('**/api/suppliers**', (route) =>
+    fulfillJson(route, { items: [], page: 1, pageSize: 100, total: 0 }),
+  );
 
   await page.goto('/auth/login');
   await signIn(page);
@@ -50,112 +45,95 @@ test('审核工作台顶部对齐目标站：标题 + 三页签卡 + 独立筛�
   await expect(page.locator('h5 .bi-check2-square')).toHaveCount(1);
   await expect(page.locator('.ov-page-title')).toHaveCount(0);
 
-  await expect(page.getByRole('tab')).toHaveCount(3);
-  await expect(page.getByRole('tab', { name: /待我处理/ })).toHaveAttribute(
+  await expect(page.locator('.rv-kpi')).toHaveCount(3);
+  await expect(page.getByTestId('review-kpi-todo')).toHaveAttribute(
     'aria-selected',
     'true',
   );
-  await expect(page.getByRole('tab', { name: /已完成/ })).toBeVisible();
-  await expect(page.getByRole('tab', { name: /已驳回/ })).toBeVisible();
+  await expect(page.getByTestId('review-kpi-done')).toBeVisible();
+  await expect(page.getByTestId('review-kpi-rejected')).toBeVisible();
+  await expect(page.locator('.rv-kpi .rv-kpi-unit').first()).toHaveText('笔');
 
-  // 页签与筛选在两张不同的卡里：目标站 #rvFilterForm 是独立 form
-  await expect(page.locator('form .rv-filter-bar')).toHaveCount(1);
-  await expect(page.locator('.rv-tabs')).toHaveCount(1);
-  // 目标站三个页签都带计数，不只当前页
-  await expect(page.locator('.rv-tab .badge')).toHaveCount(3);
+  await expect(page.locator('.rv-filter-card')).toHaveCount(1);
+  await expect(page.locator('.rv-filter-bar .rv-btn-query')).toBeVisible();
+  await expect(page.locator('.rv-filter-bar .rv-btn-reset')).toBeVisible();
+  // 关键词 / 方式 / 供应商 / 类型 / 提交人 五控 + 查询 + 重置
+  await expect(page.locator('.rv-filter-bar .ant-select')).toHaveCount(4);
 
-  await page.getByRole('tab', { name: /已驳回/ }).click();
-  await expect(page.getByRole('tab', { name: /已驳回/ })).toHaveAttribute(
+  await page.getByTestId('review-kpi-rejected').click();
+  await expect(page.getByTestId('review-kpi-rejected')).toHaveAttribute(
     'aria-selected',
     'true',
   );
 });
 
-const receipt = {
-  amount: 300,
-  createdAt: '2026-10-02T08:24:00Z',
+const base = {
+  createdAt: '2026-12-07T03:03:00Z',
   createdBy: 'user-other',
-  currentStep: 1,
+  currentStep: 2,
   customerName: '复刻补测_客户',
-  id: 'app-receipt',
-  kind: 'receipt',
   lineId: 'line-ar',
-  lineName: '复刻补测_凭证收款',
-  method: 'wechat',
-  occurredOn: '2026-10-02',
-  orderId: 'order-1073',
-  orderNumber: 'ORD2026100200004',
+  lineName: '客户对公转账入账',
+  method: 'bank',
+  occurredOn: '2026-12-07',
+  orderId: 'order-1',
+  orderNumber: 'ORD2026120700021',
+  orderStatus: 'active',
   referenceNo: null,
-  remark: '复刻补测_凭证收款',
+  remark: null,
   status: 'pending',
-  updatedAt: '2026-10-02T08:24:00Z',
+  supplierName: null,
+  updatedAt: '2026-12-07T03:03:00Z',
   version: 1,
   voucherUrl: null,
 };
 
+const receipt = { ...base, amount: 1, id: 'app-1', kind: 'receipt' };
 const payment = {
-  ...receipt,
+  ...base,
   amount: 200,
-  id: 'app-payment',
+  id: 'app-2',
   kind: 'payment',
   lineId: 'line-ap',
-  lineName: '复刻补测_凭证付款',
-  method: 'bank',
+  lineName: '支付地接费用',
+  method: 'wechat',
+  supplierName: '平安银行',
 };
 
-const otherOrder = {
-  ...receipt,
-  amount: 100,
-  currentStep: 2,
-  id: 'app-other',
-  lineName: '另一单收款',
-  orderId: 'order-1074',
-  orderNumber: 'ORD2026100200005',
-  status: 'approved',
-};
-
-/**
- * 目标站结果区不是平铺表，而是「分区头 + 按订单分组的卡 + 9 列子表」。
- * 证据：.wrangler-tmp-clean/target-pages/review-structure.md 第 4 段。
- */
-test('审核工作台结果区按订单分组：分区头 + 子表 9 列 + 流程标记 + rv 操作钮', async ({
+/** 结果区：分区头在卡外 + 按订单分组卡片 + 9 列子表 + 单级状态 pill + 一个「审核」按钮。 */
+test('审核工作台结果区按订单分组：分区计数 + 9 列 + 状态 pill + 审核按钮', async ({
   page,
 }) => {
   await installAuthStub(page);
-  await page.route('**/api/approvals/flow**', (route) =>
-    fulfillJson(route, { ...FLOW, allowSelfApproval: false }),
-  );
-  await page.route('**/api/finance-applications**', async (route) => {
-    return fulfillJson(route, {
-      items: [receipt, payment, otherOrder],
+  await page.route('**/api/finance-applications**', (route) =>
+    fulfillJson(route, {
+      items: [receipt, payment],
       page: 1,
       pageSize: 20,
-      total: 3,
-    });
-  });
+      total: 2,
+    }),
+  );
+  await page.route('**/api/approvals/flow**', (route) => fulfillJson(route, FLOW));
+  await page.route('**/api/suppliers**', (route) =>
+    fulfillJson(route, { items: [], page: 1, pageSize: 100, total: 0 }),
+  );
 
   await page.goto('/auth/login');
   await signIn(page);
   await page.goto('/finance/applications');
 
-  const groups = page.getByTestId('review-groups');
-  await expect(groups).toHaveCount(1);
-  await expect(groups.locator('.rv-section-hdr')).toHaveCount(1);
-  await expect(groups.locator('.rv-sec-amber')).toHaveCount(1);
-  await expect(groups.locator('.rv-section-hdr .badge')).toHaveText('2 笔');
-
+  await expect(page.getByTestId('review-section-count')).toHaveText('2 笔事项');
   const cards = page.getByTestId('review-order-card');
-  await expect(cards).toHaveCount(2);
+  await expect(cards).toHaveCount(1);
 
-  const first = cards.first();
-  await expect(first.locator('.rv-order-hdr')).toHaveCount(1);
-  await expect(first.locator('.rv-order-summary')).toHaveText(
-    '收款1笔 · 付款1笔',
-  );
-  await expect(first.locator('.rv-order-hdr')).toContainText('¥100.00');
+  const card = cards.first();
+  await expect(card.locator('.rv-order-no-label')).toHaveText('订单编号');
+  await expect(card.locator('.rv-order-no')).toHaveText('ORD2026120700021');
+  await expect(card.locator('.rv-order-status')).toHaveText('进行中');
+  await expect(card.locator('.rv-chip-in')).toHaveText('收款 1 笔');
+  await expect(card.locator('.rv-chip-out')).toHaveText('付款 1 笔');
 
-  // 子表固定 9 列，顺序与目标站一致
-  const headers = first.locator('thead th');
+  const headers = card.locator('thead th');
   await expect(headers).toHaveCount(9);
   await expect(headers).toHaveText([
     '类型',
@@ -169,95 +147,82 @@ test('审核工作台结果区按订单分组：分区头 + 子表 9 列 + 流�
     '操作',
   ]);
 
-  await expect(first.locator('.rv-type-bdg-green')).toHaveCount(1);
-  await expect(first.locator('.rv-type-bdg-red')).toHaveCount(1);
-  await expect(first.locator('td.text-success')).toHaveText('+¥300.00');
-  await expect(first.locator('td.text-danger')).toHaveText('-¥200.00');
-  await expect(first.locator('.rv-flow-current')).toHaveCount(2);
-  await expect(first.locator('.rv-flow-pending')).toHaveCount(2);
-  await expect(first.locator('td.tx-xs.c-muted').last()).toHaveText(
-    /10-02 \d{2}:\d{2}/,
+  await expect(card.locator('.rv-type-bdg-green')).toHaveCount(1);
+  await expect(card.locator('.rv-type-bdg-red')).toHaveCount(1);
+  await expect(card.locator('td.text-success')).toHaveText('+¥1.00');
+  await expect(card.locator('td.text-danger')).toHaveText('-¥200.00');
+  // 单级状态，不再有 rv-flow 两级链路
+  await expect(card.locator('.rv-status-pill')).toHaveCount(2);
+  await expect(card.locator('.rv-flow-current')).toHaveCount(0);
+  await expect(card.locator('.rv-status-pill').first()).toContainText(
+    '待管理员审核',
   );
 
-  const actions = first.locator('tbody tr').first().locator('td').last();
-  await expect(actions.locator('.rv-btn-view')).toHaveCount(1);
-  await expect(actions.locator('.rv-btn-approve')).toHaveCount(1);
-  await expect(actions.locator('.rv-btn-reject')).toHaveCount(1);
+  // 每行只露一个「审核」主按钮
+  await expect(card.locator('[data-testid=review-row-review]')).toHaveCount(2);
 
-  // 筛选条：方式与提交人都进 URL，刷新后仍然生效
-  await page.locator('.rv-filter-bar .ant-select').first().click();
-  await page.getByTitle('微信').last().click();
-  await expect(page).toHaveURL(/method=wechat/);
-
-  // 卡头可折叠：点一下子表收起来，再点回来
-  await first.locator('.rv-order-hdr').click();
-  await expect(first.locator('.rv-order-body')).toBeHidden();
-  await first.locator('.rv-order-hdr').click();
-  await expect(first.locator('.rv-order-body')).toBeVisible();
+  // 底部地接结算区块：只渲染空态，不造假行
+  const guide = page.getByTestId('review-guide-section');
+  await expect(guide).toBeVisible();
+  await expect(guide.locator('.rv-guide-table thead th')).toHaveCount(10);
+  await expect(guide.locator('.rv-guide-empty')).toHaveText(
+    '暂无导游结算或退款单据。',
+  );
 });
-/**
- * 目标站每一行的操作是三件套：查看（跳订单详情并锚到该笔收付款）、
- * 通过（圆形对勾 + 金额 + 「通过后将重新计算订单金额」）、
- * 驳回（必填原因，空提交被拦住）。证据：review.html:857-951。
- */
-test('审核工作台操作钮：查看深链 + 通过弹窗 + 驳回必填原因', async ({ page }) => {
-  const patches: { body: Record<string, unknown>; method: string }[] = [];
-  await installAuthStub(page);
-  await page.route('**/api/approvals/flow**', (route) =>
-    fulfillJson(route, { ...FLOW, allowSelfApproval: false }),
-  );
 
+/** 点「审核」出目标站弹窗：圆形对勾 + 金额 + 重算提示；驳回图标按钮要求必填原因。 */
+test('审核工作台操作：审核弹窗通过 + 驳回必填原因', async ({ page }) => {
+  const patches: Record<string, unknown>[] = [];
+  await installAuthStub(page);
   await page.route('**/api/finance-applications**', async (route) => {
     const request = route.request();
     if (request.method() === 'PATCH') {
-      patches.push({
-        body: JSON.parse(request.postData() ?? '{}') as Record<string, unknown>,
-        method: request.method(),
-      });
+      patches.push(JSON.parse(request.postData() ?? '{}') as Record<string, unknown>);
       return fulfillJson(route, { application: { ...receipt, version: 2 } });
     }
-    return fulfillJson(route, {
-      items: [receipt],
-      page: 1,
-      pageSize: 20,
-      total: 1,
-    });
+    return fulfillJson(route, { items: [receipt], page: 1, pageSize: 20, total: 1 });
   });
+  await page.route('**/api/approvals/flow**', (route) => fulfillJson(route, FLOW));
+  await page.route('**/api/suppliers**', (route) =>
+    fulfillJson(route, { items: [], page: 1, pageSize: 100, total: 0 }),
+  );
 
   await page.goto('/auth/login');
   await signIn(page);
   await page.goto('/finance/applications');
 
-  const actions = page.getByTestId('review-order-card').first().locator('tbody tr').first().locator('td').last();
-  // 查看 = 订单详情深链（目标站 href=/orders/{id}#payment-...）
-  await expect(actions.locator('.rv-btn-view')).toHaveAttribute(
-    'href',
-    `/orders?keyword=ORD2026100200004&open=order-1073`,
-  );
-
-  // 通过：无备注输入框，只有金额与重算提示
-  await actions.locator('.rv-btn-approve').click();
+  await page.getByTestId('review-row-review').click();
   const approve = page.getByTestId('review-approve-modal');
   await expect(approve.getByText('确认审核通过')).toBeVisible();
-  await expect(approve.getByText('收款 ¥300.00')).toBeVisible();
-  await expect(approve.getByText(/通过后将重新计算订单金额 · ORD2026100200004/)).toBeVisible();
+  await expect(approve.getByText('收款 ¥1.00')).toBeVisible();
+  await expect(
+    approve.getByText(/通过后将重新计算订单金额 · ORD2026120700021/),
+  ).toBeVisible();
   await expect(approve.locator('textarea')).toHaveCount(0);
   await approve.getByTestId('review-confirm-approve').click();
   await expect.poll(() => patches.length).toBe(1);
-  expect(patches[0]!.body).toMatchObject({ action: 'approve', version: 1 });
-  await expect(page.getByTestId('review-approve-modal')).toHaveCount(0);
+  expect(patches[0]).toMatchObject({ action: 'approve', version: 1 });
 
-  // 驳回：空原因被拦住，填了才发请求
-  await actions.locator('.rv-btn-reject').click();
-  await expect(page.getByTestId('review-reason-modal')).toBeVisible();
+  // 驳回：图标按钮 → 弹窗必填原因，空提交被拦
+  await expect(page.getByTestId('review-approve-modal')).toHaveCount(0);
+  const rejectButton = page
+    .getByTestId('review-order-card')
+    .locator('button[aria-label="驳回"]');
+  await rejectButton.click();
   const reject = page.getByTestId('review-reason-modal');
   await expect(reject.getByRole('heading', { name: '确认驳回' })).toBeVisible();
-  await expect(reject.getByText('确认要驳回 收款 ¥300.00 吗？')).toBeVisible();
+  await expect(reject.getByText('确认要驳回 收款 ¥1.00 吗？')).toBeVisible();
   await reject.getByTestId('review-confirm-reason').click();
-  await expect(reject.getByTestId('review-action-error')).toContainText('驳回必须填写原因');
+  await expect(reject.getByTestId('review-action-error')).toContainText(
+    '驳回必须填写原因',
+  );
   expect(patches).toHaveLength(1);
   await reject.getByRole('textbox').fill('金额与流水不一致');
   await reject.getByTestId('review-confirm-reason').click();
   await expect.poll(() => patches.length).toBe(2);
-  expect(patches[1]!.body).toMatchObject({ action: 'reject', opinion: '金额与流水不一致', version: 1 });
+  expect(patches[1]).toMatchObject({
+    action: 'reject',
+    opinion: '金额与流水不一致',
+    version: 1,
+  });
 });

@@ -1,0 +1,234 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ApiEnvironment } from '../../middleware/auth';
+import { createSupabaseFinanceApplicationRepository } from './finance-application-service';
+
+/**
+ * 这一层测的是**发出去的查询串**，不是返回值本身。
+ *
+ * 供应商筛选与供应商名都不在申请表上：一个是先查 order_payables 再按 payable_id 收窄，
+ * 一个是先查 payables 拿 supplier_id、再查 suppliers 拿名字。这类「两跳筛选」最容易出的
+ * 错不是抛异常，而是默默退化成「没有筛选条件」把整张表放出来，或者把付款申请的
+ * 供应商名错写成 null——两种都不会报错，只会让财务看到的数字对不上。
+ */
+
+const environment = {
+  SUPABASE_URL: 'https://supabase.test',
+  SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
+} as unknown as ApiEnvironment['Bindings'];
+
+type RestRoute = {
+  /** 用包含匹配定位到具体的一次请求，避免依赖调用顺序。 */
+  match: string;
+  rows: unknown;
+  total?: number;
+};
+
+function applicationRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'app-1',
+    kind: 'payment',
+    status: 'pending',
+    current_step: 1,
+    order_id: 'order-1',
+    receivable_id: null,
+    payable_id: 'pay-1',
+    line_name: '地接费',
+    amount: 3000,
+    method: 'bank',
+    occurred_on: '2026-10-29',
+    reference_no: null,
+    voucher_url: null,
+    remark: null,
+    created_by: 'user-a',
+    created_at: '2026-10-29T00:00:00Z',
+    updated_at: '2026-10-29T00:00:00Z',
+    version: 1,
+    ...overrides,
+  };
+}
+
+function stubRest(routes: RestRoute[]): string[] {
+  const urls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: unknown) => {
+      const url = String(input);
+      urls.push(url);
+      const hit = routes.find((route) => url.includes(route.match));
+      if (!hit) throw new Error(`unexpected request: ${url}`);
+      const rows = Array.isArray(hit.rows) ? hit.rows : [hit.rows];
+      const total = hit.total ?? rows.length;
+      return new Response(JSON.stringify(hit.rows), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Range': `0-${Math.max(rows.length - 1, 0)}/${total}`,
+        },
+      });
+    }),
+  );
+  return urls;
+}
+
+function listQuery(urls: string[]): string {
+  const url = urls.find((candidate) => candidate.includes('/rest/v1/finance_applications?'));
+  expect(url, 'the list query must be sent').toBeDefined();
+  return url as string;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('list finance applications by supplier', () => {
+  it('narrows the list to the payables that belong to the supplier', async () => {
+    const urls = stubRest([
+      {
+        match: 'order_payables?',
+        rows: [{ id: 'pay-1' }, { id: 'pay-2' }],
+      },
+      { match: 'orders?', rows: [] },
+      { match: 'finance_applications?', rows: [applicationRow()], total: 1 },
+    ]);
+
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+    await repository.list({
+      organizationId: 'org-alpha',
+      supplierId: 'a1b2c3d4-0000-4000-8000-000000000001',
+      page: 1,
+      pageSize: 15,
+      sort: 'createdAt',
+      order: 'desc',
+    });
+
+    const payableFilter = urls.find((url) => url.includes('order_payables?'));
+    expect(payableFilter).toBeDefined();
+    expect(payableFilter).toContain('organization_id=eq.org-alpha');
+    expect(payableFilter).toContain('supplier_id=eq.a1b2c3d4-0000-4000-8000-000000000001');
+    expect(payableFilter).toContain('select=id');
+
+    // 收窄条件必须落到 payable_id 上：供应商来自应付明细，不是订单本身。
+    expect(decodeURIComponent(listQuery(urls))).toContain('payable_id=in.(pay-1,pay-2)');
+  });
+
+  it('returns nothing instead of everything when the supplier has no payable line', async () => {
+    const urls = stubRest([
+      { match: 'order_payables?', rows: [] },
+      { match: 'finance_applications?', rows: [], total: 0 },
+    ]);
+
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+    const page = await repository.list({
+      organizationId: 'org-alpha',
+      supplierId: 'a1b2c3d4-0000-4000-8000-000000000001',
+      page: 1,
+      pageSize: 15,
+      sort: 'createdAt',
+      order: 'desc',
+    });
+
+    const url = listQuery(urls);
+    expect(url).toContain('id=eq.00000000-0000-0000-0000-000000000000');
+    expect(url).not.toContain('payable_id=');
+    expect(page).toEqual({ total: 0, items: [] });
+  });
+});
+
+describe('decorate finance applications with the supplier and order status', () => {
+  it('writes the supplier name on payments and null on receipts', async () => {
+    stubRest([
+      {
+        match: 'finance_applications?',
+        rows: [
+          applicationRow(),
+          applicationRow({
+            id: 'app-2',
+            kind: 'receipt',
+            receivable_id: 'rec-1',
+            payable_id: null,
+            line_name: '团费',
+          }),
+        ],
+        total: 2,
+      },
+      {
+        match: 'orders?',
+        rows: [
+          {
+            id: 'order-1',
+            order_number: 'SO-20261029-000009',
+            customer_id: 'cus-1',
+            status: 'confirmed',
+          },
+        ],
+      },
+      { match: 'customers?', rows: [{ id: 'cus-1', name: '张三' }] },
+      {
+        match: 'order_payables?',
+        rows: [{ id: 'pay-1', name: '地接费', supplier_id: 'sup-1' }],
+      },
+      { match: 'order_receivables?', rows: [{ id: 'rec-1', name: '团费' }] },
+      { match: 'suppliers?', rows: [{ id: 'sup-1', name: '云南地接社' }] },
+    ]);
+
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+    const page = await repository.list({
+      organizationId: 'org-alpha',
+      page: 1,
+      pageSize: 15,
+      sort: 'createdAt',
+      order: 'desc',
+    });
+
+    expect(page.items[0]).toMatchObject({
+      id: 'app-1',
+      supplierName: '云南地接社',
+      orderStatus: 'confirmed',
+    });
+    expect(page.items[1]).toMatchObject({
+      id: 'app-2',
+      supplierName: null,
+      orderStatus: 'confirmed',
+    });
+  });
+
+  it('asks for supplier_id on the payable line and reads suppliers inside the organisation', async () => {
+    const urls = stubRest([
+      { match: 'finance_applications?', rows: [applicationRow()], total: 1 },
+      {
+        match: 'orders?',
+        rows: [
+          {
+            id: 'order-1',
+            order_number: 'SO-20261029-000009',
+            customer_id: 'cus-1',
+            status: 'confirmed',
+          },
+        ],
+      },
+      { match: 'customers?', rows: [{ id: 'cus-1', name: '张三' }] },
+      {
+        match: 'order_payables?',
+        rows: [{ id: 'pay-1', name: '地接费', supplier_id: 'sup-1' }],
+      },
+      { match: 'suppliers?', rows: [{ id: 'sup-1', name: '云南地接社' }] },
+    ]);
+
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+    await repository.list({
+      organizationId: 'org-alpha',
+      page: 1,
+      pageSize: 15,
+      sort: 'createdAt',
+      order: 'desc',
+    });
+
+    const payableLine = urls.find((url) => url.includes('order_payables?'));
+    expect(payableLine).toContain('select=id,name,supplier_id');
+
+    const supplierLookup = urls.find((url) => url.includes('suppliers?'));
+    expect(supplierLookup).toContain('organization_id=eq.org-alpha');
+    expect(supplierLookup).toContain('id=in.(sup-1)');
+    expect(supplierLookup).toContain('select=id,name');
+  });
+});
