@@ -789,6 +789,8 @@ function openOrder(row: FinanceApplicationItem): void {
               :options="submitterOptions"
               :value="state.createdBy"
               class="w-40"
+              option-filter-prop="label"
+              show-search
               @change="onSubmitterChange"
             />
             <Select
