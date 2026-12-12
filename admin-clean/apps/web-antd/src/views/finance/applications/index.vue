@@ -451,6 +451,14 @@ function shortTime(item: FinanceApplicationItem): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** 抽屉里的审核进度显示到日期，和订单详情的时间格式一致。 */
+function fullTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 16).replace('T', ' ');
+  const pad = (num: number) => String(num).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 const ACTION_ICONS: Record<ApplicationAction, string> = {
   approve: 'bi-check2',
   reject: 'bi-x-circle',
@@ -1453,7 +1461,7 @@ async function submitResubmit(): Promise<void> {
                     {{ $t('finance-pages.applications.detailSubmitStep') }}
                   </div>
                   <div class="tx-xxs c-muted">
-                    {{ submitterName(detail.item) }} · {{ detail.item.createdAt }}
+                    {{ submitterName(detail.item) }} · {{ fullTime(detail.item.createdAt) }}
                   </div>
                 </div>
               </li>
@@ -1470,7 +1478,7 @@ async function submitResubmit(): Promise<void> {
                   <div class="fw-500 tx-s">
                     {{ $t(APPLICATION_ACTION_LABEL_KEYS[action.action]) }}
                   </div>
-                  <div class="tx-xxs c-muted">{{ action.createdAt }}</div>
+                  <div class="tx-xxs c-muted">{{ fullTime(action.createdAt) }}</div>
                   <div v-if="action.opinion" class="tx-xs c-muted">
                     {{ action.opinion }}
                   </div>
