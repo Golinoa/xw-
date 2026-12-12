@@ -316,6 +316,7 @@ import {
   financeApplicationParamsSchema,
   financeApplicationReasonRequestSchema,
   financeApplicationResponseSchema,
+  resubmitFinanceApplicationRequestSchema,
 } from './finance-applications';
 import {
   financeListQuerySchema,
@@ -1111,6 +1112,13 @@ export const ROUTES = {
     method: 'POST',
     path: '/api/finance-applications/:applicationId/withdraw',
     request: financeApplicationReasonRequestSchema,
+    response: financeApplicationResponseSchema,
+  }),
+  /** 重新提交：被驳回的申请改完款项资料再送审，额度重新挂回在途。 */
+  resubmitFinanceApplication: defineRoute({
+    method: 'POST',
+    path: '/api/finance-applications/:applicationId/resubmit',
+    request: resubmitFinanceApplicationRequestSchema,
     response: financeApplicationResponseSchema,
   }),
   /** 撤销终审：把已确认金额退回在途，申请回到待审。 */

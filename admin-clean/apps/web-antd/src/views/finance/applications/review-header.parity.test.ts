@@ -69,13 +69,22 @@ describe('审核工作台 · 顶部区块对齐目标站截图', () => {
     expect(source).toContain('rv-chip-out');
   });
 
-  it('审核状态是单级 pill，操作列只有一个「审核」按钮', () => {
+  it('审核状态是单级 pill，每行都有「查看」并叠加按状态出现的动作', () => {
     expect(source).toContain('rv-status-pill');
     expect(source).toContain('statusPillLabelKey');
+    expect(source).toContain('review-row-view');
+    expect(source).toContain('rv-btn-view');
     expect(source).toContain('review-row-review');
     expect(source).toContain('rv-btn-review');
     expect(source).not.toContain('rv-flow-current');
-    expect(source).not.toContain('review-row-view');
+  });
+
+  it('查看打开审核详情抽屉，驳回后可在抽屉里重新提交', () => {
+    expect(source).toContain('review-detail-drawer');
+    expect(source).toContain('review-detail-resubmit');
+    expect(source).toContain('resubmitFinanceApplication');
+    expect(source).toContain('detailRejectReason');
+    expect(source).toContain('submitterName(row)');
   });
 
   it('底部有地接导游结算与退款审核空态区块', () => {

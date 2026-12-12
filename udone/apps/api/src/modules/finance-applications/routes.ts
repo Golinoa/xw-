@@ -10,6 +10,7 @@ import {
   financeApplicationListQuerySchema,
   financeApplicationParamsSchema,
   financeApplicationReasonRequestSchema,
+  resubmitFinanceApplicationRequestSchema,
 } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
 import type { ApiEnvironment } from '../../middleware/auth';
@@ -266,5 +267,37 @@ financeApplicationRoutes.post(
     );
     if (!result.ok) throw mutationError(result.errorCode);
     return respond(context, 'undoFinanceApplication', { application: result.application });
+  },
+);
+
+/**
+ * 重新提交被驳回的申请。
+ *
+ * 权限是 finance.write 而不是审批权限：这是提交人的动作，和新建走同一道门。
+ * 真正的归属校验（必须本人）在库函数里，接口层无法也不该复制这条规则。
+ */
+financeApplicationRoutes.post(
+  ROUTES.resubmitFinanceApplication.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.FINANCE_WRITE),
+  async (context) => {
+    const { applicationId } = parseParams(context, financeApplicationParamsSchema);
+    const body = await parseJson(context, resubmitFinanceApplicationRequestSchema);
+    const result = await run(() =>
+      repository(context).resubmit(
+        context.get('auth').organizationId,
+        applicationId,
+        {
+          ...(body.method ? { method: body.method } : {}),
+          ...(body.occurredOn ? { occurredOn: body.occurredOn } : {}),
+          ...(body.referenceNo ? { referenceNo: body.referenceNo } : {}),
+          ...(body.voucherUrl ? { voucherUrl: body.voucherUrl } : {}),
+          ...(body.remark ? { remark: body.remark } : {}),
+        },
+        body.version,
+      ),
+    );
+    if (!result.ok) throw mutationError(result.errorCode);
+    return respond(context, 'resubmitFinanceApplication', { application: result.application });
   },
 );

@@ -46,8 +46,17 @@ export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
  */
 export const FINANCE_APPLICATION_FINAL_STEP = 2;
 
-/** 审批动作。`undo` 只对已终审通过的申请有效，且要求管理员权限。 */
-export const FINANCE_APPLICATION_ACTIONS = ['approve', 'reject', 'withdraw', 'undo'] as const;
+/**
+ * 审批动作。`undo` 只对已终审通过的申请有效，且要求管理员权限；
+ * `resubmit` 是创建人把被驳回的申请改完再送审（轨迹里也记这一条）。
+ */
+export const FINANCE_APPLICATION_ACTIONS = [
+  'approve',
+  'reject',
+  'withdraw',
+  'undo',
+  'resubmit',
+] as const;
 export const financeApplicationActionSchema = z.enum(FINANCE_APPLICATION_ACTIONS);
 export type FinanceApplicationAction = z.infer<typeof financeApplicationActionSchema>;
 
@@ -154,6 +163,15 @@ export const financeApplicationItemSchema = z.object({
   voucherUrl: z.string().nullable(),
   remark: z.string().nullable(),
   createdBy: z.string().nullable(),
+  /**
+   * 提交人显示名。目标站的「提交人」列写的是人名（截图里是「温」），不是「你 / 其他成员」。
+   *
+   * 名字来自库函数 `list_member_display_names()`——profiles 只有自读策略，
+   * 直接用用户令牌查同事的 profiles 会拿到空集；那个函数是 SECURITY DEFINER，
+   * 只按当前组织成员范围返回，不开放表本身。取不到时返回 null，前端显示占位符，
+   * 绝不编一个名字出来。
+   */
+  createdByName: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   version: z.number().int().min(1),
@@ -233,6 +251,26 @@ export type FinanceApplicationResponse = z.infer<typeof financeApplicationRespon
  * 三个动作共用一个批量端点：它们在库层就是同一把锁下的三种状态迁移，
  * 拆成三个 URL 只会让「哪一行处于哪一步」在三个入口之间漂移。
  */
+/**
+ * 重新提交（目标站详情弹窗底部的「重新提交」按钮）。
+ *
+ * 被驳回的申请改完款项资料再送审，是审批流里最常见的回头路：不改金额与订单，
+ * 只改方式 / 日期 / 流水号 / 凭证 / 备注。库函数会把额度重新挂回在途，
+ * 并按当前审批配置重新取快照——所以这里不接受金额、订单或明细行：
+ * 那些字段变了就是另一笔申请，应该重新走创建。
+ */
+export const resubmitFinanceApplicationRequestSchema = z.object({
+  version: z.number().int().min(1),
+  method: paymentMethodSchema.optional(),
+  occurredOn: isoDateSchema.optional(),
+  referenceNo: optionalText(64),
+  voucherUrl: optionalText(500),
+  remark: z.string().trim().max(500).optional(),
+});
+export type ResubmitFinanceApplicationRequest = z.infer<
+  typeof resubmitFinanceApplicationRequestSchema
+>;
+
 export const financeApplicationBatchActionSchema = z.enum(['delete', 'restore', 'purge']);
 export type FinanceApplicationBatchAction = z.infer<typeof financeApplicationBatchActionSchema>;
 

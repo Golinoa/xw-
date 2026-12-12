@@ -204,6 +204,20 @@ export function canWithdraw(
   );
 }
 
+/**
+ * 重新提交只对被驳回的申请，且只有本人（或持有 finance.write 的账务）能改：
+ * 驳回意味着「这条要你改完再来」，别人替改等于替人提交。
+ */
+export function canResubmit(
+  item: FinanceApplicationItem,
+  permissions: readonly Permission[],
+  currentUserId: null | string,
+): boolean {
+  if (item.status !== 'rejected') return false;
+  if (item.createdBy !== null && item.createdBy === currentUserId) return true;
+  return hasPermission(permissions, PERMISSIONS.FINANCE_WRITE);
+}
+
 /** 撤销终审只对已通过的申请，要求审批权限（管理员校验在库函数里）。 */
 export function canUndo(
   item: FinanceApplicationItem,
@@ -220,6 +234,7 @@ export const APPLICATION_ACTIONS = [
   'reject',
   'withdraw',
   'undo',
+  'resubmit',
 ] as const;
 export type ApplicationAction = (typeof APPLICATION_ACTIONS)[number];
 
@@ -229,6 +244,7 @@ export const APPLICATION_ACTION_LABEL_KEYS: Record<ApplicationAction, string> =
     reject: 'finance-pages.applications.decideReject',
     withdraw: 'finance-pages.applications.decideWithdraw',
     undo: 'finance-pages.applications.decideUndo',
+    resubmit: 'finance-pages.applications.decideResubmit',
   };
 
 export const APPLICATION_ACTION_HINT_KEYS: Record<ApplicationAction, string> = {
@@ -236,6 +252,7 @@ export const APPLICATION_ACTION_HINT_KEYS: Record<ApplicationAction, string> = {
   reject: 'finance-pages.applications.hintReject',
   withdraw: 'finance-pages.applications.hintWithdraw',
   undo: 'finance-pages.applications.hintUndo',
+  resubmit: 'finance-pages.applications.hintResubmit',
 };
 
 /** 需要填原因的动作用户不能留空；通过可以只写意见。 */
@@ -255,6 +272,7 @@ export function applicationActions(
     actions.push('approve', 'reject');
   if (canWithdraw(item, currentUserId)) actions.push('withdraw');
   if (canUndo(item, permissions)) actions.push('undo');
+  if (canResubmit(item, permissions, currentUserId)) actions.push('resubmit');
   return actions;
 }
 
@@ -268,6 +286,18 @@ export function hasRowActions(
     applicationActions(item, permissions, currentUserId, allowSelfApproval)
       .length > 0
   );
+}
+
+/**
+ * 提交人列显示的名字。
+ *
+ * 名字来自服务端的 createdByName（list_member_display_names 按当前组织成员解析）；
+ * 后端只会在「读不到名字」时给 null，这时显示破折号——不要退回「你 / 其他成员」，
+ * 那等于把「我不知道」伪装成一个答案。
+ */
+export function submitterName(item: FinanceApplicationItem): string {
+  const name = item.createdByName?.trim();
+  return name && name.length > 0 ? name : '—';
 }
 
 /** 隐私：只区分「你/其他成员」，不暴露申请人姓名。 */

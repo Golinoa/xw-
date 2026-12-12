@@ -80,6 +80,7 @@ function repositoryStub(
     decide: vi.fn(),
     withdraw: vi.fn(),
     undo: vi.fn(),
+    resubmit: vi.fn(),
     batch: vi.fn(),
     ...overrides,
   };
@@ -684,5 +685,77 @@ describe('withdraw and undo', () => {
 
     expect(response.status).toBe(403);
     expect(undo).not.toHaveBeenCalled();
+  });
+});
+
+describe('resubmit a rejected application', () => {
+  it('forwards only the fields the caller changed', async () => {
+    // 重提允许只改一个字段：未提供的项由库函数 coalesce 保留原值，
+    // 所以这里必须断言「没传的键真的没出现」，而不是给全量默认值。
+    const resubmit = vi.fn().mockResolvedValue({
+      ok: true,
+      application: application({ status: 'pending', currentStep: 1, version: 3 }),
+    });
+    const { testApp, env } = setup({
+      applications: repositoryStub({ resubmit }),
+      identity: operatorIdentity,
+    });
+
+    const response = await testApp.request(
+      '/api/finance-applications/app-1/resubmit',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 2, remark: '已补齐银行流水号' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { application: { status: string } };
+    expect(body.application.status).toBe('pending');
+    expect(resubmit).toHaveBeenCalledWith('org-alpha', 'app-1', { remark: '已补齐银行流水号' }, 2);
+  });
+
+  it('rejects a body without a version before calling the repository', async () => {
+    const resubmit = vi.fn();
+    const { testApp, env } = setup({
+      applications: repositoryStub({ resubmit }),
+      identity: operatorIdentity,
+    });
+
+    const response = await testApp.request(
+      '/api/finance-applications/app-1/resubmit',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ remark: '重提' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(resubmit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller without finance.write', async () => {
+    const resubmit = vi.fn();
+    const { testApp, env } = setup({
+      applications: repositoryStub({ resubmit }),
+      identity: outsiderIdentity,
+    });
+
+    const response = await testApp.request(
+      '/api/finance-applications/app-1/resubmit',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 2 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(resubmit).not.toHaveBeenCalled();
   });
 });

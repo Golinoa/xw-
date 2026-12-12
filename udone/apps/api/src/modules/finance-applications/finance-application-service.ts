@@ -138,6 +138,20 @@ export interface CreateFinanceApplicationInput {
 }
 
 /**
+ * 重新提交时可改的字段。
+ *
+ * 全部可选：创建人可能只改备注就再送一次，也可能换了收款方式与凭证。
+ * 未提供的字段由库函数 coalesce 保留原值——不传不等于清空。
+ */
+export interface ResubmitFinanceApplicationInput {
+  method?: PaymentMethod;
+  occurredOn?: string;
+  referenceNo?: string;
+  voucherUrl?: string;
+  remark?: string;
+}
+
+/**
  * 写入失败的原因。白名单而不是把库里的字符串原样透出：函数新增错误码时，
  * 这里必须显式加一行，否则会被当成「记录不存在」返回 404，把真正的原因藏起来。
  */
@@ -187,6 +201,13 @@ export interface FinanceApplicationRepository {
     organizationId: string,
     applicationId: string,
     reason: string,
+    version: number,
+  ): Promise<FinanceApplicationMutationResult>;
+  /** 重新提交被驳回的申请（额度重新挂回在途，按当前审批配置重新取快照）。 */
+  resubmit(
+    organizationId: string,
+    applicationId: string,
+    input: ResubmitFinanceApplicationInput,
     version: number,
   ): Promise<FinanceApplicationMutationResult>;
   /** 批量删除/恢复/彻底删除，返回真正被改动的行数。 */
@@ -251,6 +272,8 @@ export function createSupabaseFinanceApplicationRepository(
     lines: Map<string, string>;
     /** 应付明细 id → 供应商名。键是明细而不是供应商：申请这一行只知道自己挂在哪条明细上。 */
     lineSuppliers: Map<string, string>;
+    /** 提交人 id → 显示名。目标站的「提交人」列写的是人名，不是「你 / 其他成员」。 */
+    submitters: Map<string, string>;
   }> {
     const orderIds = [...new Set(rows.map((row) => row.order_id))].filter(Boolean);
     const receivableIds = rows
@@ -266,6 +289,7 @@ export function createSupabaseFinanceApplicationRepository(
       const lines = new Map<string, string>();
       const suppliers = new Map<string, string>();
       const lineSuppliers = new Map<string, string>();
+      const submitters = new Map<string, string>();
       /** 应付明细 id → 供应商 id，供下面一次性把名字批量查回来。 */
       const payableSuppliers = new Map<string, string>();
 
@@ -333,7 +357,25 @@ export function createSupabaseFinanceApplicationRepository(
         }
       }
 
-      return { orders, customers, lines, lineSuppliers };
+      // 提交人姓名：profiles 只有自读策略，用用户令牌直接查会得到空集，
+      // 所以走 list_member_display_names()——它按当前组织成员范围返回名字，
+      // 不放宽表策略。查不到就留空，前端显示占位符，绝不编造姓名。
+      const creatorIds = [...new Set(rows.map((row) => row.created_by))].filter(
+        (id): id is string => typeof id === 'string',
+      );
+      if (creatorIds.length > 0) {
+        const nameRows = await client
+          .rest<Array<{ user_id: string; display_name: string | null }>>(
+            'rpc/list_member_display_names',
+            { method: 'POST', organizationId },
+          )
+          .catch(() => [] as Array<{ user_id: string; display_name: string | null }>);
+        for (const row of nameRows) {
+          if (row.display_name) submitters.set(row.user_id, row.display_name);
+        }
+      }
+
+      return { orders, customers, lines, lineSuppliers, submitters };
     })();
   }
 
@@ -344,6 +386,7 @@ export function createSupabaseFinanceApplicationRepository(
       customers: Map<string, string>;
       lines: Map<string, string>;
       lineSuppliers: Map<string, string>;
+      submitters: Map<string, string>;
     },
   ): FinanceApplicationItem {
     const order = decoration.orders.get(row.order_id);
@@ -373,6 +416,7 @@ export function createSupabaseFinanceApplicationRepository(
       voucherUrl: row.voucher_url,
       remark: row.remark,
       createdBy: row.created_by,
+      createdByName: row.created_by ? (decoration.submitters.get(row.created_by) ?? null) : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       version: row.version,
@@ -610,6 +654,33 @@ export function createSupabaseFinanceApplicationRepository(
               requested_application_id: applicationId,
               requested_reason: reason,
               requested_version: version,
+            },
+          },
+        )
+        .catch(rethrowPermission);
+
+      const outcome = rows[0];
+      if (outcome?.error_code) return mutationFailure(outcome.error_code);
+      const detail = await findDetail(organizationId, applicationId);
+      if (!detail) return mutationFailure('NOT_FOUND');
+      return { ok: true, application: detail.application };
+    },
+
+    async resubmit(organizationId, applicationId, input, version) {
+      const rows = await client
+        .rest<Array<{ result_application_id: string | null; error_code: string | null }>>(
+          'rpc/resubmit_finance_application',
+          {
+            method: 'POST',
+            organizationId,
+            body: {
+              requested_application_id: applicationId,
+              requested_version: version,
+              requested_method: input.method ?? null,
+              requested_occurred_on: input.occurredOn ?? null,
+              requested_reference_no: input.referenceNo ?? null,
+              requested_voucher_url: input.voucherUrl ?? null,
+              requested_remark: input.remark ?? null,
             },
           },
         )

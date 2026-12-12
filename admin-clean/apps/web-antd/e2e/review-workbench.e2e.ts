@@ -226,3 +226,103 @@ test('审核工作台操作：审核弹窗通过 + 驳回必填原因', async ({
     version: 1,
   });
 });
+
+/** 每行都有「查看」：打开审核详情抽屉，已驳回的能在抽屉里重新提交回待办。 */
+test('审核工作台：查看打开详情抽屉，驳回记录可重新提交', async ({ page }) => {
+  const resubmits: Record<string, unknown>[] = [];
+  const rejected = {
+    ...base,
+    amount: 1,
+    createdBy: 'user-fixture',
+    createdByName: '温',
+    id: 'app-3',
+    kind: 'receipt',
+    status: 'rejected',
+    version: 2,
+  };
+  const actions = [
+    {
+      action: 'approve',
+      actorId: 'user-fixture',
+      createdAt: '2026-12-07T03:03:00Z',
+      fromStatus: 'pending',
+      id: 'act-1',
+      opinion: null,
+      step: 1,
+      toStatus: 'pending',
+    },
+    {
+      action: 'reject',
+      actorId: 'user-admin',
+      createdAt: '2026-12-07T04:10:00Z',
+      fromStatus: 'pending',
+      id: 'act-2',
+      opinion: '金额与流水不一致',
+      step: 2,
+      toStatus: 'rejected',
+    },
+  ];
+
+  await installAuthStub(page);
+  await page.route('**/api/finance-applications**', async (route) => {
+    const request = route.request();
+    const url = request.url();
+    if (url.includes('/resubmit')) {
+      resubmits.push(JSON.parse(request.postData() ?? '{}') as Record<string, unknown>);
+      return fulfillJson(route, {
+        application: { ...rejected, status: 'pending', version: 3 },
+      });
+    }
+    if (url.includes('finance-applications/app-3')) {
+      return fulfillJson(route, {
+        actions,
+        application: rejected,
+      });
+    }
+    return fulfillJson(route, {
+      items: [rejected],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    });
+  });
+  await page.route('**/api/approvals/flow**', (route) => fulfillJson(route, FLOW));
+  await page.route('**/api/suppliers**', (route) =>
+    fulfillJson(route, { items: [], page: 1, pageSize: 100, total: 0 }),
+  );
+
+  await page.goto('/auth/login');
+  await signIn(page);
+  await page.goto('/finance/applications');
+
+  // 提交人列是服务端返回的真实姓名，不是 id 也不是「其他成员」
+  const card = page.getByTestId('review-order-card');
+  await expect(card.locator('tbody tr').first().locator('td').nth(7)).toHaveText('温');
+
+  // 已驳回的行也有「查看」
+  await expect(card.locator('[data-testid=review-row-view]')).toHaveCount(1);
+  await card.locator('[data-testid=review-row-view]').click();
+
+  const drawer = page.getByTestId('review-detail-drawer');
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByText('审核进度')).toBeVisible();
+  await expect(drawer.getByText('关联订单及项目')).toBeVisible();
+  await expect(drawer.getByText('款项资料')).toBeVisible();
+  await expect(drawer.getByText('凭证与附件')).toBeVisible();
+  await expect(drawer.locator('.rv-timeline')).toContainText('金额与流水不一致');
+  await expect(drawer.locator('.rv-timeline')).toContainText('驳回');
+  await expect(drawer).toContainText('ORD2026120700021');
+  await expect(page.getByTestId('review-detail-reject-reason')).toContainText(
+    '金额与流水不一致',
+  );
+
+  // 驳回后重提：只发改动字段，成功后回到待办
+  await drawer.getByTestId('review-detail-reply').fill('已补齐银行流水号');
+  await drawer.getByTestId('review-detail-resubmit').click();
+  await expect.poll(() => resubmits.length).toBe(1);
+  expect(resubmits[0]).toMatchObject({
+    remark: '已补齐银行流水号',
+    version: 2,
+  });
+});
+

@@ -16,6 +16,7 @@ import {
   isArchivedStatus,
   isStatusFilter,
   stepChainOf,
+  submitterName,
   sumPendingAmount,
   tabStatus,
 } from '../finance-application-display';
@@ -133,7 +134,7 @@ describe('动作矩阵：角色 × 状态 × 是否本人', () => {
     ).toEqual([]);
   });
 
-  it('已驳回/已撤回没有任何后续动作', () => {
+  it('已驳回/已撤回：没有财务写权限的旁观者没有任何后续动作', () => {
     expect(
       applicationActions(item({ status: 'rejected' }), approve, APPROVER),
     ).toEqual([]);
@@ -142,11 +143,30 @@ describe('动作矩阵：角色 × 状态 × 是否本人', () => {
     ).toEqual([]);
   });
 
+  it('已驳回的创建人能重新提交，有财务写权限的人也能代改', () => {
+    const write = [PERMISSIONS.FINANCE_WRITE];
+    expect(
+      applicationActions(item({ status: 'rejected' }), write, APPLICANT),
+    ).toEqual(['resubmit']);
+    expect(
+      applicationActions(item({ status: 'rejected' }), write, APPROVER),
+    ).toEqual(['resubmit']);
+    expect(
+      applicationActions(item({ status: 'withdrawn' }), write, APPLICANT),
+    ).toEqual([]);
+  });
+
   it('只有通过可以留空原因，驳回/撤回/撤销终审都必须写', () => {
     expect(actionNeedsReason('approve')).toBe(false);
     expect(actionNeedsReason('reject')).toBe(true);
     expect(actionNeedsReason('withdraw')).toBe(true);
     expect(actionNeedsReason('undo')).toBe(true);
+  });
+
+  it('提交人列显示服务端给的真实姓名，读不到才用破折号', () => {
+    expect(submitterName(item({ createdByName: '温' }))).toBe('温');
+    expect(submitterName(item({ createdByName: null }))).toBe('—');
+    expect(submitterName(item({ createdByName: '   ' }))).toBe('—');
   });
 
   it('动作文案键全部落在 finance-pages 命名空间', () => {

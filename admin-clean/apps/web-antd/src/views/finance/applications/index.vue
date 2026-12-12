@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import {
+  type FinanceApplicationActionItem,
   type FinanceApplicationItem,
   type FinanceApplicationStatus,
   type PaymentMethod,
@@ -14,7 +15,7 @@ import {
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import { InputSearch, Select, Textarea } from 'ant-design-vue';
+import { InputSearch, message, Select, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
@@ -23,7 +24,6 @@ import { useAuthStore } from '#/store';
 
 import {
   amountClassOf,
-  applicantLabelKey,
   APPLICATION_ACTION_LABEL_KEYS,
   APPLICATION_STATUS_LABEL_KEYS,
   APPLICATION_TAB_EMPTY_KEYS,
@@ -45,6 +45,7 @@ import {
   selectableIdsOf,
   signedAmountOf,
   submitterIdsOf,
+  submitterName,
   tabStatus,
   typeBadgeClass,
 } from '../finance-application-display';
@@ -455,6 +456,7 @@ const ACTION_ICONS: Record<ApplicationAction, string> = {
   reject: 'bi-x-circle',
   undo: 'bi-arrow-counterclockwise',
   withdraw: 'bi-arrow-counterclockwise',
+  resubmit: 'bi-arrow-repeat',
 };
 
 const methodOptions = computed(() => [
@@ -871,6 +873,134 @@ function openOrder(row: FinanceApplicationItem): void {
     query: { keyword: row.orderNumber, open: row.orderId },
   });
 }
+/* ------------------------------------------------- 审核详情抽屉 */
+
+/**
+ * 抽屉的数据来自服务端 detail：审核进度要看真实轨迹，驳回原因要看审核人写下的原文，
+ * 行上的列表项只是快照，不能拿它冒充详情。
+ */
+interface DetailState {
+  open: boolean;
+  loading: boolean;
+  error: string;
+  item: FinanceApplicationItem | null;
+  actions: FinanceApplicationActionItem[];
+  method: PaymentMethod;
+  referenceNo: string;
+  remark: string;
+  voucherUrl: string;
+  resubmitting: boolean;
+  resubmitError: string;
+}
+
+const detail = reactive<DetailState>({
+  open: false,
+  loading: false,
+  error: '',
+  item: null,
+  actions: [],
+  method: 'bank',
+  referenceNo: '',
+  remark: '',
+  voucherUrl: '',
+  resubmitting: false,
+  resubmitError: '',
+});
+
+const detailTitleKey = computed(() =>
+  detail.item?.kind === 'payment'
+    ? 'finance-pages.applications.detailTitlePayment'
+    : 'finance-pages.applications.detailTitleReceipt',
+);
+
+/** 只有被驳回的申请能改资料重提；其余状态抽屉是只读核对视图。 */
+const detailEditable = computed(() => detail.item?.status === 'rejected');
+
+const rejectReason = computed(() => {
+  for (let index = detail.actions.length - 1; index >= 0; index -= 1) {
+    const action = detail.actions[index];
+    if (action && action.action === 'reject') return action.opinion ?? '';
+  }
+  return '';
+});
+
+function detailErrorMessage(error_: unknown): string {
+  return error_ instanceof ApiClientError
+    ? error_.message
+    : $t('finance-pages.applications.loadFailed');
+}
+
+async function openDetail(row: FinanceApplicationItem): Promise<void> {
+  detail.open = true;
+  detail.loading = true;
+  detail.error = '';
+  detail.resubmitError = '';
+  detail.item = row;
+  detail.actions = [];
+  detail.method = row.method;
+  detail.referenceNo = row.referenceNo ?? '';
+  detail.remark = row.remark ?? '';
+  detail.voucherUrl = row.voucherUrl ?? '';
+  try {
+    const response = await authStore.api.call('getFinanceApplication', {
+      params: { applicationId: row.id },
+    });
+    detail.item = response.application;
+    detail.actions = response.actions;
+    detail.method = response.application.method;
+    detail.referenceNo = response.application.referenceNo ?? '';
+    detail.remark = response.application.remark ?? '';
+    detail.voucherUrl = response.application.voucherUrl ?? '';
+  } catch (error_) {
+    detail.error = detailErrorMessage(error_);
+  } finally {
+    detail.loading = false;
+  }
+}
+
+
+/** 抽屉里的重提按钮：状态必须是已驳回，且这一行本身就允许重提（本人或有财务写权限）。 */
+const detailCanResubmit = computed(() => {
+  const row = detail.item;
+  if (!row) return false;
+  return applicationActions(
+    row,
+    permissions.value,
+    currentUserId.value,
+    allowSelfApproval.value,
+  ).includes('resubmit');
+});
+/** 只把改动过的字段发出去：服务端 coalesce 保留未传项，传空串才是清空。 */
+async function submitResubmit(): Promise<void> {
+  const row = detail.item;
+  if (!row || detail.resubmitting) return;
+  detail.resubmitting = true;
+  detail.resubmitError = '';
+  try {
+    const body: Record<string, unknown> = { version: row.version };
+    if (detail.method !== row.method) body.method = detail.method;
+    if (detail.referenceNo.trim() !== (row.referenceNo ?? ''))
+      body.referenceNo = detail.referenceNo.trim();
+    if (detail.remark.trim() !== (row.remark ?? '')) body.remark = detail.remark.trim();
+    if (detail.voucherUrl.trim() !== (row.voucherUrl ?? ''))
+      body.voucherUrl = detail.voucherUrl.trim();
+    await authStore.api.call('resubmitFinanceApplication', {
+      params: { applicationId: row.id },
+      body,
+    });
+    message.success($t('finance-pages.applications.resubmitted'));
+    detail.open = false;
+    await load();
+    void loadCounts();
+  } catch (error_) {
+    detail.resubmitError =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('finance-pages.applications.resubmitFailed');
+  } finally {
+    detail.resubmitting = false;
+  }
+}
 </script>
 
 <template>
@@ -1185,11 +1315,18 @@ function openOrder(row: FinanceApplicationItem): void {
                           </span>
                         </td>
                         <td class="tx-xs c-muted">{{ row.lineName }}</td>
-                        <td class="tx-s">
-                          {{ $t(applicantLabelKey(row, currentUserId)) }}
-                        </td>
+                        <td class="tx-s">{{ submitterName(row) }}</td>
                         <td class="tx-xs c-muted">{{ shortTime(row) }}</td>
                         <td class="rv-col-action">
+                          <button
+                            type="button"
+                            class="rv-btn rv-btn-view"
+                            data-testid="review-row-view"
+                            @click="openDetail(row)"
+                          >
+                            <i class="bi bi-eye me-1"></i
+                            >{{ $t('finance-pages.applications.viewAction') }}
+                          </button>
                           <button
                             v-if="canReview(row)"
                             type="button"
@@ -1273,6 +1410,197 @@ function openOrder(row: FinanceApplicationItem): void {
         </div>
       </div>
     </template>
+
+    <div
+      v-if="detail.open"
+      class="rv-modal-mask rv-drawer-mask"
+      data-testid="review-detail-mask"
+      @click.self="detail.open = false"
+    >
+      <div
+        class="rv-drawer"
+        role="dialog"
+        aria-modal="true"
+        data-testid="review-detail-drawer"
+      >
+        <div class="rv-drawer-hdr">
+          <h6 class="fw-bold mb-0">
+            <i class="bi bi-receipt me-2 c-blue"></i>{{ $t(detailTitleKey) }}
+          </h6>
+          <button type="button" class="btn-close" @click="detail.open = false"></button>
+        </div>
+        <div class="rv-drawer-body">
+          <p v-if="detail.loading" class="text-muted tx-s">
+            {{ $t('finance-pages.applications.detailLoading') }}
+          </p>
+          <div
+            v-if="detail.error"
+            class="alert alert-danger py-2 tx-s"
+            data-testid="review-detail-error"
+          >
+            {{ detail.error }}
+          </div>
+
+          <section v-if="detail.item" class="rv-drawer-sec">
+            <div class="rv-drawer-sec-title">
+              {{ $t('finance-pages.applications.detailProgress') }}
+            </div>
+            <ul class="rv-timeline">
+              <li class="rv-timeline-item">
+                <span class="rv-timeline-dot rv-timeline-done"></span>
+                <div>
+                  <div class="fw-500 tx-s">
+                    {{ $t('finance-pages.applications.detailSubmitStep') }}
+                  </div>
+                  <div class="tx-xxs c-muted">
+                    {{ submitterName(detail.item) }} · {{ detail.item.createdAt }}
+                  </div>
+                </div>
+              </li>
+              <li
+                v-for="action in detail.actions"
+                :key="action.id"
+                class="rv-timeline-item"
+              >
+                <span
+                  class="rv-timeline-dot"
+                  :class="action.action === 'reject' ? 'rv-timeline-reject' : 'rv-timeline-done'"
+                ></span>
+                <div>
+                  <div class="fw-500 tx-s">
+                    {{ $t(APPLICATION_ACTION_LABEL_KEYS[action.action]) }}
+                  </div>
+                  <div class="tx-xxs c-muted">{{ action.createdAt }}</div>
+                  <div v-if="action.opinion" class="tx-xs c-muted">
+                    {{ action.opinion }}
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="detail.item" class="rv-drawer-sec">
+            <div class="rv-drawer-sec-title">
+              {{ $t('finance-pages.applications.detailOrder') }}
+            </div>
+            <div class="rv-field">
+              <span>{{ $t('finance-pages.applications.detailFieldOrderNo') }}</span>
+              <span class="fw-500">{{ detail.item.orderNumber }}</span>
+            </div>
+            <div class="rv-field">
+              <span>{{ $t('finance-pages.applications.detailFieldCustomer') }}</span>
+              <span>{{ detail.item.customerName }}</span>
+            </div>
+            <div class="rv-field">
+              <span>{{ $t('finance-pages.applications.detailFieldLine') }}</span>
+              <span>{{ detail.item.lineName }}</span>
+            </div>
+            <div class="rv-field">
+              <span>{{ $t('finance-pages.applications.detailFieldAmount') }}</span>
+              <span class="fw-semibold">{{ formatMoney(detail.item.amount) }}</span>
+            </div>
+          </section>
+
+          <section v-if="detail.item" class="rv-drawer-sec">
+            <div class="rv-drawer-sec-title">
+              {{ $t('finance-pages.applications.detailPayment') }}
+            </div>
+            <label class="rv-field-label">
+              {{ $t('finance-pages.applications.detailMethod') }}
+            </label>
+            <Select
+              v-model:value="detail.method"
+              class="w-100"
+              size="small"
+              :disabled="!detailEditable"
+              :options="
+                PAYMENT_METHODS_ORDER.map((method) => ({
+                  label: $t(PAYMENT_METHOD_LABEL_KEYS[method]),
+                  value: method,
+                }))
+              "
+            />
+            <label class="rv-field-label mt-2">
+              {{ $t('finance-pages.applications.detailReferenceNo') }}
+            </label>
+            <input
+              v-model="detail.referenceNo"
+              class="form-control form-control-sm"
+              :disabled="!detailEditable"
+              maxlength="64"
+            />
+            <label class="rv-field-label mt-2">
+              {{ $t('finance-pages.applications.detailRemark') }}
+            </label>
+            <p class="form-control-plaintext tx-s mb-0">{{ detail.item.remark || '—' }}</p>
+            <label class="rv-field-label mt-2">
+              {{ $t('finance-pages.applications.detailReply') }}
+            </label>
+            <textarea
+              v-model="detail.remark"
+              class="form-control form-control-sm"
+              data-testid="review-detail-reply"
+              rows="2"
+              maxlength="500"
+              :disabled="!detailEditable"
+              :placeholder="$t('finance-pages.applications.detailReplyPlaceholder')"
+            ></textarea>
+          </section>
+
+          <section v-if="detail.item" class="rv-drawer-sec">
+            <div class="rv-drawer-sec-title">
+              {{ $t('finance-pages.applications.detailVoucher') }}
+            </div>
+            <a
+              v-if="detail.voucherUrl"
+              :href="detail.voucherUrl"
+              target="_blank"
+              rel="noreferrer"
+              class="tx-s"
+            >
+              <i class="bi bi-paperclip me-1"></i>{{ detail.voucherUrl }}
+            </a>
+            <p v-else class="tx-s c-muted mb-0">
+              {{ $t('finance-pages.applications.detailNoVoucher') }}
+            </p>
+          </section>
+
+          <div
+            v-if="rejectReason"
+            class="alert alert-danger py-2 tx-s"
+            data-testid="review-detail-reject-reason"
+          >
+            {{ $t('finance-pages.applications.detailRejectReason', { reason: rejectReason }) }}
+          </div>
+          <div
+            v-if="detail.resubmitError"
+            class="alert alert-danger py-2 tx-s"
+            data-testid="review-detail-resubmit-error"
+          >
+            {{ detail.resubmitError }}
+          </div>
+        </div>
+        <div class="rv-drawer-footer">
+          <button type="button" class="btn btn-sm btn-muted" @click="detail.open = false">
+            {{ $t('finance-pages.applications.detailClose') }}
+          </button>
+          <button
+            v-if="detailCanResubmit"
+            type="button"
+            class="btn btn-sm btn-danger px-4"
+            data-testid="review-detail-resubmit"
+            :disabled="detail.resubmitting"
+            @click="submitResubmit"
+          >
+            {{
+              detail.resubmitting
+                ? $t('finance-pages.applications.submitting')
+                : $t('finance-pages.applications.resubmitAction')
+            }}
+          </button>
+        </div>
+      </div>
+    </div>
 
     <div
       v-if="dictation.action !== null"
@@ -2237,5 +2565,101 @@ function openOrder(row: FinanceApplicationItem): void {
   text-align: center;
   font-size: 0.8rem;
   color: #94a3b8;
+}
+
+/* 审核详情抽屉：右侧滑出，只用于核对与「重新提交」，不复用中间弹窗的定位。 */
+.target-page .rv-drawer-mask {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0;
+}
+
+.target-page .rv-drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 96vw);
+  height: 100%;
+  background: #fff;
+  box-shadow: -8px 0 24px rgb(15 23 42 / 12%);
+}
+
+.target-page .rv-drawer-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e5e9f2;
+}
+
+.target-page .rv-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 18px;
+}
+
+.target-page .rv-drawer-sec {
+  margin-bottom: 18px;
+}
+
+.target-page .rv-drawer-sec-title {
+  padding-left: 8px;
+  margin-bottom: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #0f172a;
+  border-left: 3px solid #3b82f6;
+}
+
+.target-page .rv-field {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 0.78rem;
+  color: #475569;
+}
+
+.target-page .rv-field-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+.target-page .rv-timeline {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.target-page .rv-timeline-item {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.target-page .rv-timeline-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  background: #cbd5e1;
+  border-radius: 50%;
+}
+
+.target-page .rv-timeline-done {
+  background: #10b981;
+}
+
+.target-page .rv-timeline-reject {
+  background: #ef4444;
+}
+
+.target-page .rv-drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid #e5e9f2;
 }
 </style>
