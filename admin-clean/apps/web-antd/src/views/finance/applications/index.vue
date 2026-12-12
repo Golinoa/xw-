@@ -1245,10 +1245,10 @@ async function submitResubmit(): Promise<void> {
                             "
                           ></i>
                         </th>
-                        <th style="width: 10%">
+                        <th style="width: 9%">
                           {{ $t('finance-pages.applications.colMethod') }}
                         </th>
-                        <th style="width: 13%">
+                        <th style="width: 12%">
                           {{
                             $t('finance-pages.applications.colCustomerSupplier')
                           }}
@@ -1256,14 +1256,14 @@ async function submitResubmit(): Promise<void> {
                         <th style="width: 12%">
                           {{ $t('finance-pages.applications.colAuditStatus') }}
                         </th>
-                        <th style="width: 18%">
+                        <th style="width: 15%">
                           {{ $t('finance-pages.applications.colPurpose') }}
                         </th>
                         <th style="width: 7%">
                           {{ $t('finance-pages.applications.colSubmitter') }}
                         </th>
                         <th
-                          style="width: 8%"
+                          style="width: 7%"
                           class="oms-sortable"
                           @click="onSortClick('occurredOn')"
                         >
@@ -1278,7 +1278,7 @@ async function submitResubmit(): Promise<void> {
                             "
                           ></i>
                         </th>
-                        <th style="width: 15%">
+                        <th style="width: 21%">
                           {{ $t('finance-pages.applications.colAction') }}
                         </th>
                       </tr>
@@ -1973,7 +1973,7 @@ async function submitResubmit(): Promise<void> {
 }
 .target-page .rv-sub-table {
   width: 100%;
-  min-width: 1100px;
+  min-width: 1180px;
   margin-bottom: 0;
   overflow: hidden;
   font-size: 0.78rem;
