@@ -443,11 +443,10 @@ test('§7-5 申请收款 3000：走订单明细提交，已收不变、未收降
     page.getByText('待确认（本页合计）', { exact: true }).locator('xpath=..'),
   ).toContainText('¥3,000.00');
 
-  // 审批页：这条申请显示「待审批」，停在第一级。
+  // 审批页：这条申请落在「待审核 / 待确认」分区，流程停在第一级（待财务审核）。
   await page.goto('/review');
-  await expect(page.getByText('待审批').first()).toBeVisible();
-  await expect(page.getByText('第 1/2 级').first()).toBeVisible();
-  await expect(page.getByText('待财务审批').first()).toBeVisible();
+  await expect(page.getByText('待审核 / 待确认').first()).toBeVisible();
+  await expect(page.locator('.rv-flow-current').first()).toContainText('待财务审核');
 });
 
 test('§7-6 财务审批后进入管理员级，二级通过后变成已通过', async ({ page }) => {
@@ -498,8 +497,8 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
 
   await enter(page);
   await page.goto('/review');
-  await expect(page.getByText('待财务审批').first()).toBeVisible();
-  await expect(page.getByText('第 1/2 级').first()).toBeVisible();
+  await expect(page.getByText('待审核 / 待确认').first()).toBeVisible();
+  await expect(page.locator('.rv-flow-current').first()).toContainText('待财务审核');
 
   // 第一级：财务审批通过，请求体带 action/opinion/version。
   await page
@@ -520,9 +519,9 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
     path: '/api/finance-applications/app-1',
   });
 
-  // 第二级：管理员终审，页面此时显示「待管理员终审」「第 2/2 级」。
-  await expect(page.getByText('待管理员终审').first()).toBeVisible();
-  await expect(page.getByText('第 2/2 级').first()).toBeVisible();
+  // 第二级：流程前进到「管理员审核」，第一步标为已完成。
+  await expect(page.locator('.rv-flow-current').first()).toContainText('管理员审核');
+  await expect(page.locator('.rv-flow-done').first()).toContainText('待财务审核');
   await page
     .getByRole('button', { name: /通\s*过/ })
     .first()
@@ -536,12 +535,11 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
   expect(decideFinanceApplicationRequestSchema.safeParse(patches[1]!.body).success).toBe(true);
   expect(patches[1]!.body).toMatchObject({ action: 'approve', version: 2 });
 
-  // 终审通过后的列表直接呈现终态：不再显示待审批级次，状态为「已通过」，管理员可撤销终审。
+  // 终审通过：两步流程都标完成，订单徽章变「已完成」，管理员可撤销终审。
   status = 'approved';
-  await expect(page.locator('tbody').getByText('已通过').first()).toBeVisible();
-  await expect(page.locator('tbody').getByText('通过').first()).toBeVisible();
-  await expect(page.locator('tbody').getByRole('button', { name: '撤销终审' })).toBeVisible();
-  await expect(page.locator('tbody').getByText('第 2/2 级')).toHaveCount(0);
+  await expect(page.locator('.rv-flow-done')).toHaveCount(2);
+  await expect(page.locator('.rv-order-hdr .badge-status').first()).toHaveText('已完成');
+  await expect(page.getByRole('button', { name: '撤销终审' })).toBeVisible();
 });
 
 test('§7-7 已收 3000、已付 4800：净现金流与账户总余额都是 -1800', async ({ page }) => {
