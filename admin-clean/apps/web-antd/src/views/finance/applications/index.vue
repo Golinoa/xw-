@@ -14,18 +14,16 @@ import {
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import { InputSearch, Modal, Select, Textarea } from 'ant-design-vue';
+import { InputSearch, Select, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
-import AttachmentPanel from '../attachment-panel.vue';
 import {
   amountClassOf,
   applicantLabelKey,
-  APPLICATION_ACTION_HINT_KEYS,
   APPLICATION_ACTION_LABEL_KEYS,
   APPLICATION_STATUS_LABEL_KEYS,
   APPLICATION_TAB_EMPTY_KEYS,
@@ -103,8 +101,6 @@ const state = reactive({
   tab: 'todo' as ApplicationTab,
 });
 const keywordInput = ref('');
-const voucherOpen = ref(false);
-const voucherFor = ref<null | string>(null);
 
 const dictation = reactive<DictationState>({
   action: null,
@@ -578,12 +574,62 @@ function closeDictation(): void {
 const dictationTitle = computed(() =>
   dictation.action ? $t(APPLICATION_ACTION_LABEL_KEYS[dictation.action]) : '',
 );
-const dictationHint = computed(() =>
-  dictation.action ? $t(APPLICATION_ACTION_HINT_KEYS[dictation.action]) : '',
-);
 const textRequired = computed(
   () => dictation.action !== null && dictation.action !== 'approve',
 );
+
+/** 弹窗标题：与目标站 rvApproveModal / rvRejectModal 的两套标题一致。 */
+const dictationDialogTitle = computed(() => {
+  const action = dictation.action;
+  if (action === 'approve') return $t('finance-pages.applications.approveTitle');
+  if (action === 'reject') return $t('finance-pages.applications.rejectTitle');
+  if (action === 'withdraw') return $t('finance-pages.applications.withdrawTitle');
+  if (action === 'undo') return $t('finance-pages.applications.undoTitle');
+  return '';
+});
+
+/** 目标站弹窗里那行「收款 ¥300.00」。 */
+const dictationInfo = computed(() => {
+  const target = dictation.target;
+  if (!target) return '';
+  return `${$t(kindLabelKey(target.kind))} ${formatMoney(target.amount)}`;
+});
+
+const dictationReasonInfo = computed(() => {
+  const action = dictation.action;
+  const info = dictationInfo.value;
+  if (action === 'reject') return $t('finance-pages.applications.rejectInfo', { info });
+  if (action === 'withdraw') return $t('finance-pages.applications.withdrawInfo', { info });
+  if (action === 'undo') return $t('finance-pages.applications.undoInfo', { info });
+  return '';
+});
+
+const dictationReasonLabel = computed(() => {
+  const action = dictation.action;
+  if (action === 'withdraw') return $t('finance-pages.applications.withdrawReasonLabel');
+  if (action === 'undo') return $t('finance-pages.applications.undoReasonLabel');
+  return $t('finance-pages.applications.reasonLabel');
+});
+
+const dictationPlaceholder = computed(() =>
+  dictation.action === 'reject'
+    ? $t('finance-pages.applications.rejectPlaceholder')
+    : $t('finance-pages.applications.reasonPlaceholder'),
+);
+
+const dictationSubmitLabel = computed(() => {
+  const action = dictation.action;
+  if (action === 'approve') return $t('finance-pages.applications.confirmApprove');
+  if (action === 'reject') return $t('finance-pages.applications.confirmReject');
+  return dictationTitle.value;
+});
+
+const dictationSubmitClass = computed(() => {
+  const action = dictation.action;
+  if (action === 'approve') return 'btn-success';
+  if (action === 'reject') return 'btn-danger';
+  return 'btn-warning';
+});
 
 async function submitDictation(): Promise<void> {
   const target = dictation.target;
@@ -646,9 +692,16 @@ async function submitDictation(): Promise<void> {
   }
 }
 
-function openVoucher(id: string): void {
-  voucherFor.value = id;
-  voucherOpen.value = true;
+/** 与目标站一致：「查看」跳到订单详情，锚在收款/付款记录那一行。 */
+function orderHref(row: FinanceApplicationItem): string {
+  return `/orders?keyword=${encodeURIComponent(row.orderNumber)}&open=${row.orderId}`;
+}
+
+function openOrder(row: FinanceApplicationItem): void {
+  void router.push({
+    path: '/orders',
+    query: { keyword: row.orderNumber, open: row.orderId },
+  });
 }
 </script>
 
@@ -915,16 +968,16 @@ function openVoucher(id: string): void {
                         <td class="tx-xs c-muted">{{ shortTime(row) }}</td>
                         <td>
                           <div class="d-flex flex-nowrap gap-1">
-                            <button
-                              type="button"
+                            <a
                               class="rv-btn rv-btn-view"
-                              @click="openVoucher(row.id)"
+                              :href="orderHref(row)"
+                              @click.prevent="openOrder(row)"
                             >
                               <i class="bi bi-eye"></i>
                               {{
                                 $t('finance-pages.applications.viewApplication')
                               }}
-                            </button>
+                            </a>
                             <button
                               v-for="action in applicationActions(
                                 row,
@@ -965,49 +1018,119 @@ function openVoucher(id: string): void {
       </nav>
     </template>
 
-    <Modal
-      :footer="null"
-      :open="voucherOpen"
-      :title="$t('finance-pages.applications.voucherTitle')"
-      @update:open="voucherOpen = $event"
+    <div
+      v-if="dictation.action !== null"
+      class="rv-modal-mask"
+      data-testid="review-action-mask"
+      @click.self="closeDictation"
     >
-      <AttachmentPanel
-        :can-write="true"
-        :entity-id="voucherFor"
-        entity-type="finance_voucher"
-        @changed="load"
-      />
-    </Modal>
-
-    <Modal
-      :cancel-text="$t('finance-pages.common.cancel')"
-      :confirm-loading="dictation.submitting"
-      :ok-text="dictationTitle"
-      :open="dictation.action !== null"
-      :title="dictationTitle"
-      @cancel="closeDictation"
-      @ok="submitDictation"
-    >
-      <p class="mb-3 text-muted tx-sm">{{ dictationHint }}</p>
-      <Textarea
-        v-model:value="dictation.text"
-        :maxlength="500"
-        :placeholder="
-          textRequired
-            ? $t('finance-pages.applications.reasonPlaceholder')
-            : $t('finance-pages.applications.reasonOptionalPlaceholder')
-        "
-        :rows="3"
-        show-count
-      />
       <div
-        v-if="dictation.error"
-        class="alert alert-danger mt-3"
-        data-testid="review-action-error"
+        v-if="dictation.action === 'approve'"
+        class="rv-modal-card rv-modal-approve"
+        role="dialog"
+        aria-modal="true"
+        data-testid="review-approve-modal"
       >
-        {{ dictation.error }}
+        <div class="rv-modal-body text-center">
+          <div class="mb-3">
+            <span class="rv-approve-icon"><i class="bi bi-check-lg"></i></span>
+          </div>
+          <h6 class="fw-bold mb-1">{{ dictationDialogTitle }}</h6>
+          <p class="text-muted mb-1 tx-m" data-testid="review-approve-info">
+            {{ dictationInfo }}
+          </p>
+          <p class="text-muted tx-xxs mb-0">
+            {{
+              $t('finance-pages.applications.approveTip', {
+                order: dictation.target?.orderNumber ?? '',
+              })
+            }}
+          </p>
+        </div>
+        <div class="rv-modal-footer justify-content-center">
+          <button type="button" class="btn btn-sm btn-muted" @click="closeDictation">
+            {{ $t('finance-pages.common.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-success px-4"
+            data-testid="review-confirm-approve"
+            :disabled="dictation.submitting"
+            @click="submitDictation"
+          >
+            {{
+              dictation.submitting
+                ? $t('finance-pages.applications.submitting')
+                : dictationSubmitLabel
+            }}
+          </button>
+        </div>
       </div>
-    </Modal>
+
+      <div
+        v-else
+        class="rv-modal-card rv-modal-reason"
+        role="dialog"
+        aria-modal="true"
+        data-testid="review-reason-modal"
+      >
+        <div class="rv-modal-header">
+          <h6 class="fw-bold mb-0">
+            <i
+              class="bi me-2"
+              :class="
+                dictation.action === 'reject'
+                  ? 'bi-x-circle c-danger'
+                  : 'bi-arrow-counterclockwise c-warning'
+              "
+            ></i>
+            {{ dictationDialogTitle }}
+          </h6>
+          <button type="button" class="btn-close" @click="closeDictation"></button>
+        </div>
+        <div class="rv-modal-body">
+          <p class="text-muted tx-s" data-testid="review-reason-info">
+            {{ dictationReasonInfo }}
+          </p>
+          <label class="form-label tx-s fw-500">
+            {{ dictationReasonLabel }} <span class="text-danger">*</span>
+          </label>
+          <Textarea
+            v-model:value="dictation.text"
+            :maxlength="500"
+            :placeholder="dictationPlaceholder"
+            :rows="3"
+            show-count
+          />
+          <div
+            v-if="dictation.error"
+            class="alert alert-danger mt-2 mb-0"
+            data-testid="review-action-error"
+          >
+            {{ dictation.error }}
+          </div>
+        </div>
+        <div class="rv-modal-footer">
+          <button type="button" class="btn btn-sm btn-muted" @click="closeDictation">
+            {{ $t('finance-pages.common.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm px-4"
+            :class="dictationSubmitClass"
+            data-testid="review-confirm-reason"
+            :disabled="dictation.submitting"
+            @click="submitDictation"
+          >
+            {{
+              dictation.submitting
+                ? $t('finance-pages.applications.submitting')
+                : dictationSubmitLabel
+            }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 <style scoped>
@@ -1248,5 +1371,53 @@ function openVoucher(id: string): void {
 .target-page :deep(.ant-modal-body) {
   max-height: 68vh;
   overflow: auto;
+}
+.target-page .rv-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(15 23 42 / 45%);
+}
+.target-page .rv-modal-card {
+  width: 340px;
+  max-width: calc(100vw - 2rem);
+  overflow: hidden;
+  background: #fff;
+  border-radius: 1rem;
+  box-shadow: 0 20px 45px rgb(15 23 42 / 18%);
+}
+.target-page .rv-modal-body {
+  padding: 1.25rem 1.25rem 0.5rem;
+}
+.target-page .rv-modal-header {
+  display: flex;
+  padding: 0.9rem 1rem 0;
+  align-items: center;
+  justify-content: space-between;
+}
+.target-page .rv-modal-footer {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem 1rem;
+  justify-content: flex-end;
+}
+.target-page .rv-approve-icon {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  font-size: 1.4rem;
+  color: #059669;
+  align-items: center;
+  justify-content: center;
+  background: #ecfdf5;
+  border-radius: 50%;
+}
+.target-page .btn-muted {
+  color: #475569;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
 }
 </style>

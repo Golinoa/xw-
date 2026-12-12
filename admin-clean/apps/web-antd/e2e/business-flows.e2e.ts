@@ -500,22 +500,20 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
   await expect(page.getByText('待审核 / 待确认').first()).toBeVisible();
   await expect(page.locator('.rv-flow-current').first()).toContainText('待财务审核');
 
-  // 第一级：财务审批通过，请求体带 action/opinion/version。
+  // 第一级：财务审批通过 —— 目标站弹窗只有「确认审核通过 + 金额 + 重算提示」，不收集备注。
   await page
     .getByRole('button', { name: /通\s*过/ })
     .first()
     .click();
-  const dialog = page.locator('.ant-modal');
-  await expect(dialog.getByText('通过').first()).toBeVisible();
-  await dialog.getByRole('textbox').last().fill('金额与流水一致，同意');
-  await dialog
-    .getByRole('button', { name: /通\s*过/ })
-    .last()
-    .click();
+  const dialog = page.getByTestId('review-approve-modal');
+  await expect(dialog.getByText('确认审核通过')).toBeVisible();
+  await expect(dialog.getByText('收款 ¥3,000.00')).toBeVisible();
+  await expect(dialog.getByText(/通过后将重新计算订单金额/)).toBeVisible();
+  await dialog.getByTestId('review-confirm-approve').click();
   await expect.poll(() => patches.length).toBe(1);
   expect(decideFinanceApplicationRequestSchema.safeParse(patches[0]!.body).success).toBe(true);
   expect(patches[0]).toMatchObject({
-    body: { action: 'approve', opinion: '金额与流水一致，同意', version: 1 },
+    body: { action: 'approve', version: 1 },
     path: '/api/finance-applications/app-1',
   });
 
@@ -526,11 +524,7 @@ test('§7-6 财务审批后进入管理员级，二级通过后变成已通过',
     .getByRole('button', { name: /通\s*过/ })
     .first()
     .click();
-  await page
-    .locator('.ant-modal')
-    .getByRole('button', { name: /通\s*过/ })
-    .last()
-    .click();
+  await page.getByTestId('review-confirm-approve').click();
   await expect.poll(() => patches.length).toBe(2);
   expect(decideFinanceApplicationRequestSchema.safeParse(patches[1]!.body).success).toBe(true);
   expect(patches[1]!.body).toMatchObject({ action: 'approve', version: 2 });

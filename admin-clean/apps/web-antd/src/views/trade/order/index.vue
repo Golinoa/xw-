@@ -236,6 +236,15 @@ async function load() {
     items.value = result.items;
     total.value = result.total;
     clearSelection();
+    // 深链：审核工作台「查看」带 ?open=<orderId> 进来，列表命中后直接展开详情抽屉。
+    const openId = firstQuery(route.query.open);
+    if (openId && openId !== autoOpenedOrderId.value) {
+      const hit = result.items.find((item) => item.id === openId);
+      if (hit) {
+        autoOpenedOrderId.value = openId;
+        openDetail(hit);
+      }
+    }
   } catch (error_) {
     if (seq !== requestSeq) return;
     items.value = [];
@@ -576,6 +585,7 @@ function toggleAll(checked: boolean) {
 }
 
 const detailOpen = ref(false);
+const autoOpenedOrderId = ref<null | string>(null);
 const detailOrderId = ref<null | string>(null);
 const detailSeed = ref<null | OrderDetail>(null);
 const formOpen = ref(false);

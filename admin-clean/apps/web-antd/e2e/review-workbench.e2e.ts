@@ -164,3 +164,65 @@ test('审核工作台结果区按订单分组：分区头 + 子表 9 列 + 流�
   await first.locator('.rv-order-hdr').click();
   await expect(first.locator('.rv-order-body')).toBeVisible();
 });
+/**
+ * 目标站每一行的操作是三件套：查看（跳订单详情并锚到该笔收付款）、
+ * 通过（圆形对勾 + 金额 + 「通过后将重新计算订单金额」）、
+ * 驳回（必填原因，空提交被拦住）。证据：review.html:857-951。
+ */
+test('审核工作台操作钮：查看深链 + 通过弹窗 + 驳回必填原因', async ({ page }) => {
+  const patches: { body: Record<string, unknown>; method: string }[] = [];
+  await installAuthStub(page);
+  await page.route('**/api/finance-applications**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'PATCH') {
+      patches.push({
+        body: JSON.parse(request.postData() ?? '{}') as Record<string, unknown>,
+        method: request.method(),
+      });
+      return fulfillJson(route, { application: { ...receipt, version: 2 } });
+    }
+    return fulfillJson(route, {
+      items: [receipt],
+      page: 1,
+      pageSize: 20,
+      total: 1,
+    });
+  });
+
+  await page.goto('/auth/login');
+  await signIn(page);
+  await page.goto('/finance/applications');
+
+  const actions = page.getByTestId('review-order-card').first().locator('tbody tr').first().locator('td').last();
+  // 查看 = 订单详情深链（目标站 href=/orders/{id}#payment-...）
+  await expect(actions.locator('.rv-btn-view')).toHaveAttribute(
+    'href',
+    `/orders?keyword=ORD2026100200004&open=order-1073`,
+  );
+
+  // 通过：无备注输入框，只有金额与重算提示
+  await actions.locator('.rv-btn-approve').click();
+  const approve = page.getByTestId('review-approve-modal');
+  await expect(approve.getByText('确认审核通过')).toBeVisible();
+  await expect(approve.getByText('收款 ¥300.00')).toBeVisible();
+  await expect(approve.getByText(/通过后将重新计算订单金额 · ORD2026100200004/)).toBeVisible();
+  await expect(approve.locator('textarea')).toHaveCount(0);
+  await approve.getByTestId('review-confirm-approve').click();
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]!.body).toMatchObject({ action: 'approve', version: 1 });
+  await expect(page.getByTestId('review-approve-modal')).toHaveCount(0);
+
+  // 驳回：空原因被拦住，填了才发请求
+  await actions.locator('.rv-btn-reject').click();
+  await expect(page.getByTestId('review-reason-modal')).toBeVisible();
+  const reject = page.getByTestId('review-reason-modal');
+  await expect(reject.getByRole('heading', { name: '确认驳回' })).toBeVisible();
+  await expect(reject.getByText('确认要驳回 收款 ¥300.00 吗？')).toBeVisible();
+  await reject.getByTestId('review-confirm-reason').click();
+  await expect(reject.getByTestId('review-action-error')).toContainText('驳回必须填写原因');
+  expect(patches).toHaveLength(1);
+  await reject.getByRole('textbox').fill('金额与流水不一致');
+  await reject.getByTestId('review-confirm-reason').click();
+  await expect.poll(() => patches.length).toBe(2);
+  expect(patches[1]!.body).toMatchObject({ action: 'reject', opinion: '金额与流水不一致', version: 1 });
+});
