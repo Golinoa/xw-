@@ -7,10 +7,38 @@ import { fulfillJson, installAuthStub, signIn } from './support/session';
  * 页签是独立的 rv-tabs 卡片（待我处理 / 已完成 / 已驳回，三个都带计数），
  * 筛选用另一张卡。证据：D:/Coding/UdoneOMS/.wrangler-tmp-clean/target-pages/review.html:731-753
  */
+const FLOW = {
+  steps: [
+    { step: 1, permission: 'finance.approve' },
+    { step: 2, permission: 'settings.manage' },
+  ],
+  allowSelfApproval: false,
+  allowWithdraw: true,
+  streams: {
+    receipt: {
+      steps: [
+        { step: 1, permission: 'finance.approve' },
+        { step: 2, permission: 'settings.manage' },
+      ],
+      executor: { enabled: false, role: null },
+    },
+    payment: {
+      steps: [
+        { step: 1, permission: 'finance.approve' },
+        { step: 2, permission: 'settings.manage' },
+      ],
+      executor: { enabled: false, role: null },
+    },
+  },
+};
+
 test('审核工作台顶部对齐目标站：标题 + 三页签卡 + 独立筛选卡', async ({
   page,
 }) => {
   await installAuthStub(page);
+  await page.route('**/api/approvals/flow**', (route) =>
+    fulfillJson(route, { ...FLOW, allowSelfApproval: false }),
+  );
   await page.route('**/api/finance-applications**', async (route) => {
     return fulfillJson(route, { items: [], page: 1, pageSize: 20, total: 0 });
   });
@@ -94,6 +122,9 @@ test('审核工作台结果区按订单分组：分区头 + 子表 9 列 + 流�
   page,
 }) => {
   await installAuthStub(page);
+  await page.route('**/api/approvals/flow**', (route) =>
+    fulfillJson(route, { ...FLOW, allowSelfApproval: false }),
+  );
   await page.route('**/api/finance-applications**', async (route) => {
     return fulfillJson(route, {
       items: [receipt, payment, otherOrder],
@@ -172,6 +203,10 @@ test('审核工作台结果区按订单分组：分区头 + 子表 9 列 + 流�
 test('审核工作台操作钮：查看深链 + 通过弹窗 + 驳回必填原因', async ({ page }) => {
   const patches: { body: Record<string, unknown>; method: string }[] = [];
   await installAuthStub(page);
+  await page.route('**/api/approvals/flow**', (route) =>
+    fulfillJson(route, { ...FLOW, allowSelfApproval: false }),
+  );
+
   await page.route('**/api/finance-applications**', async (route) => {
     const request = route.request();
     if (request.method() === 'PATCH') {

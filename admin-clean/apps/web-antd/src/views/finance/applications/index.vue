@@ -82,6 +82,17 @@ const canRead = computed(() =>
   permissions.value.includes(PERMISSIONS.ORDER_READ),
 );
 const currentUserId = computed(() => authStore.session?.user.id ?? null);
+/** 组织审批流是否放开自审；读不到配置时按关闭处理（与库函数默认一致）。 */
+const allowSelfApproval = ref(false);
+
+async function loadApprovalFlow(): Promise<void> {
+  try {
+    const flow = await authStore.api.call('getApprovalFlow');
+    allowSelfApproval.value = Boolean(flow.allowSelfApproval);
+  } catch {
+    allowSelfApproval.value = false;
+  }
+}
 
 const rows = ref<FinanceApplicationItem[]>([]);
 const total = ref(0);
@@ -276,6 +287,7 @@ watch(
 
 onMounted(() => {
   readState();
+  void loadApprovalFlow();
   void load();
 });
 
@@ -985,6 +997,7 @@ function openOrder(row: FinanceApplicationItem): void {
                                 row,
                                 permissions,
                                 currentUserId,
+                                allowSelfApproval,
                               )"
                               :key="action"
                               type="button"

@@ -111,6 +111,14 @@ describe('动作矩阵：角色 × 状态 × 是否本人', () => {
     ]);
   });
 
+  it('组织放开自审时，创建人能看到自己记录的通过/驳回', () => {
+    expect(
+      applicationActions(item(), approve, APPLICANT, true),
+    ).toEqual(['approve', 'reject', 'withdraw']);
+    expect(canDecide(item(), approve, APPLICANT, true)).toBe(true);
+    expect(canDecide(item(), approve, APPLICANT, false)).toBe(false);
+  });
+
   it('无审批权限的旁观者：待审也没有任何动作', () => {
     expect(applicationActions(item(), noApprove, APPROVER)).toEqual([]);
     expect(hasRowActions(item(), noApprove, APPROVER)).toBe(false);

@@ -183,9 +183,12 @@ export function canDecide(
   item: FinanceApplicationItem,
   permissions: readonly Permission[],
   currentUserId: null | string,
+  /** 组织审批流配置 allowSelfApproval：放开后本人也能审自己的记录。 */
+  allowSelfApproval = false,
 ): boolean {
   if (item.status !== 'pending') return false;
   if (!hasPermission(permissions, PERMISSIONS.FINANCE_APPROVE)) return false;
+  if (allowSelfApproval) return true;
   return item.createdBy === null || item.createdBy !== currentUserId;
 }
 
@@ -245,9 +248,10 @@ export function applicationActions(
   item: FinanceApplicationItem,
   permissions: readonly Permission[],
   currentUserId: null | string,
+  allowSelfApproval = false,
 ): ApplicationAction[] {
   const actions: ApplicationAction[] = [];
-  if (canDecide(item, permissions, currentUserId))
+  if (canDecide(item, permissions, currentUserId, allowSelfApproval))
     actions.push('approve', 'reject');
   if (canWithdraw(item, currentUserId)) actions.push('withdraw');
   if (canUndo(item, permissions)) actions.push('undo');
@@ -258,8 +262,12 @@ export function hasRowActions(
   item: FinanceApplicationItem,
   permissions: readonly Permission[],
   currentUserId: null | string,
+  allowSelfApproval = false,
 ): boolean {
-  return applicationActions(item, permissions, currentUserId).length > 0;
+  return (
+    applicationActions(item, permissions, currentUserId, allowSelfApproval)
+      .length > 0
+  );
 }
 
 /** 隐私：只区分「你/其他成员」，不暴露申请人姓名。 */

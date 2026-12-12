@@ -19,6 +19,30 @@ const shellBodies: Record<string, unknown> = {
     byStatus: [],
   },
   '**/api/leads**': EMPTY_PAGE,
+  '**/api/approvals/flow**': {
+  steps: [
+    { step: 1, permission: 'finance.approve' },
+    { step: 2, permission: 'settings.manage' },
+  ],
+  allowSelfApproval: false,
+  allowWithdraw: true,
+  streams: {
+    receipt: {
+      steps: [
+        { step: 1, permission: 'finance.approve' },
+        { step: 2, permission: 'settings.manage' },
+      ],
+      executor: { enabled: false, role: null },
+    },
+    payment: {
+      steps: [
+        { step: 1, permission: 'finance.approve' },
+        { step: 2, permission: 'settings.manage' },
+      ],
+      executor: { enabled: false, role: null },
+    },
+  },
+},
   '**/api/orders**': EMPTY_PAGE,
 };
 
