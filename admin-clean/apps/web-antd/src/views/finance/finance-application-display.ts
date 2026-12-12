@@ -279,6 +279,153 @@ export function applicantLabelKey(
  * 待审占用额度：只是「这些钱还没入账但已经占着该行的可申请额度」，
  * 所以只对当前展示的待审页求和，不掺已通过/已驳回。全量占用契约没有给汇总字段。
  */
+/* -------------------------------------------------------- 按订单分组展示 */
+
+/**
+ * 目标站 /review 的形态：一张订单一张卡，卡里是这一单的全部收付款申请。
+ * 分组在展示层做，不改契约——列表本身就是按 created_at 倒序的分页结果，
+ * 同一订单的多笔申请可能落在两页上，那是分页的固有事实，不是分组的错。
+ */
+export interface OrderGroup {
+  orderId: string;
+  orderNumber: string;
+  customerName: string;
+  items: FinanceApplicationItem[];
+  receiptCount: number;
+  paymentCount: number;
+  receiptAmount: number;
+  paymentAmount: number;
+  /** 收款减付款：卡头只报一个数时，净额比「收款+付款」更接近「这单进账多少」。 */
+  netAmount: number;
+}
+
+export function orderGroupsOf(
+  items: readonly FinanceApplicationItem[],
+): OrderGroup[] {
+  const groups = new Map<string, OrderGroup>();
+  for (const item of items) {
+    const group =
+      groups.get(item.orderId) ??
+      {
+        customerName: item.customerName,
+        items: [],
+        netAmount: 0,
+        orderId: item.orderId,
+        orderNumber: item.orderNumber,
+        paymentAmount: 0,
+        paymentCount: 0,
+        receiptAmount: 0,
+        receiptCount: 0,
+      };
+    if (!groups.has(item.orderId)) groups.set(item.orderId, group);
+    group.items.push(item);
+    if (item.kind === 'receipt') {
+      group.receiptCount += 1;
+      group.receiptAmount = sumMoney([group.receiptAmount, item.amount]);
+    } else {
+      group.paymentCount += 1;
+      group.paymentAmount = sumMoney([group.paymentAmount, item.amount]);
+    }
+    group.netAmount = sumMoney([group.receiptAmount, -group.paymentAmount]);
+  }
+  return [...groups.values()];
+}
+
+export type OrderStatusTone = 'approved' | 'pending' | 'rejected';
+
+/**
+ * 卡头那个状态徽章。目标是「一眼看出这单还有没有事要干」，
+ * 所以只要还剩一笔待审就是进行中，出过驳回就标已驳回，全绿才算完成。
+ */
+export function orderStatusOf(group: OrderGroup): OrderStatusTone {
+  if (group.items.some((item) => item.status === 'pending')) return 'pending';
+  if (
+    group.items.some(
+      (item) => item.status === 'rejected' || item.status === 'withdrawn',
+    )
+  )
+    return 'rejected';
+  return 'approved';
+}
+
+/** 收款绿、付款红：与目标站 rv-type-bdg-green / rv-type-bdg-red 同名，样式直接复用。 */
+export function typeBadgeClass(kind: FinanceApplicationKind): string {
+  return kind === 'receipt' ? 'rv-type-bdg-green' : 'rv-type-bdg-red';
+}
+
+export function amountClassOf(kind: FinanceApplicationKind): string {
+  return kind === 'receipt' ? 'text-success' : 'text-danger';
+}
+
+/** 带符号金额：收款为正、付款为负，只用于决定前缀符号，不做格式化。 */
+export function signedAmountOf(item: FinanceApplicationItem): number {
+  return item.kind === 'receipt' ? item.amount : -item.amount;
+}
+
+/* ---------------------------------------------------------- 两级审批链 */
+
+export type FlowState = 'current' | 'done' | 'pending' | 'stopped';
+
+export interface FlowStep {
+  step: 1 | 2;
+  state: FlowState;
+}
+
+export const FLOW_STATE_CLASS: Record<FlowState, string> = {
+  current: 'rv-flow-current',
+  done: 'rv-flow-done',
+  pending: 'rv-flow-pending',
+  stopped: 'rv-flow-stopped',
+};
+
+/**
+ * 行内那条「待财务审核 → 管理员审核」的进度。级次仍然以服务端 currentStep 为准：
+ * 通过=两级都完成，驳回/撤回=停在出问题的那一级，之后的两级还没轮到。
+ */
+export function flowStepsOf(item: FinanceApplicationItem): FlowStep[] {
+  const total = FINANCE_APPLICATION_FINAL_STEP;
+  const steps: FlowStep[] = [];
+  for (let step = 1 as 1 | 2; step <= total; step = (step + 1) as 1 | 2) {
+    steps.push({ state: flowStateOf(item, step), step });
+  }
+  return steps;
+}
+
+function flowStateOf(
+  item: FinanceApplicationItem,
+  step: number,
+): FlowState {
+  if (item.status === 'approved') return 'done';
+  if (item.status === 'pending')
+    return step < item.currentStep
+      ? 'done'
+      : (step === item.currentStep
+        ? 'current'
+        : 'pending');
+  return step < item.currentStep
+    ? 'done'
+    : (step === item.currentStep
+      ? 'stopped'
+      : 'pending');
+}
+
+/* -------------------------------------------------------------- 提交人 */
+
+/**
+ * 提交人筛选项来自当前页数据：契约没有「本租户成员列表」这个读口，
+ * 而申请人显示名本身也不许读（profiles 只有自读策略）。
+ * 拉一份名单做下拉，等于把权限设计问题偷偷塞进筛选条。
+ */
+export function submitterIdsOf(
+  items: readonly FinanceApplicationItem[],
+): string[] {
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (item.createdBy) seen.add(item.createdBy);
+  }
+  return [...seen];
+}
+
 export function sumPendingAmount(
   items: readonly FinanceApplicationItem[],
 ): number {

@@ -129,6 +129,8 @@ financeApplicationRoutes.get(
       ...(query.kind ? { kind: query.kind } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.orderId ? { orderId: query.orderId } : {}),
+      ...(query.method ? { method: query.method } : {}),
+      ...(query.createdBy ? { createdBy: query.createdBy } : {}),
       ...(query.keyword ? { keyword: query.keyword } : {}),
       page: query.page,
       pageSize: query.pageSize,

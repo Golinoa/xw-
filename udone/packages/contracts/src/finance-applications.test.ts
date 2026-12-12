@@ -95,6 +95,27 @@ describe('finance application create contract', () => {
   });
 });
 
+describe('finance application list query contract', () => {
+  it('accepts the method and submitter filters the review workbench needs', () => {
+    const parsed = financeApplicationListQuerySchema.parse({
+      method: 'wechat',
+      createdBy: 'user-a',
+    });
+    expect(parsed.method).toBe('wechat');
+    expect(parsed.createdBy).toBe('user-a');
+  });
+
+  it('rejects an unknown payment method instead of silently filtering nothing', () => {
+    const result = financeApplicationListQuerySchema.safeParse({ method: 'cheque' });
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects a blank submitter id', () => {
+    const result = financeApplicationListQuerySchema.safeParse({ createdBy: '  ' });
+    expect(result.success).toBe(false);
+  });
+});
+
 describe('finance application decision contract', () => {
   it('accepts an approval without an opinion', () => {
     const parsed = decideFinanceApplicationRequestSchema.parse({

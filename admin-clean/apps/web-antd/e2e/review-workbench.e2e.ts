@@ -4,8 +4,8 @@ import { fulfillJson, installAuthStub, signIn } from './support/session';
 
 /**
  * 目标站审核工作台（/review）顶部：标题用 h5 + bi-check2-square，
- * 页签是独立的 rv-tabs 卡片（待我处理 / 已完成 / 已驳回），筛选用另一张卡。
- * 证据：D:/Coding/UdoneOMS/.wrangler-tmp-clean/target-pages/review.html:731-753
+ * 页签是独立的 rv-tabs 卡片（待我处理 / 已完成 / 已驳回，三个都带计数），
+ * 筛选用另一张卡。证据：D:/Coding/UdoneOMS/.wrangler-tmp-clean/target-pages/review.html:731-753
  */
 test('审核工作台顶部对齐目标站：标题 + 三页签卡 + 独立筛选卡', async ({
   page,
@@ -33,11 +33,134 @@ test('审核工作台顶部对齐目标站：标题 + 三页签卡 + 独立筛�
   // 页签与筛选在两张不同的卡里：目标站 #rvFilterForm 是独立 form
   await expect(page.locator('form .rv-filter-bar')).toHaveCount(1);
   await expect(page.locator('.rv-tabs')).toHaveCount(1);
-  await expect(page.locator('.rv-tab-badge')).toHaveCount(1);
+  // 目标站三个页签都带计数，不只当前页
+  await expect(page.locator('.rv-tab .badge')).toHaveCount(3);
 
   await page.getByRole('tab', { name: /已驳回/ }).click();
   await expect(page.getByRole('tab', { name: /已驳回/ })).toHaveAttribute(
     'aria-selected',
     'true',
   );
+});
+
+const receipt = {
+  amount: 300,
+  createdAt: '2026-10-02T08:24:00Z',
+  createdBy: 'user-other',
+  currentStep: 1,
+  customerName: '复刻补测_客户',
+  id: 'app-receipt',
+  kind: 'receipt',
+  lineId: 'line-ar',
+  lineName: '复刻补测_凭证收款',
+  method: 'wechat',
+  occurredOn: '2026-10-02',
+  orderId: 'order-1073',
+  orderNumber: 'ORD2026100200004',
+  referenceNo: null,
+  remark: '复刻补测_凭证收款',
+  status: 'pending',
+  updatedAt: '2026-10-02T08:24:00Z',
+  version: 1,
+  voucherUrl: null,
+};
+
+const payment = {
+  ...receipt,
+  amount: 200,
+  id: 'app-payment',
+  kind: 'payment',
+  lineId: 'line-ap',
+  lineName: '复刻补测_凭证付款',
+  method: 'bank',
+};
+
+const otherOrder = {
+  ...receipt,
+  amount: 100,
+  currentStep: 2,
+  id: 'app-other',
+  lineName: '另一单收款',
+  orderId: 'order-1074',
+  orderNumber: 'ORD2026100200005',
+  status: 'approved',
+};
+
+/**
+ * 目标站结果区不是平铺表，而是「分区头 + 按订单分组的卡 + 9 列子表」。
+ * 证据：.wrangler-tmp-clean/target-pages/review-structure.md 第 4 段。
+ */
+test('审核工作台结果区按订单分组：分区头 + 子表 9 列 + 流程标记 + rv 操作钮', async ({
+  page,
+}) => {
+  await installAuthStub(page);
+  await page.route('**/api/finance-applications**', async (route) => {
+    return fulfillJson(route, {
+      items: [receipt, payment, otherOrder],
+      page: 1,
+      pageSize: 20,
+      total: 3,
+    });
+  });
+
+  await page.goto('/auth/login');
+  await signIn(page);
+  await page.goto('/finance/applications');
+
+  const groups = page.getByTestId('review-groups');
+  await expect(groups).toHaveCount(1);
+  await expect(groups.locator('.rv-section-hdr')).toHaveCount(1);
+  await expect(groups.locator('.rv-sec-amber')).toHaveCount(1);
+  await expect(groups.locator('.rv-section-hdr .badge')).toHaveText('2 笔');
+
+  const cards = page.getByTestId('review-order-card');
+  await expect(cards).toHaveCount(2);
+
+  const first = cards.first();
+  await expect(first.locator('.rv-order-hdr')).toHaveCount(1);
+  await expect(first.locator('.rv-order-summary')).toHaveText(
+    '收款1笔 · 付款1笔',
+  );
+  await expect(first.locator('.rv-order-hdr')).toContainText('¥100.00');
+
+  // 子表固定 9 列，顺序与目标站一致
+  const headers = first.locator('thead th');
+  await expect(headers).toHaveCount(9);
+  await expect(headers).toHaveText([
+    '类型',
+    '金额',
+    '方式',
+    '客户 / 供应商',
+    '审核状态',
+    '款项用途',
+    '提交人',
+    '时间',
+    '操作',
+  ]);
+
+  await expect(first.locator('.rv-type-bdg-green')).toHaveCount(1);
+  await expect(first.locator('.rv-type-bdg-red')).toHaveCount(1);
+  await expect(first.locator('td.text-success')).toHaveText('+¥300.00');
+  await expect(first.locator('td.text-danger')).toHaveText('-¥200.00');
+  await expect(first.locator('.rv-flow-current')).toHaveCount(2);
+  await expect(first.locator('.rv-flow-pending')).toHaveCount(2);
+  await expect(first.locator('td.tx-xs.c-muted').last()).toHaveText(
+    /10-02 \d{2}:\d{2}/,
+  );
+
+  const actions = first.locator('tbody tr').first().locator('td').last();
+  await expect(actions.locator('.rv-btn-view')).toHaveCount(1);
+  await expect(actions.locator('.rv-btn-approve')).toHaveCount(1);
+  await expect(actions.locator('.rv-btn-reject')).toHaveCount(1);
+
+  // 筛选条：方式与提交人都进 URL，刷新后仍然生效
+  await page.locator('.rv-filter-bar .ant-select').first().click();
+  await page.getByTitle('微信').last().click();
+  await expect(page).toHaveURL(/method=wechat/);
+
+  // 卡头可折叠：点一下子表收起来，再点回来
+  await first.locator('.rv-order-hdr').click();
+  await expect(first.locator('.rv-order-body')).toBeHidden();
+  await first.locator('.rv-order-hdr').click();
+  await expect(first.locator('.rv-order-body')).toBeVisible();
 });

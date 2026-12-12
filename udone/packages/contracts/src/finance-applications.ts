@@ -170,6 +170,13 @@ export const financeApplicationListQuerySchema = listQuerySchema(
   orderId: z.string().min(1).max(64).optional(),
   /** 匹配订单号、客户名或明细行名称。 */
   keyword: z.string().trim().max(100).optional(),
+  /**
+   * 收付款方式过滤。目标站筛选条上就有这一项——对账时问的正是
+   * 「微信收的那几笔对不对」，没有它就只能自己在一屏里用眼睛找。
+   */
+  method: paymentMethodSchema.optional(),
+  /** 提交人过滤：二级审批要单独看某个人交的单据，列表里没有姓名字段，只能按 id 筛。 */
+  createdBy: z.string().trim().min(1).max(64).optional(),
 });
 export type FinanceApplicationListQuery = z.infer<typeof financeApplicationListQuerySchema>;
 

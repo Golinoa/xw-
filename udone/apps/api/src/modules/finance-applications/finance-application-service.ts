@@ -91,6 +91,8 @@ export interface FinanceApplicationListFilter {
   status?: FinanceApplicationStatus;
   orderId?: string;
   keyword?: string;
+  method?: PaymentMethod;
+  createdBy?: string;
   page: number;
   pageSize: number;
   sort: string;
@@ -416,6 +418,8 @@ export function createSupabaseFinanceApplicationRepository(
       if (filter.kind) query.set('kind', `eq.${filter.kind}`);
       if (filter.status) query.set('status', `eq.${filter.status}`);
       if (filter.orderId) query.set('order_id', `eq.${filter.orderId}`);
+      if (filter.method) query.set('method', `eq.${filter.method}`);
+      if (filter.createdBy) query.set('created_by', `eq.${filter.createdBy}`);
       await applyKeyword(query, filter.organizationId, filter.keyword ?? '');
 
       const page = await client.restPage<ApplicationRow>(
