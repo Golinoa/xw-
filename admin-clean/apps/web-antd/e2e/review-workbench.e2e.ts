@@ -134,18 +134,18 @@ test('审核工作台结果区按订单分组：分区计数 + 9 列 + 状态 pi
   await expect(card.locator('.rv-chip-out')).toHaveText('付款 1 笔');
 
   const headers = card.locator('thead th');
-  await expect(headers).toHaveCount(9);
-  await expect(headers).toHaveText([
-    '类型',
-    '金额',
-    '方式',
-    '客户 / 供应商',
-    '审核状态',
-    '款项用途',
-    '提交人',
-    '时间',
-    '操作',
-  ]);
+  // 第一列是批量勾选（对齐目标站的批量删除），表头没有文字
+  await expect(headers).toHaveCount(10);
+  await expect(card.locator('thead th').first().locator('input[type="checkbox"]')).toHaveCount(1);
+  await expect(headers.nth(1)).toHaveText('类型');
+  await expect(headers.nth(2)).toHaveText('金额');
+  await expect(headers.nth(3)).toHaveText('方式');
+  await expect(headers.nth(4)).toHaveText('客户 / 供应商');
+  await expect(headers.nth(5)).toHaveText('审核状态');
+  await expect(headers.nth(6)).toHaveText('款项用途');
+  await expect(headers.nth(7)).toHaveText('提交人');
+  await expect(headers.nth(8)).toHaveText('时间');
+  await expect(headers.nth(9)).toHaveText('操作');
 
   await expect(card.locator('.rv-type-bdg-green')).toHaveCount(1);
   await expect(card.locator('.rv-type-bdg-red')).toHaveCount(1);

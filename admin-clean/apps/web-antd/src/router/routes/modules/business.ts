@@ -17,6 +17,18 @@ const routes: RouteRecordRaw[] = [
     path: '/review',
   },
   {
+    component: () => import('#/views/finance/applications/trash.vue'),
+    meta: {
+      fullPathKey: false,
+      hideInMenu: true,
+      icon: 'lucide:trash-2',
+      order: 3.1,
+      title: $t('shell.menu.reviewTrash'),
+    },
+    name: 'ReviewTrash',
+    path: '/review/trash',
+  },
+  {
     meta: { icon: 'lucide:file-plus', order: 4, title: $t('shell.nav.trade') },
     name: 'TradeGroup',
     path: '/business/trade',

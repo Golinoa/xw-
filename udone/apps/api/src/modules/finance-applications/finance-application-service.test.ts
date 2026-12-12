@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiEnvironment } from '../../middleware/auth';
-import { createSupabaseFinanceApplicationRepository } from './finance-application-service';
+import {
+  createSupabaseFinanceApplicationRepository,
+  FinanceApplicationForbiddenError,
+} from './finance-application-service';
 
 /**
  * 这一层测的是**发出去的查询串**，不是返回值本身。
@@ -230,5 +233,86 @@ describe('decorate finance applications with the supplier and order status', () 
     expect(supplierLookup).toContain('organization_id=eq.org-alpha');
     expect(supplierLookup).toContain('id=in.(sup-1)');
     expect(supplierLookup).toContain('select=id,name');
+  });
+
+  it('hides trashed applications from the list unless the caller asks for the bin', async () => {
+    const urls = stubRest([
+      { match: 'orders?', rows: [] },
+      { match: 'finance_applications?', rows: [] },
+    ]);
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+    await repository.list({
+      organizationId: 'org-alpha',
+      page: 1,
+      pageSize: 15,
+      sort: 'createdAt',
+      order: 'desc',
+    });
+    expect(listQuery(urls)).toContain('deleted_at=is.null');
+  });
+
+  it('reads the recycle bin when trashed is set', async () => {
+    const urls = stubRest([
+      { match: 'orders?', rows: [] },
+      { match: 'finance_applications?', rows: [] },
+    ]);
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+    await repository.list({
+      organizationId: 'org-alpha',
+      page: 1,
+      pageSize: 15,
+      sort: 'createdAt',
+      order: 'desc',
+      trashed: true,
+    });
+
+    const query = listQuery(urls);
+    expect(query).toContain('deleted_at=not.is.null');
+    expect(query).not.toContain('deleted_at=is.null');
+  });
+});
+
+describe('batch trash actions', () => {
+  function stubRpc(affected: number, status = 200) {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: { body?: string }) => {
+        calls.push({
+          url: String(input),
+          body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+        });
+        return new Response(JSON.stringify(affected), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    return calls;
+  }
+
+  it('sends the action and the ids to the batch function', async () => {
+    const calls = stubRpc(3);
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+    const affected = await repository.batch('org-alpha', 'delete', ['app-1', 'app-2']);
+
+    expect(affected).toBe(3);
+    expect(calls[0]?.url).toContain('rpc/batch_finance_applications');
+    expect(calls[0]?.body).toEqual({
+      requested_action: 'delete',
+      requested_ids: ['app-1', 'app-2'],
+    });
+  });
+
+  it('turns the database permission rejection into a forbidden error', async () => {
+    stubRpc(0, 403);
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+    await expect(repository.batch('org-alpha', 'purge', ['app-1'])).rejects.toBeInstanceOf(
+      FinanceApplicationForbiddenError,
+    );
   });
 });

@@ -80,6 +80,7 @@ function repositoryStub(
     decide: vi.fn(),
     withdraw: vi.fn(),
     undo: vi.fn(),
+    batch: vi.fn(),
     ...overrides,
   };
 }
@@ -490,6 +491,109 @@ describe('decide an application', () => {
 
     expect(response.status).toBe(403);
     expect(decide).not.toHaveBeenCalled();
+  });
+});
+
+describe('batch trash actions', () => {
+  it('deletes the selected applications and reports how many changed', async () => {
+    const batch = vi.fn().mockResolvedValue(2);
+    const { testApp, env } = setup({ applications: repositoryStub({ batch }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/batch',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'delete',
+          ids: ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'],
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ affected: 2 });
+    expect(batch).toHaveBeenCalledWith('org-alpha', 'delete', [
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+    ]);
+  });
+
+  it('restores and purges through the same endpoint', async () => {
+    const batch = vi.fn().mockResolvedValue(1);
+    const { testApp, env } = setup({ applications: repositoryStub({ batch }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/batch',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'purge', ids: ['99999999-9999-4999-8999-999999999999'] }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(batch).toHaveBeenCalledWith('org-alpha', 'purge', [
+      '99999999-9999-4999-8999-999999999999',
+    ]);
+  });
+
+  it('refuses an empty selection before touching the repository', async () => {
+    const batch = vi.fn();
+    const { testApp, env } = setup({ applications: repositoryStub({ batch }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/batch',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', ids: [] }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller without finance.write', async () => {
+    const batch = vi.fn();
+    const { testApp, env } = setup({
+      applications: repositoryStub({ batch }),
+      identity: outsiderIdentity,
+    });
+
+    const response = await testApp.request(
+      '/api/finance-applications/batch',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', ids: ['11111111-1111-4111-8111-111111111111'] }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it('maps the database purge gate to 403 instead of 500', async () => {
+    const batch = vi.fn().mockRejectedValue(new FinanceApplicationForbiddenError());
+    const { testApp, env } = setup({ applications: repositoryStub({ batch }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/batch',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'purge', ids: ['11111111-1111-4111-8111-111111111111'] }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
   });
 });
 

@@ -157,6 +157,11 @@ export const financeApplicationItemSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   version: z.number().int().min(1),
+  /**
+   * 软删除时间。目标站的收付款列表有「批量删除 + 回收站」，删掉的行不是消失而是
+   * 进回收站，所以「有没有被删」必须是数据的一部分，不是查询条件的一部分。
+   */
+  deletedAt: z.string().nullable().optional(),
 });
 export type FinanceApplicationItem = z.infer<typeof financeApplicationItemSchema>;
 
@@ -196,6 +201,17 @@ export const financeApplicationListQuerySchema = listQuerySchema(
    * PostgREST 的 `eq.` 表达式不会报错，只会静默返回空列表，看起来像「这家没单据」。
    */
   supplierId: z.string().uuid().optional(),
+  /**
+   * 回收站视图。目标站 /customer-payments 顶栏就有「回收站」入口，点进去看的是
+   * 已删除、可恢复的同一批单据——所以它不是另一个资源，而是同一个列表的另一个视图。
+   */
+  // optional 必须在 transform **之后**：zod 的 optional 修饰的是「键可以缺席」，
+  // 放在 transform 之前只会让输入可省、输出仍是必填的 boolean | undefined，
+  // 既有调用方（apps/web 的 FinanceApplicationListView）照样编译不过。
+  trashed: z
+    .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+    .transform((value) => value === true || value === 'true' || value === '1')
+    .optional(),
 });
 export type FinanceApplicationListQuery = z.infer<typeof financeApplicationListQuerySchema>;
 
@@ -208,6 +224,39 @@ export const financeApplicationResponseSchema = z.object({
   application: financeApplicationItemSchema,
 });
 export type FinanceApplicationResponse = z.infer<typeof financeApplicationResponseSchema>;
+
+/**
+ * 批量删除 / 恢复 / 彻底删除。
+ *
+ * 目标站列表页的删除入口是「勾选 + 批量删除」（表单 POST /customer-payments/batch，
+ * 字段只有 batch_action 与 ids[]），回收站页再给出「批量恢复 / 批量彻底删除」。
+ * 三个动作共用一个批量端点：它们在库层就是同一把锁下的三种状态迁移，
+ * 拆成三个 URL 只会让「哪一行处于哪一步」在三个入口之间漂移。
+ */
+export const financeApplicationBatchActionSchema = z.enum(['delete', 'restore', 'purge']);
+export type FinanceApplicationBatchAction = z.infer<typeof financeApplicationBatchActionSchema>;
+
+export const financeApplicationBatchRequestSchema = z.object({
+  action: financeApplicationBatchActionSchema,
+  /**
+   * 一次最多 100 条：与列表分页上限同量级。没有上限的 in.(...) 会随选择条数线性变长，
+   * 最后变成一条超长 URL，报错却看不出去哪了。
+   */
+  ids: z.array(z.string().uuid()).min(1).max(100),
+});
+export type FinanceApplicationBatchRequest = z.infer<typeof financeApplicationBatchRequestSchema>;
+
+/**
+ * 批量动作只回受影响条数，不回整表。
+ *
+ * 目标站的删除是「能删的删、不能删的留」而不是全成功或全失败：已确认收付款的单据
+ * 删掉会让订单金额对不上账，库层会跳过它们。前端据 affected 提示「N 条里成功 M 条」，
+ * 所以这个数字必须是库真正改到的行数。
+ */
+export const financeApplicationBatchResponseSchema = z.object({
+  affected: z.number().int().min(0),
+});
+export type FinanceApplicationBatchResponse = z.infer<typeof financeApplicationBatchResponseSchema>;
 
 /** 详情比列表多一段轨迹：审批人需要看到前一级为什么通过，而不是只看当前状态。 */
 export const financeApplicationDetailResponseSchema = z.object({

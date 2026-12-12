@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createFinanceApplicationRequestSchema,
+  financeApplicationBatchRequestSchema,
   decideFinanceApplicationRequestSchema,
   financeApplicationItemSchema,
   financeApplicationListQuerySchema,
@@ -259,6 +260,74 @@ describe('finance application item contract', () => {
     const parsed = financeApplicationItemSchema.parse(item());
     expect(parsed.supplierName).toBeUndefined();
     expect(parsed.orderStatus).toBeUndefined();
+  });
+});
+
+describe('finance application trash contract', () => {
+  const uuid = 'a1b2c3d4-0000-4000-8000-000000000001';
+
+  it('accepts the three batch actions the target site exposes', () => {
+    for (const action of ['delete', 'restore', 'purge']) {
+      const parsed = financeApplicationBatchRequestSchema.parse({ action, ids: [uuid] });
+      expect(parsed.action).toBe(action);
+    }
+  });
+
+  it('rejects an empty selection and an unknown action', () => {
+    // 空选批量删除若放行，服务端会收到一次 0 行的「成功」，用户以为删掉了。
+    expect(
+      financeApplicationBatchRequestSchema.safeParse({ action: 'delete', ids: [] }).success,
+    ).toBe(false);
+    expect(
+      financeApplicationBatchRequestSchema.safeParse({ action: 'destroy', ids: [uuid] }).success,
+    ).toBe(false);
+  });
+
+  it('rejects non-uuid ids before they reach PostgREST', () => {
+    const result = financeApplicationBatchRequestSchema.safeParse({
+      action: 'delete',
+      ids: ['app-1'],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('caps one batch at 100 rows', () => {
+    const ids = Array.from({ length: 101 }, () => uuid);
+    expect(financeApplicationBatchRequestSchema.safeParse({ action: 'delete', ids }).success).toBe(
+      false,
+    );
+  });
+
+  it('defaults the list to the live view and reads the trash view on demand', () => {
+    expect(financeApplicationListQuerySchema.parse({}).trashed).toBeUndefined();
+    expect(financeApplicationListQuerySchema.parse({ trashed: '1' }).trashed).toBe(true);
+    expect(financeApplicationListQuerySchema.parse({ trashed: true }).trashed).toBe(true);
+  });
+
+  it('carries the deletion timestamp so the trash view can render 删除时间', () => {
+    const parsed = financeApplicationItemSchema.parse({
+      id: 'app-1',
+      kind: 'payment',
+      status: 'pending',
+      currentStep: 1,
+      orderId: 'order-1',
+      orderNumber: 'SO-1',
+      customerName: '张三',
+      lineId: 'pay-1',
+      lineName: '地接费',
+      amount: 1,
+      method: 'bank',
+      occurredOn: '2026-12-12',
+      referenceNo: null,
+      voucherUrl: null,
+      remark: null,
+      createdBy: 'user-a',
+      createdAt: '2026-12-12T00:00:00Z',
+      updatedAt: '2026-12-12T00:00:00Z',
+      version: 1,
+      deletedAt: '2026-12-12T03:00:00Z',
+    });
+    expect(parsed.deletedAt).toBe('2026-12-12T03:00:00Z');
   });
 });
 

@@ -43,6 +43,7 @@ const APPLICATION_COLUMNS = [
   'created_at',
   'updated_at',
   'version',
+  'deleted_at',
 ].join(',');
 
 const SORT_COLUMNS: Record<string, string> = {
@@ -70,6 +71,8 @@ type ApplicationRow = {
   created_at: string;
   updated_at: string;
   version: number;
+  /** 软删时间：非空即已进回收站，列表默认看不见。 */
+  deleted_at: string | null;
 };
 
 type ActionRow = {
@@ -104,6 +107,8 @@ export interface FinanceApplicationListFilter {
   createdBy?: string;
   /** 供应商 id：先查该供应商的应付明细，再按 payable_id 收窄。 */
   supplierId?: string;
+  /** true 读回收站（deleted_at 非空），false/缺省读正常列表。 */
+  trashed?: boolean;
   page: number;
   pageSize: number;
   sort: string;
@@ -184,6 +189,12 @@ export interface FinanceApplicationRepository {
     reason: string,
     version: number,
   ): Promise<FinanceApplicationMutationResult>;
+  /** 批量删除/恢复/彻底删除，返回真正被改动的行数。 */
+  batch(
+    organizationId: string,
+    action: 'delete' | 'restore' | 'purge',
+    ids: readonly string[],
+  ): Promise<number>;
 }
 
 const KNOWN_ERRORS: readonly FinanceApplicationMutationError[] = [
@@ -365,6 +376,7 @@ export function createSupabaseFinanceApplicationRepository(
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       version: row.version,
+      deletedAt: row.deleted_at ?? null,
     };
   }
 
@@ -479,6 +491,8 @@ export function createSupabaseFinanceApplicationRepository(
       const query = new URLSearchParams();
       query.set('organization_id', `eq.${filter.organizationId}`);
       query.set('select', APPLICATION_COLUMNS);
+      // 回收站是同一张表的另一个视图：默认只读没删的，进回收站才读删掉的。
+      query.set('deleted_at', filter.trashed ? 'not.is.null' : 'is.null');
       query.set('order', `${SORT_COLUMNS[filter.sort] ?? 'created_at'}.${filter.order}`);
       query.set('limit', String(filter.pageSize));
       query.set('offset', String((filter.page - 1) * filter.pageSize));
@@ -606,6 +620,28 @@ export function createSupabaseFinanceApplicationRepository(
       const detail = await findDetail(organizationId, applicationId);
       if (!detail) return mutationFailure('NOT_FOUND');
       return { ok: true, application: detail.application };
+    },
+
+    /**
+     * 批量删除/恢复/彻底删除。
+     *
+     * 三个动作共用一条路径，是因为目标站就是这么做的：列表页勾选后 POST 到
+     * /customer-payments/batch，字段是 batch_action + ids[]；回收站里再发一次
+     * batch_action=restore / purge。分成三个端点在界面上不会有任何区别，
+     * 只会让「勾了 20 条要一起删」变成 20 次请求。
+     *
+     * 权限与状态护栏都在库函数里（finance.write；purge 还要 settings.manage；
+     * 已确认的单据不参与删除），这里只负责把 42501 翻成 403。
+     */
+    async batch(organizationId, action, ids) {
+      const affected = await client
+        .rest<number>('rpc/batch_finance_applications', {
+          method: 'POST',
+          organizationId,
+          body: { requested_action: action, requested_ids: [...ids] },
+        })
+        .catch(rethrowPermission);
+      return typeof affected === 'number' ? affected : Number(affected ?? 0);
     },
   };
 }

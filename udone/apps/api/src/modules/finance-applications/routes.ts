@@ -6,6 +6,7 @@ import {
   ROUTES,
   createFinanceApplicationRequestSchema,
   decideFinanceApplicationRequestSchema,
+  financeApplicationBatchRequestSchema,
   financeApplicationListQuerySchema,
   financeApplicationParamsSchema,
   financeApplicationReasonRequestSchema,
@@ -132,6 +133,7 @@ financeApplicationRoutes.get(
       ...(query.method ? { method: query.method } : {}),
       ...(query.createdBy ? { createdBy: query.createdBy } : {}),
       ...(query.supplierId ? { supplierId: query.supplierId } : {}),
+      ...(query.trashed ? { trashed: true } : {}),
       ...(query.keyword ? { keyword: query.keyword } : {}),
       page: query.page,
       pageSize: query.pageSize,
@@ -144,6 +146,25 @@ financeApplicationRoutes.get(
       page: query.page,
       pageSize: query.pageSize,
     });
+  },
+);
+
+/**
+ * 批量删除 / 恢复 / 彻底删除。
+ *
+ * 路径是 /api/finance-applications/batch，必须注册在 /api/finance-applications/:id
+ * 之前，否则 "batch" 会被当成一个申请 id 吃掉（Hono 按注册顺序匹配）。
+ */
+financeApplicationRoutes.post(
+  ROUTES.batchFinanceApplications.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.FINANCE_WRITE),
+  async (context) => {
+    const body = await parseJson(context, financeApplicationBatchRequestSchema);
+    const affected = await run(() =>
+      repository(context).batch(context.get('auth').organizationId, body.action, body.ids),
+    );
+    return respond(context, 'batchFinanceApplications', { affected });
   },
 );
 

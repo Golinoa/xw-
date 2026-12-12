@@ -26,6 +26,7 @@
     "batchSettle": "Batch Settlement",
     "accountBalances": "Account Balances",
     "review": "Review Queue",
+    "reviewTrash": "Payment recycle bin",
     "reports": "Business Analysis",
     "statistics": "Performance Statistics",
     "leads": "CRM Leads",

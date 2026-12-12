@@ -35,12 +35,14 @@ import {
   isApplicationKind,
   isApplicationTab,
   isArchivedStatus,
+  isTrashable,
   type OrderGroup,
   orderGroupsOf,
   orderStatusOf,
   type OrderStatusTone,
   PAYMENT_METHOD_LABEL_KEYS,
   PAYMENT_METHODS_ORDER,
+  selectableIdsOf,
   signedAmountOf,
   submitterIdsOf,
   tabStatus,
@@ -784,6 +786,85 @@ async function submitDictation(): Promise<void> {
   }
 }
 
+const canWrite = computed(() => permissions.value.includes(PERMISSIONS.FINANCE_WRITE));
+
+/**
+ * 勾选删除（对齐目标站：列表页勾选 + 批量删除，删除进回收站）。
+ *
+ * 选择集按 id 存，不存行对象：删除之后行就没了，存对象会让「已选 3 条」在刷新后
+ * 变成三条已经不存在的幽灵记录。刷新后按当前列表求交集，不存在的一律丢弃。
+ */
+const selectedIds = ref<string[]>([]);
+const trashDialogOpen = ref(false);
+const trashSubmitting = ref(false);
+const trashError = ref('');
+
+const selectedCount = computed(() => selectedIds.value.length);
+
+function isSelected(row: FinanceApplicationItem): boolean {
+  return selectedIds.value.includes(row.id);
+}
+
+function rowSelectable(row: FinanceApplicationItem): boolean {
+  return canWrite.value && isTrashable(row);
+}
+
+function toggleRow(row: FinanceApplicationItem, event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked;
+  const next = selectedIds.value.filter((id) => id !== row.id);
+  selectedIds.value = checked ? [...next, row.id] : next;
+}
+
+function groupSelected(group: OrderGroup): boolean {
+  const selectable = selectableIdsOf(group.items);
+  return selectable.length > 0 && selectable.every((id) => selectedIds.value.includes(id));
+}
+
+function toggleGroupSelection(group: OrderGroup, event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked;
+  const ids = selectableIdsOf(group.items);
+  if (checked) {
+    selectedIds.value = [...new Set([...selectedIds.value, ...ids])];
+    return;
+  }
+  selectedIds.value = selectedIds.value.filter((id) => !ids.includes(id));
+}
+
+function clearSelection(): void {
+  selectedIds.value = [];
+}
+
+function openTrashDialog(): void {
+  if (selectedIds.value.length === 0) return;
+  trashError.value = '';
+  trashDialogOpen.value = true;
+}
+
+async function confirmTrash(): Promise<void> {
+  if (trashSubmitting.value || selectedIds.value.length === 0) return;
+  trashSubmitting.value = true;
+  trashError.value = '';
+  try {
+    await authStore.api.call('batchFinanceApplications', {
+      body: { action: 'delete', ids: [...selectedIds.value] },
+    });
+    trashDialogOpen.value = false;
+    clearSelection();
+    await load();
+  } catch (error_) {
+    trashError.value =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('finance-pages.applications.deleteFailed');
+  } finally {
+    trashSubmitting.value = false;
+  }
+}
+
+function openTrash(): void {
+  void router.push('/review/trash');
+}
+
 function openOrder(row: FinanceApplicationItem): void {
   void router.push({
     path: '/orders',
@@ -805,6 +886,18 @@ function openOrder(row: FinanceApplicationItem): void {
         <p class="text-muted mb-0 tx-s">
           {{ $t('finance-pages.applications.description') }}
         </p>
+      </div>
+      <div v-if="canRead" class="d-flex gap-2">
+        <button
+          v-if="canWrite"
+          type="button"
+          class="rv-btn-outline"
+          data-testid="review-trash-link"
+          @click="openTrash"
+        >
+          <i class="bi bi-trash3 me-1"></i
+          >{{ $t('finance-pages.applications.trashLink') }}
+        </button>
       </div>
     </div>
 
@@ -907,6 +1000,29 @@ function openOrder(row: FinanceApplicationItem): void {
         </div>
       </form>
 
+      <div v-if="selectedCount > 0" class="rv-batch-bar" data-testid="review-batch-bar">
+        <span class="rv-batch-count">{{
+          $t('finance-pages.applications.selectedCount', { count: selectedCount })
+        }}</span>
+        <button
+          type="button"
+          class="btn btn-sm rv-btn-danger"
+          data-testid="review-batch-delete"
+          @click="openTrashDialog"
+        >
+          <i class="bi bi-trash3 me-1"></i
+          >{{ $t('finance-pages.applications.batchDelete') }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-sm rv-btn-reset"
+          data-testid="review-batch-cancel"
+          @click="clearSelection"
+        >
+          {{ $t('finance-pages.applications.batchCancel') }}
+        </button>
+      </div>
+
       <div v-if="groups.length === 0" class="card mb-3 oms-card">
         <div class="p-4 text-center text-muted tx-s" data-testid="review-empty">
           <i class="bi bi-inbox me-2"></i>{{ emptyText }}
@@ -970,7 +1086,17 @@ function openOrder(row: FinanceApplicationItem): void {
                   >
                     <thead>
                       <tr>
-                        <th style="width: 6%">
+                        <th style="width: 3%">
+                          <input
+                            v-if="canWrite"
+                            type="checkbox"
+                            class="rv-row-check"
+                            :checked="groupSelected(group)"
+                            :aria-label="$t('finance-pages.applications.selectGroup')"
+                            @change="toggleGroupSelection(group, $event)"
+                          />
+                        </th>
+                        <th style="width: 5%">
                           {{ $t('finance-pages.applications.colKind') }}
                         </th>
                         <th
@@ -989,7 +1115,7 @@ function openOrder(row: FinanceApplicationItem): void {
                             "
                           ></i>
                         </th>
-                        <th style="width: 11%">
+                        <th style="width: 10%">
                           {{ $t('finance-pages.applications.colMethod') }}
                         </th>
                         <th style="width: 13%">
@@ -1000,10 +1126,10 @@ function openOrder(row: FinanceApplicationItem): void {
                         <th style="width: 12%">
                           {{ $t('finance-pages.applications.colAuditStatus') }}
                         </th>
-                        <th style="width: 19%">
+                        <th style="width: 18%">
                           {{ $t('finance-pages.applications.colPurpose') }}
                         </th>
-                        <th style="width: 8%">
+                        <th style="width: 7%">
                           {{ $t('finance-pages.applications.colSubmitter') }}
                         </th>
                         <th
@@ -1022,13 +1148,24 @@ function openOrder(row: FinanceApplicationItem): void {
                             "
                           ></i>
                         </th>
-                        <th style="width: 14%">
+                        <th style="width: 15%">
                           {{ $t('finance-pages.applications.colAction') }}
                         </th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr v-for="row in group.items" :key="row.id">
+                        <td>
+                          <input
+                            v-if="rowSelectable(row)"
+                            type="checkbox"
+                            class="rv-row-check"
+                            :checked="isSelected(row)"
+                            :aria-label="`${row.orderNumber} ${signedMoney(row)}`"
+                            data-testid="review-row-check"
+                            @change="toggleRow(row, $event)"
+                          />
+                        </td>
                         <td>
                           <span class="badge" :class="typeBadgeClass(row.kind)">{{
                             $t(kindLabelKey(row.kind))
@@ -1250,9 +1387,115 @@ function openOrder(row: FinanceApplicationItem): void {
         </div>
       </div>
     </div>
+
+    <div
+      v-if="trashDialogOpen"
+      class="rv-modal-mask"
+      data-testid="review-trash-mask"
+      @click.self="trashDialogOpen = false"
+    >
+      <div
+        class="rv-modal-card rv-modal-trash"
+        role="dialog"
+        aria-modal="true"
+        data-testid="review-trash-modal"
+      >
+        <div class="rv-modal-header">
+          <h6 class="mb-0 fw-bold">
+            <i class="bi bi-trash3 me-2 c-danger"></i
+            >{{ $t('finance-pages.applications.trashTitle') }}
+          </h6>
+          <button type="button" class="btn-close" aria-label="close" @click="trashDialogOpen = false"></button>
+        </div>
+        <div class="rv-modal-body">
+          <p class="text-muted mb-2 tx-s" data-testid="review-trash-info">
+            {{
+              $t('finance-pages.applications.trashInfo', { count: selectedCount })
+            }}
+          </p>
+          <p class="text-muted tx-xxs mb-0">
+            {{ $t('finance-pages.applications.trashHint') }}
+          </p>
+          <div v-if="trashError" class="alert alert-danger py-1 px-2 mt-2 mb-0 tx-xs">
+            {{ trashError }}
+          </div>
+        </div>
+        <div class="rv-modal-footer">
+          <button type="button" class="btn btn-sm btn-muted" @click="trashDialogOpen = false">
+            {{ $t('finance-pages.common.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-danger px-4"
+            data-testid="review-confirm-trash"
+            :disabled="trashSubmitting"
+            @click="confirmTrash"
+          >
+            {{
+              trashSubmitting
+                ? $t('finance-pages.applications.submitting')
+                : $t('finance-pages.applications.batchDelete')
+            }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 <style scoped>
+.target-page .rv-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid #fecaca;
+  border-radius: 0.5rem;
+  background: #fef2f2;
+}
+
+.target-page .rv-batch-count {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #b91c1c;
+}
+
+.target-page .rv-btn-danger {
+  background: #dc2626;
+  border: 1px solid #dc2626;
+  color: #fff;
+  font-size: 0.75rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 0.375rem;
+}
+
+.target-page .rv-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  background: #fff;
+  border: 1px solid var(--crm-border, #e2e8f0);
+  border-radius: 0.375rem;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #475569;
+}
+
+.target-page .rv-btn-outline:hover {
+  border-color: #dc2626;
+  color: #dc2626;
+}
+
+.target-page .rv-row-check {
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.target-page .rv-modal-trash {
+  max-width: 420px;
+}
+
 .target-page .rv-tabs {
   display: inline-flex;
   padding: 3px;

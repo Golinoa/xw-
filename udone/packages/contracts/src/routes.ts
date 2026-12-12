@@ -308,6 +308,8 @@ import { opsPermissionListResponseSchema, opsSessionResponseSchema } from './ops
 import {
   createFinanceApplicationRequestSchema,
   decideFinanceApplicationRequestSchema,
+  financeApplicationBatchRequestSchema,
+  financeApplicationBatchResponseSchema,
   financeApplicationDetailResponseSchema,
   financeApplicationListQuerySchema,
   financeApplicationListResponseSchema,
@@ -1097,6 +1099,13 @@ export const ROUTES = {
     path: '/api/finance-applications/:applicationId',
     request: decideFinanceApplicationRequestSchema,
     response: financeApplicationResponseSchema,
+  }),
+  /** 批量删除 / 恢复 / 彻底删除（目标站的「批量删除 + 回收站」）。 */
+  batchFinanceApplications: defineRoute({
+    method: 'POST',
+    path: '/api/finance-applications/batch',
+    request: financeApplicationBatchRequestSchema,
+    response: financeApplicationBatchResponseSchema,
   }),
   withdrawFinanceApplication: defineRoute({
     method: 'POST',

@@ -434,6 +434,29 @@ export function submitterIdsOf(
   return [...seen];
 }
 
+/**
+ * 能进回收站的状态。
+ *
+ * approved 不在里面：金额已经记进「已收/已付」，删掉这一行会让订单余额、账户余额
+ * 和报表同时少一笔，账实不符。要删先撤销终审把金额退回在途。
+ * 目标站同样把删除放在批量动作里（/customer-payments/batch, batch_action=delete），
+ * 但它的列表只列待审与历史，已确认的单据不在删除入口的范畴。
+ */
+export const TRASHABLE_STATUSES: readonly FinanceApplicationStatus[] = [
+  'pending',
+  'rejected',
+  'withdrawn',
+];
+
+export function isTrashable(item: FinanceApplicationItem): boolean {
+  return TRASHABLE_STATUSES.includes(item.status);
+}
+
+/** 当前列表里点「全选」时真正能删的 id：不能删的行不参与，避免用户勾了却被库拒绝。 */
+export function selectableIdsOf(items: readonly FinanceApplicationItem[]): string[] {
+  return items.filter((item) => isTrashable(item)).map((item) => item.id);
+}
+
 export function sumPendingAmount(
   items: readonly FinanceApplicationItem[],
 ): number {
