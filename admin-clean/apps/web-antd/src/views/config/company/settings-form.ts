@@ -1,16 +1,16 @@
 import {
+  type CompanySettings,
+  type CompanySettingsData,
   DEFAULT_ATTACHMENT_POLICY,
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SUPPLIER_TYPES,
-  type CompanySettings,
-  type CompanySettingsData,
 } from '@erp/contracts';
 
 import {
+  type BusinessDictionaryGroup,
   createDictionaryGroup,
   flattenDictionaryGroups,
   groupBusinessDictionary,
-  type BusinessDictionaryGroup,
   type GroupedDictionary,
 } from './company-settings-display';
 
@@ -89,7 +89,7 @@ export const ATTACHMENT_TYPE_OPTIONS: readonly {
 const FONT_SIZES: SettingsFontSize[] = ['small', 'medium', 'large'];
 
 function stepsOf(value: number | undefined): 1 | 2 | 3 {
-  return value === 2 ? 2 : value === 3 ? 3 : 1;
+  return value === 2 ? 2 : (value === 3 ? 3 : 1);
 }
 
 function clonePaymentMethods(
@@ -156,7 +156,7 @@ export function settingsFormOf(settings: CompanySettings | null | undefined): Se
 
 export function trimmedOrUndefined(value: string): string | undefined {
   const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
+  return trimmed || undefined;
 }
 
 /**

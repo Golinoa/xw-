@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SETTINGS_SECTIONS, resolveSettingsSection, settingsSectionKeys } from './settings-sections';
+import { resolveSettingsSection, SETTINGS_SECTIONS, settingsSectionKeys } from './settings-sections';
 
 describe('settings sections 注册表', () => {
   it('八条设置路由各自对应一个分组，顺序与目标站左侧 tab 一致', () => {

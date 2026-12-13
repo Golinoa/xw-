@@ -1,3 +1,5 @@
+import type { OrderListState } from './order-list-view';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -14,7 +16,6 @@ import {
   planOrderFetch,
   SERVER_PAGE_SIZES,
 } from './order-list-view';
-import type { OrderListState } from './order-list-view';
 
 function state(patch: Partial<OrderListState> = {}): OrderListState {
   return {
@@ -51,25 +52,25 @@ describe('页签', () => {
 describe('筛选串', () => {
   it('全部页签不带 status，空筛选不进查询串', () => {
     const query = orderListQuery(state(), '2026-10-05');
-    expect(query['status']).toBeUndefined();
-    expect(query['keyword']).toBeUndefined();
-    expect(query['dateType']).toBeUndefined();
-    expect(query['supplierId']).toBeUndefined();
-    expect(query['page']).toBe(1);
-    expect(query['pageSize']).toBe(15);
+    expect(query.status).toBeUndefined();
+    expect(query.keyword).toBeUndefined();
+    expect(query.dateType).toBeUndefined();
+    expect(query.supplierId).toBeUndefined();
+    expect(query.page).toBe(1);
+    expect(query.pageSize).toBe(15);
   });
 
   it('待锁团 = 进行中 + 出团日期不早于今天（后端没有 to_lock 状态）', () => {
     const query = orderListQuery(state({ tab: 'to_lock' }), '2026-10-05');
-    expect(query['status']).toBe('active');
-    expect(query['dateType']).toBe('departure_date');
-    expect(query['dateFrom']).toBe('2026-10-05');
-    expect(query['dateTo']).toBeUndefined();
+    expect(query.status).toBe('active');
+    expect(query.dateType).toBe('departure_date');
+    expect(query.dateFrom).toBe('2026-10-05');
+    expect(query.dateTo).toBeUndefined();
   });
 
   it('其余页签按状态筛，不带日期下界', () => {
-    expect(orderListQuery(state({ tab: 'booking' }), '2026-10-05')['status']).toBe('booking');
-    expect(orderListQuery(state({ tab: 'completed' }), '2026-10-05')['dateFrom']).toBeUndefined();
+    expect(orderListQuery(state({ tab: 'booking' }), '2026-10-05').status).toBe('booking');
+    expect(orderListQuery(state({ tab: 'completed' }), '2026-10-05').dateFrom).toBeUndefined();
   });
 
   it('日期类型与起止日期一起进查询串', () => {
@@ -77,9 +78,9 @@ describe('筛选串', () => {
       state({ dateFrom: '2026-01-01', dateTo: '2026-01-31', dateType: 'created_at' }),
       '2026-10-05',
     );
-    expect(query['dateType']).toBe('created_at');
-    expect(query['dateFrom']).toBe('2026-01-01');
-    expect(query['dateTo']).toBe('2026-01-31');
+    expect(query.dateType).toBe('created_at');
+    expect(query.dateFrom).toBe('2026-01-01');
+    expect(query.dateTo).toBe('2026-01-31');
   });
 
   it('更多筛选的五项与对账标记都进查询串', () => {
@@ -94,20 +95,20 @@ describe('筛选串', () => {
       }),
       '2026-10-05',
     );
-    expect(query['supplierId']).toBe('sup1');
-    expect(query['creatorId']).toBe('u1');
-    expect(query['customerSourceId']).toBe('s1');
-    expect(query['regionId']).toBe('广东省内');
-    expect(query['routeTypeId']).toBe('出境包团');
-    expect(query['reconciled']).toBe('true');
+    expect(query.supplierId).toBe('sup1');
+    expect(query.creatorId).toBe('u1');
+    expect(query.customerSourceId).toBe('s1');
+    expect(query.regionId).toBe('广东省内');
+    expect(query.routeTypeId).toBe('出境包团');
+    expect(query.reconciled).toBe('true');
   });
 
   it('关键字去空白；只填日期类型不带日期时不下发日期参数', () => {
-    expect(orderListQuery(state({ keyword: '  ORD2026  ' }), '2026-10-05')['keyword']).toBe(
+    expect(orderListQuery(state({ keyword: '  ORD2026  ' }), '2026-10-05').keyword).toBe(
       'ORD2026',
     );
     const query = orderListQuery(state({ dateType: 'updated_at' }), '2026-10-05');
-    expect(query['dateType']).toBeUndefined();
+    expect(query.dateType).toBeUndefined();
   });
 
   it('日期类型白名单与目标站一致', () => {

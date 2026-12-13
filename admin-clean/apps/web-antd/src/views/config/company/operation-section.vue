@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import type { SettingsForm } from './settings-form';
+
 import { computed, ref, watch } from 'vue';
 
 import { Input, Switch } from 'ant-design-vue';
@@ -12,7 +14,6 @@ import {
   readOperationPolicy,
   writeOperationPolicy,
 } from './operation-security';
-import type { SettingsForm } from './settings-form';
 
 /**
  * 操作安全：目标站只有「操作密码验证」一块（开关 + 密码 + 保存）。
@@ -20,15 +21,13 @@ import type { SettingsForm } from './settings-form';
  */
 defineOptions({ name: 'SettingsOperationSection' });
 
-const props = defineProps<{
-  form: SettingsForm;
-  readOnly: boolean;
-  saving: boolean;
-}>();
+defineProps<{ readOnly: boolean; saving: boolean }>();
 
 const emit = defineEmits<{ save: [] }>();
 
-const policy = computed(() => readOperationPolicy(props.form.businessDictionary));
+const form = defineModel<SettingsForm>('form', { required: true });
+
+const policy = computed(() => readOperationPolicy(form.value.businessDictionary));
 const enabled = ref(false);
 const password = ref('');
 const issue = ref<PasswordIssue>(null);
@@ -57,7 +56,7 @@ async function submit(): Promise<void> {
   }
   issue.value = null;
   const digest = typed ? await digestPassword(typed) : existing;
-  props.form.businessDictionary = writeOperationPolicy(props.form.businessDictionary, {
+  form.value.businessDictionary = writeOperationPolicy(form.value.businessDictionary, {
     digest,
     enabled: enabled.value,
   });

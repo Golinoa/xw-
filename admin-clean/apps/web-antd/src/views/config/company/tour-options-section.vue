@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import type { SettingsForm } from './settings-form';
+
 import { computed } from 'vue';
 
 import { Input } from 'ant-design-vue';
@@ -12,32 +14,29 @@ import {
   removeNamespaceRow,
   renameNamespaceRow,
 } from './dictionary-namespaces';
-import type { SettingsForm } from './settings-form';
 
 /** 地接设置选项：businessDictionary 的 tourOption: 前缀分组。 */
 defineOptions({ name: 'SettingsTourOptionsSection' });
 
-const props = defineProps<{
-  form: SettingsForm;
-  readOnly: boolean;
-  saving: boolean;
-}>();
+defineProps<{ readOnly: boolean; saving: boolean }>();
 
 const emit = defineEmits<{ save: [] }>();
 
-const rows = computed(() => namespaceRows(props.form.businessDictionary, 'tourOption'));
+const form = defineModel<SettingsForm>('form', { required: true });
+
+const rows = computed(() => namespaceRows(form.value.businessDictionary, 'tourOption'));
 
 function rename(key: string, event: Event): void {
-  props.form.businessDictionary = renameNamespaceRow(
-    props.form.businessDictionary,
+  form.value.businessDictionary = renameNamespaceRow(
+    form.value.businessDictionary,
     key,
     (event.target as HTMLInputElement).value,
   );
 }
 
 function move(key: string, direction: -1 | 1): void {
-  props.form.businessDictionary = moveNamespaceRow(
-    props.form.businessDictionary,
+  form.value.businessDictionary = moveNamespaceRow(
+    form.value.businessDictionary,
     'tourOption',
     key,
     direction,
@@ -45,11 +44,11 @@ function move(key: string, direction: -1 | 1): void {
 }
 
 function remove(key: string): void {
-  props.form.businessDictionary = removeNamespaceRow(props.form.businessDictionary, key);
+  form.value.businessDictionary = removeNamespaceRow(form.value.businessDictionary, key);
 }
 
 function add(): void {
-  props.form.businessDictionary = addNamespaceRow(props.form.businessDictionary, 'tourOption');
+  form.value.businessDictionary = addNamespaceRow(form.value.businessDictionary, 'tourOption');
 }
 </script>
 

@@ -1,10 +1,12 @@
+import type { SettingsPaymentMethod } from './settings-form';
+
 import { describe, expect, it } from 'vitest';
 
 import {
   addPaymentMethod,
+  BANK_OPTIONS,
   bankLabel,
   bankOf,
-  BANK_OPTIONS,
   enabledOf,
   isUniversal,
   nextMethodKey,
@@ -17,7 +19,6 @@ import {
   withEnabled,
   withSide,
 } from './payment-methods-admin';
-import type { SettingsPaymentMethod } from './settings-form';
 
 const bank: SettingsPaymentMethod = {
   customFields: [{ key: 'account', label: '账号', value: '6222' }],

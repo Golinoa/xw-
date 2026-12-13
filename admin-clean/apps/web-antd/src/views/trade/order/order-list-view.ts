@@ -116,27 +116,27 @@ export function orderListQuery(state: OrderListState, today: string): OrderListQ
     sort: state.sort,
   };
   const keyword = state.keyword.trim();
-  if (keyword) query['keyword'] = keyword;
-  if (state.orderType) query['orderType'] = state.orderType;
-  if (state.customerId) query['customerId'] = state.customerId;
-  if (state.supplierId) query['supplierId'] = state.supplierId;
-  if (state.creatorId) query['creatorId'] = state.creatorId;
-  if (state.customerSourceId) query['customerSourceId'] = state.customerSourceId;
-  if (state.regionId) query['regionId'] = state.regionId;
-  if (state.routeTypeId) query['routeTypeId'] = state.routeTypeId;
-  if (state.reconciled) query['reconciled'] = state.reconciled;
+  if (keyword) query.keyword = keyword;
+  if (state.orderType) query.orderType = state.orderType;
+  if (state.customerId) query.customerId = state.customerId;
+  if (state.supplierId) query.supplierId = state.supplierId;
+  if (state.creatorId) query.creatorId = state.creatorId;
+  if (state.customerSourceId) query.customerSourceId = state.customerSourceId;
+  if (state.regionId) query.regionId = state.regionId;
+  if (state.routeTypeId) query.routeTypeId = state.routeTypeId;
+  if (state.reconciled) query.reconciled = state.reconciled;
 
   const status = ORDER_TAB_STATUS[state.tab];
-  if (status) query['status'] = status;
+  if (status) query.status = status;
 
   if (state.tab === 'to_lock') {
     // 待锁团 = 进行中 + 出团日期不早于今天，两者缺一不可。
-    query['dateType'] = 'departure_date';
-    query['dateFrom'] = today;
+    query.dateType = 'departure_date';
+    query.dateFrom = today;
   } else if (state.dateFrom ?? state.dateTo) {
-    if (state.dateType) query['dateType'] = state.dateType;
-    if (state.dateFrom) query['dateFrom'] = state.dateFrom;
-    if (state.dateTo) query['dateTo'] = state.dateTo;
+    if (state.dateType) query.dateType = state.dateType;
+    if (state.dateFrom) query.dateFrom = state.dateFrom;
+    if (state.dateTo) query.dateTo = state.dateTo;
   }
   return query;
 }
@@ -166,7 +166,7 @@ export interface OrderFetchPlan {
   /** 从拼接后的窗口里取哪一段。 */
   sliceFrom: number;
   /** null 表示服务端已经切好，原样返回。 */
-  sliceTo: number | null;
+  sliceTo: null | number;
 }
 
 /**
@@ -209,7 +209,7 @@ export interface OrderPageRange {
 /** 「显示第 X 到 Y 条，共 Z 条记录」里的 X/Y；空列表返回 0/0。 */
 export function orderPageRange(page: number, pageSize: number, total: number): OrderPageRange {
   if (total <= 0) return { from: 0, to: 0 };
-  const safePage = page >= 1 ? page : 1;
+  const safePage = Math.max(page, 1);
   const from = (safePage - 1) * pageSize + 1;
   if (from > total) return { from: 0, to: 0 };
   return { from, to: Math.min(safePage * pageSize, total) };

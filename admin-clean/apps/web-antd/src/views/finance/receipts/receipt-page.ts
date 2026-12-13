@@ -3,8 +3,8 @@ import {
   type FinanceApplicationItem,
   type FinanceApplicationListQuery,
   type FinanceApplicationStatus,
-  type PaymentMethod,
   PAGE_SIZE_OPTIONS,
+  type PaymentMethod,
 } from '@erp/contracts';
 
 import { roundMoney, sumMoney } from '../finance-totals';
@@ -103,17 +103,17 @@ export interface RecordStatusQuery {
 
 export function statusQueryOf(filter: RecordStatusFilter): RecordStatusQuery {
   switch (filter) {
-    case 'pending': {
-      return { secondStepOnly: false, status: 'pending' };
-    }
-    case 'reviewed': {
-      return { secondStepOnly: true, status: 'pending' };
-    }
     case 'confirmed': {
       return { secondStepOnly: false, status: 'approved' };
     }
+    case 'pending': {
+      return { secondStepOnly: false, status: 'pending' };
+    }
     case 'rejected': {
       return { secondStepOnly: false, status: 'rejected' };
+    }
+    case 'reviewed': {
+      return { secondStepOnly: true, status: 'pending' };
     }
     default: {
       return { secondStepOnly: false, status: undefined };
@@ -133,13 +133,14 @@ export interface RecordRowFilter {
 export function applyRecordFilters(
   items: readonly FinanceApplicationItem[],
   filter: RecordRowFilter,
-  range: RecordDateRange = { dateFrom: '', dateTo: '' },
+  range?: RecordDateRange,
 ): FinanceApplicationItem[] {
   const { secondStepOnly } = statusQueryOf(filter.status);
+  const effectiveRange = range ?? { dateFrom: '', dateTo: '' };
   return items.filter((item) => {
     if (secondStepOnly && item.currentStep !== 2) return false;
     if (filter.creatorId && item.createdBy !== filter.creatorId) return false;
-    if (!inRecordDateRange(item.occurredOn, range)) return false;
+    if (!inRecordDateRange(item.occurredOn, effectiveRange)) return false;
     return true;
   });
 }

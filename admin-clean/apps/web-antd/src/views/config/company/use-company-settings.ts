@@ -1,6 +1,6 @@
-import type { ComputedRef, Ref } from 'vue';
-
 import type { CompanySettings, Permission } from '@erp/contracts';
+
+import type { ComputedRef, Ref } from 'vue';
 
 import { computed, reactive, ref } from 'vue';
 
@@ -33,13 +33,13 @@ export type SettingsSaveOutcome =
 
 export function isSensitiveChange(error: unknown): boolean {
   if (!(error instanceof ApiClientError)) return false;
-  const details = error.details as { field?: string } | null | undefined;
+  const details = error.details as null | undefined | { field?: string };
   return error.status === 400 && details?.field === 'confirmed';
 }
 
 export function isVersionConflict(error: unknown): boolean {
   if (!(error instanceof ApiClientError)) return false;
-  const details = error.details as { reason?: string } | null | undefined;
+  const details = error.details as null | undefined | { reason?: string };
   return error.status === 409 && details?.reason === 'VERSION_MISMATCH';
 }
 

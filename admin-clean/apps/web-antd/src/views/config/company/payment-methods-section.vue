@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import type { SettingsForm, SettingsPaymentMethod } from './settings-form';
+
 import { computed } from 'vue';
 
 import { Input, Select, SelectOption } from 'ant-design-vue';
@@ -19,7 +21,6 @@ import {
   withBank,
   withSide,
 } from './payment-methods-admin';
-import type { SettingsForm, SettingsPaymentMethod } from './settings-form';
 
 /**
  * 收款方式 / 付款方式两栏：目标站用「通用」徽标表示同时用于收付款。
@@ -27,42 +28,40 @@ import type { SettingsForm, SettingsPaymentMethod } from './settings-form';
  */
 defineOptions({ name: 'SettingsPaymentMethodsSection' });
 
-const props = defineProps<{
-  form: SettingsForm;
-  readOnly: boolean;
-  saving: boolean;
-}>();
+defineProps<{ readOnly: boolean; saving: boolean }>();
 
 const emit = defineEmits<{ save: [] }>();
 
-const lists = computed(() => splitPaymentMethods(props.form.paymentMethods));
+const form = defineModel<SettingsForm>('form', { required: true });
+
+const lists = computed(() => splitPaymentMethods(form.value.paymentMethods));
 
 function replace(next: SettingsPaymentMethod[]): void {
-  props.form.paymentMethods = next;
+  form.value.paymentMethods = next;
 }
 
 function rename(key: string, event: Event): void {
-  replace(renamePaymentMethod(props.form.paymentMethods, key, (event.target as HTMLInputElement).value));
+  replace(renamePaymentMethod(form.value.paymentMethods, key, (event.target as HTMLInputElement).value));
 }
 
 function setBank(method: SettingsPaymentMethod, bank: string): void {
-  replace(props.form.paymentMethods.map((item) => (item.key === method.key ? withBank(item, bank) : item)));
+  replace(form.value.paymentMethods.map((item) => (item.key === method.key ? withBank(item, bank) : item)));
 }
 
 function setSide(method: SettingsPaymentMethod, side: PaymentSide): void {
-  replace(props.form.paymentMethods.map((item) => (item.key === method.key ? withSide(item, side) : item)));
+  replace(form.value.paymentMethods.map((item) => (item.key === method.key ? withSide(item, side) : item)));
 }
 
 function toggle(method: SettingsPaymentMethod): void {
-  replace(togglePaymentMethod(props.form.paymentMethods, method.key));
+  replace(togglePaymentMethod(form.value.paymentMethods, method.key));
 }
 
 function remove(method: SettingsPaymentMethod): void {
-  replace(removePaymentMethod(props.form.paymentMethods, method.key));
+  replace(removePaymentMethod(form.value.paymentMethods, method.key));
 }
 
 function add(side: PaymentSide): void {
-  replace(addPaymentMethod(props.form.paymentMethods, '', side, ''));
+  replace(addPaymentMethod(form.value.paymentMethods, '', side, ''));
 }
 
 const sideOptions: { labelKey: string; value: PaymentSide }[] = [
@@ -140,7 +139,7 @@ const sideOptions: { labelKey: string; value: PaymentSide }[] = [
                 </Select>
               </td>
               <td>
-                <span :class="['badge', enabledOf(method) ? 'bg-success' : 'bg-secondary']">
+                <span class="badge" :class="[enabledOf(method) ? 'bg-success' : 'bg-secondary']">
                   {{ enabledOf(method) ? $t('settings-pages.paymentMethods.enabled') : $t('settings-pages.paymentMethods.disabled') }}
                 </span>
               </td>

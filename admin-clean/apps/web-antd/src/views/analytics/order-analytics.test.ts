@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-
 import type { OrderListItem } from '@erp/contracts';
+
+import { describe, expect, it } from 'vitest';
 
 import {
   aggregateOrders,
@@ -102,7 +102,7 @@ describe('bucketize', () => {
       (id) => (id === 'u-1' ? '马总' : undefined),
     );
 
-    expect(buckets.map((bucket) => bucket.label).sort()).toEqual(['u-2', '马总']);
+    expect(buckets.map((bucket) => bucket.label).toSorted()).toEqual(['u-2', '马总']);
   });
 
   it('自定义 labelOf 用于 i18n 键位', () => {

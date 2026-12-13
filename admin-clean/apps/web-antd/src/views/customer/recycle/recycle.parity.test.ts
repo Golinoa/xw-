@@ -22,7 +22,7 @@ describe("客户回收站与目标站对齐", () => {
     const order = ["colName", "colPhone", "colIdNumber", "colSource", "colTags", "colDeletedAt", "colAction"];
     const positions = order.map((key) => source.indexOf("business-resources.customerRecycle." + key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   it("真实接口：listDeletedCustomers / restoreCustomer", () => {

@@ -32,7 +32,7 @@ describe("地区管理页与目标站对齐", () => {
     const order = ["colName", "colChildren", "colOrders", "colOrderAmount", "colSort", "colAction"];
     const positions = order.map((key) => source.indexOf("business-resources.regions." + key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   it("树来自 listRoutes，没有编造地区接口", () => {

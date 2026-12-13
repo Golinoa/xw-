@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deleteTimeOf, trashNumber, toTrashTableRow, toTrashTableRows } from './lead-trash-table';
+import { deleteTimeOf, toTrashTableRow, toTrashTableRows, trashNumber } from './lead-trash-table';
 
 function lead(overrides: Record<string, unknown> = {}) {
   return {

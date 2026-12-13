@@ -12,13 +12,14 @@ import { fontSizeOptions, type SettingsForm } from './settings-form';
 defineOptions({ name: 'SettingsCompanySection' });
 
 defineProps<{
-  form: SettingsForm;
   missing: readonly string[];
   readOnly: boolean;
   saving: boolean;
 }>();
 
 const emit = defineEmits<{ save: [] }>();
+
+const form = defineModel<SettingsForm>('form', { required: true });
 
 const sizes = fontSizeOptions();
 </script>

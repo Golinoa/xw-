@@ -79,7 +79,7 @@ export async function scanPages<T>(
 }
 
 /** 比率统一出口：分母不大于 0 时返回 null，让页面显示「—」而不是编一个 0%。 */
-export function ratio(part: number, whole: number): number | null {
+export function ratio(part: number, whole: number): null | number {
   return whole > 0 ? part / whole : null;
 }
 
@@ -98,11 +98,11 @@ export interface OrderAggregate {
   /** 已付 = 应付 − 未付（推导口径）。 */
   confirmedOut: number;
   netCashFlow: number;
-  margin: number | null;
-  avgTicket: number | null;
-  avgProfit: number | null;
-  collectionProgress: number | null;
-  paymentProgress: number | null;
+  margin: null | number;
+  avgTicket: null | number;
+  avgProfit: null | number;
+  collectionProgress: null | number;
+  paymentProgress: null | number;
 }
 
 /** 一组订单（或一个分桶）的九项核心指标，口径与 REPLICATION_SPEC §4 对齐。 */
@@ -181,7 +181,7 @@ export function bucketize(
       label: labelOf ? labelOf(key) : key,
       ...aggregateOrders(groupOrders),
     }))
-    .sort((left, right) => right.profit - left.profit || left.key.localeCompare(right.key));
+    .toSorted((left, right) => right.profit - left.profit || left.key.localeCompare(right.key));
 }
 
 /** 创建人分桶：创建人只有 user_id，姓名由成员列表映射，映射不到时显示 user_id。 */
@@ -226,7 +226,7 @@ export function sizeKeyOf(personCount: number): SizeBucketKey {
 
 export function sizeBuckets(orders: readonly OrderListItem[]): GroupBucket[] {
   const order = SIZE_BUCKET_KEYS as readonly string[];
-  return bucketize(orders, (item) => sizeKeyOf(item.personCount)).sort(
+  return bucketize(orders, (item) => sizeKeyOf(item.personCount)).toSorted(
     (left, right) => order.indexOf(left.key) - order.indexOf(right.key),
   );
 }
@@ -245,7 +245,7 @@ export function statusBuckets(
 
 export type RankMetric = 'margin' | 'orderCount' | 'profit' | 'receivable';
 
-export function metricValue(bucket: GroupBucket, metric: RankMetric): number | null {
+export function metricValue(bucket: GroupBucket, metric: RankMetric): null | number {
   switch (metric) {
     case 'margin': {
       return bucket.margin;
@@ -269,7 +269,7 @@ export function metricValue(bucket: GroupBucket, metric: RankMetric): number | n
 export function rankBuckets(buckets: readonly GroupBucket[], metric: RankMetric): GroupBucket[] {
   return [...buckets]
     .map((bucket, index) => ({ bucket, index, value: metricValue(bucket, metric) }))
-    .sort((left, right) => {
+    .toSorted((left, right) => {
       if (left.value === null && right.value === null) {
         return left.index - right.index;
       }
@@ -290,43 +290,35 @@ export function topBuckets(buckets: readonly GroupBucket[], limit: number): Grou
 
 /** 合计行：直接对桶求和，不用分桶后的比率再平均（平均值平均是错的）。 */
 export function totalsOfBuckets(buckets: readonly GroupBucket[]): OrderAggregate {
-  const merged = buckets.reduce<OrderAggregate>(
-    (carry, bucket) => ({
-      ...carry,
-      orderCount: carry.orderCount + bucket.orderCount,
-      personCount: carry.personCount + bucket.personCount,
-      receivable: carry.receivable + bucket.receivable,
-      payable: carry.payable + bucket.payable,
-      profit: carry.profit + bucket.profit,
-      uncollected: carry.uncollected + bucket.uncollected,
-      unpaid: carry.unpaid + bucket.unpaid,
-      confirmedIn: carry.confirmedIn + bucket.confirmedIn,
-      confirmedOut: carry.confirmedOut + bucket.confirmedOut,
-      netCashFlow: carry.netCashFlow + bucket.netCashFlow,
-      margin: null,
-      avgTicket: null,
-      avgProfit: null,
-      collectionProgress: null,
-      paymentProgress: null,
-    }),
-    {
-      orderCount: 0,
-      personCount: 0,
-      receivable: 0,
-      payable: 0,
-      profit: 0,
-      uncollected: 0,
-      unpaid: 0,
-      confirmedIn: 0,
-      confirmedOut: 0,
-      netCashFlow: 0,
-      margin: null,
-      avgTicket: null,
-      avgProfit: null,
-      collectionProgress: null,
-      paymentProgress: null,
-    },
-  );
+  const merged: OrderAggregate = {
+    orderCount: 0,
+    personCount: 0,
+    receivable: 0,
+    payable: 0,
+    profit: 0,
+    uncollected: 0,
+    unpaid: 0,
+    confirmedIn: 0,
+    confirmedOut: 0,
+    netCashFlow: 0,
+    margin: null,
+    avgTicket: null,
+    avgProfit: null,
+    collectionProgress: null,
+    paymentProgress: null,
+  };
+  for (const bucket of buckets) {
+    merged.orderCount += bucket.orderCount;
+    merged.personCount += bucket.personCount;
+    merged.receivable += bucket.receivable;
+    merged.payable += bucket.payable;
+    merged.profit += bucket.profit;
+    merged.uncollected += bucket.uncollected;
+    merged.unpaid += bucket.unpaid;
+    merged.confirmedIn += bucket.confirmedIn;
+    merged.confirmedOut += bucket.confirmedOut;
+    merged.netCashFlow += bucket.netCashFlow;
+  }
 
   return {
     ...merged,
@@ -408,17 +400,17 @@ export function monthFlow(daily: readonly DashboardDailyFlow[]): MonthFlow[] {
     }
   }
 
-  return [...months.values()].sort((left, right) => left.key.localeCompare(right.key));
+  return [...months.values()].toSorted((left, right) => left.key.localeCompare(right.key));
 }
 
-export function sumDaily(daily: readonly DashboardDailyFlow[]): { received: number; paid: number } {
-  return daily.reduce(
-    (carry, point) => ({
-      received: carry.received + point.received,
-      paid: carry.paid + point.paid,
-    }),
-    { received: 0, paid: 0 },
-  );
+export function sumDaily(daily: readonly DashboardDailyFlow[]): { paid: number; received: number; } {
+  let received = 0;
+  let paid = 0;
+  for (const point of daily) {
+    received += point.received;
+    paid += point.paid;
+  }
+  return { paid, received };
 }
 
 export interface MethodBucket {
@@ -431,7 +423,7 @@ export interface MethodBucket {
  * 收/付款方式统计。数据源是收款/付款申请单（只有审批通过的才计入），
  * 目标站的「笔数」即申请单条数——一张申请单对应一笔实际收付。
  */
-export function methodBuckets(entries: readonly { method: string; amount: number }[]): MethodBucket[] {
+export function methodBuckets(entries: readonly { amount: number; method: string; }[]): MethodBucket[] {
   const methods = new Map<string, MethodBucket>();
 
   for (const entry of entries) {
@@ -444,14 +436,19 @@ export function methodBuckets(entries: readonly { method: string; amount: number
     }
   }
 
-  return [...methods.values()].sort((left, right) => right.amount - left.amount || left.method.localeCompare(right.method));
+  return [...methods.values()].toSorted(
+    (left, right) => right.amount - left.amount || left.method.localeCompare(right.method),
+  );
 }
 
-export function methodTotals(buckets: readonly MethodBucket[]): { count: number; amount: number } {
-  return buckets.reduce(
-    (carry, bucket) => ({ count: carry.count + bucket.count, amount: carry.amount + bucket.amount }),
-    { count: 0, amount: 0 },
-  );
+export function methodTotals(buckets: readonly MethodBucket[]): { amount: number; count: number; } {
+  let count = 0;
+  let amount = 0;
+  for (const bucket of buckets) {
+    count += bucket.count;
+    amount += bucket.amount;
+  }
+  return { amount, count };
 }
 
 /** 从「我的线索」集合里算今日待跟进 / 逾期未跟（nextFollowUpAt 已过或就是今天）。 */

@@ -68,7 +68,7 @@ export function distinctValues(values: (null | string | undefined)[]): string[] 
     const text = (value ?? '').trim();
     if (text) seen.add(text);
   }
-  return [...seen].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  return [...seen].toSorted((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
 }
 
 /** 目标站「自组团统计」：总数 / 自组团 / 非自组团 / 占比。 */

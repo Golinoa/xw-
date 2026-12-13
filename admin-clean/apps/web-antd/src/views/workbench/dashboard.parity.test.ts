@@ -59,7 +59,7 @@ describe('仪表盘与目标站对齐', () => {
     ];
     const positions = order.map((key) => source.indexOf(key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   it('待审收款 / 待审付款两卡含条数与空态', () => {

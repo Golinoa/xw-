@@ -127,7 +127,7 @@ describe('winRateToneKey', () => {
 
 describe('dashboardKpis', () => {
   const kpis = dashboardKpis({
-    amount: 12000,
+    amount: 12_000,
     funnel: funnel({ convertedOrders: 2, convertedCustomers: 1, total: 4 }),
     leads: [
       lead({ nextFollowUpAt: '2026-10-01T02:00:00.000Z' }),
@@ -164,7 +164,7 @@ describe('dashboardKpis', () => {
 
   it('预计成交金额走金额格式化，副标题带本月成单数', () => {
     expect(kpis[2]?.money).toBe(true);
-    expect(kpis[2]?.value).toBe(12000);
+    expect(kpis[2]?.value).toBe(12_000);
     expect(kpis[2]?.subKey).toBe('leads.kpiSubOrders');
     expect(kpis[2]?.subParams).toEqual({ count: 2 });
   });

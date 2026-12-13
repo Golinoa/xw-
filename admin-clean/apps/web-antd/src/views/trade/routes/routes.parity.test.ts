@@ -22,7 +22,7 @@ describe("线路管理页与目标站对齐（证据 pages/routes.json）", () =
     const order = ["colName", "colType", "colRegion", "colDeparture", "colDays", "colDesc", "colCreator", "colOrders", "colAmount", "colStatus", "colAction"];
     const positions = order.map((key) => source.indexOf("business-resources.routes." + key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   it("筛选条：关键词 + 所属地区 + 类型", () => {

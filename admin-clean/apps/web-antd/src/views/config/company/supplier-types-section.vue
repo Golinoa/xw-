@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import type { SettingsForm } from './settings-form';
+
 import { computed } from 'vue';
 
 import { Input } from 'ant-design-vue';
@@ -12,7 +14,6 @@ import {
   removeNamespaceRow,
   renameNamespaceRow,
 } from './dictionary-namespaces';
-import type { SettingsForm } from './settings-form';
 
 /**
  * 供应商类型走契约的 supplierTypes[{key,label}]（契约 min(1)）；
@@ -20,48 +21,46 @@ import type { SettingsForm } from './settings-form';
  */
 defineOptions({ name: 'SettingsSupplierTypesSection' });
 
-const props = defineProps<{
-  form: SettingsForm;
-  readOnly: boolean;
-  saving: boolean;
-}>();
+defineProps<{ readOnly: boolean; saving: boolean }>();
 
 const emit = defineEmits<{ save: [] }>();
 
-const settlementRows = computed(() => namespaceRows(props.form.businessDictionary, 'settlementType'));
+const form = defineModel<SettingsForm>('form', { required: true });
+
+const settlementRows = computed(() => namespaceRows(form.value.businessDictionary, 'settlementType'));
 
 function renameSupplier(key: string, event: Event): void {
   const label = (event.target as HTMLInputElement).value;
-  props.form.supplierTypes = props.form.supplierTypes.map((item) =>
+  form.value.supplierTypes = form.value.supplierTypes.map((item) =>
     item.key === key ? { ...item, label } : item,
   );
 }
 
 function addSupplier(): void {
-  const used = new Set(props.form.supplierTypes.map((item) => item.key));
+  const used = new Set(form.value.supplierTypes.map((item) => item.key));
   let index = 1;
   while (used.has('custom-' + index)) index += 1;
-  props.form.supplierTypes = [
-    ...props.form.supplierTypes,
+  form.value.supplierTypes = [
+    ...form.value.supplierTypes,
     { key: 'custom-' + index, label: '' },
   ];
 }
 
 function removeSupplier(key: string): void {
-  props.form.supplierTypes = props.form.supplierTypes.filter((item) => item.key !== key);
+  form.value.supplierTypes = form.value.supplierTypes.filter((item) => item.key !== key);
 }
 
 function renameSettlement(key: string, event: Event): void {
-  props.form.businessDictionary = renameNamespaceRow(
-    props.form.businessDictionary,
+  form.value.businessDictionary = renameNamespaceRow(
+    form.value.businessDictionary,
     key,
     (event.target as HTMLInputElement).value,
   );
 }
 
 function moveSettlement(key: string, direction: -1 | 1): void {
-  props.form.businessDictionary = moveNamespaceRow(
-    props.form.businessDictionary,
+  form.value.businessDictionary = moveNamespaceRow(
+    form.value.businessDictionary,
     'settlementType',
     key,
     direction,
@@ -69,11 +68,11 @@ function moveSettlement(key: string, direction: -1 | 1): void {
 }
 
 function removeSettlement(key: string): void {
-  props.form.businessDictionary = removeNamespaceRow(props.form.businessDictionary, key);
+  form.value.businessDictionary = removeNamespaceRow(form.value.businessDictionary, key);
 }
 
 function addSettlement(): void {
-  props.form.businessDictionary = addNamespaceRow(props.form.businessDictionary, 'settlementType');
+  form.value.businessDictionary = addNamespaceRow(form.value.businessDictionary, 'settlementType');
 }
 </script>
 

@@ -62,7 +62,7 @@ describe('业绩统计页与目标站对齐', () => {
     ];
     const positions = order.map((key) => source.indexOf('reports.statistics.' + key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   it('两张分组表：创建人贡献与线路产品表现', () => {

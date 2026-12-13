@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { createDictionaryGroup, flattenDictionaryGroups } from './company-settings-display';
 import {
   addNamespaceRow,
   dictionaryKeyOf,
@@ -11,7 +12,6 @@ import {
   removeNamespaceRow,
   renameNamespaceRow,
 } from './dictionary-namespaces';
-import { createDictionaryGroup, flattenDictionaryGroups } from './company-settings-display';
 
 describe('业务字典命名空间', () => {
   const base = [

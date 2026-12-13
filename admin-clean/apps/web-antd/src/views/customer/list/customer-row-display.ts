@@ -18,7 +18,7 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
  *
  * `today` 只在测试里传，生产调用走默认的当前时间。
  */
-export function computeAge(birthday: string | null | undefined, today: Date = new Date()): string {
+export function computeAge(birthday: null | string | undefined, today: Date = new Date()): string {
   if (!birthday) return MISSING_CELL;
   const matched = ISO_DATE.exec(birthday);
   if (!matched) return MISSING_CELL;
@@ -38,7 +38,7 @@ export function computeAge(birthday: string | null | undefined, today: Date = ne
 }
 
 /** 详情补齐的字段在缺值、空白时显示「-」，与目标站空单元格一致。 */
-export function rowDetailCell(value: string | null | undefined): string {
+export function rowDetailCell(value: null | string | undefined): string {
   if (typeof value !== 'string') return MISSING_CELL;
   const trimmed = value.trim();
   return trimmed === '' ? MISSING_CELL : trimmed;

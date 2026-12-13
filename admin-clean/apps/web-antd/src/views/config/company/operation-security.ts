@@ -1,4 +1,5 @@
 import type { GroupedDictionary } from './company-settings-display';
+
 import { dictionaryKeyOf, dictionaryLabelOf } from './dictionary-namespaces';
 
 /**
@@ -28,7 +29,7 @@ export function encodeOperationPolicy(policy: OperationPolicy): string {
   return `${policy.enabled ? '1' : '0'}|${digest}`;
 }
 
-export function decodeOperationPolicy(label: string | null | undefined): OperationPolicy {
+export function decodeOperationPolicy(label: null | string | undefined): OperationPolicy {
   const text = (label ?? '').trim();
   if (!text) return emptyOperationPolicy();
   const [flag, digest] = text.split('|');

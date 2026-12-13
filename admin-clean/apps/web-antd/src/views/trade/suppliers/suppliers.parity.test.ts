@@ -22,7 +22,7 @@ describe("供应商管理页与目标站对齐（证据 pages/suppliers.json）"
     const order = ["colName", "colType", "colSettlement", "colContact", "colPhone", "colRemark", "colCreator", "colOrders", "colCost", "colStatus", "colAction"];
     const positions = order.map((key) => source.indexOf("business-resources.suppliers." + key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   it("筛选条：关键词 + 类型 + 结算", () => {

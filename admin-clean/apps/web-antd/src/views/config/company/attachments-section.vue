@@ -12,19 +12,17 @@ import {
 /** 附件策略：允许的类型、单文件上限、单实体上限。 */
 defineOptions({ name: 'SettingsAttachmentsSection' });
 
-const props = defineProps<{
-  form: SettingsForm;
-  readOnly: boolean;
-  saving: boolean;
-}>();
+defineProps<{ readOnly: boolean; saving: boolean }>();
 
 const emit = defineEmits<{ save: [] }>();
+
+const form = defineModel<SettingsForm>('form', { required: true });
 
 const types = ATTACHMENT_TYPE_OPTIONS;
 
 function toggleType(type: AttachmentAllowedType, checked: boolean): void {
-  const current = props.form.attachmentPolicy.allowedTypes;
-  props.form.attachmentPolicy.allowedTypes = checked
+  const current = form.value.attachmentPolicy.allowedTypes;
+  form.value.attachmentPolicy.allowedTypes = checked
     ? [...current.filter((item) => item !== type), type]
     : current.filter((item) => item !== type);
 }

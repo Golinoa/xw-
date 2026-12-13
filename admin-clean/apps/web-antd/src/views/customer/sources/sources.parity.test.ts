@@ -22,7 +22,7 @@ describe("客户来源渠道页与目标站对齐（证据 pages/settings_custom
     const order = ["colName", "colSort", "colStatus", "colAction"];
     const positions = order.map((key) => source.indexOf("business-resources.customerSources." + key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
     expect(source).not.toContain("customerSources.colParent");
   });
 

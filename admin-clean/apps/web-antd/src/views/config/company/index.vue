@@ -143,7 +143,7 @@ async function onSave(): Promise<void> {
     <Spin :spinning="loading">
       <CompanySection
         v-if="section.key === 'company'"
-        :form="form"
+        v-model:form="form"
         :missing="section.missing"
         :read-only="readOnly"
         :saving="saving"
@@ -152,7 +152,7 @@ async function onSave(): Promise<void> {
       <component
         :is="currentSection"
         v-else
-        :form="form"
+        v-model:form="form"
         :read-only="readOnly"
         :saving="saving"
         @save="onSave"

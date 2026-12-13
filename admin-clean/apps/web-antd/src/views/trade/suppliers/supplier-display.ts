@@ -42,14 +42,14 @@ export const SUPPLIER_SETTLEMENT_LABEL_KEYS: Record<string, string> = {
 export type Translate = (key: string) => string;
 
 /** 未知类型回落到原始字符串：历史自由文本不该被吞掉。 */
-export function supplierTypeLabel(type: string | null | undefined, translate: Translate): string {
+export function supplierTypeLabel(type: null | string | undefined, translate: Translate): string {
   if (!type) return '-';
   const key = SUPPLIER_TYPE_LABEL_KEYS[type];
   return key ? translate(key) : type;
 }
 
 export function supplierSettlementLabel(
-  settlement: string | null | undefined,
+  settlement: null | string | undefined,
   translate: Translate,
 ): string {
   if (!settlement) return '-';

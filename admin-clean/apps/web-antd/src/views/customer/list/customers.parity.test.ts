@@ -22,7 +22,7 @@ describe("客户管理页与目标站对齐（证据 pages/customers.json）", (
     const order = ["colName", "colPhone", "colIdNumber", "colGender", "colAge", "colBirthday", "colSource", "colRemark", "colTags", "colAttachments", "colCreator", "colOrders", "colSpend", "colAction"];
     const positions = order.map((key) => source.indexOf("business-resources.customers." + key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   it("工具条按钮：客户标签 / 回收站 / 导出全部 / 添加客户", () => {

@@ -150,7 +150,7 @@ export function sumCatalogRows(
 }
 
 export type OpeningSavePlan =
-  | { action: 'adjust'; accountId: string; amount: number; reason: string }
+  | { accountId: string; action: 'adjust'; amount: number; reason: string }
   | {
       action: 'create';
       method: FundMethod;

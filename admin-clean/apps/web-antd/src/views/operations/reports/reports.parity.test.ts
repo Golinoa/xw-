@@ -66,7 +66,7 @@ describe('经营分析页与目标站对齐', () => {
     ];
     const positions = order.map((key) => source.indexOf('reports.' + key));
     expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((left, right) => left - right));
+    expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
   it('近 12 个月资金收付趋势 + 空态文案', () => {

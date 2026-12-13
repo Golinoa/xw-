@@ -1,6 +1,6 @@
 import type { Lead, LeadStage } from '@erp/contracts';
 
-import { LEAD_STAGES_ORDER, isLeadStage } from '../lead-display';
+import { isLeadStage, LEAD_STAGES_ORDER } from '../lead-display';
 
 /**
  * 线索列表页的纯逻辑层：URL query ↔ 筛选状态（无 Vue、无 IO）。
