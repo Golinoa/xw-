@@ -7,6 +7,7 @@ import { AuthenticationLoginExpiredModal } from '@vben/common-ui';
 import { useAccessStore, useUserStore } from '@vben/stores';
 
 import NotificationDrawer from '#/components/notification-drawer.vue';
+import { activeNavTarget } from '#/layouts/nav-active';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
@@ -124,6 +125,11 @@ const nav: NavNode[] = [
     ],
   },
 ];
+
+const navTargets = nav.flatMap((group) =>
+  (group.children ?? []).map((child) => child.to),
+);
+const activeTarget = computed(() => activeNavTarget(navTargets, route.path));
 
 const accountMenuOpen = ref(false);
 const drawerOpen = ref(false);
@@ -272,8 +278,7 @@ async function logoutFromMenu() {
               href="javascript:void(0)"
               class="nav-link"
               :class="{
-                active:
-                  item.to === '/' && router.currentRoute.value.path === '/',
+                active: item.to === activeTarget,
                 'nav-create': item.create,
               }"
               @click="navTo(item.to)"
