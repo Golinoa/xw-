@@ -30,8 +30,11 @@ function report(overrides: Partial<ReportResponse> = {}): ReportResponse {
   };
 }
 
-function repositoryStub(tenant: ReportRepository['tenant']): ReportRepository {
-  return { tenant, suppliers: vi.fn().mockResolvedValue({ items: [] }) };
+function repositoryStub(
+  tenant: ReportRepository['tenant'],
+  daily: ReportRepository['daily'] = vi.fn().mockResolvedValue([]),
+): ReportRepository {
+  return { daily, tenant, suppliers: vi.fn().mockResolvedValue({ items: [] }) };
 }
 
 function setup(repository: ReportRepository, identity: AuthContext = admin) {
@@ -50,13 +53,18 @@ function setup(repository: ReportRepository, identity: AuthContext = admin) {
 const headers = { Authorization: 'Bearer valid-token', 'X-Organization-ID': ORG };
 
 describe('dashboard overview routes', () => {
-  it('逐日使用真实 tenant_report，状态分布来自整段真实报表', async () => {
+  it('每日收支来自单次 tenant_daily_report，状态分布来自整段真实报表', async () => {
+    const daily = vi.fn().mockResolvedValue([
+      { date: '2026-11-01', received: 100, paid: 40 },
+      { date: '2026-11-02', received: 0, paid: 0 },
+      { date: '2026-11-03', received: 30, paid: 0 },
+    ]);
     const tenant = vi
       .fn()
       .mockImplementation(async (input: { from: string; to: string }) =>
         report({ from: input.from, to: input.to }),
       );
-    const { testApp, env } = setup(repositoryStub(tenant));
+    const { testApp, env } = setup(repositoryStub(tenant, daily));
     const response = await testApp.request(
       '/api/dashboard/overview?from=2026-11-01&to=2026-11-03',
       { headers },
@@ -72,11 +80,27 @@ describe('dashboard overview routes', () => {
       { status: 'cancelled', count: 3 },
       { status: 'completed', count: 2 },
     ]);
-    expect(tenant).toHaveBeenCalledTimes(4);
-    expect(tenant).toHaveBeenCalledWith(
-      { from: '2026-11-02', to: '2026-11-02', includeCancelled: false },
+    // 整段区间各打一次；按日循环会退化成 N 次 RPC。
+    expect(daily).toHaveBeenCalledTimes(1);
+    expect(daily).toHaveBeenCalledWith(
+      { from: '2026-11-01', to: '2026-11-03', includeCancelled: false },
       ORG,
     );
+    expect(tenant).toHaveBeenCalledTimes(1);
+  });
+
+  it('一年区间只发两次 RPC（回归：旧实现按日调 348 次导致生产 500）', async () => {
+    const daily = vi.fn().mockResolvedValue([{ date: '2026-01-01', received: 0, paid: 0 }]);
+    const tenant = vi.fn().mockResolvedValue(report());
+    const { testApp, env } = setup(repositoryStub(tenant, daily));
+    const response = await testApp.request(
+      '/api/dashboard/overview?from=2026-01-01&to=2026-12-14',
+      { headers },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(daily).toHaveBeenCalledTimes(1);
+    expect(tenant).toHaveBeenCalledTimes(1);
   });
 
   it('状态为 0 的项不进饼图', async () => {

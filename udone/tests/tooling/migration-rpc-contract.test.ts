@@ -54,6 +54,7 @@ const ORDER_RPCS_STATICALLY_RESOLVED = [
 const DYNAMIC_BODY_ALLOWLIST: Record<string, string> = {
   create_order_with_items: 'body 由局部函数 rpcBody(input) 生成，调用点只看到标识符',
   update_order_with_items: 'body 含 ...rpcBody(input) 展开，展开的键在调用点不可见',
+  tenant_daily_report: 'body 由 report-service.ts 的箭头函数 body(input) 生成',
   tenant_report: 'body 由 report-service.ts 的箭头函数 body(input) 生成',
   tenant_supplier_report: 'body 由 report-service.ts 的箭头函数 body(input) 生成',
 };

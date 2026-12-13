@@ -30,6 +30,7 @@ const report: ReportResponse = {
 
 function repositoryStub(overrides: Partial<ReportRepository> = {}): ReportRepository {
   return {
+    daily: vi.fn().mockResolvedValue([]),
     tenant: vi.fn().mockResolvedValue(report),
     suppliers: vi.fn().mockResolvedValue({ items: [] }),
     ...overrides,
