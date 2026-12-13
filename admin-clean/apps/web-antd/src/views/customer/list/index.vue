@@ -18,22 +18,33 @@ import {
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import { Button, InputSearch, message, Pagination, Select } from 'ant-design-vue';
+import { InputSearch, message, Modal, Pagination, Popconfirm, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
-import { formatDateTime } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import CustomerBatchTagModal from './customer-batch-tag-modal.vue';
 import CustomerDetailDrawer from './customer-detail-drawer.vue';
 import CustomerFormModal from './customer-form-modal.vue';
+import { computeAge, rowDetailCell } from './customer-row-display';
 import CustomerTagManagerModal from './customer-tag-manager-modal.vue';
 
 defineOptions({ name: 'CustomerList' });
 
 type CustomerSortField = (typeof CUSTOMER_SORT_FIELDS)[number];
 
+/**
+ * 目标站 /customers（evidence/pages/customers.json）：
+ * 工具条 = 客户标签 / 回收站 / 导出全部 / 添加客户；
+ * 筛选 = 关键词（搜索客户名称/电话/邮箱）/ 标签（全部）/ 生日（全部 / 本月生日客户 / 30天内生日客户）/ 搜索 / 重置；
+ * 表头 = 客户名称 / 电话 / 证件号 / 性别 / 年龄 / 生日 / 渠道来源 / 备注 / 标签 / 附件 / 添加人 / 订单数 / 总消费 / 操作。
+ *
+ * 证件号 / 生日 / 备注 不在 customerListItemSchema 里：列表加载后按当前页逐行拉 getCustomer 补齐
+ * （详情有 idNumberMasked / birthday / remark），年龄由生日现算；性别 / 附件 / 添加人 / 订单数 / 总消费
+ * 连详情契约里都没有，列位按目标站保留并用「-」占位，缺口写进脚注；
+ * 生日筛选在位但契约无 birthday 参数，选中后如实提示。
+ */
 interface ListState {
   keyword: string;
   order: SortOrder;
@@ -43,10 +54,7 @@ interface ListState {
   tagId: string | undefined;
 }
 
-interface TableSorter {
-  columnKey?: number | string;
-  order?: 'ascend' | 'descend' | null;
-}
+const BIRTHDAY_FILTER_VALUES = ['', 'month', '30days'] as const;
 
 const route = useRoute();
 const router = useRouter();
@@ -57,9 +65,7 @@ const permissions = computed<readonly Permission[]>(() => {
   return role ? authorizationForRole(role).permissions : [];
 });
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_READ));
-/** 隐藏入口只影响体验：服务端与 RLS 仍按 customer.write 独立校验。 */
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_WRITE));
-/** 回收站入口绑定的是 customer.restore，不是 customer.read。 */
 const canRestore = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_RESTORE));
 
 function firstQueryValue(value: unknown): string | undefined {
@@ -72,7 +78,6 @@ function firstQueryValue(value: unknown): string | undefined {
 }
 
 function isSortField(value: string): value is CustomerSortField {
-  // 元组是字面量类型，`includes` 的参数被收窄成那几个值；这里按 `readonly string[]` 查。
   return (CUSTOMER_SORT_FIELDS as readonly string[]).includes(value);
 }
 
@@ -86,12 +91,7 @@ function toPageSize(value: string | undefined): number {
   return (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed) ? parsed : DEFAULT_PAGE_SIZE;
 }
 
-/**
- * URL 是列表状态的唯一来源：刷新、前进后退、把链接发给同事都能还原同一页。
- *
- * 代价是每次筛选都要改 URL，所以路由上标了 `meta.fullPathKey: false`，
- * 让页签按 `path` 而不是 `fullPath` 去重——否则每翻一页都会多一个页签。
- */
+/** URL 是列表状态的唯一来源：刷新、前进后退、把链接发给同事都能还原同一页。 */
 function readState(): ListState {
   const sortValue = firstQueryValue(route.query.sort);
   const orderValue = firstQueryValue(route.query.order);
@@ -133,6 +133,8 @@ function isSameState(current: ListState, next: ListState): boolean {
 const state = reactive<ListState>(readState());
 const keywordInput = ref(state.keyword);
 const tagFilter = ref<string | undefined>(state.tagId);
+const birthdayFilter = ref<string>('');
+const birthdayGapShown = ref(false);
 
 watch(
   () => state.keyword,
@@ -152,8 +154,51 @@ const total = ref(0);
 const loading = ref(true);
 const loadFailed = ref('');
 const forbidden = ref(false);
+const busy = ref(false);
 const duplicateWarning = ref<null | { count: number; items: CustomerDuplicate[] }>(null);
+const gapOpen = ref(false);
+const gapTitle = ref('');
+const exportScope = ref<'all' | 'selected'>('all');
 let requestSeq = 0;
+
+/**
+ * 目标站列位需要证件号 / 生日 / 备注，列表项契约里没有：
+ * 每页最多 pageSize 行，按 ROW_DETAIL_CONCURRENCY 并发拉 getCustomer 补一次，翻回已看过的页直接用缓存。
+ */
+interface RowDetail {
+  birthday?: string;
+  idNumberMasked?: string;
+  remark?: string;
+}
+const rowDetails = ref<Record<string, RowDetail>>({});
+const ROW_DETAIL_CONCURRENCY = 4;
+
+function rowDetail(id: string): RowDetail {
+  return rowDetails.value[id] ?? {};
+}
+
+async function enrichRows(list: CustomerListItem[], seq: number) {
+  const missing = list.filter((row) => rowDetails.value[row.id] === undefined);
+  for (let start = 0; start < missing.length; start += ROW_DETAIL_CONCURRENCY) {
+    // 翻页后旧请求的结果会把「-」换成别的客户的资料，所以每一批都先看请求序号。
+    if (seq !== requestSeq) return;
+    await Promise.all(
+      missing.slice(start, start + ROW_DETAIL_CONCURRENCY).map(async (row) => {
+        const detail = await authStore.api
+          .call('getCustomer', { params: { customerId: row.id } })
+          .then((result) => ({
+            birthday: result.customer.birthday,
+            idNumberMasked: result.customer.idNumberMasked,
+            remark: result.customer.remark,
+          }))
+          // 没有 sensitive 权限、或这行刚被别人删掉：留「-」，不影响列表。
+          .catch((): RowDetail => ({}));
+        if (seq !== requestSeq) return;
+        rowDetails.value = { ...rowDetails.value, [row.id]: detail };
+      }),
+    );
+  }
+}
 
 async function load() {
   if (!canRead.value) {
@@ -182,6 +227,7 @@ async function load() {
     if (seq !== requestSeq) return;
     items.value = result.items;
     total.value = result.total;
+    void enrichRows(result.items, seq);
   } catch (error) {
     if (seq !== requestSeq) return;
     items.value = [];
@@ -194,9 +240,8 @@ async function load() {
       loadFailed.value = error.message;
       return;
     }
-    // 失败与空数据是两种事实：不能让用户以为系统里没有客户。
     loadFailed.value =
-      error instanceof ApiClientError ? error.message : $t('shell.customers.loadFailed');
+      error instanceof ApiClientError ? error.message : $t('business-resources.customers.loadFailed');
   } finally {
     if (seq === requestSeq) loading.value = false;
   }
@@ -214,7 +259,7 @@ async function loadTags() {
     tags.value = result.tags;
   } catch (error) {
     tagsError.value =
-      error instanceof ApiClientError ? error.message : $t('shell.customers.tagLoadFailed');
+      error instanceof ApiClientError ? error.message : $t('business-resources.customers.loadFailed');
   } finally {
     tagsLoading.value = false;
   }
@@ -235,7 +280,6 @@ async function applyState(patch: Partial<ListState>) {
   if (state.page < 1) state.page = 1;
   // 换页或换筛选后旧选择已不在视野里，留着会让「批量打标」作用到看不见的客户。
   selectedRowKeys.value = [];
-  // replace 而非 push：翻页与筛选不该把每一步都塞进浏览器返回栈。
   await router.replace({ query: stateQuery(state) });
   await load();
 }
@@ -254,7 +298,6 @@ watch(
 watch(
   () => authStore.currentOrganization?.organizationId,
   () => {
-    // 换公司后旧的选择、抽屉里的客户、重复提示都不再属于当前数据范围。
     duplicateWarning.value = null;
     selectedRowKeys.value = [];
     detailCustomerId.value = null;
@@ -278,90 +321,57 @@ function onTagChange(value: unknown) {
   void applyState({ page: 1, tagId: typeof value === 'string' && value ? value : undefined });
 }
 
+/** 契约没有 birthday 参数：下拉保持可选（与目标站一致），并如实说明结果不会变。 */
+function onBirthdayChange() {
+  birthdayGapShown.value = Boolean(birthdayFilter.value);
+}
+
 function resetFilters() {
   keywordInput.value = '';
   tagFilter.value = undefined;
+  birthdayFilter.value = '';
+  birthdayGapShown.value = false;
   void applyState({ keyword: '', page: 1, tagId: undefined });
 }
 
 function onPageChange(nextPage: number, nextPageSize: number) {
-  // 改每页条数后原页码会失效，统一回到第一页。
   void applyState({ page: nextPageSize === state.pageSize ? nextPage : 1, pageSize: nextPageSize });
 }
 
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
 
-function sortOrderFor(field: CustomerSortField): 'ascend' | 'descend' | null {
-  if (state.sort !== field) return null;
-  return state.order === 'asc' ? 'ascend' : 'descend';
+function toggleSort(field: CustomerSortField) {
+  const nextOrder: SortOrder =
+    state.sort === field && state.order === 'asc' ? 'desc' : 'asc';
+  void applyState({ order: nextOrder, page: 1, sort: field });
 }
 
-function onTableChange(
-  _pagination: unknown,
-  _filters: unknown,
-  sorter: TableSorter | TableSorter[],
-) {
-  const active = Array.isArray(sorter) ? sorter[0] : sorter;
-  const key = active?.columnKey;
-  const field = typeof key === 'string' && isSortField(key) ? key : undefined;
-  if (!field || !active?.order) {
-    void applyState({ order: 'desc', page: 1, sort: 'createdAt' });
-    return;
-  }
-  void applyState({ order: active.order === 'ascend' ? 'asc' : 'desc', page: 1, sort: field });
+function toggleSelect(id: string) {
+  selectedRowKeys.value = selectedRowKeys.value.includes(id)
+    ? selectedRowKeys.value.filter((key) => key !== id)
+    : [...selectedRowKeys.value, id];
 }
 
-const columns = computed(() => [
-  {
-    dataIndex: 'name',
-    key: 'name',
-    sortOrder: sortOrderFor('name'),
-    sorter: true,
-    title: $t('shell.customers.colName'),
-    width: 160,
-  },
-  { dataIndex: 'phoneMasked', key: 'phone', title: $t('shell.customers.colPhone'), width: 150 },
-  { dataIndex: 'emailMasked', key: 'email', title: $t('shell.customers.colEmail') },
-  { dataIndex: 'sourceName', key: 'source', title: $t('shell.customers.colSource'), width: 120 },
-  { dataIndex: 'tags', key: 'tags', title: $t('shell.customers.colTags') },
-  {
-    dataIndex: 'createdAt',
-    key: 'createdAt',
-    sortOrder: sortOrderFor('createdAt'),
-    sorter: true,
-    title: $t('shell.customers.colCreatedAt'),
-    width: 170,
-  },
-]);
-
-/** 勾选框与行点击共用一个单元格树：不排除的话点勾选会同时打开详情抽屉。 */
-function rowProps(record: CustomerListItem) {
-  return {
-    onClick: (event: MouseEvent) => {
-      if ((event.target as HTMLElement | null)?.closest('.row-check')) return;
-      openDetail(record);
-    },
-    style: { cursor: 'pointer' },
-  };
-}
-
-const rowSelection = computed(() =>
-  canWrite.value
-    ? {
-        onChange: (keys: (number | string)[]) => {
-          selectedRowKeys.value = keys.map(String);
-        },
-        selectedRowKeys: selectedRowKeys.value,
-      }
-    : undefined,
+const allSelected = computed(
+  () => items.value.length > 0 && items.value.every((item) => selectedRowKeys.value.includes(item.id)),
 );
 
-function onRowSelect(id: string, event: Event) {
-  const checked = (event.target as HTMLInputElement).checked;
-  const keys = checked
-    ? [...selectedRowKeys.value, id]
-    : selectedRowKeys.value.filter((key) => key !== id);
-  rowSelection.value?.onChange?.(keys);
+function toggleSelectAll() {
+  selectedRowKeys.value = allSelected.value ? [] : items.value.map((item) => item.id);
+}
+
+function openGap(titleKey: string) {
+  gapTitle.value = $t(titleKey);
+  gapOpen.value = true;
+}
+
+function openExport(scope: 'all' | 'selected') {
+  if (scope === 'selected' && selectedRowKeys.value.length === 0) {
+    message.warning($t('business-resources.customers.exportSelectedEmpty'));
+    return;
+  }
+  exportScope.value = scope;
+  openGap('business-resources.customers.exportGapTitle');
 }
 
 function openDetail(record: CustomerListItem) {
@@ -374,33 +384,82 @@ function openCreate() {
   formOpen.value = true;
 }
 
-function openEdit(customer: CustomerDetail) {
-  editingCustomer.value = customer;
-  // 抽屉与表单不同时显示同一客户，避免保存后抽屉里还是旧版本。
-  detailOpen.value = false;
-  formOpen.value = true;
+async function openEdit(record: CustomerListItem) {
+  try {
+    const detail = await authStore.api.call('getCustomer', {
+      params: { customerId: record.id },
+    });
+    editingCustomer.value = detail.customer;
+    detailOpen.value = false;
+    formOpen.value = true;
+  } catch (error) {
+    message.error(
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-resources.customers.actionFailed'),
+    );
+  }
 }
 
 async function onSaved(payload: { customer: CustomerDetail; duplicates: CustomerDuplicate[] }) {
-  // 重复提示只是提醒，不阻断保存；列表与提示都以服务端回读结果为准。
   duplicateWarning.value =
     payload.duplicates.length > 0
       ? { count: payload.duplicates.length, items: payload.duplicates }
       : null;
   editingCustomer.value = null;
-  message.success($t('shell.customers.savedNotice', { name: payload.customer.name }));
+  message.success($t('business-resources.customers.updated', { name: payload.customer.name }));
   await load();
 }
 
 async function onDeleted() {
   detailOpen.value = false;
-  message.success($t('shell.customers.deletedNotice'));
+  message.success($t('business-resources.customers.deleted'));
   await load();
-  // 删掉当前页最后一条时回到上一页，避免停在空页上。
   if (items.value.length === 0 && state.page > 1) await applyState({ page: state.page - 1 });
 }
 
-/** 标签改名/删除后必须重拉列表：列表里展示的是标签名，缓存住就会显示旧名字。 */
+async function remove(record: CustomerListItem) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await authStore.api.call('deleteCustomer', { params: { customerId: record.id } });
+    message.success($t('business-resources.customers.deleted'));
+    await load();
+  } catch (error) {
+    message.error(
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-resources.customers.deleteFailed'),
+    );
+  } finally {
+    busy.value = false;
+  }
+}
+
+/** 契约没有批量删除端点：逐个删除并统计失败数。 */
+async function batchRemove() {
+  if (busy.value || selectedRowKeys.value.length === 0) return;
+  busy.value = true;
+  let failed = 0;
+  let removed = 0;
+  for (const id of selectedRowKeys.value) {
+    try {
+      await authStore.api.call('deleteCustomer', { params: { customerId: id } });
+      removed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  busy.value = false;
+  selectedRowKeys.value = [];
+  await load();
+  if (failed === 0) {
+    message.success($t('business-resources.customers.batchDone', { count: removed }));
+  } else {
+    message.warning($t('business-resources.customers.batchPartial', { failed }));
+  }
+}
+
 async function onTagsChanged() {
   await loadTags();
   await load();
@@ -417,14 +476,59 @@ async function onBatchApplied() {
     <div class="ov-page-title">
       <span class="ov-page-title-icon"><i class="bi bi-people"></i></span>
       <div>
-        <h5>{{ $t('shell.menu.customers') }}</h5>
-        <p>{{ $t('shell.customers.description') }}</p>
+        <h5>{{ $t('business-resources.customers.title') }}</h5>
+        <p>{{ $t('business-resources.customers.description') }}</p>
       </div>
     </div>
-    <div v-if="forbidden" class="alert alert-warning" role="alert">
-      {{ loadFailed || $t('shell.customers.forbidden') }}
+
+    <div v-if="!canRead" class="alert alert-warning" data-testid="customers-no-permission">
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('business-resources.customers.forbidden') }}
     </div>
+
     <template v-else>
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <button v-if="canWrite" class="btn btn-sm btn-blue" type="button" @click="tagManagerOpen = true">
+          <i class="bi bi-tags me-1"></i>{{ $t('business-resources.customers.tagManager') }}
+        </button>
+        <button v-if="canRestore" class="btn btn-sm btn-ored" type="button" @click="router.push('/customers/recycle')">
+          {{ $t('business-resources.customers.recycleBin') }}
+        </button>
+        <button class="btn btn-sm btn-muted" type="button" @click="openExport('all')">
+          <i class="bi bi-download me-1"></i>{{ $t('business-resources.customers.exportAll') }}
+        </button>
+        <button
+          v-if="selectedRowKeys.length > 0"
+          class="btn btn-sm btn-muted"
+          type="button"
+          @click="openExport('selected')"
+        >
+          {{ $t('business-resources.customers.exportSelected') }}
+        </button>
+        <button v-if="canWrite" class="btn btn-sm btn-amber px-3" type="button" @click="openCreate">
+          <i class="bi bi-plus-lg me-1"></i>{{ $t('business-resources.customers.add') }}
+        </button>
+        <template v-if="selectedRowKeys.length > 0">
+          <span class="text-muted small">
+            {{ $t('business-resources.customers.selectedCount', { count: selectedRowKeys.length }) }}
+          </span>
+          <button class="btn btn-sm btn-blue" type="button" @click="batchOpen = true">
+            {{ $t('business-resources.customers.batchTag') }}
+          </button>
+          <Popconfirm
+            :ok-text="$t('business-resources.customers.batchDelete')"
+            :title="$t('business-resources.customers.batchConfirm', { count: selectedRowKeys.length })"
+            @confirm="batchRemove"
+          >
+            <button class="btn btn-sm btn-ored" type="button">
+              {{ $t('business-resources.customers.batchDelete') }}
+            </button>
+          </Popconfirm>
+          <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" @click="selectedRowKeys = []">
+            {{ $t('business-resources.customers.cancelSelection') }}
+          </button>
+        </template>
+      </div>
+
       <div v-if="duplicateWarning" class="alert alert-warning alert-dismissible" role="alert">
         <strong>{{ $t('shell.customers.duplicateTitle') }}</strong>
         <p class="mb-1">
@@ -435,202 +539,194 @@ async function onBatchApplied() {
             {{ item.name }}（{{ item.phoneMasked ?? $t('shell.customers.duplicatePhoneHidden') }}）
           </li>
         </ul>
-        <button
-          type="button"
-          class="btn-close"
-          aria-label="Close"
-          @click="duplicateWarning = null"
-        ></button>
+        <button class="btn-close" type="button" aria-label="Close" @click="duplicateWarning = null"></button>
       </div>
-      <div class="card oms-card oms-filter-card">
-        <div class="card-body">
+
+      <div class="card oms-filter-card mb-3">
+        <div class="card-body py-2 px-3">
           <div class="d-flex flex-wrap align-items-center gap-2">
+            <label class="tx-sm text-muted mb-0">{{ $t('business-resources.customers.keywordLabel') }}</label>
             <InputSearch
               v-model:value="keywordInput"
               allow-clear
-              class="w-70"
               :maxlength="100"
-              :placeholder="$t('shell.customers.keywordPlaceholder')"
+              class="w-70"
+              :placeholder="$t('business-resources.customers.keywordPlaceholder')"
               @search="submitKeyword"
             />
+            <label class="tx-sm text-muted mb-0">{{ $t('business-resources.customers.tagLabel') }}</label>
             <Select
               v-model:value="tagFilter"
               allow-clear
-              class="w-50"
+              class="w-40"
               :loading="tagsLoading"
               :options="tagOptions"
-              :placeholder="$t('shell.customers.tagPlaceholder')"
+              :placeholder="$t('business-resources.customers.tagAll')"
               @change="onTagChange"
             />
-            <Button @click="resetFilters">{{ $t('shell.customers.reset') }}</Button>
-            <span class="text-muted small">{{ $t('shell.customers.total', { total }) }}</span>
-            <div class="ms-auto d-flex gap-2">
-              <Button :loading="loading" @click="load">{{ $t('shell.customers.refresh') }}</Button>
-              <Button v-if="canRestore" @click="router.push('/customers/recycle')">
-{{
-                $t('shell.customers.recycleBin')
-              }}
-</Button>
-              <Button v-if="canWrite" @click="tagManagerOpen = true">
-{{
-                $t('shell.customers.tagManager')
-              }}
-</Button>
-              <Button v-if="canWrite" type="primary" @click="openCreate">
-{{
-                $t('shell.customers.create')
-              }}
-</Button>
-            </div>
+            <label class="tx-sm text-muted mb-0">{{ $t('business-resources.customers.birthdayLabel') }}</label>
+            <select v-model="birthdayFilter" class="form-select form-select-sm oms-filter-select" @change="onBirthdayChange">
+              <option v-for="value in BIRTHDAY_FILTER_VALUES" :key="value" :value="value">
+                {{
+                  value === ''
+                    ? $t('business-resources.customers.birthdayAll')
+                    : value === 'month'
+                      ? $t('business-resources.customers.birthdayThisMonth')
+                      : $t('business-resources.customers.birthday30')
+                }}
+              </option>
+            </select>
+            <button class="btn btn-sm btn-primary oms-filter-btn" type="button" @click="submitKeyword">
+              <i class="bi bi-search me-1"></i>{{ $t('business-resources.customers.search') }}
+            </button>
+            <button class="btn btn-sm btn-muted oms-filter-btn" type="button" @click="resetFilters">
+              {{ $t('business-resources.customers.reset') }}
+            </button>
+            <span class="text-muted tx-sm ms-auto">
+              {{ $t('business-resources.customers.total', { total }) }}
+            </span>
           </div>
+          <p v-if="birthdayGapShown" class="text-muted small mb-0 mt-2">
+            {{ $t('business-resources.customers.birthdayGapNote') }}
+          </p>
           <p v-if="tagsError" class="text-danger small mb-0 mt-2" role="alert">
             {{ tagsError }}
-            <Button size="small" type="link" @click="loadTags">
-{{
-              $t('shell.customers.retry')
-            }}
-</Button>
+            <button class="btn btn-sm btn-link p-0 ms-1" type="button" @click="loadTags">
+              {{ $t('business-resources.customers.retry') }}
+            </button>
           </p>
-          <div v-if="loadFailed" class="alert alert-danger mt-2 mb-0" role="alert">
-            {{ loadFailed }}
-            <span class="small d-block">{{ $t('shell.customers.errorHint') }}</span>
-            <Button size="small" class="mt-2" @click="load">
-{{
-              $t('shell.customers.retry')
-            }}
-</Button>
-          </div>
         </div>
       </div>
-      <div
-        v-if="canWrite && selectedRowKeys.length > 0"
-        class="alert alert-info d-flex align-items-center gap-2"
-      >
-        <span>{{ $t('shell.customers.selectedCount', { count: selectedRowKeys.length }) }}</span>
-        <Button size="small" @click="batchOpen = true">{{ $t('shell.customers.batchTag') }}</Button>
-        <Button size="small" type="text" @click="selectedRowKeys = []">
-{{
-          $t('shell.customers.clearSelection')
-        }}
-</Button>
+
+      <div v-if="loadFailed && !forbidden" class="alert alert-danger" role="alert">
+        {{ loadFailed }}
+        <span class="small d-block">{{ $t('business-resources.customers.errorHint') }}</span>
+        <button class="btn btn-sm btn-light mt-2" type="button" @click="load">
+          {{ $t('business-resources.customers.retry') }}
+        </button>
       </div>
-      <div class="card oms-card oms-list-card">
-        <div class="card-body p-0">
-          <div class="oms-table-scroll">
-            <table class="table table-hover oms-data-table mb-0">
-              <thead>
-                <tr>
-                  <th v-if="rowSelection" class="row-check" style="width: 44px"></th>
-                  <th
-                    v-for="col in columns"
-                    :key="String(col.key)"
-                    :class="col.key === 'name' || col.key === 'createdAt' ? 'sortable' : ''"
-                    @click="
-                      col.key === 'name' || col.key === 'createdAt'
-                        ? onTableChange(null, null, {
-                            columnKey: String(col.key),
-                            order:
-                              state.sort === col.key && state.order === 'asc'
-                                ? 'descend'
-                                : 'ascend',
-                          })
-                        : undefined
-                    "
+
+      <div class="card oms-list-card">
+        <div class="table-responsive oms-table-scroll">
+          <table class="table oms-data-table table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th v-if="canWrite" style="width: 44px">
+                  <input
+                    :checked="allSelected"
+                    class="form-check-input"
+                    type="checkbox"
+                    @change="toggleSelectAll"
+                  />
+                </th>
+                <th class="sortable" style="width: 180px" @click="toggleSort('name')">
+                  {{ $t('business-resources.customers.colName') }}
+                  <span v-if="state.sort === 'name'">{{ state.order === 'asc' ? '↑' : '↓' }}</span>
+                </th>
+                <th style="width: 130px">{{ $t('business-resources.customers.colPhone') }}</th>
+                <th style="width: 150px">{{ $t('business-resources.customers.colIdNumber') }}</th>
+                <th style="width: 70px">{{ $t('business-resources.customers.colGender') }}</th>
+                <th style="width: 70px">{{ $t('business-resources.customers.colAge') }}</th>
+                <th style="width: 110px">{{ $t('business-resources.customers.colBirthday') }}</th>
+                <th style="width: 130px">{{ $t('business-resources.customers.colSource') }}</th>
+                <th>{{ $t('business-resources.customers.colRemark') }}</th>
+                <th style="width: 150px">{{ $t('business-resources.customers.colTags') }}</th>
+                <th style="width: 80px">{{ $t('business-resources.customers.colAttachments') }}</th>
+                <th style="width: 100px">{{ $t('business-resources.customers.colCreator') }}</th>
+                <th style="width: 80px">{{ $t('business-resources.customers.colOrders') }}</th>
+                <th style="width: 100px">{{ $t('business-resources.customers.colSpend') }}</th>
+                <th style="width: 200px">{{ $t('business-resources.customers.colAction') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="record in items" :key="record.id">
+                <td v-if="canWrite">
+                  <input
+                    :checked="selectedRowKeys.includes(record.id)"
+                    class="form-check-input"
+                    type="checkbox"
+                    @change="toggleSelect(record.id)"
+                  />
+                </td>
+                <td>
+                  <button class="btn btn-link p-0 text-decoration-none" type="button" @click="openDetail(record)">
+                    {{ record.name }}
+                  </button>
+                </td>
+                <td>{{ record.phoneMasked ?? '-' }}</td>
+                <td>{{ rowDetailCell(rowDetail(record.id).idNumberMasked) }}</td>
+                <td>-</td>
+                <td>{{ computeAge(rowDetail(record.id).birthday) }}</td>
+                <td>{{ rowDetailCell(rowDetail(record.id).birthday) }}</td>
+                <td>{{ record.sourceName ?? '-' }}</td>
+                <td class="text-truncate" style="max-width: 200px">
+                  {{ rowDetailCell(rowDetail(record.id).remark) }}
+                </td>
+                <td>
+                  <span
+                    v-for="tag in record.tags"
+                    :key="tag.id"
+                    class="badge bg-light text-dark border me-1"
+                    :style="tag.color ? { color: tag.color, borderColor: tag.color } : undefined"
                   >
-                    {{ col.title }}
-                    <span v-if="state.sort === col.key">{{
-                      state.order === 'asc' ? '↑' : '↓'
-                    }}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="record in items"
-                  :key="record.id"
-                  @click="rowProps(record).onClick($event)"
-                >
-                  <td v-if="rowSelection" class="row-check">
-                    <input
-                      type="checkbox"
-                      class="form-check-input"
-                      :checked="rowSelection.selectedRowKeys.includes(record.id)"
-                      @click.stop
-                      @change="onRowSelect(record.id, $event)"
-                    />
-                  </td>
-                  <td v-for="col in columns" :key="String(col.key)">
-                    <template v-if="col.key === 'name'"
-                      >
-<Button type="link" class="p-0" @click.stop="openDetail(record)">
-{{
-                        record.name
-                      }}
-</Button>
-</template
+                    {{ tag.name }}
+                  </span>
+                  <span v-if="record.tags.length === 0">-</span>
+                </td>
+                <td>-</td>
+                <td>-</td>
+                <td>-</td>
+                <td>-</td>
+                <td>
+                  <div v-if="canWrite" class="d-flex flex-wrap gap-1">
+                    <button class="btn btn-sm btn-light" type="button" @click="openDetail(record)">
+                      {{ $t('business-resources.customers.view') }}
+                    </button>
+                    <button class="btn btn-sm btn-light" type="button" @click="openEdit(record)">
+                      {{ $t('business-resources.customers.edit') }}
+                    </button>
+                    <Popconfirm
+                      :ok-text="$t('business-resources.customers.delete')"
+                      :title="$t('business-resources.customers.deleteConfirm', { name: record.name })"
+                      @confirm="remove(record)"
                     >
-                    <template v-else-if="col.key === 'phone'">
-{{
-                      record.phoneMasked ?? '—'
-                    }}
-</template>
-                    <template v-else-if="col.key === 'email'">
-{{
-                      record.emailMasked ?? '—'
-                    }}
-</template>
-                    <template v-else-if="col.key === 'source'">
-{{
-                      record.sourceName ?? '—'
-                    }}
-</template>
-                    <template v-else-if="col.key === 'tags'">
-                      <span
-                        v-for="tag in record.tags"
-                        :key="tag.id"
-                        class="badge bg-light text-dark border me-1"
-                        :style="
-                          tag.color ? { color: tag.color, borderColor: tag.color } : undefined
-                        "
-                        >{{ tag.name }}</span
-                      >
-                      <span v-if="record.tags.length === 0">—</span>
-                    </template>
-                    <template v-else-if="col.key === 'createdAt'">
-{{
-                      formatDateTime(record.createdAt)
-                    }}
-</template>
-                  </td>
-                </tr>
-                <tr v-if="items.length === 0">
-                  <td
-                    :colspan="columns.length + (rowSelection ? 1 : 0)"
-                    class="text-center text-muted py-5"
-                  >
-                    {{
-                      canWrite ? $t('shell.customers.emptyWritable') : $t('shell.customers.empty')
-                    }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div v-if="total > 0" class="d-flex justify-content-end p-3">
-            <Pagination
-              :current="state.page"
-              :page-size="state.pageSize"
-              :page-size-options="pageSizeOptions"
-              show-quick-jumper
-              show-size-changer
-              :show-total="(count: number) => $t('shell.customers.total', { total: count })"
-              :total="total"
-              @change="onPageChange"
-            />
-          </div>
+                      <button class="btn btn-sm btn-outline-danger" type="button">
+                        {{ $t('business-resources.customers.delete') }}
+                      </button>
+                    </Popconfirm>
+                  </div>
+                  <button v-else class="btn btn-sm btn-light" type="button" @click="openDetail(record)">
+                    {{ $t('business-resources.customers.view') }}
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="loading">
+                <td class="text-center text-muted py-4" :colspan="canWrite ? 15 : 14">…</td>
+              </tr>
+              <tr v-else-if="items.length === 0">
+                <td class="text-center text-muted py-4" :colspan="canWrite ? 15 : 14">
+                  {{ state.keyword || state.tagId ? $t('business-resources.customers.emptyNoMatch') : $t('business-resources.customers.empty') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="total > 0" class="d-flex justify-content-end p-3">
+          <Pagination
+            :current="state.page"
+            :page-size="state.pageSize"
+            :page-size-options="pageSizeOptions"
+            show-quick-jumper
+            show-size-changer
+            :total="total"
+            @change="onPageChange"
+          />
         </div>
       </div>
+
+      <p class="text-muted small mt-2 mb-0">{{ $t('business-resources.customers.gapFields') }}</p>
     </template>
+
     <CustomerDetailDrawer
       v-model:open="detailOpen"
       :can-write="canWrite"
@@ -651,5 +747,17 @@ async function onBatchApplied() {
       :tags="tags"
       @applied="onBatchApplied"
     />
+
+    <Modal :footer="null" :open="gapOpen" :title="gapTitle" @update:open="gapOpen = $event">
+      <p class="mb-0 small">{{ $t('business-resources.customers.exportGapNotice') }}</p>
+      <p class="text-muted small mb-0 mt-2">
+        {{ exportScope === 'all' ? $t('business-resources.customers.exportAll') : $t('business-resources.customers.exportSelected') }}
+      </p>
+      <div class="d-flex justify-content-end mt-3">
+        <button class="btn btn-sm btn-muted" type="button" @click="gapOpen = false">
+          {{ $t('business-resources.customers.cancel') }}
+        </button>
+      </div>
+    </Modal>
   </div>
 </template>

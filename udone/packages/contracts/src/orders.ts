@@ -33,6 +33,28 @@ export type OrderAction = z.infer<typeof orderActionSchema>;
 
 export const ORDER_SORT_FIELDS = ['createdAt', 'departureDate', 'orderNumber'] as const;
 
+/**
+ * 列表日期筛选取哪一列（目标站订单列表的四个日期选项）。
+ *
+ * 这是白名单，不是列名透传：PostgREST 的列名在标识符位置，无法像值一样参数化绑定，
+ * 把用户输入拼进列名的第二条路就是注入。取值与数据库列名一致，映射仍由服务层单独维护
+ * （`DATE_COLUMNS`），改列名时只改一处。
+ */
+export const ORDER_DATE_TYPES = [
+  'departure_date',
+  'created_at',
+  'return_date',
+  'updated_at',
+] as const;
+export const orderDateTypeSchema = z.enum(ORDER_DATE_TYPES);
+export type OrderDateType = z.infer<typeof orderDateTypeSchema>;
+
+/** ISO 日期（YYYY-MM-DD）。筛选与实体共用，必须先于 orderFilterShape 声明：
+ * 下面的字段表在模块初始化时就求值，后置声明会被 TDZ 直接打死。 */
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be an ISO date (YYYY-MM-DD)');
+
 /** `numeric(14,2)`：12 位整数、2 位小数。 */
 const MAX_MONEY = 999_999_999_999.99;
 
@@ -47,10 +69,6 @@ export const moneySchema = z
   .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, {
     message: 'amount must not have more than two decimal places',
   });
-
-export const isoDateSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be an ISO date (YYYY-MM-DD)');
 
 /** 团费类型：总团款 / 车费 / 门票 / 其他费用。空值留给历史行（未分类）。 */
 export const TOUR_FEE_CATEGORIES = ['other', 'ticket', 'total', 'vehicle'] as const;
@@ -178,14 +196,51 @@ export const transitionOrderRequestSchema = z
     { message: 'a reason is required for this action', path: ['reason'] },
   );
 
-export const orderListQuerySchema = listQuerySchema(ORDER_SORT_FIELDS).extend({
+/**
+ * 列表与导出共用的筛选字段。
+ *
+ * 抽成一份的理由是「看到什么就导出什么」：两个 schema 各写一遍，早晚会出现
+ * 「列表能按供应商筛、导出不能」这种用户一眼就发现、代码评审很难发现的差异。
+ */
+const orderFilterShape = {
   keyword: z.string().trim().max(100).optional(),
   status: orderStatusSchema.optional(),
   orderType: orderTypeSchema.optional(),
   customerId: z.string().min(1).max(64).optional(),
+  /** 旧参数：等价于 `dateType=departure_date`。与 dateFrom/dateTo 同时出现时以后者为准。 */
   departureFrom: isoDateSchema.optional(),
   departureTo: isoDateSchema.optional(),
-});
+  /** 日期列。缺省按 `departure_date` 处理（由服务层决定，契约层不填默认值）。 */
+  dateType: orderDateTypeSchema.optional(),
+  dateFrom: isoDateSchema.optional(),
+  dateTo: isoDateSchema.optional(),
+  /** 该订单存在 supplier_id 匹配的应付明细。 */
+  supplierId: z.string().min(1).max(64).optional(),
+  /** 创建人：orders.created_by。 */
+  creatorId: z.string().min(1).max(64).optional(),
+  /** 客户来源：经 customers.source_id 反查客户 id 再过滤。 */
+  customerSourceId: z.string().min(1).max(64).optional(),
+  /**
+   * 地区 / 线路类型。
+   *
+   * 契约先接收：复刻前端会按目标站的筛选项原样带上这两个参数，拒绝它们等于
+   * 让整张列表 400。但数据库里没有对应的 id 载体（orders 无这两列，routes 表
+   * 的 region / route_type 是自由文本、没有 id 也没有字典表），服务层因此
+   * 明确不筛。等有了 id 载体再在服务层接上，调用方无需改动。
+   */
+  regionId: z.string().min(1).max(64).optional(),
+  routeTypeId: z.string().min(1).max(64).optional(),
+  /** 对账状态：true = reconciled_at 非空，false = 为空。字符串而非 boolean，因为查询串只有字符串。 */
+  reconciled: z.enum(['true', 'false']).optional(),
+} as const;
+
+/**
+ * 列表查询：分页/排序 + 复刻版筛选项。
+ *
+ * 放在 isoDateSchema 之后是硬要求：这个 shape 在模块初始化时就要求值，
+ * 引用后面才声明的 const 会直接 TDZ 崩掉整个契约包。
+ */
+export const orderListQuerySchema = listQuerySchema(ORDER_SORT_FIELDS).extend(orderFilterShape);
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
 
 export const orderParamsSchema = z.object({
@@ -358,14 +413,7 @@ export const orderExportRowSchema = z.object({
 });
 export type OrderExportRow = z.infer<typeof orderExportRowSchema>;
 
-export const orderExportQuerySchema = listQuerySchema(ORDER_SORT_FIELDS).extend({
-  keyword: z.string().trim().max(100).optional(),
-  status: orderStatusSchema.optional(),
-  orderType: orderTypeSchema.optional(),
-  customerId: z.string().min(1).max(64).optional(),
-  departureFrom: isoDateSchema.optional(),
-  departureTo: isoDateSchema.optional(),
-});
+export const orderExportQuerySchema = listQuerySchema(ORDER_SORT_FIELDS).extend(orderFilterShape);
 export type OrderExportQuery = z.infer<typeof orderExportQuerySchema>;
 
 /**
@@ -459,6 +507,15 @@ export const orderListItemSchema = z.object({
    * 存在列表上而不是只在详情：运营是靠列表扫「这单对过没」的。
    */
   reconciledAt: z.string().optional(),
+  /**
+   * 复刻版列表的三列展示值。三者都不是 orders 表上的列：
+   * 客户来源来自 customers→customer_sources、供应商来自应付明细、创建人来自成员显示名。
+   * 全部 optional——详情、回收站、导出是另外三个组装函数，只有列表会带它们。
+   */
+  customerSource: z.string().optional(),
+  /** 该订单应付明细里的首个供应商；涉及多个不同供应商时后端统一回「多家供应商」。 */
+  supplierName: z.string().optional(),
+  creatorName: z.string().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

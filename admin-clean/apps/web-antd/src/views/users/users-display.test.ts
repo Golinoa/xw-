@@ -8,6 +8,7 @@ import {
   isInviteEmailValid,
   MEMBER_ROLE_OPTIONS,
   MEMBER_STATUS_OPTIONS,
+  memberCompanyLabel,
   memberName,
   memberRoleLabelKey,
   needsDisableConfirm,
@@ -148,5 +149,20 @@ describe('needsDisableConfirm', () => {
     expect(needsDisableConfirm(makeMember({ status: 'active' }), 'active')).toBe(false);
     expect(needsDisableConfirm(makeMember({ status: 'disabled' }), 'active')).toBe(false);
     expect(needsDisableConfirm(makeMember({ status: 'disabled' }), 'disabled')).toBe(false);
+  });
+});
+
+describe('memberCompanyLabel', () => {
+  it('有公司名时用公司名', () => {
+    expect(memberCompanyLabel('杭州有单网络科技有限公司', 'org-1')).toBe('杭州有单网络科技有限公司');
+  });
+
+  it('没有公司名时退回组织 ID 前 8 位，不编造公司名', () => {
+    expect(memberCompanyLabel('', 'org-1234567890')).toBe('org-1234…');
+  });
+
+  it('公司名与组织 ID 都为空时返回空串，页面显示占位', () => {
+    expect(memberCompanyLabel('', '')).toBe('');
+    expect(memberCompanyLabel('   ', '  ')).toBe('');
   });
 });

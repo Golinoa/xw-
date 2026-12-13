@@ -1,156 +1,381 @@
 <script lang="ts" setup>
-import type { Permission, ReportResponse } from '@erp/contracts';
+import type { OrderListItem, Permission } from '@erp/contracts';
+
+import type {
+  PresetRangeKey,
+  QuickRangeKey,
+  ReportDateTypeValue,
+} from '../operations/reports/report-display';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Checkbox, DatePicker, message } from 'ant-design-vue';
-import dayjs, { type Dayjs } from 'dayjs';
+import { Select } from 'ant-design-vue';
+import dayjs from 'dayjs';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney, formatRatio } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import { aggregateOrders, quickRangeOf } from '../operations/reports/report-display';
 import {
-  averageProfit,
-  csvRows,
-  csvText,
-  defaultReportRange,
-  isEmptyReport,
+  csvTable,
+  filterOrdersByRouteScope,
+  groupOrders,
   isValidReportRange,
-  profitRatio,
-  statusRows,
+  routeNameScope,
+  statisticsKpi,
 } from './statistics-display';
 
+/**
+ * 业绩统计 /statistics —— 目标站 /statistics 的 1:1 复刻。
+ *
+ * 数据全部来自真实接口，不造 mock：
+ * - 5 个 KPI 与两张分组表都由 listOrders 拉回的真实订单行聚合（人数=成人+儿童）；
+ * - 「有效订单」口径按目标站副文：仅进行中 + 已锁团，已取消与已完成都不计入；
+ * - 客户来源 / 创建人 / 供应商 三个筛选直接进 listOrders 查询参数；
+ * - 线路 / 地区 / 线路类型没有订单级过滤参数，先用 listRoutes 主数据算出线路名称集合，
+ *   再按订单上的 routeName 快照匹配（契约事实：订单只存线路名称快照）。
+ */
 defineOptions({ name: 'Statistics' });
 
 const authStore = useAuthStore();
 
-const initial = defaultReportRange(dayjs().format('YYYY-MM-DD'));
-const filters = reactive({
-  from: initial.from,
-  to: initial.to,
-  includeCancelled: false,
-});
-const range = ref<[Dayjs, Dayjs]>([dayjs(initial.from), dayjs(initial.to)]);
+const MAX_ORDER_PAGES = 10;
+const ORDER_PAGE_SIZE = 100;
+const MAX_ROUTE_PAGES = 5;
+const PRESET_KEYS: PresetRangeKey[] = ['year', 'month', 'lastMonth', 'quarter'];
 
-const report = ref<null | ReportResponse>(null);
+const today = dayjs().format('YYYY-MM-DD');
+const initial = quickRangeOf('year', today);
+
+const dates = reactive({ from: initial.from, to: initial.to });
+const quick = ref<QuickRangeKey>('year');
+const dateType = ref<ReportDateTypeValue>('departure_date');
+
+const filters = reactive({
+  customerSourceId: '',
+  creatorId: '',
+  region: '',
+  routeName: '',
+  routeType: '',
+  supplierId: '',
+});
+
+const sourceOptions = ref<Array<{ label: string; value: string }>>([]);
+const memberOptions = ref<Array<{ label: string; value: string }>>([]);
+const supplierOptions = ref<Array<{ label: string; value: string }>>([]);
+const routeOptions = ref<Array<{ label: string; value: string }>>([]);
+const regionOptions = ref<Array<{ label: string; value: string }>>([]);
+const routeTypeOptions = ref<Array<{ label: string; value: string }>>([]);
+const routeCatalog = ref<Array<{ name: string; region: string; routeType: string }>>([]);
+
+const rows = ref<OrderListItem[]>([]);
 const loading = ref(true);
-const loadFailed = ref('');
+const errorText = ref('');
 const rangeError = ref('');
+const truncated = ref(false);
+const scopeFilteredOut = ref(false);
 
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
 });
-/** 报表需要公司上下文；成员身份本身（能看到本页）即足够，服务端按 RLS 限制数据范围。 */
 const canRead = computed(
-  () =>
-    permissions.value.includes(PERMISSIONS.ORDER_READ) && Boolean(authStore.currentOrganization),
+  () => permissions.value.includes(PERMISSIONS.ORDER_READ) && Boolean(authStore.currentOrganization),
 );
 
-const statusRowsComputed = computed(() => (report.value ? statusRows(report.value) : []));
-const empty = computed(() => (report.value ? isEmptyReport(report.value) : false));
+const dateTypeOptions = computed(() => [
+  { label: $t('reports.dateTypeDeparture'), value: 'departure_date' },
+  { label: $t('reports.dateTypeCreated'), value: 'created_at' },
+  { label: $t('reports.dateTypeBooking'), value: 'booking_date' },
+]);
 
-const statusColumns = [
-  { dataIndex: 'key', key: 'key', title: $t('basic-system.statistics.colStatus') },
+const bookingBasis = computed(() => dateType.value === 'booking_date');
+
+/** 契约的 ORDER_DATE_TYPES 没有 booking_date，预定日期口径按创建时间落地并在页面注明。 */
+const endpointDateType = computed(() => (
+  dateType.value === 'booking_date' ? 'created_at' : dateType.value
+));
+
+const validRows = computed(() =>
+  rows.value.filter((row) => row.status === 'active' || row.status === 'booking'),
+);
+const aggregate = computed(() => aggregateOrders(validRows.value));
+const kpi = computed(() =>
+  statisticsKpi({
+    orderCount: aggregate.value.orderCount,
+    orderTotal: aggregate.value.orderTotal,
+    personCount: aggregate.value.personCount,
+    profitTotal: aggregate.value.profitTotal,
+  }),
+);
+
+const creatorRows = computed(() => groupOrders(validRows.value, (row) => row.creatorName ?? ''));
+const orderRouteRows = computed(() => groupOrders(validRows.value, (row) => row.routeName ?? ''));
+
+const kpiCards = computed(() => [
+  { key: 'orders', label: $t('reports.statistics.kpiOrders'), value: String(kpi.value.orderCount) },
   {
-    align: 'right' as const,
-    dataIndex: 'count',
-    key: 'count',
-    title: $t('basic-system.statistics.colCount'),
-    width: 110,
+    key: 'orderTotal',
+    label: $t('reports.statistics.kpiOrderTotal'),
+    value: formatMoney(kpi.value.orderTotal),
   },
   {
-    align: 'right' as const,
-    dataIndex: 'share',
-    key: 'share',
-    title: $t('basic-system.statistics.colShare'),
-    width: 110,
+    key: 'profitTotal',
+    label: $t('reports.statistics.kpiProfitTotal'),
+    value: formatMoney(kpi.value.profitTotal),
   },
-];
+  {
+    key: 'avgTicket',
+    label: $t('reports.statistics.kpiAvgTicket'),
+    value: kpi.value.avgTicket === null ? '—' : formatMoney(kpi.value.avgTicket),
+  },
+  {
+    key: 'grossMargin',
+    label: $t('reports.statistics.kpiGrossMargin'),
+    value: kpi.value.grossMargin === null ? '—' : formatRatio(kpi.value.grossMargin),
+  },
+]);
 
-function statusLabel(status: string): string {
-  switch (status) {
-    case 'active': {
-      return $t('basic-system.statistics.statusActive');
+const groupColumns = computed(() => [
+  $t('reports.statistics.colOrders'),
+  $t('reports.statistics.colPerson'),
+  $t('reports.statistics.colOrderTotal'),
+  $t('reports.statistics.colProfit'),
+  $t('reports.statistics.colGrossMargin'),
+  $t('reports.statistics.colAvgTicket'),
+]);
+
+function quickLabel(key: QuickRangeKey): string {
+  switch (key) {
+    case 'custom': {
+      return $t('reports.quickCustom');
     }
-    case 'booking': {
-      return $t('basic-system.statistics.statusBooking');
+    case 'lastMonth': {
+      return $t('reports.quickLastMonth');
     }
-    case 'cancelled': {
-      return $t('basic-system.statistics.statusCancelled');
+    case 'month': {
+      return $t('reports.quickMonth');
     }
-    case 'completed': {
-      return $t('basic-system.statistics.statusCompleted');
+    case 'quarter': {
+      return $t('reports.quickQuarter');
     }
     default: {
-      return $t('basic-system.statistics.unknownStatus', { status });
+      return $t('reports.quickYear');
     }
   }
 }
 
-async function load() {
-  if (!canRead.value) {
-    report.value = null;
-    loading.value = false;
-    return;
+async function loadOptions(): Promise<void> {
+  const organizationId = authStore.currentOrganization?.organizationId;
+  const tasks: Promise<unknown>[] = [
+    authStore
+      .api.call('listCustomerSources', { body: { includeInactive: '1' } })
+      .then((result) => {
+        sourceOptions.value = (result.sources ?? []).map((item) => ({
+          label: item.name,
+          value: item.id,
+        }));
+      }),
+    authStore
+      .api.call('listSuppliers', { body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' } })
+      .then((result) => {
+        supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+      }),
+  ];
+  if (organizationId) {
+    tasks.push(
+      authStore.api.call('listMembers', { params: { id: organizationId } }).then((result) => {
+        memberOptions.value = (result.members ?? []).map((member) => ({
+          label: member.displayName ?? member.userId.slice(0, 8),
+          value: member.userId,
+        }));
+      }),
+    );
   }
-  if (!isValidReportRange(filters.from, filters.to)) {
-    rangeError.value = $t('basic-system.statistics.invalidRange');
-    loading.value = false;
-    return;
-  }
-  rangeError.value = '';
-  loading.value = true;
-  loadFailed.value = '';
+  const routes: Array<{ name: string; region: string; routeType: string }> = [];
   try {
-    report.value = await authStore.api.call('getTenantReport', {
+    for (let page = 1; page <= MAX_ROUTE_PAGES; page += 1) {
+      const result = await authStore.api.call('listRoutes', {
+        body: { order: 'asc', page, pageSize: 100, sort: 'name' },
+      });
+      for (const item of result.items) {
+        routes.push({
+          name: item.name,
+          region: (item.region ?? '').trim(),
+          routeType: (item.routeType ?? '').trim(),
+        });
+      }
+      if (routes.length >= result.total || result.items.length === 0) break;
+    }
+  } catch {
+    // 线路主数据失败只影响线路/地区/类型三个下拉，不影响订单聚合本身。
+  }
+  routeCatalog.value = routes;
+  routeOptions.value = routes.map((route) => ({ label: route.name, value: route.name }));
+  const regions = new Set<string>();
+  const types = new Set<string>();
+  for (const route of routes) {
+    if (route.region) regions.add(route.region);
+    if (route.routeType) types.add(route.routeType);
+  }
+  regionOptions.value = [...regions]
+    .map((value) => ({ label: value, value }))
+    .toSorted((left, right) => left.label.localeCompare(right.label, 'zh-CN'));
+  routeTypeOptions.value = [...types]
+    .map((value) => ({ label: value, value }))
+    .toSorted((left, right) => left.label.localeCompare(right.label, 'zh-CN'));
+  await Promise.allSettled(tasks);
+}
+
+/** 逐页拉取区间内真实订单行，最多 1000 行；返回是否被截断。 */
+async function fetchOrders(): Promise<{ rows: OrderListItem[]; truncated: boolean }> {
+  const collected: OrderListItem[] = [];
+  for (let page = 1; page <= MAX_ORDER_PAGES; page += 1) {
+    const result = await authStore.api.call('listOrders', {
       body: {
-        from: filters.from,
-        to: filters.to,
-        includeCancelled: filters.includeCancelled,
+        dateFrom: dates.from,
+        dateTo: dates.to,
+        dateType: endpointDateType.value,
+        page,
+        pageSize: ORDER_PAGE_SIZE,
+        ...(filters.customerSourceId ? { customerSourceId: filters.customerSourceId } : {}),
+        ...(filters.creatorId ? { creatorId: filters.creatorId } : {}),
+        ...(filters.supplierId ? { supplierId: filters.supplierId } : {}),
       },
     });
+    collected.push(...result.items);
+    if (collected.length >= result.total || result.items.length === 0) {
+      return { rows: collected, truncated: false };
+    }
+  }
+  return { rows: collected, truncated: true };
+}
+
+function validateRange(): boolean {
+  if (!isValidReportRange(dates.from, dates.to)) {
+    rangeError.value = $t('reports.invalidRange');
+    return false;
+  }
+  rangeError.value = '';
+  return true;
+}
+
+/** 任何筛选变化都立即重查：目标站这一页只有「重置」，没有「查询」按钮。 */
+async function load(): Promise<void> {
+  if (!canRead.value) {
+    rows.value = [];
+    loading.value = false;
+    return;
+  }
+  if (!validateRange()) {
+    loading.value = false;
+    return;
+  }
+  loading.value = true;
+  errorText.value = '';
+  try {
+    const page = await fetchOrders();
+    const scope = routeNameScope(routeCatalog.value, filters.region, filters.routeType);
+    let kept = filterOrdersByRouteScope(page.rows, scope);
+    if (filters.routeName) {
+      kept = kept.filter((row) => (row.routeName ?? '').trim() === filters.routeName);
+    }
+    scopeFilteredOut.value = scope !== null && kept.length === 0 && page.rows.length > 0;
+    rows.value = kept;
+    truncated.value = page.truncated;
   } catch (error) {
-    report.value = null;
-    loadFailed.value =
-      error instanceof ApiClientError ? error.message : $t('basic-system.statistics.loadFailed');
+    rows.value = [];
+    truncated.value = false;
+    scopeFilteredOut.value = false;
+    errorText.value =
+      error instanceof ApiClientError ? error.message : $t('reports.statistics.loadFailed');
   } finally {
     loading.value = false;
   }
 }
 
-function onRangeChange(value: unknown) {
-  const pair = value as [Dayjs, Dayjs] | null;
-  if (!pair?.[0] || !pair[1]) return;
-  filters.from = pair[0].format('YYYY-MM-DD');
-  filters.to = pair[1].format('YYYY-MM-DD');
+function applyQuick(key: PresetRangeKey): void {
+  const next = quickRangeOf(key, today);
+  dates.from = next.from;
+  dates.to = next.to;
+  quick.value = key;
   void load();
 }
 
-function exportCsv() {
-  const current = report.value;
-  if (!current) return;
-  const body = csvText(
-    csvRows(current, {
-      money: (value) => (value === null ? '—' : formatMoney(value)),
-      ratio: (value) => (value === null ? '—' : formatRatio(value)),
-    }),
+function resetFilters(): void {
+  filters.customerSourceId = '';
+  filters.creatorId = '';
+  filters.supplierId = '';
+  filters.routeName = '';
+  filters.region = '';
+  filters.routeType = '';
+  applyQuick('year');
+  dateType.value = 'departure_date';
+  void load();
+}
+
+function groupLabel(key: string): string {
+  return key || '—';
+}
+
+function ratioText(value: null | number): string {
+  return value === null ? '—' : formatRatio(value);
+}
+
+function moneyText(value: null | number): string {
+  return value === null ? '—' : formatMoney(value);
+}
+
+function exportCsv(): void {
+  const lines: string[] = [
+    csvTable(
+      [$t('reports.csvMetric'), $t('reports.csvValue')],
+      kpiCards.value.map((card) => [card.label, card.value]),
+    ),
+  ];
+  const group = (title: string, data: ReadonlyArray<{ avgTicket: null | number; grossMargin: null | number; key: string; orderCount: number; orderTotal: number; personCount: number; profitTotal: number }>,) => {
+    lines.push(
+      csvTable(
+        [title, ...groupColumns.value],
+        data.map((row) => [
+          groupLabel(row.key),
+          String(row.orderCount),
+          String(row.personCount),
+          moneyText(row.orderTotal),
+          moneyText(row.profitTotal),
+          ratioText(row.grossMargin),
+          moneyText(row.avgTicket),
+        ]),
+      ),
+    );
+  };
+  group($t('reports.statistics.creatorTitle'), creatorRows.value);
+  group($t('reports.statistics.routeTitle'), orderRouteRows.value);
+  lines.push(
+    [$t('reports.csvFrom'), dates.from].join(','),
+    [$t('reports.csvTo'), dates.to].join(','),
   );
-  // 带 BOM，Excel 才会按 UTF-8 解析中文。
-  const blob = new Blob([`\uFEFF${body}`], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `tenant-report-${current.from}-${current.to}.csv`;
+  anchor.download =
+    $t('reports.statistics.fileName') + '-' + dates.from + '-' + dates.to + '.csv';
   anchor.click();
   URL.revokeObjectURL(url);
-  message.success($t('basic-system.statistics.csvTitle'));
 }
 
-onMounted(load);
+onMounted(async () => {
+  if (!canRead.value) {
+    loading.value = false;
+    return;
+  }
+  await loadOptions();
+  await load();
+});
 </script>
 
 <template>
@@ -159,196 +384,272 @@ onMounted(load);
       <span class="ov-page-title-icon"><i class="bi bi-bar-chart-line"></i></span>
       <div>
         <h5>{{ $t('shell.menu.statistics') }}</h5>
-        <p>{{ $t('basic-system.statistics.description') }}</p>
+        <p>{{ $t('reports.statistics.description') }}</p>
       </div>
     </div>
 
-    <div v-if="!canRead" class="alert alert-warning" role="alert">
-      {{ $t('basic-system.statistics.forbidden') }}
+    <div
+      v-if="!canRead"
+      class="alert alert-warning"
+      role="alert"
+      data-testid="statistics-no-permission"
+    >
+      {{ $t('reports.statistics.noPermission') }}
     </div>
 
-    <div v-else class="card oms-card">
-      <div class="card-body">
-        <p class="mb-2 text-muted small">{{ $t('basic-system.statistics.note') }}</p>
-        <p class="mb-3 text-muted small">{{ $t('basic-system.statistics.dateBasis') }}</p>
+    <template v-else>
+      <div class="card oms-card mb-3">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <span class="text-muted small">{{ $t('reports.quickRange') }}</span>
+            <div class="btn-group btn-group-sm" role="group">
+              <button
+                v-for="key in PRESET_KEYS"
+                :key="key"
+                :class="quick === key ? 'btn btn-primary' : 'btn btn-outline-secondary'"
+                :data-testid="`statistics-quick-${ key}`"
+                type="button"
+                @click="applyQuick(key)"
+              >
+                {{ quickLabel(key) }}
+              </button>
+            </div>
+            <span class="text-muted small ms-2">{{ $t('reports.dateType') }}</span>
+            <Select
+              v-model:value="dateType"
+              :options="dateTypeOptions"
+              class="statistics-select"
+              data-testid="statistics-date-type"
+              @change="load"
+            />
+            <span class="text-muted small ms-2">{{ $t('reports.dateFrom') }}</span>
+            <input
+              v-model="dates.from"
+              class="form-control form-control-sm statistics-date"
+              data-testid="statistics-date-from"
+              type="date"
+              @change="load"
+            />
+            <span class="text-muted small">{{ $t('reports.dateTo') }}</span>
+            <input
+              v-model="dates.to"
+              class="form-control form-control-sm statistics-date"
+              data-testid="statistics-date-to"
+              type="date"
+              @change="load"
+            />
+            <button
+              class="btn btn-sm btn-outline-secondary ms-auto"
+              data-testid="statistics-reset"
+              type="button"
+              @click="resetFilters"
+            >
+              {{ $t('reports.statistics.reset') }}
+            </button>
+            <button
+              class="btn btn-sm btn-primary"
+              data-testid="statistics-export"
+              type="button"
+              @click="exportCsv"
+            >
+              {{ $t('reports.statistics.export') }}
+            </button>
+          </div>
 
-        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
-          <DatePicker.RangePicker
-            :allow-clear="false"
-            :value="range"
-            @change="onRangeChange"
-            @update:value="(value: unknown) => (range = value as [Dayjs, Dayjs])"
-          />
-          <label class="form-check mb-0">
-            <Checkbox v-model:checked="filters.includeCancelled" class="me-1" @change="load" />
-            {{ $t('basic-system.statistics.includeCancelled') }}
-          </label>
-          <button
-            type="button"
-            class="btn btn-sm btn-primary ms-auto"
-            :disabled="!report"
-            @click="exportCsv"
-          >
-            {{ $t('common.export') }}
-          </button>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="text-muted small">{{ $t('reports.statistics.filters') }}</span>
+            <Select
+              v-model:value="filters.customerSourceId"
+              :options="sourceOptions"
+              :placeholder="$t('reports.statistics.source')"
+              allow-clear
+              class="statistics-filter"
+              data-testid="statistics-filter-source"
+              show-search
+              :filter-option="true"
+              @change="load"
+            />
+            <Select
+              v-model:value="filters.creatorId"
+              :options="memberOptions"
+              :placeholder="$t('reports.statistics.creator')"
+              allow-clear
+              class="statistics-filter"
+              data-testid="statistics-filter-creator"
+              show-search
+              :filter-option="true"
+              @change="load"
+            />
+            <Select
+              v-model:value="filters.routeName"
+              :options="routeOptions"
+              :placeholder="$t('reports.statistics.route')"
+              allow-clear
+              class="statistics-filter"
+              data-testid="statistics-filter-route"
+              show-search
+              :filter-option="true"
+              @change="load"
+            />
+            <Select
+              v-model:value="filters.region"
+              :options="regionOptions"
+              :placeholder="$t('reports.statistics.region')"
+              allow-clear
+              class="statistics-filter"
+              data-testid="statistics-filter-region"
+              show-search
+              :filter-option="true"
+              @change="load"
+            />
+            <Select
+              v-model:value="filters.routeType"
+              :options="routeTypeOptions"
+              :placeholder="$t('reports.statistics.routeType')"
+              allow-clear
+              class="statistics-filter"
+              data-testid="statistics-filter-route-type"
+              show-search
+              :filter-option="true"
+              @change="load"
+            />
+            <Select
+              v-model:value="filters.supplierId"
+              :options="supplierOptions"
+              :placeholder="$t('reports.statistics.supplier')"
+              allow-clear
+              class="statistics-filter"
+              data-testid="statistics-filter-supplier"
+              show-search
+              :filter-option="true"
+              @change="load"
+            />
+          </div>
+
+          <p class="mb-0 mt-2 text-muted small">{{ $t('reports.statistics.routeFilterNote') }}</p>
+          <p v-if="bookingBasis" class="mb-0 text-muted small" data-testid="statistics-booking-fallback">
+            {{ $t('reports.bookingFallback') }}
+          </p>
+          <p v-if="rangeError" class="mb-0 text-danger small" role="alert" data-testid="statistics-range-error">
+            {{ rangeError }}
+          </p>
+          <p v-if="truncated" class="mb-0 text-warning small" data-testid="statistics-truncated">
+            {{ $t('reports.ordersTruncated', { count: MAX_ORDER_PAGES * ORDER_PAGE_SIZE }) }}
+          </p>
+          <p v-if="scopeFilteredOut" class="mb-0 text-muted small" data-testid="statistics-scope-empty">
+            {{ $t('reports.statistics.empty') }}
+          </p>
         </div>
-
-        <p v-if="rangeError" class="text-danger small mb-3" role="alert">{{ rangeError }}</p>
-        <p v-if="loadFailed" class="text-danger small mb-3" role="alert">{{ loadFailed }}</p>
-
-        <div v-if="loading" class="text-center text-muted py-5">{{ $t('common.loading') }}</div>
-        <div v-else-if="empty" class="text-center text-muted py-5">
-          {{ $t('basic-system.statistics.empty') }}
-        </div>
-
-        <template v-else-if="report">
-          <div class="row g-3 mb-4">
-            <div class="col-6 col-md-4 col-xl-2">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricOrders') }}
-                  </div>
-                  <div class="fs-4 fw-semibold mt-1">{{ report.overview.orderCount }}</div>
-                </div>
-              </div>
-            </div>
-            <div class="col-6 col-md-4 col-xl-2">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricReceivable') }}
-                  </div>
-                  <div class="fs-4 fw-semibold mt-1">
-                    {{ formatMoney(report.overview.receivableTotal) }}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="col-6 col-md-4 col-xl-2">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricPayable') }}
-                  </div>
-                  <div class="fs-4 fw-semibold mt-1">
-                    {{ formatMoney(report.overview.payableTotal) }}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="col-6 col-md-4 col-xl-2">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricProfit') }}
-                  </div>
-                  <div class="fs-4 fw-semibold mt-1">{{ formatMoney(report.overview.profit) }}</div>
-                </div>
-              </div>
-            </div>
-            <div class="col-6 col-md-4 col-xl-2">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricProfitRatio') }}
-                  </div>
-                  <div class="fs-4 fw-semibold mt-1">
-                    {{
-                      profitRatio(report.overview.receivableTotal, report.overview.profit) === null
-                        ? $t('basic-system.statistics.ratioUnavailable')
-                        : formatRatio(
-                            profitRatio(report.overview.receivableTotal, report.overview.profit),
-                          )
-                    }}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="col-6 col-md-4 col-xl-2">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricAvgProfit') }}
-                  </div>
-                  <div class="fs-4 fw-semibold mt-1">
-                    {{
-                      formatMoney(averageProfit(report.overview.profit, report.overview.orderCount))
-                    }}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <h3 class="h6 fw-semibold mb-3">{{ $t('basic-system.statistics.financeTitle') }}</h3>
-          <div class="row g-3 mb-4">
-            <div class="col-6 col-md-3">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricConfirmedIn') }}
-                  </div>
-                  <div class="fs-5 mt-1">{{ formatMoney(report.finance.confirmedIn) }}</div>
-                </div>
-              </div>
-            </div>
-            <div class="col-6 col-md-3">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricPendingIn') }}
-                  </div>
-                  <div class="fs-5 mt-1">{{ formatMoney(report.finance.pendingIn) }}</div>
-                </div>
-              </div>
-            </div>
-            <div class="col-6 col-md-3">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricConfirmedOut') }}
-                  </div>
-                  <div class="fs-5 mt-1">{{ formatMoney(report.finance.confirmedOut) }}</div>
-                </div>
-              </div>
-            </div>
-            <div class="col-6 col-md-3">
-              <div class="card oms-card h-100">
-                <div class="card-body">
-                  <div class="text-muted small">
-                    {{ $t('basic-system.statistics.metricPendingOut') }}
-                  </div>
-                  <div class="fs-5 mt-1">{{ formatMoney(report.finance.pendingOut) }}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <h3 class="h6 fw-semibold mb-3">{{ $t('basic-system.statistics.statusTitle') }}</h3>
-          <div class="oms-table-scroll">
-            <table class="table table-hover oms-data-table">
-              <thead>
-                <tr>
-                  <th v-for="column in statusColumns" :key="column.key">{{ column.title }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="row in statusRowsComputed" :key="row.key">
-                  <td>{{ statusLabel(row.key) }}</td>
-                  <td class="text-end">{{ row.count }}</td>
-                  <td class="text-end">{{ row.share === null ? '—' : formatRatio(row.share) }}</td>
-                </tr>
-                <tr v-if="statusRowsComputed.length === 0">
-                  <td :colspan="statusColumns.length" class="text-center text-muted">
-                    {{ $t('basic-system.statistics.empty') }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </template>
       </div>
-    </div>
+
+      <div v-if="errorText" class="alert alert-danger" role="alert" data-testid="statistics-error">
+        {{ errorText }}
+      </div>
+
+      <div v-if="loading" class="text-center text-muted py-5" data-testid="statistics-loading">
+        {{ $t('reports.statistics.loading') }}
+      </div>
+
+      <template v-else>
+        <div class="row g-3 mb-4" data-testid="statistics-kpi-grid">
+          <div v-for="card in kpiCards" :key="card.key" class="col-6 col-md-4 col-xl">
+            <div class="card oms-card h-100">
+              <div class="card-body">
+                <div class="text-muted small">{{ card.label }}</div>
+                <div
+                  class="fs-4 fw-semibold mt-1"
+                  :data-testid="`statistics-kpi-${ card.key}`"
+                >
+                  {{ card.value }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card oms-card mb-3">
+          <div class="card-body">
+            <h3 class="h6 fw-semibold mb-3">{{ $t('reports.statistics.creatorTitle') }}</h3>
+            <div class="oms-table-scroll">
+              <table class="table table-hover oms-data-table" data-testid="statistics-creator-table">
+                <thead>
+                  <tr>
+                    <th>{{ $t('reports.statistics.creator') }}</th>
+                    <th v-for="title in groupColumns" :key="title" class="text-end">{{ title }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in creatorRows" :key="row.key || '__empty__'">
+                    <td>{{ groupLabel(row.key) }}</td>
+                    <td class="text-end">{{ row.orderCount }}</td>
+                    <td class="text-end">{{ row.personCount }}</td>
+                    <td class="text-end">{{ moneyText(row.orderTotal) }}</td>
+                    <td class="text-end">{{ moneyText(row.profitTotal) }}</td>
+                    <td class="text-end">{{ ratioText(row.grossMargin) }}</td>
+                    <td class="text-end">{{ moneyText(row.avgTicket) }}</td>
+                  </tr>
+                  <tr v-if="creatorRows.length === 0">
+                    <td :colspan="groupColumns.length + 1" class="text-center text-muted">
+                      {{ $t('reports.statistics.empty') }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card oms-card">
+          <div class="card-body">
+            <h3 class="h6 fw-semibold mb-3">{{ $t('reports.statistics.routeTitle') }}</h3>
+            <div class="oms-table-scroll">
+              <table class="table table-hover oms-data-table" data-testid="statistics-route-table">
+                <thead>
+                  <tr>
+                    <th>{{ $t('reports.statistics.route') }}</th>
+                    <th v-for="title in groupColumns" :key="title" class="text-end">{{ title }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in orderRouteRows" :key="row.key || '__empty__'">
+                    <td>{{ groupLabel(row.key) }}</td>
+                    <td class="text-end">{{ row.orderCount }}</td>
+                    <td class="text-end">{{ row.personCount }}</td>
+                    <td class="text-end">{{ moneyText(row.orderTotal) }}</td>
+                    <td class="text-end">{{ moneyText(row.profitTotal) }}</td>
+                    <td class="text-end">{{ ratioText(row.grossMargin) }}</td>
+                    <td class="text-end">{{ moneyText(row.avgTicket) }}</td>
+                  </tr>
+                  <tr v-if="orderRouteRows.length === 0">
+                    <td :colspan="groupColumns.length + 1" class="text-center text-muted">
+                      {{ $t('reports.statistics.empty') }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </template>
+    </template>
   </div>
 </template>
+
+<style scoped>
+.statistics-filter {
+  min-width: 140px;
+  max-width: 180px;
+}
+
+.statistics-select {
+  min-width: 120px;
+}
+
+.statistics-date {
+  max-width: 150px;
+}
+
+.target-page .oms-card {
+  border-radius: 10px;
+}
+</style>

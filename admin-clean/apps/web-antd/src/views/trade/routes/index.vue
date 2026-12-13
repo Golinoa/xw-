@@ -9,34 +9,69 @@ import {
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import { InputSearch, message, Popconfirm } from 'ant-design-vue';
+import { InputSearch, message, Modal, Popconfirm } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
-import { displayText } from '../display';
-import RouteFormModal from './route-form-modal.vue';
+import {
+  distinctValues,
+  filterRoutes,
+  ROUTE_TYPE_VALUES,
+  routeCellText,
+  routeTypeLabel,
+  selfGroupStats,
+} from './route-display';
 
 defineOptions({ name: 'TradeRoutes' });
 
+/**
+ * 目标站 /routes（evidence/pages/routes.json）：
+ * 表头 = 线路名称 / 类型 / 所属地区 / 出发城市 / 天数 / 描述 / 添加人 / 关联订单 / 订单金额 / 状态 / 操作；
+ * 筛选 = 关键词 / 地区（全部地区）/ 类型（全部类型）；工具条 = 自组团统计 / 回收站 / 添加线路。
+ *
+ * 添加人 / 关联订单 / 订单金额 契约没有，按目标站列位显示「-」；
+ * 地区与类型筛选服务端不认（listRoutes 只有 keyword / activeOnly），开启时拉全部分页再过滤。
+ */
 const authStore = useAuthStore();
 
 const keywordInput = ref('');
+const keyword = ref('');
+const regionFilter = ref('');
+const typeFilter = ref('');
+const page = ref(1);
+const pageSize = ref<number>(DEFAULT_PAGE_SIZE);
+
 const items = ref<TourRoute[]>([]);
 const total = ref(0);
 const loading = ref(true);
 const loadFailed = ref('');
+const selected = ref<Set<string>>(new Set());
+const busy = ref(false);
+
 const formOpen = ref(false);
 const editing = ref<null | TourRoute>(null);
-const busyId = ref<null | string>(null);
-
-const filters = reactive({
-  activeOnly: false,
-  keyword: '',
-  page: 1,
-  pageSize: DEFAULT_PAGE_SIZE as number,
+const formError = ref('');
+const form = reactive({
+  days: 1,
+  departureCity: '',
+  isSelfGroup: false,
+  name: '',
+  region: '',
+  remark: '',
+  routeType: '',
 });
+
+const statsOpen = ref(false);
+const statsLoading = ref(false);
+const stats = ref(selfGroupStats([]));
+
+const gapOpen = ref(false);
+const gapTitle = ref('');
+
+const FILTER_MAX_PAGES = 10;
+const FILTER_PAGE_SIZE = 100;
 
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
@@ -46,6 +81,30 @@ const canRead = computed(() => permissions.value.includes(PERMISSIONS.ROUTE_READ
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ROUTE_WRITE));
 
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
+const filterActive = computed(() => Boolean(regionFilter.value || typeFilter.value));
+const allSelected = computed(
+  () => items.value.length > 0 && items.value.every((item) => selected.value.has(item.id)),
+);
+
+/** 地区下拉的来源：当前这一页里实际出现过的地区值。 */
+const regionOptions = computed(() => distinctValues(items.value.map((item) => item.region)));
+
+async function fetchAllPages(): Promise<TourRoute[]> {
+  const collected: TourRoute[] = [];
+  for (let index = 1; index <= FILTER_MAX_PAGES; index += 1) {
+    const result = await authStore.api.call('listRoutes', {
+      body: {
+        page: index,
+        pageSize: FILTER_PAGE_SIZE,
+        ...(keyword.value ? { keyword: keyword.value } : {}),
+      },
+    });
+    collected.push(...result.items);
+    if (collected.length >= result.total) break;
+  }
+  return collected;
+}
 
 async function load() {
   if (!canRead.value) {
@@ -57,100 +116,247 @@ async function load() {
   loading.value = true;
   loadFailed.value = '';
   try {
-    const result = await authStore.api.call('listRoutes', {
-      body: {
-        page: filters.page,
-        pageSize: filters.pageSize,
-        ...(filters.keyword ? { keyword: filters.keyword } : {}),
-        ...(filters.activeOnly ? { activeOnly: 'true' } : {}),
-      },
-    });
-    items.value = result.items;
-    total.value = result.total;
+    if (filterActive.value) {
+      const filtered = filterRoutes(await fetchAllPages(), {
+        region: regionFilter.value,
+        type: typeFilter.value,
+      });
+      total.value = filtered.length;
+      const start = (page.value - 1) * pageSize.value;
+      items.value = filtered.slice(start, start + pageSize.value);
+    } else {
+      const result = await authStore.api.call('listRoutes', {
+        body: {
+          page: page.value,
+          pageSize: pageSize.value,
+          ...(keyword.value ? { keyword: keyword.value } : {}),
+        },
+      });
+      items.value = result.items;
+      total.value = result.total;
+    }
   } catch (error) {
     items.value = [];
     total.value = 0;
     loadFailed.value =
-      error instanceof ApiClientError ? error.message : $t('shell.tourRoutes.loadFailed');
+      error instanceof ApiClientError ? error.message : $t('business-resources.routes.loadFailed');
   } finally {
     loading.value = false;
   }
 }
 
 function search() {
-  filters.keyword = keywordInput.value.trim();
-  filters.page = 1;
+  keyword.value = keywordInput.value.trim();
+  page.value = 1;
   void load();
 }
 
-function resetKeyword() {
+function resetAll() {
   keywordInput.value = '';
-  filters.keyword = '';
-  filters.page = 1;
+  keyword.value = '';
+  regionFilter.value = '';
+  typeFilter.value = '';
+  page.value = 1;
   void load();
 }
 
 function changePage(nextPage: number, nextPageSize: number) {
-  filters.page = nextPageSize === filters.pageSize ? nextPage : 1;
-  filters.pageSize = nextPageSize;
+  page.value = nextPageSize === pageSize.value ? nextPage : 1;
+  pageSize.value = nextPageSize;
   void load();
+}
+
+function toggleSelectAll() {
+  selected.value = allSelected.value ? new Set() : new Set(items.value.map((item) => item.id));
+}
+
+function toggleSelect(id: string) {
+  const next = new Set(selected.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  selected.value = next;
+}
+
+function openGap(titleKey: string) {
+  gapTitle.value = $t(titleKey);
+  gapOpen.value = true;
 }
 
 function openCreate() {
   editing.value = null;
+  Object.assign(form, {
+    days: 1,
+    departureCity: '',
+    isSelfGroup: false,
+    name: '',
+    region: '',
+    remark: '',
+    routeType: '',
+  });
+  formError.value = '';
   formOpen.value = true;
 }
 
 function openEdit(route: TourRoute) {
   editing.value = route;
+  Object.assign(form, {
+    days: route.days ?? 1,
+    departureCity: route.departureCity ?? '',
+    isSelfGroup: route.isSelfGroup,
+    name: route.name,
+    region: route.region ?? '',
+    remark: route.remark ?? '',
+    routeType: route.routeType ?? '',
+  });
+  formError.value = '';
   formOpen.value = true;
 }
 
-async function onSaved(route: TourRoute) {
-  message.success(
-    editing.value
-      ? $t('shell.tourRoutes.updated', { name: route.name })
-      : $t('shell.tourRoutes.created', { name: route.name }),
-  );
-  editing.value = null;
-  await load();
+/** 目标站把 名称 / 类型 / 地区 / 出发城市 / 天数 都标必填，本地同口径。 */
+async function submitForm() {
+  if (busy.value) return;
+  formError.value = '';
+  const name = form.name.trim();
+  if (!name) {
+    formError.value = $t('business-resources.routes.nameRequired');
+    return;
+  }
+  if (!form.routeType) {
+    formError.value = $t('business-resources.routes.typeRequired');
+    return;
+  }
+  if (!form.region.trim()) {
+    formError.value = $t('business-resources.routes.regionRequired');
+    return;
+  }
+  if (!form.departureCity.trim()) {
+    formError.value = $t('business-resources.routes.departureRequired');
+    return;
+  }
+  if (!form.days || form.days < 1) {
+    formError.value = $t('business-resources.routes.daysRequired');
+    return;
+  }
+
+  busy.value = true;
+  try {
+    const payload = {
+      days: form.days,
+      departureCity: form.departureCity.trim(),
+      isSelfGroup: form.isSelfGroup,
+      name,
+      region: form.region.trim(),
+      remark: form.remark.trim() || null,
+      routeType: form.routeType,
+    };
+    if (editing.value) {
+      await authStore.api.call('updateRoute', {
+        body: payload,
+        params: { routeId: editing.value.id },
+      });
+      message.success($t('business-resources.routes.updated', { name }));
+    } else {
+      await authStore.api.call('createRoute', { body: payload });
+      message.success($t('business-resources.routes.created', { name }));
+      page.value = 1;
+    }
+    formOpen.value = false;
+    editing.value = null;
+    await load();
+  } catch (error) {
+    if (error instanceof ApiClientError) {
+      formError.value =
+        error.code === 'CONFLICT'
+          ? $t('business-resources.routes.nameConflict')
+          : error.message;
+    } else {
+      formError.value = $t('business-resources.routes.saveFailed');
+    }
+  } finally {
+    busy.value = false;
+  }
 }
 
 async function toggleActive(route: TourRoute) {
-  if (busyId.value) return;
-  busyId.value = route.id;
+  if (busy.value) return;
+  busy.value = true;
   try {
     await authStore.api.call('updateRoute', {
       body: { isActive: !route.isActive },
       params: { routeId: route.id },
     });
     message.success(
-      route.isActive ? $t('shell.tourRoutes.disabled') : $t('shell.tourRoutes.enabled'),
+      route.isActive
+        ? $t('business-resources.routes.disabled')
+        : $t('business-resources.routes.enabled'),
     );
     await load();
   } catch (error) {
     message.error(
-      error instanceof ApiClientError ? error.message : $t('shell.tourRoutes.actionFailed'),
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-resources.routes.actionFailed'),
     );
   } finally {
-    busyId.value = null;
+    busy.value = false;
   }
 }
 
-/** 删除不做引用阻断：订单存的是线路名称快照，删掉主数据不影响历史订单。 */
+/** 删除不做引用阻断：订单存的是线路名称快照。 */
 async function remove(route: TourRoute) {
-  if (busyId.value) return;
-  busyId.value = route.id;
+  if (busy.value) return;
+  busy.value = true;
   try {
     await authStore.api.call('deleteRoute', { params: { routeId: route.id } });
-    message.success($t('shell.tourRoutes.deleted'));
+    message.success($t('business-resources.routes.deleted'));
     await load();
   } catch (error) {
     message.error(
-      error instanceof ApiClientError ? error.message : $t('shell.tourRoutes.deleteFailed'),
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-resources.routes.deleteFailed'),
     );
   } finally {
-    busyId.value = null;
+    busy.value = false;
+  }
+}
+
+async function batchRemove() {
+  if (busy.value || selected.value.size === 0) return;
+  busy.value = true;
+  let failed = 0;
+  let removed = 0;
+  for (const id of selected.value) {
+    try {
+      await authStore.api.call('deleteRoute', { params: { routeId: id } });
+      removed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  busy.value = false;
+  selected.value = new Set();
+  await load();
+  if (failed === 0) {
+    message.success($t('business-resources.routes.batchDone', { count: removed }));
+  } else {
+    message.warning($t('business-resources.routes.batchPartial', { failed }));
+  }
+}
+
+/** 统计口径是全部线路，不是当前页：打开时按同样上限拉全量再算。 */
+async function openStats() {
+  statsOpen.value = true;
+  statsLoading.value = true;
+  try {
+    stats.value = selfGroupStats(await fetchAllPages());
+  } catch (error) {
+    stats.value = selfGroupStats([]);
+    message.error(
+      error instanceof ApiClientError ? error.message : $t('business-resources.routes.loadFailed'),
+    );
+  } finally {
+    statsLoading.value = false;
   }
 }
 
@@ -162,50 +368,90 @@ onMounted(load);
     <div class="ov-page-title">
       <span class="ov-page-title-icon"><i class="bi bi-signpost-split"></i></span>
       <div>
-        <h5 class="mb-0">{{ $t('shell.menu.tourRoutes') }}</h5>
-        <p class="mb-0">{{ $t('shell.tourRoutes.description') }}</p>
+        <h5>{{ $t('business-resources.routes.title') }}</h5>
+        <p>{{ $t('business-resources.routes.description') }}</p>
       </div>
     </div>
 
     <div v-if="!canRead" class="alert alert-warning" data-testid="routes-no-permission">
-      <i class="bi bi-shield-lock me-2"></i>{{ $t('shell.tourRoutes.forbidden') }}
+      <i class="bi bi-shield-lock me-2"></i>{{ $t('business-resources.routes.forbidden') }}
     </div>
 
     <template v-else>
-      <div class="card oms-card mb-3">
-        <div class="card-body py-2 px-3">
-          <p class="text-muted tx-sm mb-0">{{ $t('shell.tourRoutes.note') }}</p>
-        </div>
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <button class="btn btn-sm btn-blue" type="button" @click="openStats">
+          <i class="bi bi-bar-chart me-1"></i>{{ $t('business-resources.routes.selfGroupStats') }}
+        </button>
+        <button class="btn btn-sm btn-ored" type="button" @click="openGap('business-resources.routes.recycleGapTitle')">
+          {{ $t('business-resources.routes.recycleBin') }}
+        </button>
+        <button v-if="canWrite" class="btn btn-sm btn-green px-3" type="button" @click="openCreate">
+          <i class="bi bi-plus-lg me-1"></i>{{ $t('business-resources.routes.add') }}
+        </button>
+        <template v-if="selected.size > 0">
+          <span class="text-muted small">
+            {{ $t('business-resources.routes.selectedCount', { count: selected.size }) }}
+          </span>
+          <Popconfirm
+            :ok-text="$t('business-resources.routes.batchDelete')"
+            :title="$t('business-resources.routes.batchConfirm', { count: selected.size })"
+            @confirm="batchRemove"
+          >
+            <button class="btn btn-sm btn-ored" type="button">
+              {{ $t('business-resources.routes.batchDelete') }}
+            </button>
+          </Popconfirm>
+          <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" @click="selected = new Set()">
+            {{ $t('business-resources.routes.cancelSelection') }}
+          </button>
+        </template>
       </div>
+
       <div class="card oms-filter-card mb-3">
         <div class="card-body py-2 px-3">
           <div class="d-flex flex-wrap align-items-center gap-2">
+            <label class="tx-sm text-muted mb-0">{{ $t('business-resources.routes.keywordLabel') }}</label>
             <InputSearch
               v-model:value="keywordInput"
               allow-clear
               class="w-60"
-              :placeholder="$t('shell.tourRoutes.keywordPlaceholder')"
+              :placeholder="$t('business-resources.routes.keywordPlaceholder')"
               @search="search"
             />
-            <label class="d-inline-flex align-items-center gap-1 tx-sm mb-0">
-              <input type="checkbox" v-model="filters.activeOnly" @change="search" />
-              {{ $t('shell.tourRoutes.activeOnly') }}
-            </label>
-            <button class="btn btn-sm btn-light" type="button" @click="resetKeyword">
-              {{ $t('shell.tourRoutes.reset') }}
+            <label class="tx-sm text-muted mb-0">{{ $t('business-resources.routes.regionLabel') }}</label>
+            <select v-model="regionFilter" class="form-select form-select-sm oms-filter-select">
+              <option value="">{{ $t('business-resources.routes.regionPlaceholder') }}</option>
+              <option v-for="region in regionOptions" :key="region" :value="region">{{ region }}</option>
+            </select>
+            <label class="tx-sm text-muted mb-0">{{ $t('business-resources.routes.typeLabel') }}</label>
+            <select v-model="typeFilter" class="form-select form-select-sm oms-filter-select">
+              <option value="">{{ $t('business-resources.routes.typePlaceholder') }}</option>
+              <option v-for="type in ROUTE_TYPE_VALUES" :key="type" :value="type">
+                {{ routeTypeLabel(type, $t) }}
+              </option>
+            </select>
+            <button class="btn btn-sm btn-primary oms-filter-btn" type="button" @click="search">
+              <i class="bi bi-search me-1"></i>{{ $t('business-resources.routes.search') }}
             </button>
-            <span class="text-muted tx-sm">{{ $t('shell.tourRoutes.total', { total }) }}</span>
-            <button
-              v-if="canWrite"
-              class="btn btn-sm btn-primary ms-auto"
-              type="button"
-              @click="openCreate"
-            >
-              <i class="bi bi-plus-lg me-1"></i>{{ $t('shell.tourRoutes.create') }}
+            <button class="btn btn-sm btn-muted oms-filter-btn" type="button" @click="resetAll">
+              {{ $t('business-resources.routes.reset') }}
             </button>
+            <span class="text-muted tx-sm ms-auto">
+              {{ $t('business-resources.routes.total', { total }) }}
+            </span>
           </div>
-          <p v-if="loadFailed" class="text-danger small mt-2 mb-0" role="alert">{{ loadFailed }}</p>
         </div>
+      </div>
+
+      <p v-if="filterActive" class="text-muted small">
+        {{ $t('business-resources.routes.filterScopeNote') }}
+      </p>
+
+      <div v-if="loadFailed" class="alert alert-danger" role="alert">
+        {{ loadFailed }}
+        <button class="btn btn-sm btn-light ms-2" type="button" @click="load">
+          {{ $t('business-resources.routes.retry') }}
+        </button>
       </div>
 
       <div class="card oms-list-card">
@@ -213,118 +459,194 @@ onMounted(load);
           <table class="table oms-data-table table-hover align-middle mb-0">
             <thead>
               <tr>
-                <th>{{ $t('shell.tourRoutes.colName') }}</th>
-                <th style="width: 130px">{{ $t('shell.tourRoutes.colType') }}</th>
-                <th style="width: 110px">{{ $t('shell.tourRoutes.colRegion') }}</th>
-                <th style="width: 100px">{{ $t('shell.tourRoutes.colDepartureCity') }}</th>
-                <th class="text-end" style="width: 70px">{{ $t('shell.tourRoutes.colDays') }}</th>
-                <th style="width: 90px">{{ $t('shell.tourRoutes.colStatus') }}</th>
-                <th style="width: 210px">{{ $t('shell.tourRoutes.colAction') }}</th>
+                <th style="width: 44px">
+                  <input :checked="allSelected" class="form-check-input" type="checkbox" @change="toggleSelectAll" />
+                </th>
+                <th>{{ $t('business-resources.routes.colName') }}</th>
+                <th style="width: 120px">{{ $t('business-resources.routes.colType') }}</th>
+                <th style="width: 110px">{{ $t('business-resources.routes.colRegion') }}</th>
+                <th style="width: 110px">{{ $t('business-resources.routes.colDeparture') }}</th>
+                <th style="width: 70px">{{ $t('business-resources.routes.colDays') }}</th>
+                <th>{{ $t('business-resources.routes.colDesc') }}</th>
+                <th style="width: 100px">{{ $t('business-resources.routes.colCreator') }}</th>
+                <th style="width: 90px">{{ $t('business-resources.routes.colOrders') }}</th>
+                <th style="width: 110px">{{ $t('business-resources.routes.colAmount') }}</th>
+                <th style="width: 90px">{{ $t('business-resources.routes.colStatus') }}</th>
+                <th style="width: 180px">{{ $t('business-resources.routes.colAction') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in items" :key="item.id">
-                <td>{{ item.name }}</td>
+              <tr v-for="route in items" :key="route.id">
                 <td>
-                  {{ displayText(item.routeType) }}
-                  <span v-if="item.isSelfGroup" class="badge bg-primary ms-1">{{
-                    $t('shell.tourRoutes.selfGroupTag')
-                  }}</span>
+                  <input
+                    :checked="selected.has(route.id)"
+                    class="form-check-input"
+                    type="checkbox"
+                    @change="toggleSelect(route.id)"
+                  />
                 </td>
-                <td>{{ displayText(item.region) }}</td>
-                <td>{{ displayText(item.departureCity) }}</td>
-                <td class="text-end">{{ item.days ?? '—' }}</td>
                 <td>
-                  <span class="badge" :class="item.isActive ? 'bg-success' : 'bg-secondary'">
-                    {{
-                      item.isActive
-                        ? $t('shell.tourRoutes.statusActive')
-                        : $t('shell.tourRoutes.statusDisabled')
-                    }}
+                  {{ route.name }}
+                  <span v-if="route.isSelfGroup" class="badge bg-info-subtle text-info-emphasis ms-1">
+                    {{ $t('business-resources.routes.selfGroupBadge') }}
+                  </span>
+                </td>
+                <td>{{ routeTypeLabel(route.routeType, $t) }}</td>
+                <td>{{ routeCellText(route.region) }}</td>
+                <td>{{ routeCellText(route.departureCity) }}</td>
+                <td>{{ route.days ?? '-' }}</td>
+                <td class="text-truncate" style="max-width: 220px">{{ routeCellText(route.remark) }}</td>
+                <td>-</td>
+                <td>-</td>
+                <td>-</td>
+                <td>
+                  <span :class="route.isActive ? 'badge bg-success-subtle text-success-emphasis' : 'badge bg-secondary-subtle text-secondary-emphasis'">
+                    {{ route.isActive ? $t('business-resources.routes.statusActive') : $t('business-resources.routes.statusInactive') }}
                   </span>
                 </td>
                 <td>
                   <div v-if="canWrite" class="d-flex flex-wrap gap-1">
-                    <button class="btn btn-sm btn-light" type="button" @click="openEdit(item)">
-                      {{ $t('shell.tourRoutes.edit') }}
+                    <button class="btn btn-sm btn-light" type="button" @click="openEdit(route)">
+                      {{ $t('business-resources.routes.edit') }}
                     </button>
-                    <button
-                      class="btn btn-sm btn-light"
-                      type="button"
-                      :disabled="busyId === item.id"
-                      @click="toggleActive(item)"
-                    >
-                      {{
-                        item.isActive
-                          ? $t('shell.tourRoutes.disable')
-                          : $t('shell.tourRoutes.enable')
-                      }}
+                    <button class="btn btn-sm btn-light" type="button" @click="toggleActive(route)">
+                      {{ route.isActive ? $t('business-resources.routes.disable') : $t('business-resources.routes.enable') }}
                     </button>
                     <Popconfirm
-                      :ok-text="$t('shell.tourRoutes.delete')"
-                      :title="$t('shell.tourRoutes.deleteConfirm')"
-                      @confirm="remove(item)"
+                      :ok-text="$t('business-resources.routes.delete')"
+                      :title="$t('business-resources.routes.deleteConfirm', { name: route.name })"
+                      @confirm="remove(route)"
                     >
                       <button class="btn btn-sm btn-outline-danger" type="button">
-                        {{ $t('shell.tourRoutes.delete') }}
+                        {{ $t('business-resources.routes.delete') }}
                       </button>
                     </Popconfirm>
                   </div>
-                  <span v-else class="text-muted">{{ $t('shell.tourRoutes.readOnly') }}</span>
+                  <span v-else class="text-muted">-</span>
                 </td>
               </tr>
-              <tr v-if="items.length === 0 && !loading">
-                <td colspan="7" class="text-center text-muted py-4">
-                  {{
-                    canWrite ? $t('shell.tourRoutes.emptyWritable') : $t('shell.tourRoutes.empty')
-                  }}
+              <tr v-if="loading">
+                <td class="text-center text-muted py-4" colspan="12">…</td>
+              </tr>
+              <tr v-else-if="items.length === 0">
+                <td class="text-center text-muted py-4" colspan="12">
+                  {{ $t('business-resources.routes.empty') }}
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <div v-if="total > 0" class="d-flex justify-content-end align-items-center gap-2 p-3">
-          <select
-            class="form-select form-select-sm oms-filter-select flex-grow-0"
-            style="width: 96px; min-width: 96px"
-            :value="filters.pageSize"
-            @change="changePage(1, Number(($event.target as HTMLSelectElement).value))"
+      </div>
+
+      <div class="d-flex justify-content-end align-items-center gap-2 mt-3">
+        <select
+          class="form-select form-select-sm oms-filter-select"
+          :value="String(pageSize)"
+          @change="changePage(1, Number(($event.target as HTMLSelectElement).value))"
+        >
+          <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }}</option>
+        </select>
+        <div class="btn-group btn-group-sm">
+          <button class="btn btn-light" type="button" :disabled="page <= 1" @click="changePage(page - 1, pageSize)">
+            <i class="bi bi-chevron-left"></i>
+          </button>
+          <button class="btn btn-light" type="button" disabled>{{ page }} / {{ totalPages }}</button>
+          <button
+            class="btn btn-light"
+            type="button"
+            :disabled="page >= totalPages"
+            @click="changePage(page + 1, pageSize)"
           >
-            <option v-for="size in pageSizeOptions" :key="size" :value="Number(size)">
-              {{ size }}
-            </option>
-          </select>
-          <div class="btn-group btn-group-sm">
-            <button
-              class="btn btn-light"
-              type="button"
-              :disabled="filters.page <= 1"
-              @click="changePage(filters.page - 1, filters.pageSize)"
-            >
-              <i class="bi bi-chevron-left"></i>
-            </button>
-            <button
-              v-for="n in Math.min(Math.ceil(total / filters.pageSize), 12)"
-              :key="n"
-              class="btn"
-              :class="n === filters.page ? 'btn-primary' : 'btn-light'"
-              type="button"
-              @click="changePage(n, filters.pageSize)"
-            >
-              {{ n }}
-            </button>
-            <button
-              class="btn btn-light"
-              type="button"
-              :disabled="filters.page >= Math.ceil(total / filters.pageSize)"
-              @click="changePage(filters.page + 1, filters.pageSize)"
-            >
-              <i class="bi bi-chevron-right"></i>
-            </button>
-          </div>
+            <i class="bi bi-chevron-right"></i>
+          </button>
         </div>
       </div>
+
+      <p class="text-muted small mt-2">{{ $t('business-resources.routes.gapFields') }}</p>
     </template>
-    <RouteFormModal v-model:open="formOpen" :route="editing" @saved="onSaved" />
+
+    <Modal
+      :footer="null"
+      :open="formOpen"
+      :title="editing ? $t('business-resources.routes.editTitle') : $t('business-resources.routes.addTitle')"
+      @update:open="formOpen = $event"
+    >
+      <div class="mb-3">
+        <label class="form-label">{{ $t('business-resources.routes.formName') }} <span class="text-danger">*</span></label>
+        <input v-model="form.name" class="form-control" maxlength="100" :placeholder="$t('business-resources.routes.formNamePlaceholder')" type="text" />
+      </div>
+      <div class="mb-3">
+        <label class="form-label">{{ $t('business-resources.routes.formType') }} <span class="text-danger">*</span></label>
+        <select v-model="form.routeType" class="form-select">
+          <option value="">{{ $t('business-resources.routes.formRequiredSelect') }}</option>
+          <option v-for="type in ROUTE_TYPE_VALUES" :key="type" :value="type">
+            {{ routeTypeLabel(type, $t) }}
+          </option>
+        </select>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">{{ $t('business-resources.routes.formRegion') }} <span class="text-danger">*</span></label>
+        <input v-model="form.region" class="form-control" maxlength="50" :placeholder="$t('business-resources.routes.formRegionPlaceholder')" type="text" />
+      </div>
+      <div class="mb-3">
+        <label class="form-label">{{ $t('business-resources.routes.formDeparture') }} <span class="text-danger">*</span></label>
+        <input v-model="form.departureCity" class="form-control" maxlength="50" type="text" />
+      </div>
+      <div class="mb-3">
+        <label class="form-label">{{ $t('business-resources.routes.formDays') }} <span class="text-danger">*</span></label>
+        <input v-model.number="form.days" class="form-control" max="365" min="1" type="number" />
+      </div>
+      <div class="mb-3">
+        <label class="form-label">{{ $t('business-resources.routes.formDesc') }}</label>
+        <textarea v-model="form.remark" class="form-control" maxlength="2000" :placeholder="$t('business-resources.routes.formDescPlaceholder')" rows="2"></textarea>
+      </div>
+      <div class="form-check mb-2">
+        <input id="route-self-group" v-model="form.isSelfGroup" class="form-check-input" type="checkbox" />
+        <label class="form-check-label" for="route-self-group">{{ $t('business-resources.routes.formSelfGroupHint') }}</label>
+      </div>
+      <p class="text-muted small">{{ $t('business-resources.routes.gapFields') }}</p>
+      <p v-if="formError" class="text-danger small mb-0" role="alert">{{ formError }}</p>
+      <div class="d-flex justify-content-end gap-2 mt-3">
+        <button class="btn btn-sm btn-muted" type="button" @click="formOpen = false">
+          {{ $t('business-resources.routes.cancel') }}
+        </button>
+        <button class="btn btn-sm btn-primary" type="button" :disabled="busy" @click="submitForm">
+          {{ $t('business-resources.routes.save') }}
+        </button>
+      </div>
+    </Modal>
+
+    <Modal :footer="null" :open="statsOpen" :title="$t('business-resources.routes.statsTitle')" @update:open="statsOpen = $event">
+      <p v-if="statsLoading" class="text-muted small mb-0">…</p>
+      <template v-else>
+        <dl class="row mb-2 small">
+          <dt class="col-6">{{ $t('business-resources.routes.statsTotal') }}</dt>
+          <dd class="col-6 text-end">{{ stats.total }}</dd>
+          <dt class="col-6">{{ $t('business-resources.routes.statsSelfGroup') }}</dt>
+          <dd class="col-6 text-end">{{ stats.selfGroup }}</dd>
+          <dt class="col-6">{{ $t('business-resources.routes.statsNonSelfGroup') }}</dt>
+          <dd class="col-6 text-end">{{ stats.nonSelfGroup }}</dd>
+          <dt class="col-6">{{ $t('business-resources.routes.statsRate') }}</dt>
+          <dd class="col-6 text-end">{{ stats.rate }}</dd>
+        </dl>
+        <p class="text-muted small mb-0">
+          {{ stats.total === 0 ? $t('business-resources.routes.statsEmpty') : $t('business-resources.routes.statsNote', { limit: FILTER_MAX_PAGES * FILTER_PAGE_SIZE }) }}
+        </p>
+      </template>
+      <div class="d-flex justify-content-end mt-3">
+        <button class="btn btn-sm btn-muted" type="button" @click="statsOpen = false">
+          {{ $t('business-resources.routes.statsClose') }}
+        </button>
+      </div>
+    </Modal>
+
+    <Modal :footer="null" :open="gapOpen" :title="gapTitle" @update:open="gapOpen = $event">
+      <p class="mb-0 small">{{ $t('business-resources.routes.recycleGapNotice') }}</p>
+      <div class="d-flex justify-content-end mt-3">
+        <button class="btn btn-sm btn-muted" type="button" @click="gapOpen = false">
+          {{ $t('business-resources.routes.cancel') }}
+        </button>
+      </div>
+    </Modal>
   </div>
 </template>

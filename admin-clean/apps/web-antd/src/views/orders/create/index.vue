@@ -12,7 +12,7 @@ import type {
 import type { OrderMeasure } from '../order-calc';
 
 import { computed, onMounted, reactive, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 import {
   authorizationForRole,
@@ -35,7 +35,6 @@ import {
   message,
   Modal,
   Popconfirm,
-  RadioGroup,
   Select,
   Textarea,
 } from 'ant-design-vue';
@@ -97,6 +96,7 @@ interface LookupOption {
 }
 
 const router = useRouter();
+const route = useRoute();
 const authStore = useAuthStore();
 
 const permissions = computed<readonly string[]>(() => {
@@ -105,6 +105,8 @@ const permissions = computed<readonly string[]>(() => {
 });
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRITE));
 const canCreateCustomer = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_WRITE));
+const canCreateRoute = computed(() => permissions.value.includes(PERMISSIONS.ROUTE_WRITE));
+const canCreateSupplier = computed(() => permissions.value.includes(PERMISSIONS.SUPPLIER_WRITE));
 
 const customerOptions = useCustomerOptions();
 
@@ -393,15 +395,49 @@ const feeCategoryOptions = computed(() =>
   })),
 );
 
-const orderTypeOptions = computed(() => [
-  { label: $t('business-orders.createOrder.orderTypeActive'), value: 'active' },
-  { label: $t('business-orders.createOrder.orderTypeBooking'), value: 'booking' },
+/** 目标站把订单阶段做成两张卡：卡面直接切换 form.orderType，不另造状态。 */
+const orderTypeOptions = computed<{ hint: string; label: string; value: OrderType }[]>(() => [
+  {
+    hint: '客户已确认出团，按正常流程办理',
+    label: $t('business-orders.createOrder.orderTypeActive'),
+    value: 'active',
+  },
+  {
+    hint: '客户暂未确认，可先收取定金',
+    label: $t('business-orders.createOrder.orderTypeBooking'),
+    value: 'booking',
+  },
 ]);
-// 目标站展示字段：客户名称随所选客户联动；目的地/团号为下单参考展示，不进提交体。
+interface RouteRecord {
+  departureCity?: string;
+  days?: number;
+  id: string;
+  name: string;
+  region?: string;
+  routeType?: string;
+}
+
+function todayIso(): string {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * 目标站展示字段：客户名称随所选客户联动；目的地/团号/预定日期为下单参考展示。
+ *
+ * createOrderRequestSchema（orders.ts:113-141）里没有 destination/bookingDate/tourCode，
+ * 这几个字段不进提交体；它们留在页面上是因为目标站同位置有，且能减少录单时切窗口。
+ */
 const customerName = ref('');
 const customerPhone = ref('');
 const destination = ref('不限');
 const tourCode = ref('YN-0501');
+const bookingDate = ref(todayIso());
+
+/** 目标站「本地游」入口带 ?business_type=local_tour；契约无此字段，只做上下文提示。 */
+const isLocalTour = computed(() => route.query.business_type === 'local_tour');
+const localTourTypeParam = computed(() => String(route.query.business_type ?? ''));
 function onCustomerChange(value: unknown) {
   const id = value as string | undefined;
   form.customerId = id;
@@ -411,6 +447,245 @@ function onCustomerChange(value: unknown) {
 }
 
 const maxLines = MAX_ORDER_LINES;
+
+/* ── 地区筛选与选线路弹窗（真实线路主数据） ─────────────────────── */
+const routeRecords = ref<RouteRecord[]>([]);
+const regionFilter = ref<string | undefined>(undefined);
+const regionOptions = computed(() => {
+  const seen = new Set<string>();
+  for (const item of routeRecords.value) {
+    const region = (item.region ?? '').trim();
+    if (region) seen.add(region);
+  }
+  return [...seen]
+    .toSorted((left, right) => left.localeCompare(right, 'zh-CN'))
+    .map((value) => ({ label: value, value }));
+});
+
+const routePickerOpen = ref(false);
+const routeSearch = ref('');
+const routePickerRows = computed(() => {
+  const keyword = routeSearch.value.trim().toLowerCase();
+  return routeRecords.value.filter((item) => {
+    if (regionFilter.value && (item.region ?? '') !== regionFilter.value) return false;
+    if (!keyword) return true;
+    return (
+      item.name.toLowerCase().includes(keyword) ||
+      (item.routeType ?? '').toLowerCase().includes(keyword) ||
+      (item.region ?? '').toLowerCase().includes(keyword)
+    );
+  });
+});
+
+function openRoutePicker() {
+  routeSearch.value = '';
+  routePickerOpen.value = true;
+}
+
+/** 选中线路：只取名称快照（tour-routes.ts:4-9），地区顺带带出到目的地。 */
+function pickRoute(record: RouteRecord) {
+  form.routeName = record.name;
+  if (record.region) destination.value = record.region;
+  routePickerOpen.value = false;
+}
+
+/* ── 快捷加线路：POST /api/routes（routes.ts:1001，tourRouteResponseSchema） ── */
+const quickRouteOpen = ref(false);
+const quickRouteSaving = ref(false);
+const quickRouteFailed = ref('');
+const quickRouteDraft = reactive({
+  departureCity: '',
+  days: undefined as number | undefined,
+  name: '',
+  region: '',
+  routeType: '',
+});
+const quickRouteErrors = reactive<Record<string, string>>({});
+
+function openQuickRoute() {
+  quickRouteDraft.name = '';
+  quickRouteDraft.routeType = '';
+  quickRouteDraft.region = regionFilter.value ?? '';
+  quickRouteDraft.departureCity = '';
+  quickRouteDraft.days = undefined;
+  for (const key of Object.keys(quickRouteErrors)) delete quickRouteErrors[key];
+  quickRouteFailed.value = '';
+  quickRouteOpen.value = true;
+}
+
+function closeQuickRoute() {
+  if (quickRouteSaving.value) return;
+  quickRouteOpen.value = false;
+}
+
+async function submitQuickRoute() {
+  if (quickRouteSaving.value || !canCreateRoute.value) return;
+  for (const key of Object.keys(quickRouteErrors)) delete quickRouteErrors[key];
+  quickRouteFailed.value = '';
+  const name = quickRouteDraft.name.trim();
+  const routeType = quickRouteDraft.routeType.trim();
+  const region = quickRouteDraft.region.trim();
+  const departureCity = quickRouteDraft.departureCity.trim();
+  if (!name) quickRouteErrors.name = '线路名称必填';
+  else if (name.length > 100) quickRouteErrors.name = '线路名称不超过 100 字';
+  if (routeType.length > 30) quickRouteErrors.routeType = '线路类型不超过 30 字';
+  if (region.length > 50) quickRouteErrors.region = '地区不超过 50 字';
+  if (departureCity.length > 50) quickRouteErrors.departureCity = '出发城市不超过 50 字';
+  if (quickRouteDraft.days !== undefined && quickRouteDraft.days !== null) {
+    const days = Number(quickRouteDraft.days);
+    if (!Number.isInteger(days) || days < 1 || days > 365)
+      quickRouteErrors.days = '天数需为 1-365 的整数';
+  }
+  if (Object.keys(quickRouteErrors).length > 0) return;
+  quickRouteSaving.value = true;
+  try {
+    const created = await authStore.api.call('createRoute', {
+      body: {
+        departureCity: departureCity || null,
+        days: quickRouteDraft.days === undefined ? null : Number(quickRouteDraft.days),
+        name,
+        region: region || null,
+        routeType: routeType || null,
+      },
+    });
+    const record = created.route;
+    routeRecords.value = [
+      {
+        departureCity: record.departureCity,
+        days: record.days,
+        id: record.id,
+        name: record.name,
+        region: record.region,
+        routeType: record.routeType,
+      },
+      ...routeRecords.value,
+    ];
+    if (!routeOptions.value.some((item) => item.value === record.name)) {
+      routeOptions.value = [{ label: record.name, value: record.name }, ...routeOptions.value];
+    }
+    form.routeName = record.name;
+    if (record.region) destination.value = record.region;
+    quickRouteOpen.value = false;
+    message.success(`已新建线路「${record.name}」并填入订单`);
+  } catch (error) {
+    quickRouteFailed.value =
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-orders.createOrder.quickCreateFailed');
+  } finally {
+    quickRouteSaving.value = false;
+  }
+}
+
+/* ── 快捷加供应商：POST /api/suppliers（routes.ts:977，supplierResponseSchema） ── */
+const quickSupplierOpen = ref(false);
+const quickSupplierSaving = ref(false);
+const quickSupplierFailed = ref('');
+/** 打开弹窗的应付行 key；成功后把新供应商回填到这一行。 */
+const quickSupplierTargetKey = ref<null | number>(null);
+const quickSupplierDraft = reactive({
+  contactName: '',
+  name: '',
+  phone: '',
+  remark: '',
+  settlement: 'per_trip' as 'monthly' | 'per_trip',
+  type: '地接',
+});
+const quickSupplierErrors = reactive<Record<string, string>>({});
+const settlementOptions = [
+  { label: '非月结（按团结算）', value: 'per_trip' },
+  { label: '月结', value: 'monthly' },
+];
+
+function openQuickSupplier(rowKeyValue: null | number = null) {
+  quickSupplierTargetKey.value = rowKeyValue;
+  quickSupplierDraft.name = '';
+  quickSupplierDraft.type = '地接';
+  quickSupplierDraft.contactName = '';
+  quickSupplierDraft.phone = '';
+  quickSupplierDraft.settlement = 'per_trip';
+  quickSupplierDraft.remark = '';
+  for (const key of Object.keys(quickSupplierErrors)) delete quickSupplierErrors[key];
+  quickSupplierFailed.value = '';
+  quickSupplierOpen.value = true;
+}
+
+function closeQuickSupplier() {
+  if (quickSupplierSaving.value) return;
+  quickSupplierOpen.value = false;
+}
+
+async function submitQuickSupplier() {
+  if (quickSupplierSaving.value || !canCreateSupplier.value) return;
+  for (const key of Object.keys(quickSupplierErrors)) delete quickSupplierErrors[key];
+  quickSupplierFailed.value = '';
+  const name = quickSupplierDraft.name.trim();
+  const type = quickSupplierDraft.type.trim();
+  const contactName = quickSupplierDraft.contactName.trim();
+  const phone = quickSupplierDraft.phone.trim();
+  if (!name) quickSupplierErrors.name = '供应商名称必填';
+  else if (name.length > 100) quickSupplierErrors.name = '供应商名称不超过 100 字';
+  if (!type) quickSupplierErrors.type = '资源类型必填';
+  else if (type.length > 40) quickSupplierErrors.type = '资源类型不超过 40 字';
+  if (contactName.length > 50) quickSupplierErrors.contactName = '联系人不超过 50 字';
+  if (phone.length > 32) quickSupplierErrors.phone = '联系电话不超过 32 字';
+  if (quickSupplierDraft.remark.length > 2000)
+    quickSupplierErrors.remark = '备注不超过 2000 字';
+  if (Object.keys(quickSupplierErrors).length > 0) return;
+  quickSupplierSaving.value = true;
+  try {
+    const created = await authStore.api.call('createSupplier', {
+      body: {
+        contactName: contactName || null,
+        name,
+        phone: phone || null,
+        remark: quickSupplierDraft.remark.trim() || null,
+        settlement: quickSupplierDraft.settlement,
+        type,
+      },
+    });
+    const supplier = created.supplier;
+    supplierOptions.value = [
+      ...supplierOptions.value,
+      { label: supplier.name, value: supplier.id },
+    ].toSorted((left, right) => left.label.localeCompare(right.label, 'zh-CN'));
+    const target = payables.value.find((row) => row.key === quickSupplierTargetKey.value);
+    if (target) target.supplierId = supplier.id;
+    quickSupplierOpen.value = false;
+    message.success(`已新建供应商「${supplier.name}」`);
+  } catch (error) {
+    quickSupplierFailed.value =
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-orders.createOrder.quickCreateFailed');
+  } finally {
+    quickSupplierSaving.value = false;
+  }
+}
+
+/* ── 订单摘要：目标站口径（团款/其他/合计 与 成本/其他/合计） ──────────
+ * 基础团款 = 未分类或标记为「团款」的应收行；其他应收 = 门票/车费/其他分类行。
+ * 应付行没有分类控件，全部计成本应付；其他应付在有分类行时才非零。 */
+function sumLines(
+  rows: { amount: number | undefined; feeCategory: null | string }[],
+  base: boolean,
+) {
+  let total = 0;
+  for (const row of rows) {
+    const isBase = row.feeCategory === null || row.feeCategory === 'total';
+    if (isBase === base) total += row.amount ?? 0;
+  }
+  return total;
+}
+
+const baseReceivable = computed(() => sumLines(receivables.value, true));
+const otherReceivable = computed(() => sumLines(receivables.value, false));
+const basePayable = computed(() => sumLines(payables.value, true));
+const otherPayable = computed(() => sumLines(payables.value, false));
+/** 目标站没有应收时不显示 0.0%，而是占位破折号。 */
+const marginText = computed(() =>
+  measure.value.receivableTotal === 0 ? '—' : formatRatio(measure.value.grossMargin),
+);
 
 function rowKey(prefix: string, index: number, field: string): string {
   return `${prefix}-${index}-${field}`;
@@ -446,6 +721,14 @@ async function loadRoutes() {
     });
     // 订单只保存线路名快照，因此 label 与 value 都用名称，不引用线路 id。
     routeOptions.value = result.items.map((item) => ({ label: item.name, value: item.name }));
+    routeRecords.value = result.items.map((item) => ({
+      departureCity: item.departureCity,
+      days: item.days,
+      id: item.id,
+      name: item.name,
+      region: item.region,
+      routeType: item.routeType,
+    }));
   } catch (error) {
     lookupFailed.value =
       error instanceof ApiClientError
@@ -700,6 +983,14 @@ onMounted(() => {
     </div>
 
     <Alert
+      v-if="isLocalTour"
+      class="mb-3"
+      data-testid="local-tour-banner"
+      show-icon
+      type="info"
+      :message="`当前入口业务类型为「本地游」（business_type=${localTourTypeParam}）：订单仍按订单类型、客户、线路与费用提交。`"
+    />
+    <Alert
       v-if="!canWrite"
       class="mb-3"
       show-icon
@@ -724,23 +1015,27 @@ onMounted(() => {
             <p class="text-muted small mb-0 mt-1">根据客户是否确认出团，选择对应的订单类型。</p>
           </div>
           <div class="card-body py-3 px-3">
-            <Form layout="vertical" :model="form">
-              <FormItem :label="$t('business-orders.createOrder.orderTypeLabel')" required>
-                <RadioGroup
-                  v-model:value="form.orderType"
-                  :options="orderTypeOptions"
-                  option-type="button"
-                  class="stage-radio"
-                />
-              </FormItem>
-            </Form>
-            <div class="row g-3 mt-2 small text-muted">
-              <div class="col-md-6">
-                <i class="bi bi-check-circle me-1 c-success"></i>客户已确认出团，按正常流程办理
-              </div>
-              <div class="col-md-6">
-                <i class="bi bi-hourglass-split me-1 c-amber"></i>客户暂未确认，可先收取定金
-              </div>
+            <div class="ot-card-grid" role="radiogroup" aria-label="订单阶段">
+              <button
+                v-for="option in orderTypeOptions"
+                :key="option.value"
+                :aria-checked="form.orderType === option.value"
+                class="ot-card"
+                :class="{ active: form.orderType === option.value }"
+                :data-testid="`ot-card-${option.value}`"
+                role="radio"
+                type="button"
+                @click="form.orderType = option.value"
+              >
+                <span class="ot-card-title">
+                  <i
+                    class="bi"
+                    :class="option.value === 'active' ? 'bi-check-circle c-success' : 'bi-hourglass-split c-amber'"
+                  ></i>
+                  {{ option.label }}
+                </span>
+                <span class="ot-card-desc">{{ option.hint }}</span>
+              </button>
             </div>
             <span v-if="fieldErrors.personCount" class="text-xs text-red-600">{{
               fieldErrors.personCount
@@ -833,29 +1128,65 @@ onMounted(() => {
             <Form layout="vertical" :model="form">
               <div class="row g-3">
                 <div class="col-md-6">
-                  <FormItem label="目的地"
-                    >
-<Input v-model:value="destination" placeholder="不限"
-                  />
-</FormItem>
-                </div>
-                <div class="col-md-6">
-                  <FormItem :label="$t('business-orders.createOrder.fieldRouteName')"
-                    >
-<AutoComplete
-                      v-model:value="form.routeName"
+                  <FormItem label="地区">
+                    <Select
+                      v-model:value="regionFilter"
+                      allow-clear
                       class="w-full"
-                      :options="routeOptions"
-                      placeholder="请选择线路"
-                  />
-</FormItem>
+                      data-testid="create-region-select"
+                      not-found-content="线路主数据暂无地区"
+                      :options="regionOptions"
+                      :placeholder="regionOptions.length === 0 ? '暂无地区可选' : '全部地区'"
+                      show-search
+                    />
+                    <span class="text-xs text-muted">按地区过滤可选线路；订单只存线路名称快照</span>
+                  </FormItem>
                 </div>
                 <div class="col-md-6">
-                  <FormItem label="团号"
+                  <FormItem label="目的地">
+                    <Input v-model:value="destination" placeholder="不限" />
+                  </FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem :label="$t('business-orders.createOrder.fieldRouteName')">
+                    <div class="d-flex align-items-start gap-2">
+                      <AutoComplete
+                        v-model:value="form.routeName"
+                        class="flex-1"
+                        :options="routeOptions"
+                        :placeholder="regionFilter ? `请选择线路（${regionFilter}）` : '请选择线路'"
+                      />
+                      <Button data-testid="pick-route-button" @click="openRoutePicker">
+                        <i class="bi bi-list-ul me-1"></i>选线路
+                      </Button>
+                    </div>
+                    <Button
+                      :disabled="!canCreateRoute"
+                      class="px-0"
+                      data-testid="quick-route-button"
+                      size="small"
+                      type="link"
+                      @click="openQuickRoute"
                     >
-<Input v-model:value="tourCode" placeholder="YN-0501"
-                  />
-</FormItem>
+                      <i class="bi bi-plus-circle me-1"></i>快捷加线路
+                    </Button>
+                  </FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem label="团号">
+                    <Input v-model:value="tourCode" placeholder="YN-0501" />
+                  </FormItem>
+                </div>
+                <div class="col-md-6">
+                  <FormItem label="预定日期">
+                    <DatePicker
+                      v-model:value="bookingDate"
+                      class="w-full"
+                      :placeholder="$t('business-orders.createOrder.datePlaceholder')"
+                      value-format="YYYY-MM-DD"
+                    />
+                    <span class="text-xs text-muted">展示字段：createOrderRequest 无 bookingDate</span>
+                  </FormItem>
                 </div>
                 <div class="col-md-6">
                   <FormItem :label="$t('business-orders.createOrder.fieldDepartureDate')"
@@ -1041,6 +1372,35 @@ onMounted(() => {
               >{{ $t('business-orders.createOrder.addPayable') }}
 </Button
             >
+            <Button
+              :disabled="!canCreateSupplier"
+              class="mt-2 ms-2"
+              data-testid="quick-supplier-button"
+              size="small"
+              type="link"
+              @click="openQuickSupplier()"
+            >
+              <i class="bi bi-plus-circle me-1"></i>快捷加供应商
+            </Button>
+          </div>
+        </div>
+
+        <div class="card oms-card oms-filter-card mb-3" data-testid="contract-attachment-card">
+          <div class="card-header bg-white py-2 px-3">
+            <span class="tx-md c-text"><i class="bi bi-paperclip me-1 c-blue"></i>合同附件</span>
+            <p class="text-muted small mb-0 mt-1">
+              目标站支持图片 / PDF / Word，单个文件不超过 20MB；保存订单后可在详情里上传
+            </p>
+          </div>
+          <div class="card-body py-3 px-3">
+            <ul class="small text-muted mb-0 ps-3">
+              <li>
+                租户附件实体类型 TENANT_ATTACHMENT_ENTITY_TYPES 只有 finance_voucher /
+                order_invoice / order_itinerary / supplier_image，没有订单合同类型
+              </li>
+              <li>createTenantAttachment 要求 entityId 为订单 uuid，本页提交前还没有订单 id</li>
+              <li>缺口：需要 order_contract 实体类型 + 下单后回填，才能在这里真上传</li>
+            </ul>
           </div>
         </div>
 
@@ -1236,10 +1596,10 @@ onMounted(() => {
           <div class="card-body py-3 px-3">
             <div class="oms-summary-block receivable">
               <div class="d-flex justify-content-between small">
-                <span>团款应收</span><span>{{ formatMoney(measure.receivableTotal) }}</span>
+                <span>基础团款</span><span>{{ formatMoney(baseReceivable) }}</span>
               </div>
-              <div class="d-flex justify-content-between small text-muted">
-                <span>其他应收</span><span>¥0.00</span>
+              <div class="d-flex justify-content-between small">
+                <span>其他应收</span><span>{{ formatMoney(otherReceivable) }}</span>
               </div>
               <div class="d-flex justify-content-between fw-semibold c-success">
                 <span>应收合计</span><span>{{ formatMoney(measure.receivableTotal) }}</span>
@@ -1247,10 +1607,10 @@ onMounted(() => {
             </div>
             <div class="oms-summary-block payable">
               <div class="d-flex justify-content-between small">
-                <span>成本应付</span><span>{{ formatMoney(measure.payableTotal) }}</span>
+                <span>成本应付</span><span>{{ formatMoney(basePayable) }}</span>
               </div>
-              <div class="d-flex justify-content-between small text-muted">
-                <span>其他应付</span><span>¥0.00</span>
+              <div class="d-flex justify-content-between small">
+                <span>其他应付</span><span>{{ formatMoney(otherPayable) }}</span>
               </div>
               <div class="d-flex justify-content-between fw-semibold c-danger">
                 <span>应付合计</span><span>{{ formatMoney(measure.payableTotal) }}</span>
@@ -1258,22 +1618,14 @@ onMounted(() => {
             </div>
             <dl class="oms-summary-dl mb-0">
               <div class="d-flex justify-content-between">
-                <dt>应收合计</dt>
-                <dd>{{ formatMoney(measure.receivableTotal) }}</dd>
-              </div>
-              <div class="d-flex justify-content-between">
-                <dt>应付合计</dt>
-                <dd>{{ formatMoney(measure.payableTotal) }}</dd>
-              </div>
-              <div class="d-flex justify-content-between">
-                <dt>利润</dt>
+                <dt>预计利润</dt>
                 <dd :class="measure.profit < 0 ? 'c-danger' : 'c-success'">
                   {{ formatMoney(measure.profit) }}
                 </dd>
               </div>
               <div class="d-flex justify-content-between">
-                <dt>毛利率</dt>
-                <dd>{{ formatRatio(measure.grossMargin) }}</dd>
+                <dt>利润率</dt>
+                <dd>{{ marginText }}</dd>
               </div>
               <div class="d-flex justify-content-between">
                 <dt>出行人数</dt>
@@ -1367,6 +1719,208 @@ onMounted(() => {
       </Form>
     </Modal>
 
+    <Modal
+      :footer="null"
+      :open="routePickerOpen"
+      data-testid="route-picker-modal"
+      title="选择线路"
+      width="640px"
+      @cancel="routePickerOpen = false"
+    >
+      <div class="d-flex gap-2 mb-2">
+        <Input v-model:value="routeSearch" allow-clear placeholder="搜索线路名称 / 类型 / 地区" />
+        <Select
+          v-model:value="regionFilter"
+          allow-clear
+          class="w-40"
+          :options="regionOptions"
+          placeholder="全部地区"
+        />
+      </div>
+      <p class="small text-muted mb-2">
+        共 {{ routePickerRows.length }} 条线路；选中后只把名称写进订单，后续线路改名不影响历史订单
+      </p>
+      <Empty v-if="routePickerRows.length === 0" description="没有符合条件的线路" />
+      <div v-else class="route-picker-list">
+        <button
+          v-for="row in routePickerRows"
+          :key="row.id"
+          class="route-picker-row"
+          type="button"
+          @click="pickRoute(row)"
+        >
+          <span class="route-picker-name">{{ row.name }}</span>
+          <span class="route-picker-meta">
+            {{
+              [row.region, row.routeType, row.days ? `${row.days} 天` : '']
+                .filter(Boolean)
+                .join(' · ') || '未填地区 / 类型'
+            }}
+          </span>
+        </button>
+      </div>
+    </Modal>
+
+    <Modal
+      :confirm-loading="quickRouteSaving"
+      :open="quickRouteOpen"
+      data-testid="quick-route-modal"
+      ok-text="新建并选用"
+      title="快捷加线路"
+      @cancel="closeQuickRoute"
+      @ok="submitQuickRoute"
+    >
+      <Alert
+        v-if="quickRouteFailed"
+        class="mb-3"
+        role="alert"
+        type="warning"
+        :message="quickRouteFailed"
+      />
+      <Form layout="vertical">
+        <FormItem label="线路名称" required>
+          <Input
+            v-model:value="quickRouteDraft.name"
+            data-testid="quick-route-name"
+            :maxlength="100"
+            placeholder="例如：昆明大理丽江 6 日"
+          />
+          <span v-if="quickRouteErrors.name" class="text-xs text-red-600">{{
+            quickRouteErrors.name
+          }}</span>
+        </FormItem>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <FormItem label="线路类型">
+              <Input
+                v-model:value="quickRouteDraft.routeType"
+                :maxlength="30"
+                placeholder="例如：跟团游"
+              />
+              <span v-if="quickRouteErrors.routeType" class="text-xs text-red-600">{{
+                quickRouteErrors.routeType
+              }}</span>
+            </FormItem>
+          </div>
+          <div class="col-md-6">
+            <FormItem label="地区">
+              <Input
+                v-model:value="quickRouteDraft.region"
+                :maxlength="50"
+                placeholder="例如：云南"
+              />
+              <span v-if="quickRouteErrors.region" class="text-xs text-red-600">{{
+                quickRouteErrors.region
+              }}</span>
+            </FormItem>
+          </div>
+          <div class="col-md-6">
+            <FormItem label="出发城市">
+              <Input
+                v-model:value="quickRouteDraft.departureCity"
+                :maxlength="50"
+                placeholder="例如：昆明"
+              />
+              <span v-if="quickRouteErrors.departureCity" class="text-xs text-red-600">{{
+                quickRouteErrors.departureCity
+              }}</span>
+            </FormItem>
+          </div>
+          <div class="col-md-6">
+            <FormItem label="天数">
+              <InputNumber
+                v-model:value="quickRouteDraft.days"
+                class="w-full"
+                :max="365"
+                :min="1"
+                :precision="0"
+                placeholder="6"
+              />
+              <span v-if="quickRouteErrors.days" class="text-xs text-red-600">{{
+                quickRouteErrors.days
+              }}</span>
+            </FormItem>
+          </div>
+        </div>
+      </Form>
+    </Modal>
+
+    <Modal
+      :confirm-loading="quickSupplierSaving"
+      :open="quickSupplierOpen"
+      data-testid="quick-supplier-modal"
+      ok-text="新建并选用"
+      title="快捷加供应商"
+      @cancel="closeQuickSupplier"
+      @ok="submitQuickSupplier"
+    >
+      <Alert
+        v-if="quickSupplierFailed"
+        class="mb-3"
+        role="alert"
+        type="warning"
+        :message="quickSupplierFailed"
+      />
+      <Form layout="vertical">
+        <FormItem label="供应商名称" required>
+          <Input
+            v-model:value="quickSupplierDraft.name"
+            data-testid="quick-supplier-name"
+            :maxlength="100"
+            placeholder="例如：复刻调研_测试供应商"
+          />
+          <span v-if="quickSupplierErrors.name" class="text-xs text-red-600">{{
+            quickSupplierErrors.name
+          }}</span>
+        </FormItem>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <FormItem label="资源类型" required>
+              <Input
+                v-model:value="quickSupplierDraft.type"
+                :maxlength="40"
+                placeholder="地接 / 酒店 / 车队"
+              />
+              <span v-if="quickSupplierErrors.type" class="text-xs text-red-600">{{
+                quickSupplierErrors.type
+              }}</span>
+            </FormItem>
+          </div>
+          <div class="col-md-6">
+            <FormItem label="结算方式">
+              <Select v-model:value="quickSupplierDraft.settlement" :options="settlementOptions" />
+            </FormItem>
+          </div>
+          <div class="col-md-6">
+            <FormItem label="联系人">
+              <Input v-model:value="quickSupplierDraft.contactName" :maxlength="50" />
+              <span v-if="quickSupplierErrors.contactName" class="text-xs text-red-600">{{
+                quickSupplierErrors.contactName
+              }}</span>
+            </FormItem>
+          </div>
+          <div class="col-md-6">
+            <FormItem label="联系电话">
+              <Input v-model:value="quickSupplierDraft.phone" :maxlength="32" />
+              <span v-if="quickSupplierErrors.phone" class="text-xs text-red-600">{{
+                quickSupplierErrors.phone
+              }}</span>
+            </FormItem>
+          </div>
+        </div>
+        <FormItem label="备注">
+          <Textarea
+            v-model:value="quickSupplierDraft.remark"
+            :auto-size="{ minRows: 2, maxRows: 4 }"
+            :maxlength="2000"
+          />
+          <span v-if="quickSupplierErrors.remark" class="text-xs text-red-600">{{
+            quickSupplierErrors.remark
+          }}</span>
+        </FormItem>
+      </Form>
+    </Modal>
+
     <MemberManagementPanel v-if="false" />
     <NotificationDrawer v-if="false" />
   </div>
@@ -1388,18 +1942,76 @@ onMounted(() => {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* RadioGroup 默认是 inline-flex，宽度只按内容撑开，两个按钮各取 50% 时会把「正式订单」压成两行；
-   这里让它占满整行，两个阶段按钮各半。 */
-.stage-radio {
+/* 目标站下单类型是两张卡：整行两列、整块可点、选中左侧描边。 */
+.ot-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ot-card {
+  align-items: flex-start;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  cursor: pointer;
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  text-align: left;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.ot-card:hover {
+  border-color: #93c5fd;
+}
+.ot-card.active {
+  border-color: #2563eb;
+  box-shadow: inset 3px 0 0 #2563eb;
+}
+.ot-card-title {
+  align-items: center;
+  display: flex;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 6px;
+}
+.ot-card-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.route-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.route-picker-row {
+  background: #fff;
+  border: 1px solid #eef0f3;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
   width: 100%;
 }
-.stage-radio :deep(.ant-radio-button-wrapper) {
-  flex: 1 1 50%;
-  height: 60px;
-  line-height: 58px;
-  text-align: center;
-  white-space: nowrap;
+.route-picker-row:hover {
+  background: #f8fafc;
+  border-color: #93c5fd;
+}
+.route-picker-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.route-picker-meta {
+  color: var(--muted);
+  font-size: 12px;
 }
 .oms-fee-select {
   width: 130px;

@@ -99,3 +99,20 @@ export function needsDisableConfirm(
 ): boolean {
   return member.status === 'active' && nextStatus === 'disabled';
 }
+
+
+/**
+ * 「所属公司」列的展示文本。
+ *
+ * 成员契约（udone/packages/contracts/src/members.ts organizationMemberSchema）只有
+ * userId / displayName / role / status，没有公司名字段；组织归属在会话里是
+ * currentOrganization.organizationId。所以公司名只能取 getCompanySettings 的 companyName，
+ * 拿不到时退回组织 ID（前 8 位），不编造一个公司名。
+ */
+export function memberCompanyLabel(companyName: string, organizationId: string): string {
+  const name = (companyName ?? '').trim();
+  if (name) return name;
+  const id = (organizationId ?? '').trim();
+  if (!id) return '';
+  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
+}

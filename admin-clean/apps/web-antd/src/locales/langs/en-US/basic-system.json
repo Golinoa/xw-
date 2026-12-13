@@ -57,6 +57,8 @@
     "note": "The member contract exposes display name, user ID, role and status only; email and creation time are not part of the record, so those columns are not shown.",
     "total": "{total} member(s) (active {active} / disabled {disabled})",
     "colName": "Member",
+    "colCompany": "Company",
+    "totalTitle": "Total users",
     "colUserId": "User ID",
     "colRole": "Role",
     "colStatus": "Status",

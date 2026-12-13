@@ -29,6 +29,8 @@ const auditFacets = auditFacetsResponseSchema.parse({
 });
 
 test('管理员能查看审计日志与筛选项', async ({ page }) => {
+  // 冷启动首屏（Vite 首次编译 + 路由懒加载）偶尔超过默认 5s 断言预算，这一条单独放宽。
+  test.setTimeout(30_000);
   await installAuthStub(page);
 
   await page.route('**/api/audit-events**', async (route) => {
@@ -43,8 +45,12 @@ test('管理员能查看审计日志与筛选项', async ({ page }) => {
   await signIn(page);
   await page.goto('/audit-logs');
 
-  await expect(page.getByText('审批通过收款申请 ¥1,200.00')).toBeVisible();
-  await expect(page.getByText('共 1 条')).toBeVisible();
+  // 用「行 + 总数」两个稳定锚点：行必须带出详情列摘要，总数文案带 data-testid。
+  await expect(page.getByRole('row', { name: /审批通过收款申请/ })).toContainText(
+    '审批通过收款申请 ¥1,200.00',
+    { timeout: 15_000 },
+  );
+  await expect(page.getByTestId('audit-total')).toHaveText('共 1 条');
 });
 
 /**

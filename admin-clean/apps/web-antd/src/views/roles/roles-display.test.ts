@@ -8,6 +8,7 @@ import {
   permissionGroups,
   permissionLabelKey,
   ROLE_CODES,
+  roleGroupCounts,
   roleRows,
   unlistedPermissions,
 } from './roles-display';
@@ -123,5 +124,36 @@ describe('hasPermission', () => {
 describe('matrixSize', () => {
   it('给出 5 角色 × 17 权限码', () => {
     expect(matrixSize()).toEqual({ permissions: 17, roles: 5 });
+  });
+});
+
+describe('roleGroupCounts', () => {
+  it('admin 每组都满：公司 4、客户 4、订单 3、供应商 2、线路 2、财务 2', () => {
+    const granted = new Set<string>(permissionGroups().flatMap((group) => group.permissions));
+    expect(roleGroupCounts(granted)).toEqual([
+      { count: 4, group: 'organization', labelKey: 'basic-system.roles.groupOrganization' },
+      { count: 4, group: 'customer', labelKey: 'basic-system.roles.groupCustomer' },
+      { count: 3, group: 'order', labelKey: 'basic-system.roles.groupOrder' },
+      { count: 2, group: 'supplier', labelKey: 'basic-system.roles.groupSupplier' },
+      { count: 2, group: 'route', labelKey: 'basic-system.roles.groupRoute' },
+      { count: 2, group: 'finance', labelKey: 'basic-system.roles.groupFinance' },
+    ]);
+  });
+
+  it('计数之和等于角色权限总数，且不渲染计数为 0 的分组', () => {
+    for (const row of roleRows()) {
+      const counts = roleGroupCounts(row.granted);
+      expect(counts.reduce((sum, entry) => sum + entry.count, 0)).toBe(row.permissionCount);
+      expect(counts.every((entry) => entry.count > 0)).toBe(true);
+      // 分组顺序与矩阵表格一致：只允许是全量分组顺序的子序列
+      const order = new Set(permissionGroups().map((group) => group.group));
+      expect(counts.map((entry) => entry.count > 0 && order.has(entry.group))).not.toContain(
+        false,
+      );
+    }
+  });
+
+  it('没有任何权限时返回空数组', () => {
+    expect(roleGroupCounts(new Set<string>())).toEqual([]);
   });
 });

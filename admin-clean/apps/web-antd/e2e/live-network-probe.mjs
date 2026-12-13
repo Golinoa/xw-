@@ -1,0 +1,13 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const logs = [];
+page.on('request', r => { const u=r.url(); if(!u.includes('hm.baidu')&&!u.includes('.png')&&!u.includes('.css')&&!u.includes('.js')) logs.push('REQ '+r.method()+' '+u.slice(0,220)); });
+page.on('response', async r => { const u = r.url(); if(u.includes('supabase')||u.includes('/api/')||u.includes('functions/v1')||r.status()>=500){ let body=''; try{body=(await r.text()).slice(0,400)}catch{}; logs.push('RESP '+r.status()+' '+u.slice(0,220)+' '+body); } });
+await page.goto('https://udone-oms-production.qq151536422.workers.dev/', { waitUntil: 'networkidle', timeout: 60_000 });
+await page.getByPlaceholder('用户名或手机号').fill('admin_55');
+await page.getByPlaceholder('请输入密码').fill('fixture-password');
+await page.getByRole('button', { name: 'login' }).click();
+await page.waitForTimeout(7000);
+console.log(logs.join('\n'));
+await browser.close();

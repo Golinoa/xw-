@@ -33,6 +33,7 @@ import { displayText, formatDateTime, formatMoney, formatRatio } from '#/lib/for
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import CrmPageHeader from '../crm-page-header.vue';
 import {
   budgetFilled,
   canConvert,
@@ -499,13 +500,10 @@ onMounted(() => {
 <template>
   <div class="target-page">
     <div class="d-flex justify-content-between align-items-start mb-3 ov-page-heading">
-      <div class="ov-page-title">
-        <span class="ov-page-title-icon"><i class="bi bi-people"></i></span>
-        <div>
-          <h5 class="mb-0">{{ $t('shell.menu.crmLeads') }}</h5>
-          <p>{{ $t('leads.description') }}</p>
-        </div>
-      </div>
+      <CrmPageHeader
+        :subtitle="$t('leads.description')"
+        :title="$t('shell.menu.crmLeads')"
+      />
       <button
         v-if="canWrite"
         class="btn btn-primary btn-sm oms-action"

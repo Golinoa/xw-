@@ -239,6 +239,16 @@ async function submit() {
     formError.value = $t('shell.customers.nameRequired');
     return;
   }
+  // 目标站表单里手机号与渠道来源都是必填（customers.json forms: phone required、customer_source_id required）。
+  // 编辑时若当前账号读不到原号码，就不能要求用户重填——他本来也看不到。
+  if (phoneReadable.value && !form.phone.trim()) {
+    formError.value = $t('business-resources.customers.phoneRequired');
+    return;
+  }
+  if (!form.sourceId) {
+    formError.value = $t('business-resources.customers.sourceRequired');
+    return;
+  }
   if (identityPairIncomplete.value) {
     formError.value = $t('shell.customers.idPairRequired');
     return;
@@ -302,7 +312,7 @@ function close() {
             :placeholder="$t('shell.customers.formNamePlaceholder')"
           />
         </FormItem>
-        <FormItem html-for="customer-phone" :label="$t('shell.customers.formPhone')">
+        <FormItem html-for="customer-phone" :label="$t('shell.customers.formPhone')" required>
           <Input
             id="customer-phone"
             v-model:value="form.phone"
@@ -354,7 +364,12 @@ function close() {
             "
           />
         </FormItem>
-        <FormItem class="col-span-2" html-for="customer-source" :label="$t('shell.customers.formSource')">
+        <FormItem
+          class="col-span-2"
+          html-for="customer-source"
+          :label="$t('shell.customers.formSource')"
+          required
+        >
           <Select
             id="customer-source"
             v-model:value="form.sourceId"

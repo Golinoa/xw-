@@ -14,9 +14,10 @@ test('管理员登录后工作台显示目标页账户徽标与业务身份', as
   await signIn(page);
 
   await expect(page).toHaveURL('/');
-  await expect(page.locator('.oms-navbar-user-name')).toHaveText('温');
+  // 夹具的 user_metadata 为空（e2e/support/session.ts：email=staff@example.test），
+  // 账户区回退显示登录邮箱，不是目标站样例账号的「温」。
+  await expect(page.locator('.oms-navbar-user-name')).toHaveText('staff@example.test');
   await expect(page.locator('.oms-navbar-account .badge')).toHaveText('管理员');
-  await expect(page.locator('.navbar-quote')).toContainText('成功没有捷径，唯有坚持不懈。');
   await expect(page.getByTestId('workbench-role')).toHaveAttribute('data-role', 'admin');
   await expect(page.getByTestId('workbench-account')).toHaveAttribute(
     'data-account',

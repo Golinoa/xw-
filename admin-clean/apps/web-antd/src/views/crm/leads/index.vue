@@ -24,7 +24,21 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import { monthRangeOf, todayIso } from '../../workbench/workbench-display';
-import { funnelRows, shareOf, stageLabelKey } from './lead-display';
+import {
+  type DashboardKpi,
+  dashboardKpis,
+  expectedAmount,
+  isOverdueLead,
+  rankingEntries,
+  riskLabelKey,
+  todayFollowLeads,
+} from './lead-dashboard-display';
+import {
+  budgetFilled,
+  funnelRows,
+  maskPhone,
+  stageLabelKey,
+} from './lead-display';
 
 /**
  * CRM 仪表盘（目标站「CRM管理」入口，1:1 浅色 OMS）。
@@ -59,7 +73,6 @@ const funnel = ref<null | {
   total: number;
 }>(null);
 const departureTotal = ref(0);
-const conversionAmount = ref(0);
 const trendRange = ref<'7' | '30' | 'month'>('month');
 const chartReady = ref(false);
 let chartInstance: any = null;
@@ -76,88 +89,35 @@ const todayLabel = computed(() => {
     '日'
   );
 });
-const monthLeads = computed(() => funnel.value?.total ?? 0);
 const monthOrders = computed(() => funnel.value?.convertedOrders ?? 0);
 
 function isToday(value: null | string | undefined): boolean {
   return Boolean(value && String(value).slice(0, 10) === todayIso());
 }
 function isOverdue(lead: Lead): boolean {
-  if (!lead.nextFollowUpAt || lead.stage === 'won' || lead.stage === 'lost')
-    return false;
-  return new Date(lead.nextFollowUpAt).getTime() < Date.now();
+  return isOverdueLead(lead, new Date());
 }
 function inStages(lead: Lead, stages: LeadStage[]): boolean {
   return stages.includes(lead.stage);
 }
 
-const kpis = computed(() => {
-  const rows = leads.value;
-  const f = funnel.value;
-  return [
-    {
-      key: 'followed',
-      label: '今日已跟进',
-      value: rows.filter((l) => isToday(l.lastFollowUpAt)).length,
-      sub: '今日',
-      zero: true,
-      tone: 'blue',
-      icon: 'bi-check2-square',
-    },
-    {
-      key: 'overdue',
-      label: '已逾期跟进',
-      value: rows.filter((l) => isOverdue(l)).length,
-      sub: '需处理',
-      zero: true,
-      tone: 'red',
-      icon: 'bi-exclamation-triangle',
-    },
-    {
-      key: 'amount',
-      label: '本月转单金额',
-      value: conversionAmount.value,
-      sub: '本月 ' + monthOrders.value + '单',
-      zero: true,
-      tone: 'green',
-      icon: 'bi-cash-coin',
-      money: true,
-    },
-    {
-      key: 'orders',
-      label: '本月转单线索',
-      value: monthOrders.value,
-      sub: (f?.convertedCustomers ?? 0) + '线索',
-      zero: true,
-      tone: 'amber',
-      icon: 'bi-check-circle',
-    },
-    {
-      key: 'rate',
-      label: '本月新增转单率',
-      value: shareOf(monthOrders.value, monthLeads.value),
-      sub: monthLeads.value + '新增',
-      tone: 'purple',
-      icon: 'bi-graph-up',
-      ratio: true,
-      zeroAsPercent: true,
-    },
-  ];
-});
-function kpiText(kpi: {
-  money?: boolean;
-  ratio?: boolean;
-  value: null | number;
-  zero?: boolean;
-  zeroAsPercent?: boolean;
-}): string {
+/** 预计成交金额：未终态线索的预算上限求和（无上限取下限），口径见 lead-dashboard-display。 */
+const expectedTotal = computed(() => expectedAmount(leads.value));
+
+/** 五张 KPI 全部由纯逻辑层给出，页面只负责取数与渲染。 */
+const kpis = computed(() =>
+  dashboardKpis({
+    amount: expectedTotal.value,
+    funnel: funnel.value,
+    leads: leads.value,
+    now: new Date(),
+    today: todayIso(),
+  }),
+);
+function kpiText(kpi: DashboardKpi): string {
+  if (kpi.ratio) return kpi.value === null ? '0%' : formatRatio(kpi.value);
   if (kpi.money) {
-    if (kpi.zero && Number(kpi.value) === 0) return '0';
-    return formatMoney(Number(kpi.value));
-  }
-  if (kpi.ratio) {
-    if (kpi.zeroAsPercent && kpi.value === null) return '0%';
-    return formatRatio(kpi.value as null | number);
+    return Number(kpi.value) === 0 ? '¥0' : formatMoney(Number(kpi.value));
   }
   return String(kpi.value);
 }
@@ -210,6 +170,26 @@ const taskTiles = computed(() => {
     },
   ];
 });
+/** 今日待跟进行：目标站跟进面板的九列表格数据源。 */
+const todayRows = computed(() =>
+  todayFollowLeads(leads.value, todayIso()).map((lead) => ({
+    budget: budgetFilled(lead.budgetMin, lead.budgetMax)
+      ? formatMoney(Number(lead.budgetMax ?? lead.budgetMin))
+      : $t('leads.budgetUnset'),
+    intent: lead.intentLevel || '—',
+    key: lead.id,
+    name: lead.name,
+    owner: lead.ownerName || '—',
+    phone: maskPhone(lead.phone) || '—',
+    riskKey: riskLabelKey(lead, new Date(), todayIso()),
+    source: lead.source || '—',
+    stageKey: stageLabelKey(lead.stage),
+  })),
+);
+
+/** 排行：按负责人聚合成交数 / 跟进数 / 成交率，首行与目标站同口径。 */
+const ranking = computed(() => rankingEntries(leads.value).slice(0, 5));
+
 const overdueCount = computed(() => leads.value.filter((l) => isOverdue(l)).length);
 const adviceText = computed(() =>
   overdueCount.value > 0
@@ -253,20 +233,6 @@ async function loadDepartures() {
   });
   departureTotal.value = r.total;
 }
-async function loadAmount() {
-  if (!canRead.value) {
-    conversionAmount.value = 0;
-    return;
-  }
-  try {
-    const r = await authStore.api.call('getTenantReport', {
-      body: monthRangeOf(),
-    });
-    conversionAmount.value = Number(r?.finance?.confirmedIn ?? 0);
-  } catch {
-    conversionAmount.value = 0;
-  }
-}
 async function load() {
   loading.value = true;
   errorText.value = '';
@@ -274,7 +240,6 @@ async function load() {
     loadFunnel(),
     loadLeads(),
     loadDepartures(),
-    loadAmount(),
   ]);
   if (results.some((x) => x.status === 'rejected'))
     errorText.value = 'CRM 仪表盘数据加载失败';
@@ -582,35 +547,24 @@ onBeforeUnmount(() => {
                 <i class="bi" :class="kpi.icon"></i>
               </div>
               <div class="min-w-0">
-                <div class="text-muted tx-m">{{ kpi.label }}</div>
+                <div class="text-muted tx-m">{{ $t(kpi.labelKey) }}</div>
                 <div class="oms-stat-num" :data-testid="`crm-kpi-${ kpi.key}`">
                   {{ kpiText(kpi) }}
                 </div>
                 <div
                   class="tx-xs"
-                  :class="
-                    kpi.key === 'overdue'
+                  :class="kpi.subTone === 'danger'
                       ? 'c-danger'
-                      : kpi.key === 'followed' || kpi.key === 'amount'
+                      : kpi.subTone === 'success'
                         ? 'c-success'
-                        : kpi.key === 'rate'
-                          ? 'c-danger'
-                          : 'text-muted'
-                  "
+                        : 'text-muted'"
                 >
-                  {{ kpi.sub }}
+                  {{ $t(kpi.subKey, kpi.subParams ?? {}) }}
                 </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
-
-      <div
-        class="alert alert-light py-2 px-3 mb-3 small text-muted"
-        role="note"
-      >
-        转单按订单或报名统计，金额不代表实收。新增转单率按本月新增线索计算；缺少历史转单记录的线索不纳入转单统计。
       </div>
 
       <div class="row g-3 mb-3">
@@ -667,7 +621,7 @@ onBeforeUnmount(() => {
           <div class="card oms-card dash-panel h-100">
             <div class="card-header bg-white py-2 px-3">
               <span class="tx-md c-text"
-                ><i class="bi bi-pie-chart me-1 c-sky"></i>阶段分布</span
+                ><i class="bi bi-pie-chart me-1 c-sky"></i>销售漏斗</span
               >
             </div>
             <div class="card-body py-2 px-3">
@@ -744,7 +698,7 @@ onBeforeUnmount(() => {
           >
             <div class="card-header bg-transparent py-2 px-3">
               <span class="tx-md c-text"
-                ><i class="bi bi-lightbulb me-1 c-amber"></i>工作建议</span
+                ><i class="bi bi-lightbulb me-1 c-amber"></i>AI 工作建议</span
               >
             </div>
             <div class="card-body py-2 px-3">
@@ -763,6 +717,116 @@ onBeforeUnmount(() => {
               >
                 <i class="bi bi-arrow-right me-1"></i>处理超时
               </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="row g-3 mb-3">
+        <div class="col-12">
+          <div class="card oms-card dash-panel">
+            <div
+              class="card-header bg-white d-flex justify-content-between align-items-center py-2 px-3"
+            >
+              <span class="tx-md c-text"
+                ><i class="bi bi-people me-1 c-blue"></i>今日待跟进客户</span
+              >
+              <a
+                href="/leads/list"
+                class="tx-sm c-blue"
+                data-testid="crm-today-view-all"
+                @click.prevent="go('/leads/list')"
+                >查看全部</a
+              >
+            </div>
+            <div class="card-body p-0">
+              <table
+                class="table table-sm align-middle mb-0"
+                data-testid="crm-today-follow-table"
+              >
+                <thead>
+                  <tr>
+                    <th>{{ $t('leads.colCustomer') }}</th>
+                    <th>{{ $t('leads.colStage') }}</th>
+                    <th>{{ $t('leads.colIntent') }}</th>
+                    <th>{{ $t('leads.colRisk') }}</th>
+                    <th>{{ $t('leads.colPhone') }}</th>
+                    <th>{{ $t('leads.colBudget') }}</th>
+                    <th>{{ $t('leads.colSource') }}</th>
+                    <th>{{ $t('leads.colOwner') }}</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in todayRows" :key="row.key">
+                    <td>{{ row.name }}</td>
+                    <td>{{ $t(row.stageKey) }}</td>
+                    <td>{{ row.intent }}</td>
+                    <td
+                      :class="
+                        row.riskKey === 'leads.riskOverdue'
+                          ? 'c-danger'
+                          : 'c-amber'
+                      "
+                    >
+                      {{ row.riskKey ? $t(row.riskKey) : '' }}
+                    </td>
+                    <td>{{ row.phone }}</td>
+                    <td>{{ row.budget }}</td>
+                    <td>{{ row.source }}</td>
+                    <td>{{ row.owner }}</td>
+                    <td class="text-end">
+                      <button
+                        class="btn btn-sm btn-outline-primary"
+                        type="button"
+                        data-testid="crm-today-follow"
+                        @click="go('/leads/list')"
+                      >
+                        {{ $t('leads.followUp') }}
+                      </button>
+                    </td>
+                  </tr>
+                  <tr v-if="todayRows.length === 0">
+                    <td colspan="9" class="text-center text-muted py-4">
+                      🎉 暂无待跟进客户
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-3">
+        <div class="col-12">
+          <div class="card oms-card dash-panel">
+            <div class="card-header bg-white py-2 px-3">
+              <span class="tx-md c-text"
+                ><i class="bi bi-trophy me-1 c-amber"></i>团队排行榜</span
+              >
+            </div>
+            <div class="card-body py-2 px-3">
+              <ol class="list-unstyled mb-0" data-testid="crm-ranking">
+                <li
+                  v-for="(row, index) in ranking"
+                  :key="row.ownerId"
+                  class="d-flex align-items-center gap-2 py-1 tx-sm"
+                >
+                  <span class="badge bg-light text-dark">{{ index + 1 }}</span>
+                  <span class="fw-600">{{ row.name || '未分配' }}</span>
+                  <span class="text-muted"
+                    >{{ $t('leads.rankingWon', { count: row.won }) }} ·
+                    {{ $t('leads.rankingFollows', { count: row.follows }) }} ·
+                    {{ $t('leads.rankingRate', { rate: formatRatio(row.rate) }) }}</span
+                  >
+                </li>
+                <li
+                  v-if="ranking.length === 0"
+                  class="text-center text-muted py-3"
+                >
+                  暂无排行数据
+                </li>
+              </ol>
             </div>
           </div>
         </div>

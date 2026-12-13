@@ -2,6 +2,8 @@ import type { ReportResponse } from '@erp/contracts';
 
 import { ORDER_STATUSES } from '@erp/contracts';
 
+import { avgTicketOf, safeRatio } from '../operations/reports/report-display';
+
 /**
  * 业绩统计页的纯逻辑。
  *
@@ -134,3 +136,174 @@ export function csvCell(value: string): string {
 export function csvText(rows: readonly CsvRow[]): string {
   return rows.map((row) => [csvCell(row.label), csvCell(row.value)].join(',')).join('\r\n');
 }
+
+/* ==========================================================================
+ * 目标站 /statistics（业绩统计）的补充纯逻辑
+ *
+ * 目标站只有 5 张 KPI：有效订单数 / 订单总额 / 预估利润总额 / 平均客单价 / 毛利率，
+ * 副文写「按订单出团日期归集，仅统计进行中与已锁团订单」。金额一律由真实订单行聚合，
+ * 人数取成人 + 儿童之和（orders 行自带），所以「平均客单价」在本系统有真实来源：
+ * 订单总额 ÷ 人数。人数为 0 时给 null，页面显示「—」。
+ * ========================================================================== */
+
+/** 目标站 5 个 KPI 的键，顺序即页面顺序。 */
+export const STATISTICS_KPI_KEYS = [
+  'orderCount',
+  'orderTotal',
+  'profitTotal',
+  'avgTicket',
+  'grossMargin',
+] as const;
+
+export type StatisticsKpiKey = (typeof STATISTICS_KPI_KEYS)[number];
+
+export interface StatisticsKpi {
+  avgTicket: null | number;
+  grossMargin: null | number;
+  orderCount: number;
+  orderTotal: number;
+  profitTotal: number;
+}
+
+/** 由订单聚合结果算出 5 个 KPI；比率分母为 0 一律 null。 */
+export function statisticsKpi(aggregate: {
+  orderCount: number;
+  orderTotal: number;
+  personCount: number;
+  profitTotal: number;
+}): StatisticsKpi {
+  return {
+    avgTicket: avgTicketOf(aggregate.orderTotal, aggregate.personCount),
+    grossMargin: safeRatio(aggregate.profitTotal, aggregate.orderTotal),
+    orderCount: Math.max(0, Math.trunc(aggregate.orderCount)),
+    orderTotal: Number.isFinite(aggregate.orderTotal) ? aggregate.orderTotal : 0,
+    profitTotal: Number.isFinite(aggregate.profitTotal) ? aggregate.profitTotal : 0,
+  };
+}
+
+/** 线路主数据里的地区 / 线路类型是自由文本，去重排序后作为筛选下拉的真实选项。 */
+export interface RouteFilterOptions {
+  regions: string[];
+  routeTypes: string[];
+}
+
+export function routeFilterOptions(
+  routes: readonly { region?: null | string; routeType?: null | string; }[],
+): RouteFilterOptions {
+  const collect = (pick: (route: { region?: null | string; routeType?: null | string; }) => null | string | undefined) => {
+    const seen = new Set<string>();
+    for (const route of routes) {
+      const value = (pick(route) ?? '').trim();
+      if (value) seen.add(value);
+    }
+    return [...seen].toSorted((left, right) => left.localeCompare(right, 'zh-CN'));
+  };
+  return { regions: collect((route) => route.region), routeTypes: collect((route) => route.routeType) };
+}
+
+/**
+ * 线路筛选在前端做：契约的 orderListQuerySchema 没有 routeId，订单只保存 routeName 快照
+ * （tour-routes.ts 第 8-9 行的边界说明），所以按线路名称精确匹配订单行是唯一真实口径。
+ */
+export function filterOrdersByRouteName<T extends { routeName?: null | string; }>(
+  rows: readonly T[],
+  routeName: string,
+): T[] {
+  const target = routeName.trim();
+  if (!target) return [...rows];
+  return rows.filter((row) => (row.routeName ?? '').trim() === target);
+}
+
+/** 分组行：创建人贡献 / 线路产品表现共用同一结构，列顺序与目标站一致。 */
+export interface GroupRow {
+  avgTicket: null | number;
+  grossMargin: null | number;
+  key: string;
+  orderCount: number;
+  orderTotal: number;
+  personCount: number;
+  profitTotal: number;
+}
+
+export interface GroupableOrder {
+  adultCount?: null | number;
+  childCount?: null | number;
+  profit?: null | number;
+  receivableTotal?: null | number;
+}
+
+/**
+ * 按任意键分组聚合订单行，金额只累加有限数值。
+ *
+ * 空键保留成一行（页面渲染为「—」），因为「创建人 / 线路为空」的订单确实存在，
+ * 丢掉它们会让分组合计与 KPI 合计对不上。
+ */
+export function groupOrders<T extends GroupableOrder>(
+  rows: readonly T[],
+  pick: (row: T) => null | string | undefined,
+): GroupRow[] {
+  const buckets = new Map<string, { orderCount: number; orderTotal: number; personCount: number; profitTotal: number }>();
+  for (const row of rows) {
+    const key = (pick(row) ?? '').trim();
+    const bucket = buckets.get(key) ?? { orderCount: 0, orderTotal: 0, personCount: 0, profitTotal: 0 };
+    bucket.orderCount += 1;
+    bucket.orderTotal += Number.isFinite(row.receivableTotal ?? 0) ? (row.receivableTotal ?? 0) : 0;
+    bucket.profitTotal += Number.isFinite(row.profit ?? 0) ? (row.profit ?? 0) : 0;
+    bucket.personCount += (row.adultCount ?? 0) + (row.childCount ?? 0);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.entries()]
+    .map(([key, bucket]) => ({
+      avgTicket: avgTicketOf(bucket.orderTotal, bucket.personCount),
+      grossMargin: safeRatio(bucket.profitTotal, bucket.orderTotal),
+      key,
+      orderCount: bucket.orderCount,
+      orderTotal: bucket.orderTotal,
+      personCount: bucket.personCount,
+      profitTotal: bucket.profitTotal,
+    }))
+    .toSorted((left, right) => right.orderTotal - left.orderTotal || left.key.localeCompare(right.key, 'zh-CN'));
+}
+
+/**
+ * 把「地区 / 线路类型」筛选翻译成允许的线路名称集合。
+ *
+ * 订单契约没有 routeId / region / routeType 过滤参数，订单只存 routeName 快照，
+ * 所以先用线路主数据筛出名称，再按名称匹配订单行；两个筛选都没填时返回 null（不筛）。
+ */
+export function routeNameScope(
+  routes: readonly { name?: null | string; region?: null | string; regionName?: null | string; routeType?: null | string; }[],
+  region: string,
+  routeType: string,
+): null | string[] {
+  const wantRegion = region.trim();
+  const wantType = routeType.trim();
+  if (!wantRegion && !wantType) return null;
+  const names = new Set<string>();
+  for (const route of routes) {
+    const name = (route.name ?? '').trim();
+    if (!name) continue;
+    const routeRegion = (route.region ?? route.regionName ?? '').trim();
+    const type = (route.routeType ?? '').trim();
+    if (wantRegion && routeRegion !== wantRegion) continue;
+    if (wantType && type !== wantType) continue;
+    names.add(name);
+  }
+  return [...names];
+}
+
+/** 按线路名称集合过滤订单行；scope 为 null 时原样返回（不筛）。 */
+export function filterOrdersByRouteScope<T extends { routeName?: null | string; }>(
+  rows: readonly T[],
+  scope: null | readonly string[],
+): T[] {
+  if (scope === null) return [...rows];
+  const allowed = new Set(scope.map((name) => name.trim()));
+  return rows.filter((row) => allowed.has((row.routeName ?? '').trim()));
+}
+
+/** 多列表格 CSV：行尾 CRLF，单元格走 RFC 4180 转义。 */
+export function csvTable(header: readonly string[], rows: readonly (readonly string[])[]): string {
+  return [header, ...rows].map((line) => line.map((cell) => csvCell(cell)).join(',')).join('\r\n');
+}
+

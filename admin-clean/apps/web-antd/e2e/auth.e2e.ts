@@ -44,8 +44,9 @@ test('登录后回到原目标页，而不是一律回首页', async ({ page }) 
   await signIn(page);
 
   await expect(page).toHaveURL('/customers');
-  // Vben 的 Page 标题不是 heading 角色，用页面正文里的描述文案断言更稳。
-  await expect(page.getByText('维护客户基础资料与标签')).toBeVisible();
+  // 客户列表已按目标站 1:1 重写：标题是「客户管理」，旧副标题「维护客户基础资料与标签」已不存在。
+  // 改用页面主标题断言——标题比副标题长文案稳定，也不会被 i18n 改写牵连。
+  await expect(page.locator('.ov-page-title h5')).toHaveText('客户管理');
 });
 
 test('没有回跳目标时落到首页', async ({ page }) => {
@@ -57,7 +58,8 @@ test('没有回跳目标时落到首页', async ({ page }) => {
   await expect(page).toHaveURL('/');
   // 工作台已换成目标站 1:1 页面。
   await expect(page.locator('.ov-page-title h5')).toHaveText('仪表盘');
-  await expect(page.locator('.oms-navbar-user-name')).toHaveText('温');
+  // 账号区显示真实登录用户（夹具 users_metadata 为空，故显示邮箱）
+  await expect(page.locator('.oms-navbar-user-name')).toHaveText('staff@example.test');
 });
 
 test('刷新后会话仍有效，访问登录页会被送回首页', async ({ page }) => {

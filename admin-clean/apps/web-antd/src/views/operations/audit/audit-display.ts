@@ -170,39 +170,63 @@ export interface AuditFilters {
   action: string;
   actorMode: 'all' | 'system';
   entityType: string;
+  /** 起始日期（YYYY-MM-DD，按本地时区当天 00:00 起算）；空串表示不限。 */
+  from?: string;
   page: number;
   pageSize: number;
+  /** 结束日期（YYYY-MM-DD，按本地时区当天 23:59:59.999 止）；空串表示不限。 */
+  to?: string;
 }
 
 export const EMPTY_AUDIT_FILTERS: AuditFilters = {
   action: '',
   actorMode: 'all',
   entityType: '',
+  from: '',
   page: 1,
   pageSize: 15,
+  to: '',
 };
+
+/**
+ * 日期（YYYY-MM-DD）→ 契约要求的 ISO datetime。
+ *
+ * 页面上选的是「哪一天」，而 auditListQuerySchema 的 from/to 是 z.string().datetime()，
+ * 必须补齐边界时刻：from 取当天本地 00:00:00.000，to 取当天本地 23:59:59.999，再转 UTC。
+ * 若把 to 直接当 00:00 发出去，选同一天会把当天记录全排除。
+ * 非法日期返回 undefined —— 宁可不过滤，也不发一个会被 zod 拒掉的串。
+ */
+export function dateBoundaryOf(
+  date: null | string | undefined,
+  edge: 'from' | 'to',
+): string | undefined {
+  const text = (date ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return undefined;
+  const time = edge === 'from' ? 'T00:00:00.000' : 'T23:59:59.999';
+  const parsed = new Date(`${text}${time}`);
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return parsed.toISOString();
+}
+
+export interface AuditListQuery {
+  action?: string;
+  entityType?: string;
+  from?: string;
+  order: 'desc';
+  page: number;
+  pageSize: number;
+  sort: 'createdAt';
+  to?: string;
+}
 
 /**
  * 组装 listAuditEvents 的查询参数：空筛选不进查询串（服务端 zod 会拒空串）。
  * actorMode === 'system' 时用 actorId 表示不了「系统」——契约只有 actorId，
  * 因此这条筛选在页面上禁用，这里也不再产出参数（避免发一个查不到东西的请求）。
+ * from/to 是契约里真有的字段（auditListQuerySchema），用 ISO datetime 传。
  */
-export function auditQueryOf(filters: AuditFilters): {
-  action?: string;
-  entityType?: string;
-  order: 'desc';
-  page: number;
-  pageSize: number;
-  sort: 'createdAt';
-} {
-  const query: {
-    action?: string;
-    entityType?: string;
-    order: 'desc';
-    page: number;
-    pageSize: number;
-    sort: 'createdAt';
-  } = {
+export function auditQueryOf(filters: AuditFilters): AuditListQuery {
+  const query: AuditListQuery = {
     order: 'desc',
     page: Math.max(1, Math.trunc(filters.page || 1)),
     pageSize: Math.max(1, Math.trunc(filters.pageSize || 15)),
@@ -212,6 +236,10 @@ export function auditQueryOf(filters: AuditFilters): {
   if (action) query.action = action;
   const entityType = filters.entityType.trim();
   if (entityType) query.entityType = entityType;
+  const from = dateBoundaryOf(filters.from, 'from');
+  if (from) query.from = from;
+  const to = dateBoundaryOf(filters.to, 'to');
+  if (to) query.to = to;
   return query;
 }
 

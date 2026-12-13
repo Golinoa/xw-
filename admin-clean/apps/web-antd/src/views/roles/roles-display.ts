@@ -142,3 +142,30 @@ export function hasPermission(role: string, permission: Permission): boolean {
 export function matrixSize(): { permissions: number; roles: number } {
   return { permissions: ALL_PERMISSIONS.length, roles: ROLE_CODES.length };
 }
+
+
+export interface RoleGroupCount {
+  /** 该分组下此角色拥有的权限数量。 */
+  count: number;
+  /** 分组标识，如 organization。 */
+  group: string;
+  /** 分组标题的语言包键。 */
+  labelKey: string;
+}
+
+/**
+ * 角色卡上的「分组计数」：每个权限分组里这个角色拿到了几项。
+ *
+ * 原来卡片只显示「有该组任一权限」的组名徽标，看不出密度；改成「组名 + 计数」，
+ * 计数为 0 的组不渲染，避免 6 个 0 噪声。计数直接由授权集合算出，
+ * 与矩阵表格共用 permissionGroups() 的同一份分组，不维护第二份映射。
+ */
+export function roleGroupCounts(granted: ReadonlySet<string>): RoleGroupCount[] {
+  return permissionGroups()
+    .map((entry) => ({
+      count: entry.permissions.filter((permission) => granted.has(permission)).length,
+      group: entry.group,
+      labelKey: entry.labelKey,
+    }))
+    .filter((entry) => entry.count > 0);
+}

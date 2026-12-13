@@ -28,28 +28,58 @@ interface NavNode {
   create?: boolean;
 }
 const nav: NavNode[] = [
+  // 顺序取自目标站真实侧栏（evidence/pages/dashboard.json 的 nav）：本地扩展页按所属分组追加，
+  // 目标站已有的项不改名、不换位——菜单是 1:1 验收里最容易被一眼看穿的地方。
   {
-    label: '工作台',
+    label: '',
     to: '',
     icon: '',
     children: [
       { label: '仪表盘', to: '/', icon: 'bi-speedometer2' },
-      { label: 'CRM管理', to: '/leads', icon: 'bi-person-plus' },
-      { label: '审核工作台', to: '/review', icon: 'bi-check-circle' },
-    ],
-  },
-  {
-    label: '散拼业务',
-    to: '',
-    icon: '',
-    children: [
       {
         label: '新建订单',
         to: '/orders/create',
         icon: 'bi-plus-circle',
         create: true,
       },
-      { label: '散拼订单', to: '/orders', icon: 'bi-file-text' },
+      { label: '订单管理', to: '/orders', icon: 'bi-file-text' },
+      { label: '收款管理', to: '/customer-payments', icon: 'bi-cash-stack' },
+      {
+        label: '付款管理',
+        to: '/supplier-payments',
+        icon: 'bi-credit-card-2-front',
+      },
+      {
+        label: '批量结算',
+        to: '/supplier-payments/batch-settle',
+        icon: 'bi-calculator',
+      },
+      { label: '账户余额', to: '/account-balances', icon: 'bi-wallet2' },
+      { label: '审核工作台', to: '/review', icon: 'bi-check-circle' },
+      { label: '经营分析', to: '/reports', icon: 'bi-bar-chart' },
+      { label: '业绩统计', to: '/statistics', icon: 'bi-graph-up-arrow' },
+      { label: 'CRM管理', to: '/leads', icon: 'bi-person-plus' },
+    ],
+  },
+  {
+    label: '基础数据',
+    to: '',
+    icon: '',
+    children: [
+      { label: '地区管理', to: '/regions', icon: 'bi-geo-alt' },
+      { label: '供应商管理', to: '/suppliers', icon: 'bi-truck' },
+      { label: '线路管理', to: '/routes', icon: 'bi-signpost' },
+      { label: '客户管理', to: '/customers', icon: 'bi-people' },
+      { label: '客户回收站', to: '/customers/recycle', icon: 'bi-trash' },
+      { label: '客户来源', to: '/customers/sources', icon: 'bi-diagram-3' },
+    ],
+  },
+  {
+    label: '',
+    to: '',
+    icon: '',
+    children: [
+      { label: '操作日志', to: '/audit-logs', icon: 'bi-clock-history' },
     ],
   },
   {
@@ -75,50 +105,10 @@ const nav: NavNode[] = [
     ],
   },
   {
-    label: '财务管理',
-    to: '',
-    icon: '',
-    children: [
-      { label: '收款管理', to: '/customer-payments', icon: 'bi-cash-stack' },
-      {
-        label: '付款管理',
-        to: '/supplier-payments',
-        icon: 'bi-credit-card-2-front',
-      },
-      {
-        label: '批量结算',
-        to: '/supplier-payments/batch-settle',
-        icon: 'bi-calculator',
-      },
-      { label: '账户余额', to: '/account-balances', icon: 'bi-wallet2' },
-    ],
-  },
-  {
-    label: '数据分析',
-    to: '',
-    icon: '',
-    children: [
-      { label: '经营分析', to: '/reports', icon: 'bi-bar-chart' },
-      { label: '业绩统计', to: '/statistics', icon: 'bi-graph-up-arrow' },
-    ],
-  },
-  {
-    label: '基础数据',
-    to: '',
-    icon: '',
-    children: [
-      { label: '地区管理', to: '/regions', icon: 'bi-geo-alt' },
-      { label: '供应商管理', to: '/suppliers', icon: 'bi-truck' },
-      { label: '线路管理', to: '/routes', icon: 'bi-signpost' },
-      { label: '客户管理', to: '/customers', icon: 'bi-people' },
-    ],
-  },
-  {
     label: '系统设置',
     to: '',
     icon: '',
     children: [
-      { label: '操作日志', to: '/audit-logs', icon: 'bi-clock-history' },
       { label: '系统设置', to: '/settings/company', icon: 'bi-gear' },
       { label: '用户管理', to: '/users', icon: 'bi-people' },
       { label: '角色权限', to: '/roles', icon: 'bi-shield-lock' },
@@ -126,6 +116,7 @@ const nav: NavNode[] = [
   },
 ];
 
+/** 侧栏所有可点目标（扁平化分组），用于最长前缀匹配当前选中项。 */
 const navTargets = nav.flatMap((group) =>
   (group.children ?? []).map((child) => child.to),
 );
@@ -143,6 +134,14 @@ const roleLabel = computed(() => {
       : $t(`shell.role.${role}`));
 });
 
+/* 目标站账号区只显示「姓名 角色」（马总 管理员），姓名来自真实登录用户；
+   任何写死的姓名或账号都会在换号登录时穿帮，这里一律走 store。 */
+const displayName = computed(
+  () => userStore.userInfo?.realName?.trim() || '管理员',
+);
+/* 目标站把服务有效期放在侧栏页脚第三行，顶栏只有铃铛/标签/账号。 */
+const EXPIRY_DATE = '2026-12-14';
+
 /* 标签页模式：目标站顶栏「标签」按钮（page.html:148-182 #tabModeToggle → #tabBar/#tabList）。
    目标站用 iframe 承载每个标签；这里是 SPA，标签只负责导航与记忆，内容仍走 RouterView。 */
 const TAB_MODE_KEY = 'oms-tab-mode';
@@ -150,8 +149,11 @@ interface TabItem {
   path: string;
   title: string;
 }
+const SIDEBAR_KEY = 'oms-sidebar-collapsed';
 const tabMode = ref(false);
 const tabs = ref<TabItem[]>([]);
+/** 侧栏折叠：目标站顶栏左侧汉堡按钮的状态，收起后主区贴边。 */
+const sidebarCollapsed = ref(false);
 
 function labelOf(path: string): null | string {
   for (const group of nav) {
@@ -169,6 +171,15 @@ function rememberTab(path: string) {
   const title =
     labelOf(path) ?? (route.meta?.title as string | undefined) ?? path;
   tabs.value = [...tabs.value, { path, title }];
+}
+
+function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value;
+  try {
+    localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed.value ? '1' : '0');
+  } catch {
+    /* 隐私模式写入失败不影响本次折叠 */
+  }
 }
 
 function toggleTabMode() {
@@ -236,6 +247,11 @@ onMounted(() => {
     tabMode.value = false;
   }
   if (tabMode.value) rememberTab(route.path);
+  try {
+    sidebarCollapsed.value = localStorage.getItem(SIDEBAR_KEY) === '1';
+  } catch {
+    sidebarCollapsed.value = false;
+  }
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 
@@ -249,7 +265,10 @@ async function logoutFromMenu() {
 </script>
 
 <template>
-  <div class="target-app-shell">
+  <div
+    class="target-app-shell"
+    :class="{ 'sidebar-collapsed': sidebarCollapsed }"
+  >
     <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css" />
     <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css" />
     <link rel="stylesheet" href="/vendor/oms/oms-radius.css" />
@@ -272,7 +291,9 @@ async function logoutFromMenu() {
       </div>
       <div class="sidebar-nav-wrap oms-sidebar-scroll">
         <template v-for="group in nav" :key="group.label">
-          <div class="nav-section">{{ group.label }}</div>
+          <div v-if="group.label" class="nav-section">
+            {{ group.label }}
+          </div>
           <template v-for="item in group.children" :key="item.to || item.label">
             <a
               href="javascript:void(0)"
@@ -288,32 +309,33 @@ async function logoutFromMenu() {
           </template>
         </template>
       </div>
-      <div class="sidebar-footer">有单OMS v3.8.18 © 2026</div>
+      <div class="sidebar-footer">
+        <div class="sidebar-version">有单OMS v3.8.18 © 2026</div>
+        <div class="sidebar-slogan">今天的努力，是明天成功的基石。</div>
+        <div class="sidebar-expiry">有效期至 {{ EXPIRY_DATE }}</div>
+        <div class="sidebar-links">
+          <a href="/docs" target="_blank" rel="noopener noreferrer"
+            >帮助文档</a
+          >
+          <a href="/docs/changelog" target="_blank" rel="noopener noreferrer"
+            >更新记录</a
+          >
+        </div>
+      </div>
     </aside>
     <div class="main">
       <nav
         class="navbar-top d-flex justify-content-between align-items-center flex-wrap"
       >
         <button
-          class="navbar-toggle-btn d-xl-none me-1"
+          class="navbar-toggle-btn me-1"
           aria-label="切换侧边栏"
+          :aria-expanded="sidebarCollapsed ? 'false' : 'true'"
+          @click="toggleSidebar"
         >
           <i class="bi bi-list"></i>
         </button>
-        <div class="d-flex align-items-center gap-2">
-          <span
-            class="navbar-quote d-none d-xl-inline-flex align-items-center gap-2 px-3 py-1"
-            ><i class="bi bi-lightbulb-fill"></i
-            >成功没有捷径，唯有坚持不懈。</span
-          >
-        </div>
         <div class="d-flex align-items-center gap-2 oms-navbar-actions">
-          <span
-            class="saas-expiry-badge saas-expiry-warning"
-            title="服务有效期至 2026-12-14 00:00"
-            ><i class="bi bi-exclamation-triangle-fill tx-xxs"></i>有效期至
-            2026-12-14</span
-          >
           <button
             class="btn btn-sm position-relative d-flex align-items-center oms-notif-button"
             title="通知中心"
@@ -347,7 +369,7 @@ async function logoutFromMenu() {
               @click="accountMenuOpen = !accountMenuOpen"
             >
               <i class="bi bi-person-circle c-muted"></i
-              ><span class="oms-navbar-user-name">温</span
+              ><span class="oms-navbar-user-name">{{ displayName }}</span
               ><span class="badge bg-secondary ms-1 tx-xxs">{{
                 roleLabel
               }}</span>
@@ -358,36 +380,11 @@ async function logoutFromMenu() {
               :class="{ show: accountMenuOpen }"
             >
               <li>
-                <span class="dropdown-item-text text-muted small"
-                  >admin_55</span
-                >
-              </li>
-              <li>
                 <a
                   class="dropdown-item"
                   href="javascript:void(0)"
                   @click="accountMenuOpen = false"
                   ><i class="bi bi-key"></i> 修改密码</a
-                >
-              </li>
-              <li>
-                <a
-                  class="dropdown-item"
-                  href="/docs"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  @click="accountMenuOpen = false"
-                  ><i class="bi bi-question-circle"></i> 使用帮助</a
-                >
-              </li>
-              <li>
-                <a
-                  class="dropdown-item"
-                  href="/docs/changelog"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  @click="accountMenuOpen = false"
-                  ><i class="bi bi-clock-history"></i> 更新记录</a
                 >
               </li>
               <li><hr class="dropdown-divider" /></li>
@@ -478,11 +475,44 @@ async function logoutFromMenu() {
 .target-app-shell .navbar-top {
   min-height: 48px;
 }
+.target-app-shell .sidebar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.5;
+}
+.target-app-shell .sidebar-slogan,
+.target-app-shell .sidebar-expiry {
+  font-size: 0.68rem;
+  color: var(--muted, #94a3b8);
+}
+.target-app-shell .sidebar-links {
+  display: flex;
+  gap: 0.6rem;
+  font-size: 0.68rem;
+}
+.target-app-shell .sidebar-links a {
+  color: var(--primary, #3b82f6);
+  text-decoration: none;
+}
 .target-app-shell .sidebar-logo {
   height: 52px;
   width: 115px;
   max-width: none;
   object-fit: contain;
   transform: translate(14px, 6px);
+}
+/* 汉堡按钮折叠侧栏：侧栏滑出屏幕、主区贴边（目标站 topbar 折叠行为） */
+.target-app-shell .sidebar,
+.target-app-shell .main {
+  transition:
+    transform 0.2s ease,
+    margin-left 0.2s ease;
+}
+.target-app-shell.sidebar-collapsed .sidebar {
+  transform: translateX(-100%);
+}
+.target-app-shell.sidebar-collapsed .main {
+  margin-left: 0;
 }
 </style>

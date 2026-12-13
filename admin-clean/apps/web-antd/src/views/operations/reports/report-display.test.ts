@@ -185,3 +185,11 @@ describe('CSV 与区间文案', () => {
     expect(describeRange('2026-01-01', '2026-01-31')).toBe('2026-01-01 ~ 2026-01-31');
   });
 });
+
+describe('资金四项直通', () => {
+  it('已收/已付原样带出，供「已收客户款」「已付供应商」两个 KPI 使用', () => {
+    const metrics = computeReportMetrics(SPEC_SAMPLE);
+    expect(metrics.confirmedIn).toBe(3000);
+    expect(metrics.confirmedOut).toBe(4800);
+  });
+});

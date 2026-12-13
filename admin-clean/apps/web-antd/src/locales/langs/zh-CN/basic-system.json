@@ -57,6 +57,8 @@
     "note": "成员契约只提供显示名、用户 ID、角色与启停状态；邮箱与创建时间不在成员记录里，因此本页不展示这两列。",
     "total": "共 {total} 位成员（启用 {active} / 停用 {disabled}）",
     "colName": "成员",
+    "colCompany": "所属公司",
+    "totalTitle": "用户总数",
     "colUserId": "用户 ID",
     "colRole": "角色",
     "colStatus": "状态",

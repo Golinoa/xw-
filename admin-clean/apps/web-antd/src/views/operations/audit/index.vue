@@ -9,7 +9,7 @@ import {
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import { Pagination, Select, SelectOption } from 'ant-design-vue';
+import { Button, DatePicker, Pagination, Select, SelectOption } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime } from '#/lib/format';
@@ -56,10 +56,19 @@ const exporting = ref(false);
 const filters = reactive({
   action: undefined as string | undefined,
   entityType: undefined as string | undefined,
+  /** 起止日期（YYYY-MM-DD，本地日历日）；空串表示不限。 */
+  from: '',
   page: 1,
   pageSize: DEFAULT_PAGE_SIZE,
+  to: '',
 });
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
+
+/**
+ * 日期选择器的绑定值：[起, 止]，value-format 已设为 YYYY-MM-DD，
+ * 空串表示该端不限（筛选串里就不带 from/to）。
+ */
+const dateRange = computed<[string, string]>(() => [filters.from ?? '', filters.to ?? '']);
 
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
@@ -82,8 +91,10 @@ function currentQuery(page: number, pageSize: number) {
     action: filters.action ?? '',
     actorMode: 'all',
     entityType: filters.entityType ?? '',
+    from: filters.from,
     page,
     pageSize,
+    to: filters.to,
   });
 }
 
@@ -134,6 +145,30 @@ async function loadFacets() {
 function applyFilters() {
   filters.page = 1;
   void load();
+}
+
+/**
+ * 清空全部筛选条件并回到第一页。
+ *
+ * 清 dateRange 会触发下面的 watch（它自己会调 applyFilters），所以只有本来没选日期时
+ * 才在这里补一次请求，避免同一个筛选条件连发两次。
+ */
+function resetFilters(): void {
+  filters.action = undefined;
+  filters.entityType = undefined;
+  filters.from = '';
+  filters.to = '';
+  applyFilters();
+}
+
+/** 区间变更：两端都选了才带日期筛选；清空即回到「不限时间」。 */
+function onDateChange(value: unknown): void {
+  const picked = Array.isArray(value) ? value : [];
+  const from = picked[0];
+  const to = picked[1];
+  filters.from = typeof from === 'string' ? from : '';
+  filters.to = typeof to === 'string' ? to : '';
+  applyFilters();
 }
 
 function onPageChange(page: number, pageSize: number) {
@@ -281,6 +316,16 @@ onMounted(() => {
               }}
 </SelectOption>
             </Select>
+            <DatePicker.RangePicker
+              aria-label="audit-date-filter"
+              :placeholder="[$t('audit.dateFrom'), $t('audit.dateTo')]"
+              :value="dateRange"
+              value-format="YYYY-MM-DD"
+              @change="onDateChange"
+            />
+            <Button size="small" data-testid="audit-reset" @click="resetFilters">
+              {{ $t('common.reset') }}
+            </Button>
             <button
               type="button"
               class="btn btn-sm btn-primary"
@@ -291,7 +336,7 @@ onMounted(() => {
             >
               {{ $t('audit.export') }}
             </button>
-            <span class="ms-auto text-muted small">{{ $t('audit.total', { total }) }}</span>
+            <span class="ms-auto text-muted small" data-testid="audit-total">{{ $t('audit.total', { total }) }}</span>
           </div>
 
           <div class="oms-table-scroll">
@@ -322,7 +367,12 @@ onMounted(() => {
                     <span v-else class="text-muted">{{ $t('audit.unknownAction') }}</span>
                   </td>
                 </tr>
-                <tr v-if="items.length === 0 && !loading">
+                <tr v-if="loading">
+                  <td :colspan="columns.length" class="text-center text-muted py-4">
+                    {{ $t('common.loading') }}
+                  </td>
+                </tr>
+                <tr v-else-if="items.length === 0">
                   <td :colspan="columns.length" class="text-center text-muted">
                     {{ $t('audit.empty') }}
                   </td>

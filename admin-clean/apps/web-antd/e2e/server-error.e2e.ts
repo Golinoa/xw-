@@ -83,7 +83,9 @@ test('登录后外壳请求不产生 502 与控制台错误', async ({ page }) =
   await page.goto('/auth/login');
   await signIn(page);
   await expect(page).toHaveURL('/');
-  await expect(page.locator('.oms-navbar-user-name')).toHaveText('温');
+  // 账号区显示真实登录用户（此前写死「温」，已按目标站对齐为登录人姓名/邮箱）
+  await expect(page.locator('.oms-navbar-user-name')).not.toHaveText('');
+  await expect(page.locator('.oms-navbar-user-name')).not.toHaveText('温');
 
   expect(serverErrors, serverErrors.join('\n')).toEqual([]);
   expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);

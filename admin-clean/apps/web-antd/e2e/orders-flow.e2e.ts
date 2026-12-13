@@ -270,9 +270,10 @@ function formItem(page: Page, label: string) {
 /** 金额摘要卡片的一行：dt 文案 → 同一行里的 dd 数值。 */
 function summaryValue(page: Page, label: string) {
   return page
-    .locator('dl > div')
-    .filter({ has: page.locator('dt', { hasText: label }) })
-    .locator('dd');
+    .locator('.summary-card .d-flex.justify-content-between')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .locator('span, dd')
+    .last();
 }
 
 async function signInAndOpen(page: Page, path: string) {
@@ -326,7 +327,11 @@ test('新建订单：摘要按 §4 口径显示利润/毛利率/客单价，提�
   await expect(page.getByText('客户与人数')).toBeVisible();
   await expect(page.getByText('线路与团期')).toBeVisible();
   await expect(formItem(page, '客户')).toBeVisible();
-  await expect(formItem(page, '订单类型')).toBeVisible();
+  // 订单类型重写成了「订单阶段」单选卡片组（role=radiogroup + 两张 role=radio 卡片），
+  // 不再包在 .ant-form-item 里，按 label 圈 .ant-form-item 的定位方式失效。
+  await expect(page.getByRole('radiogroup', { name: '订单阶段' })).toBeVisible();
+  await expect(page.getByTestId('ot-card-active')).toContainText('正式订单');
+  await expect(page.getByTestId('ot-card-booking')).toContainText('预订单');
   await expect(formItem(page, '成人人数')).toBeVisible();
   await expect(formItem(page, '儿童人数')).toBeVisible();
   await expect(formItem(page, '线路名称')).toBeVisible();
@@ -343,7 +348,11 @@ test('新建订单：摘要按 §4 口径显示利润/毛利率/客单价，提�
   await page.locator('.ant-select-dropdown:visible').getByText('张伟', { exact: true }).click();
 
   // 订单类型选「正式订单」：断言 orderType 跟着选择走，不是写死的默认 booking。
-  await page.locator('.ant-radio-button-wrapper').getByText('正式订单', { exact: true }).click();
+  // 默认阶段是 booking；点卡片切到 active，并核对 aria-checked 真的跟着走。
+  await expect(page.getByTestId('ot-card-booking')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('ot-card-active').click();
+  await expect(page.getByTestId('ot-card-active')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('ot-card-booking')).toHaveAttribute('aria-checked', 'false');
 
   await formItem(page, '成人人数').locator('input').fill('2');
   await formItem(page, '儿童人数').locator('input').fill('1');
@@ -370,8 +379,8 @@ test('新建订单：摘要按 §4 口径显示利润/毛利率/客单价，提�
   // §7 第 4 条的验收数字（人数 2 + 1 = 3）。
   await expect(summaryValue(page, '应收合计')).toHaveText('¥7,500.00');
   await expect(summaryValue(page, '应付合计')).toHaveText('¥4,800.00');
-  await expect(summaryValue(page, '利润')).toHaveText('¥2,700.00');
-  await expect(summaryValue(page, '毛利率')).toHaveText('36.0%');
+  await expect(summaryValue(page, '预计利润')).toHaveText('¥2,700.00');
+  await expect(summaryValue(page, '利润率')).toHaveText('36.0%');
   await expect(summaryValue(page, '出行人数')).toHaveText('3');
   await expect(summaryValue(page, '客单价')).toHaveText('¥2,500.00');
 
@@ -551,30 +560,28 @@ test('列表筛选写进请求，详情财务区沿用服务端口径（40% 收�
   await expect(row).toContainText('¥7,500.00');
   await expect(row).toContainText('¥4,800.00');
   await expect(row).toContainText('¥2,700.00');
-  // 人数列直接渲染服务端的 personCount（不是前端加减）。
-  // 列头定位：列表新增选择列后固定 nth(6) 会落到“出团 / 回团”。
-  const headers = page.locator('thead th');
-  const peopleIndex = await headers.evaluateAll((cells) =>
-    cells.findIndex((cell) => cell.textContent?.trim() === '人数'),
-  );
-  expect(peopleIndex).toBeGreaterThanOrEqual(0);
-  await expect(row.locator('td').nth(peopleIndex)).toHaveText('3');
+  // 人数：重写后的列表按目标站 17 列渲染，已没有「人数」列。
+  // 服务端 personCount 仍按「成人 / 儿童 / 人数」渲染在订单详情抽屉的基本信息里（不是前端加减），
+  // 这句断言随下面的 openOrderDrawer 一起校验。
   // 「共 N 个订单」出现两次：筛选行一次、分页器一次。
   await expect(page.getByText('共 1 个订单', { exact: true }).first()).toBeVisible();
 
   // URL 是列表状态唯一来源，请求体是服务端实际收到的条件 —— 两侧都断言。
   // 点 .ant-select 容器而不是 placeholder 文案：placeholder 是 <span>，被
   // role=combobox 的 input 盖住，点它会报 "intercepts pointer events"。
-  await page.locator('.ant-select').filter({ hasText: '按状态筛选' }).click();
-  await page.locator('.ant-select-dropdown:visible').getByText('进行中', { exact: true }).click();
+  // 状态筛选从 antd Select 改成目标站的页签（tabs）；点「进行中」页签 = status=active。
+  await page.getByTestId('orders-tab-active').click();
 
   await expect.poll(() => stubs.listUrls.some((item) => item.includes('status=active'))).toBe(true);
-  await expect(page).toHaveURL(/status=active/);
+  await expect(page).toHaveURL(/tab=active/);
 
   const drawer = await openOrderDrawer(page);
   await expect(drawer.getByText('收款与付款')).toBeVisible();
-  // 收款进度 3000 / 7500 = 40%，毛利率 2700 / 7500 = 36%，人均 7500 / 3 = 2500。
-  await expect(drawer.getByText('40.0%').first()).toBeVisible();
-  await expect(drawer.getByText('36.0%').first()).toBeVisible();
-  await expect(drawer.getByText('¥2,500.00').first()).toBeVisible();
+  // 人数行：成人 / 儿童 / 服务端 personCount，三处数字都来自接口。
+  const peopleRow = drawer.locator('tr').filter({ hasText: /^人数/ });
+  await expect(peopleRow.locator('td').first()).toHaveText('2 / 1 / 3');
+  // 收款进度 3000 / 7500 = 40%，毛利率 2700 / 7500 = 36%，都来自详情财务区的服务端口径。
+  const strip = drawer.getByTestId('detail-finance-strip');
+  await expect(strip).toContainText('40.0%');
+  await expect(strip).toContainText('36.0%');
 });

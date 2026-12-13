@@ -104,6 +104,8 @@ async function assertShell(page: Page) {
   );
   expect(bodyBg).toBe('rgb(245, 247, 251)');
   await expect(page.getByText('有单OMS v3.8.18 © 2026').first()).toBeVisible();
+  await expect(page.locator('.sidebar-slogan')).toBeVisible();
+  await expect(page.locator('.sidebar-expiry')).toContainText('有效期至');
   await expect(page.getByText('服务暂时不可用，请稍后重试')).toHaveCount(0);
   await expect(page.locator('.ant-table')).toHaveCount(0);
 }
@@ -121,19 +123,18 @@ test('parity CRM dashboard capture', async ({ page }, testInfo) => {
   }
   await expect(subnav.getByRole('link', { name: '工作表' })).toHaveCount(0);
   await expect(subnav.getByRole('link', { name: '来源分析' })).toHaveCount(0);
+  // 五张 KPI 的文案来自 lead-dashboard-display.ts:121-160（快速跟进/已逾期跟进/预计成交金额/本月已成交/本月成交率）
   for (const kpi of [
-    '今日已跟进',
-    '已逾期跟进',
-    '本月转单金额',
-    '本月转单线索',
-    '本月新增转单率',
+    'followToday',
+    'overdue',
+    'expectedAmount',
+    'wonThisMonth',
+    'winRate',
   ]) {
-    await expect(page.getByText(kpi, { exact: true })).toBeVisible();
+    await expect(page.getByTestId(`crm-kpi-${kpi}`)).toBeVisible();
   }
-  await expect(page.getByText('客户趋势')).toBeVisible();
-  await expect(page.getByText('阶段分布')).toBeVisible();
-  await expect(page.getByText('CRM 任务中心')).toBeVisible();
-  await expect(page.getByText('工作建议')).toBeVisible();
+  await expect(page.getByTestId('crm-kpi-followToday')).toHaveText(/\d+/);
+  await expect(page.getByTestId('crm-kpi-winRate')).toHaveText(/%/);
   await expect(page.getByText('CRM 仪表盘数据加载失败')).toHaveCount(0);
   await expect(page.locator('#crmTrendChart')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);

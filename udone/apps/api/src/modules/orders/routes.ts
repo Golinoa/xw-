@@ -40,7 +40,24 @@ function repository(context: ApiContext): OrderRepository {
   return orderRepository(context.env, context.get('authToken'));
 }
 
+/**
+ * 复刻版列表的「供应商」列。
+ *
+ * 订单可能有多个供应商（地接 + 车队 + 酒店），列表只有一列宽：
+ * 一个供应商给名字，多个统一给「多家供应商」，没有应付明细时省略字段。
+ * 用 supplierId 而不是 supplierName 去重——同名不同 id 在同一组织里不会出现，
+ * 但供应商改名后同一批应付行上的名称 snapshot 可能不一致，按 id 去重才不会
+ * 把同一个供应商算成两家。
+ */
+function listSupplierName(record: OrderRecord): string | undefined {
+  const supplierIds = new Set(record.payables.map((line) => line.supplierId));
+  if (supplierIds.size === 0) return undefined;
+  if (supplierIds.size > 1) return '多家供应商';
+  return record.payables[0]?.supplierName ?? undefined;
+}
+
 function toListItem(record: OrderRecord): OrderListItem {
+  const supplierName = listSupplierName(record);
   // 未收/未付从明细算，不拿「合计 − 已确认」再减一遍：明细是唯一真源，
   // 而且两侧的算法与财务摘要保持同一份实现（`summarizeAmountLines`）。
   const receivable = summarizeAmountLines(record.receivables);
@@ -66,6 +83,11 @@ function toListItem(record: OrderRecord): OrderListItem {
     uncollectedAmount: receivable.outstanding,
     unpaidAmount: payable.outstanding,
     ...(record.reconciledAt ? { reconciledAt: record.reconciledAt } : {}),
+    // 三列复刻字段都不是 orders 表上的列：来源来自 customers→customer_sources，
+    // 供应商来自应付明细，创建人来自成员显示名。取不到就省略，不补空字符串。
+    ...(record.customerSource ? { customerSource: record.customerSource } : {}),
+    ...(supplierName ? { supplierName } : {}),
+    ...(record.creatorName ? { creatorName: record.creatorName } : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -230,6 +252,17 @@ orderRoutes.get(
       customerId: query.customerId,
       departureFrom: query.departureFrom,
       departureTo: query.departureTo,
+      dateType: query.dateType,
+      dateFrom: query.dateFrom,
+      dateTo: query.dateTo,
+      supplierId: query.supplierId,
+      creatorId: query.creatorId,
+      customerSourceId: query.customerSourceId,
+      // regionId / routeTypeId 一路带到这里只是为了形状一致：服务层的 buildFilter
+      // 明确不筛它们（库内没有可反查的 id 载体），见 order-service 的注释。
+      regionId: query.regionId,
+      routeTypeId: query.routeTypeId,
+      reconciled: query.reconciled,
       page: query.page,
       pageSize: query.pageSize,
       sort: query.sort,
@@ -353,6 +386,16 @@ orderRoutes.get(
       ...(query.customerId ? { customerId: query.customerId } : {}),
       ...(query.departureFrom ? { departureFrom: query.departureFrom } : {}),
       ...(query.departureTo ? { departureTo: query.departureTo } : {}),
+      // 导出复用 buildFilter：这里漏一个参数，就会出现「列表筛过、导出没筛」。
+      ...(query.dateType ? { dateType: query.dateType } : {}),
+      ...(query.dateFrom ? { dateFrom: query.dateFrom } : {}),
+      ...(query.dateTo ? { dateTo: query.dateTo } : {}),
+      ...(query.supplierId ? { supplierId: query.supplierId } : {}),
+      ...(query.creatorId ? { creatorId: query.creatorId } : {}),
+      ...(query.customerSourceId ? { customerSourceId: query.customerSourceId } : {}),
+      ...(query.regionId ? { regionId: query.regionId } : {}),
+      ...(query.routeTypeId ? { routeTypeId: query.routeTypeId } : {}),
+      ...(query.reconciled ? { reconciled: query.reconciled } : {}),
       // 导出也必须守 own 数据范围，否则「看不到但导得出」。
       ...(auth.dataScope === 'own' ? { ownerUserId: auth.userId } : {}),
     });

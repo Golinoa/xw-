@@ -1,198 +1,147 @@
-import type { TourRoute } from '@erp/contracts';
-
-import { tourRouteSchema } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
-  aggregateRegions,
+  buildRegionTree,
   normalizeRegion,
-  REGION_MAX_PAGES,
-  REGION_NAME_PREVIEW_LIMIT,
-  regionLabel,
-  shouldLoadNextPage,
+  regionChildCountText,
+  regionDisplayName,
+  splitRegionPath,
   UNCLASSIFIED_ROW_KEY,
+  visibleRegionNodes,
 } from './regions-display';
 
-function makeRoute(overrides: Partial<TourRoute> & { name: string }): TourRoute {
-  return tourRouteSchema.parse({
-    createdAt: '2026-01-01T00:00:00.000Z',
-    id: `route-${overrides.name}`,
-    isActive: true,
-    isSelfGroup: false,
-    updatedAt: '2026-01-01T00:00:00.000Z',
-    ...overrides,
-  });
-}
+const makeRoute = (id: string, name: string, region?: string) => ({ id, name, region });
 
 describe('normalizeRegion', () => {
-  it('把首尾空白与中间连续空白归一', () => {
-    expect(normalizeRegion('  广东  ')).toBe('广东');
-    expect(normalizeRegion('东南亚   海岛')).toBe('东南亚 海岛');
-  });
-
-  it('空值与空串都归为空字符串', () => {
-    expect(normalizeRegion(null)).toBe('');
+  it('空值与纯空白都算没填', () => {
     expect(normalizeRegion(undefined)).toBe('');
+    expect(normalizeRegion(null)).toBe('');
     expect(normalizeRegion('   ')).toBe('');
   });
+
+  it('折叠内部空白并按契约上限 50 字截断', () => {
+    expect(normalizeRegion(' 广东  省内 ')).toBe('广东 省内');
+    expect(normalizeRegion('x'.repeat(60))).toHaveLength(50);
+  });
 });
 
-describe('aggregateRegions', () => {
-  it('按地区归组、按线路数降序，并把未归类排到最后', () => {
-    const routes = [
-      makeRoute({ name: '泰国6日', region: '东南亚' }),
-      makeRoute({ name: '越南5日', region: '东南亚' }),
-      makeRoute({ name: '日本7日', region: '东亚' }),
-      makeRoute({ name: '无地区线路' }),
-    ];
-    const result = aggregateRegions(routes);
+describe('splitRegionPath', () => {
+  it('按 / 与全角／、> 切父子路径', () => {
+    expect(splitRegionPath('广东省内/湛江')).toEqual(['广东省内', '湛江']);
+    expect(splitRegionPath('欧洲＞英国/伦敦')).toEqual(['欧洲', '英国', '伦敦']);
+  });
 
-    expect(result.rows.map((row) => row.key)).toEqual([
-      '东南亚',
-      '东亚',
-      UNCLASSIFIED_ROW_KEY,
+  it('没有分隔符就是顶级地区', () => {
+    expect(splitRegionPath('泰国')).toEqual(['泰国']);
+  });
+});
+
+describe('buildRegionTree', () => {
+  it('同一地区下的多条线路合并成一个节点', () => {
+    const tree = buildRegionTree([
+      makeRoute('1', '东京5日游', '亚洲/日本'),
+      makeRoute('2', '大阪4日游', '亚洲/日本'),
     ]);
-    expect(result.rows[0]?.routeCount).toBe(2);
-    expect(result.rows[2]?.isUnclassified).toBe(true);
-    expect(result.totalRegions).toBe(2);
-    expect(result.totalRoutes).toBe(4);
-    expect(result.matchedRoutes).toBe(4);
+    expect(tree.nodes.map((node) => node.key)).toEqual(['亚洲', '亚洲/日本']);
+    const japan = tree.nodes.find((node) => node.key === '亚洲/日本');
+    expect(japan?.routeCount).toBe(2);
+    expect(japan?.level).toBe(1);
   });
 
-  it('归一后同名的地区合并成一行', () => {
-    const routes = [
-      makeRoute({ name: 'A', region: '广东' }),
-      makeRoute({ name: 'B', region: ' 广东 ' }),
-    ];
-    const result = aggregateRegions(routes);
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]?.routeCount).toBe(2);
+  it('父地区的线路数是「自己 + 全部子孙」的和', () => {
+    const tree = buildRegionTree([
+      makeRoute('1', 'A', '亚洲/日本'),
+      makeRoute('2', 'B', '亚洲/日本/东京'),
+      makeRoute('3', 'C', '亚洲'),
+    ]);
+    const asia = tree.nodes.find((node) => node.key === '亚洲');
+    expect(asia?.routeCount).toBe(3);
+    expect(asia?.childCount).toBe(1);
   });
 
-  it('统计自组团与已停用线路数', () => {
-    const routes = [
-      makeRoute({ name: 'A', region: '海岛', isSelfGroup: true }),
-      makeRoute({ name: 'B', region: '海岛', isActive: false }),
-      makeRoute({ name: 'C', region: '海岛' }),
-    ];
-    const result = aggregateRegions(routes);
-    expect(result.rows[0]?.selfGroupCount).toBe(1);
-    expect(result.rows[0]?.inactiveCount).toBe(1);
+  it('同级 sortOrder 从 1 开始按出现顺序', () => {
+    const tree = buildRegionTree([
+      makeRoute('1', 'A', '亚洲'),
+      makeRoute('2', 'B', '欧洲'),
+      makeRoute('3', 'C', '亚洲/日本'),
+      makeRoute('4', 'D', '亚洲/韩国'),
+    ]);
+    expect(tree.nodes.map((node) => [node.key, node.sortOrder])).toEqual([
+      ['亚洲', 1],
+      ['欧洲', 2],
+      ['亚洲/日本', 1],
+      ['亚洲/韩国', 2],
+    ]);
   });
 
-  it('线路名超过预览上限时记录折叠条数', () => {
-    const routes = Array.from({ length: REGION_NAME_PREVIEW_LIMIT + 2 }, (_, index) =>
-      makeRoute({ name: `线路${index}`, region: '华南' }),
+  it('没填地区的线路归到「未归类」兜底节点', () => {
+    const tree = buildRegionTree([makeRoute('1', '无地区线路'), makeRoute('2', 'B', '  ')]);
+    expect(tree.nodes.map((node) => node.key)).toEqual([UNCLASSIFIED_ROW_KEY]);
+    expect(tree.nodes[0]?.routeCount).toBe(2);
+  });
+
+  it('关键词命中子地区时保留父地区，树不断开', () => {
+    const tree = buildRegionTree(
+      [makeRoute('1', 'A', '亚洲/日本'), makeRoute('2', 'B', '欧洲/英国')],
+      '日本',
     );
-    const result = aggregateRegions(routes);
-    expect(result.rows[0]?.routeNames).toHaveLength(REGION_NAME_PREVIEW_LIMIT);
-    expect(result.rows[0]?.hiddenNameCount).toBe(2);
+    expect(tree.nodes.map((node) => node.key)).toEqual(['亚洲', '亚洲/日本']);
+    expect(tree.total).toBe(1);
   });
 
-  it('关键词命中地区名时保留该地区全部线路', () => {
-    const routes = [
-      makeRoute({ name: 'A', region: '东南亚' }),
-      makeRoute({ name: 'B', region: '东南亚' }),
-      makeRoute({ name: 'C', region: '东亚' }),
-    ];
-    const result = aggregateRegions(routes, '东南');
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]?.routeCount).toBe(2);
-    expect(result.matchedRoutes).toBe(2);
+  it('关键词也命中线路名', () => {
+    const tree = buildRegionTree([makeRoute('1', '亲子东京', '亚洲/日本')], '亲子');
+    expect(tree.nodes.map((node) => node.key)).toContain('亚洲/日本');
   });
 
-  it('关键词只命中线路名时只统计命中的线路', () => {
-    const routes = [
-      makeRoute({ name: '海岛亲子', region: '东南亚' }),
-      makeRoute({ name: '雨林探险', region: '东南亚' }),
-    ];
-    const result = aggregateRegions(routes, '亲子');
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]?.routeCount).toBe(1);
-    expect(result.rows[0]?.routeNames).toEqual(['海岛亲子']);
-    // 只命中线路名时，自组团计数无法按命中子集还原，按设计置 0。
-    expect(result.rows[0]?.selfGroupCount).toBe(0);
-    expect(result.matchedRoutes).toBe(1);
-  });
-
-  it('关键词无命中时返回空行集', () => {
-    const result = aggregateRegions([makeRoute({ name: 'A', region: '东亚' })], '北极');
-    expect(result.rows).toEqual([]);
-    expect(result.matchedRoutes).toBe(0);
-    expect(result.totalRoutes).toBe(1);
-  });
-
-  it('线路数相同时按地区名（zh-CN 排序）升序，与插入顺序无关', () => {
-    // 东部 < 西部（zh-CN 拼音序）：先插入西部也要排到后面，否则每次刷新列表顺序都可能变。
-    const routes = [
-      makeRoute({ name: '西部1日', region: '西部' }),
-      makeRoute({ name: '东部1日', region: '东部' }),
-      makeRoute({ name: '无地区线路' }),
-    ];
-    const result = aggregateRegions(routes);
-    expect(result.rows.map((row) => row.key)).toEqual(['东部', '西部', UNCLASSIFIED_ROW_KEY]);
-    expect(result.rows.map((row) => row.routeCount)).toEqual([1, 1, 1]);
-  });
-
-  it('线路数不同时仍按数量降序，地区名只在数量相同时参与排序', () => {
-    const routes = [
-      makeRoute({ name: '西部1日', region: '西部' }),
-      makeRoute({ name: '东部1日', region: '东部' }),
-      makeRoute({ name: '东部2日', region: '东部' }),
-    ];
-    expect(aggregateRegions(routes).rows.map((row) => row.key)).toEqual(['东部', '西部']);
-  });
-
-  it('未归类桶在输入里靠前时也会被排到最后（比较器两个方向都成立）', () => {
-    // 输入顺序是「未归类 → 地区」时，比较器必须给出正数把未归类挤下去；
-    // 否则排序会依赖 V8 的稳定性，列表顺序随响应顺序漂移。
-    const routes = [
-      makeRoute({ name: '无地区线路' }),
-      makeRoute({ name: '西部1日', region: '西部' }),
-      makeRoute({ name: '东部1日', region: '东部' }),
-      makeRoute({ name: '南部1日', region: '南部' }),
-    ];
-    expect(aggregateRegions(routes).rows.map((row) => row.key)).toEqual([
-      '东部',
-      '南部',
-      '西部',
-      UNCLASSIFIED_ROW_KEY,
-    ]);
-  });
-
-  it('空线路列表返回空结果', () => {
-    expect(aggregateRegions([])).toEqual({
+  it('空数据没有任何节点', () => {
+    expect(buildRegionTree([])).toEqual({
       matchedRoutes: 0,
-      rows: [],
-      totalRegions: 0,
+      nodes: [],
+      total: 0,
       totalRoutes: 0,
+      truncated: false,
     });
   });
+
+  it('超过翻页上限时标记 truncated', () => {
+    const tree = buildRegionTree([makeRoute('1', 'A', '亚洲')], '', { truncated: true });
+    expect(tree.truncated).toBe(true);
+  });
 });
 
-describe('regionLabel', () => {
-  it('未归类返回空串，真实地区返回原文', () => {
-    const result = aggregateRegions([
-      makeRoute({ name: 'A', region: '东亚' }),
-      makeRoute({ name: 'B' }),
+describe('visibleRegionNodes', () => {
+  it('收起的父节点不渲染子树', () => {
+    const tree = buildRegionTree([
+      makeRoute('1', 'A', '亚洲/日本'),
+      makeRoute('2', 'B', '欧洲/英国'),
     ]);
-    const unclassified = result.rows.find((row) => row.isUnclassified);
-    const eastAsia = result.rows.find((row) => !row.isUnclassified);
-    expect(unclassified && regionLabel(unclassified)).toBe('');
-    expect(eastAsia && regionLabel(eastAsia)).toBe('东亚');
+    expect(visibleRegionNodes(tree, new Set()).map((node) => node.key)).toEqual([
+      '亚洲',
+      '亚洲/日本',
+      '欧洲',
+      '欧洲/英国',
+    ]);
+    expect(visibleRegionNodes(tree, new Set(['亚洲'])).map((node) => node.key)).toEqual([
+      '亚洲',
+      '欧洲',
+      '欧洲/英国',
+    ]);
   });
 });
 
-describe('shouldLoadNextPage', () => {
-  it('已读满 total 时停止', () => {
-    expect(shouldLoadNextPage(100, 100, 1)).toBe(false);
+describe('展示辅助', () => {
+  it('子地区数为 0 时显示「-」', () => {
+    const tree = buildRegionTree([makeRoute('1', 'A', '亚洲/日本')]);
+    const japan = tree.nodes.find((node) => node.key === '亚洲/日本');
+    expect(japan && regionChildCountText(japan)).toBe('0');
+    const asia = tree.nodes.find((node) => node.key === '亚洲');
+    expect(asia && regionChildCountText(asia)).toBe('1');
   });
 
-  it('未读满且未到页数上限时继续', () => {
-    expect(shouldLoadNextPage(100, 250, 1)).toBe(true);
-  });
-
-  it('达到页数上限时停止，即使还有剩余', () => {
-    expect(shouldLoadNextPage(100, 9999, REGION_MAX_PAGES)).toBe(false);
+  it('未归类行的名字走 i18n', () => {
+    const tree = buildRegionTree([makeRoute('1', 'A')]);
+    const node = tree.nodes[0]!;
+    expect(regionDisplayName(node, (key) => `t:${key}`)).toBe('t:business-resources.regions.unclassified');
   });
 });

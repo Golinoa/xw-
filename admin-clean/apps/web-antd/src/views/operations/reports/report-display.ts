@@ -46,6 +46,10 @@ export interface ReportMetrics {
   collectionRate: null | number;
   /** 已确认付款 ÷ 应付。 */
   paymentRate: null | number;
+  /** 已确认收款（目标站「已收客户款」）。 */
+  confirmedIn: number;
+  /** 已确认付款（目标站「已付供应商」）。 */
+  confirmedOut: number;
   netCashFlow: number;
   pendingIn: number;
   pendingOut: number;
@@ -132,6 +136,8 @@ export function computeReportMetrics(input: ReportMetricsInput): ReportMetrics {
   return {
     avgTicket: personCount === null ? null : safeRatio(receivableTotal, personCount),
     collectionRate: safeRatio(input.confirmedIn, receivableTotal),
+    confirmedIn: input.confirmedIn,
+    confirmedOut: input.confirmedOut,
     grossMargin: safeRatio(profit, receivableTotal),
     includeCancelled: input.includeCancelled ?? false,
     netCashFlow: input.confirmedIn - input.confirmedOut,
@@ -209,4 +215,346 @@ export function csvCell(value: null | number | string | undefined): string {
 /** 区间日期回显：报表口径按订单创建日期，提示文案里要带上。 */
 export function describeRange(from: string, to: string): string {
   return from + ' ~ ' + to;
+}
+
+/* ==========================================================================
+ * 目标站 /reports 的补充纯逻辑（快捷时段、12 个月趋势、状态分布、结算三态、收付款方式）
+ *
+ * 目标站页面 12 项 KPI / 订单状态分布 / 收付款方式 / 结算汇总都需要「按状态金额、人数、
+ * 方式聚合」，而 reportResponseSchema 只给 orderCount / 四个金额 / byStatus 计数。
+ * 这里一律用真实数据聚合：订单维度来自 listOrders 的行（含 personCount、receivableTotal、
+ * payableTotal、profit、uncollectedAmount、unpaidAmount），资金维度来自真实收付款申请行，
+ * 结算维度来自 listSettlements 的 total。取不到的字段给 null（页面显示「—」），不猜。
+ * ========================================================================== */
+
+/** 目标站「快捷时段」四个预设 + 自定义。 */
+export const QUICK_RANGE_KEYS = ['year', 'month', 'lastMonth', 'quarter', 'custom'] as const;
+
+export type QuickRangeKey = (typeof QUICK_RANGE_KEYS)[number];
+
+export type PresetRangeKey = Exclude<QuickRangeKey, 'custom'>;
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** ISO 日期拆年月日；非法输入返回 null（页面据此报错，不用 NaN 拼查询串）。 */
+export function isoParts(value: string): null | { day: number; month: number; year: number; } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split('-').map(Number) as [number, number, number];
+  return { day, month, year };
+}
+
+/** 月末日：本季度/上月这类区间要按真实月长收尾，28/29/30/31 不能写死。 */
+export function lastDayOfMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/**
+ * 快捷时段换算成 from/to。
+ *
+ * 目标站「本年」是整年（2026-01-01 ~ 2026-12-31，证据 pages/reports.json 的
+ * date_from/date_to），本月/本季度则截止到今天——未来还没发生的日期不该把区间拉长。
+ */
+export function quickRangeOf(key: PresetRangeKey, today: string): { from: string; to: string; } {
+  const parts = isoParts(today);
+  if (!parts) return { from: today, to: today };
+  const { month, year } = parts;
+  switch (key) {
+    case 'lastMonth': {
+      const prevYear = month === 1 ? year - 1 : year;
+      const prevMonth = month === 1 ? 12 : month - 1;
+      const last = lastDayOfMonth(prevYear, prevMonth);
+      return {
+        from: `${prevYear}-${pad2(prevMonth)}-01`,
+        to: `${prevYear}-${pad2(prevMonth)}-${pad2(last)}`,
+      };
+    }
+    case 'month': {
+      return { from: `${year}-${pad2(month)}-01`, to: today };
+    }
+    case 'quarter': {
+      const quarterStart = Math.floor((month - 1) / 3) * 3 + 1;
+      return { from: `${year}-${pad2(quarterStart)}-01`, to: today };
+    }
+    case 'year': {
+      return { from: `${year}-01-01`, to: `${year}-12-31` };
+    }
+    default: {
+      return { from: today, to: today };
+    }
+  }
+}
+
+/** 当前区间命中了哪个快捷时段；一个都没命中就是「自定义」。 */
+export function matchQuickRange(from: string, to: string, today: string): QuickRangeKey {
+  const presets: PresetRangeKey[] = ['year', 'month', 'lastMonth', 'quarter'];
+  for (const key of presets) {
+    const range = quickRangeOf(key, today);
+    if (range.from === from && range.to === to) return key;
+  }
+  return 'custom';
+}
+
+/** 目标站「时间类型」三个选项；契约里没有「预定日期」列，选中时页面必须如实提示。 */
+export const REPORT_DATE_TYPE_OPTIONS = [
+  { key: 'reports.dateTypeDeparture', value: 'departure_date' },
+  { key: 'reports.dateTypeCreated', value: 'created_at' },
+  { key: 'reports.dateTypeBooking', value: 'booking_date' },
+] as const;
+
+export type ReportDateTypeValue = (typeof REPORT_DATE_TYPE_OPTIONS)[number]['value'];
+
+/** 报表端点固定按 orders.created_at 统计（reports.ts 的 dateField 是字面量）。 */
+export const REPORT_ENDPOINT_DATE_TYPE: ReportDateTypeValue = 'created_at';
+
+/** 资金口径（已收/已付/在途）只在「创建时间」口径下可用，其它口径页面显示「—」并提示。 */
+export function financeBasisAvailable(dateType: ReportDateTypeValue): boolean {
+  return dateType === REPORT_ENDPOINT_DATE_TYPE;
+}
+
+export interface MonthlyFlowPoint {
+  /** 'YYYY-MM'，与 daily[].date 的前 7 位对齐。 */
+  key: string;
+  /** 图例文字，如「3月」。 */
+  label: string;
+  paid: number;
+  received: number;
+}
+
+function monthKeyOf(iso: string): null | string {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
+  return iso.slice(0, 7);
+}
+
+/**
+ * 近 12 个月资金收付趋势。
+ *
+ * 数据来自 getDashboardOverview(from, to).daily（服务端按已审核收付款日期给出每日收付），
+ * 这里只做按月归并；窗口固定为「含当月的最近 12 个月」，没有数据的月份补 0，
+ * 保证 x 轴永远是 12 格——与目标站「固定展示最近 12 个月」一致。
+ */
+export function monthlyFlow(
+  daily: readonly { date: string; paid: number; received: number; }[] | undefined,
+  today: string,
+): MonthlyFlowPoint[] {
+  const parts = isoParts(today);
+  if (!parts) return [];
+  const buckets: MonthlyFlowPoint[] = [];
+  for (let offset = 11; offset >= 0; offset -= 1) {
+    const cursor = new Date(Date.UTC(parts.year, parts.month - 1 - offset, 1));
+    const year = cursor.getUTCFullYear();
+    const month = cursor.getUTCMonth() + 1;
+    buckets.push({
+      key: `${year}-${pad2(month)}`,
+      label: `${month}月`,
+      paid: 0,
+      received: 0,
+    });
+  }
+  const index = new Map(buckets.map((bucket) => [bucket.key, bucket]));
+  for (const day of daily ?? []) {
+    const key = monthKeyOf(day.date);
+    const bucket = key === null ? undefined : index.get(key);
+    if (!bucket) continue;
+    bucket.received += Number.isFinite(day.received) ? Math.max(0, day.received) : 0;
+    bucket.paid += Number.isFinite(day.paid) ? Math.max(0, day.paid) : 0;
+  }
+  return buckets;
+}
+
+/**
+ * 近 12 个月趋势的取数窗口起点：含当月在内的第 12 个月的 1 日。
+ * getDashboardOverview 只按 from/to 返回日度收付，所以窗口必须由前端算准。
+ */
+export function flowWindowStart(today: string): string {
+  const parts = isoParts(today);
+  if (!parts) return today;
+  const index = parts.year * 12 + (parts.month - 1) - 11;
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  return `${year}-${pad2(month)}-01`;
+}
+
+/** 趋势图是否有任何真实收付：全 0 时页面画空态文案，而不是一排 0 高度柱。 */
+export function monthlyFlowIsEmpty(points: readonly MonthlyFlowPoint[]): boolean {
+  return points.every((point) => point.received === 0 && point.paid === 0);
+}
+
+/** 订单聚合只需要这几个字段，orderListItemSchema 的结构子集。 */
+export interface OrderAggregateRow {
+  adultCount: number;
+  childCount: number;
+  payableTotal: number;
+  profit: number;
+  receivableTotal: number;
+  status: string;
+  uncollectedAmount?: number;
+  unpaidAmount?: number;
+}
+
+export interface OrderStatusAggregate {
+  amount: number;
+  count: number;
+  profit: number;
+  status: string;
+}
+
+export interface OrderAggregate {
+  byStatus: OrderStatusAggregate[];
+  /** 预估亏损订单数：profit < 0 的订单条数（目标站「预计亏损订单」）。 */
+  lossCount: number;
+  orderCount: number;
+  orderTotal: number;
+  payableTotal: number;
+  personCount: number;
+  profitTotal: number;
+  uncollectedTotal: number;
+  unpaidTotal: number;
+}
+
+/**
+ * 按状态聚合订单行。
+ *
+ * 「有效订单」口径与报表一致：进行中 + 已锁团（active + completed），已取消默认不计，
+ * 与目标站提示行「仅进行中+已锁团订单，不含已取消」对齐。
+ */
+export function aggregateOrders(
+  rows: readonly OrderAggregateRow[],
+  includeCancelled = false,
+): OrderAggregate {
+  const kept = rows.filter((row) => includeCancelled || row.status !== 'cancelled');
+  const byStatus = new Map<string, OrderStatusAggregate>();
+  let orderCount = 0;
+  let orderTotal = 0;
+  let payableTotal = 0;
+  let profitTotal = 0;
+  let personCount = 0;
+  let uncollectedTotal = 0;
+  let unpaidTotal = 0;
+  let lossCount = 0;
+  for (const row of kept) {
+    const amount = Number.isFinite(row.receivableTotal) ? row.receivableTotal : 0;
+    const payable = Number.isFinite(row.payableTotal) ? row.payableTotal : 0;
+    const profit = Number.isFinite(row.profit) ? row.profit : 0;
+    orderCount += 1;
+    orderTotal += amount;
+    payableTotal += payable;
+    profitTotal += profit;
+    personCount += (row.adultCount ?? 0) + (row.childCount ?? 0);
+    uncollectedTotal += Number.isFinite(row.uncollectedAmount ?? 0) ? (row.uncollectedAmount ?? 0) : 0;
+    unpaidTotal += Number.isFinite(row.unpaidAmount ?? 0) ? (row.unpaidAmount ?? 0) : 0;
+    if (profit < 0) lossCount += 1;
+    const bucket = byStatus.get(row.status) ?? { amount: 0, count: 0, profit: 0, status: row.status };
+    bucket.count += 1;
+    bucket.amount += amount;
+    bucket.profit += profit;
+    byStatus.set(row.status, bucket);
+  }
+  const order = [...REPORT_STATUS_ORDER, ...byStatus.keys()].filter(
+    (status, index, list) => list.indexOf(status) === index && byStatus.has(status),
+  );
+  return {
+    byStatus: order.map((status) => byStatus.get(status) ?? { amount: 0, count: 0, profit: 0, status }),
+    lossCount,
+    orderCount,
+    orderTotal,
+    payableTotal,
+    personCount,
+    profitTotal,
+    uncollectedTotal,
+    unpaidTotal,
+  };
+}
+
+/** 客单价 = 订单总额 ÷ 人数；人数未知或为 0 时 null（显示「—」）。 */
+export function avgTicketOf(orderTotal: number, personCount: null | number): null | number {
+  if (personCount === null || !Number.isFinite(personCount) || personCount <= 0) return null;
+  return safeRatio(orderTotal, personCount);
+}
+
+export interface MethodStatRow {
+  amount: number;
+  count: number;
+  method: string;
+}
+
+/**
+ * 收/付款方式统计：按 method 归并笔数与金额。
+ *
+ * 行来自 listFinanceApplications（真实申请行），只统计 status=approved 的，
+ * 与目标站「已审核收付款」口径一致；没有行的方法不补 0 行，空表由页面显示「暂无数据」。
+ */
+export function methodStats(
+  rows: readonly { amount: number; method: string; }[],
+  methods: readonly string[],
+): MethodStatRow[] {
+  const map = new Map<string, MethodStatRow>();
+  for (const row of rows) {
+    const method = row.method || 'other';
+    const bucket = map.get(method) ?? { amount: 0, count: 0, method };
+    bucket.count += 1;
+    bucket.amount += Number.isFinite(row.amount) ? row.amount : 0;
+    map.set(method, bucket);
+  }
+  const order = [...methods.filter((method) => map.has(method))];
+  for (const method of map.keys()) {
+    if (!order.includes(method)) order.push(method);
+  }
+  return order.map((method) => map.get(method) ?? { amount: 0, count: 0, method });
+}
+
+export interface SettlementSummary {
+  cancelled: number;
+  confirmed: number;
+  draft: number;
+  /** 目标站「未开始结算」：契约里没有「已下单未进批次」的统计端点 ⇒ 恒为 null，页面显示「—」。 */
+  notStarted: null | number;
+}
+
+/** 结算三态：draft=结算中、confirmed=已结清、cancelled 单列；未开始结算无数据来源。 */
+export function settlementSummary(counts: {
+  cancelled?: null | number;
+  confirmed?: null | number;
+  draft?: null | number;
+}): SettlementSummary {
+  const pick = (value: null | number | undefined) =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+  return {
+    cancelled: pick(counts.cancelled),
+    confirmed: pick(counts.confirmed),
+    draft: pick(counts.draft),
+    notStarted: null,
+  };
+}
+
+export interface ReportAlertRow {
+  count: null | number;
+  key: 'loss' | 'payable' | 'receivable';
+  to: string;
+}
+
+/** 财务预警三项：待收款订单 → /customer-payments，待付款订单 → /supplier-payments，亏损订单 → /reports?tab=orders。 */
+export function alertRows(input: {
+  lossCount?: null | number;
+  payableCount?: null | number;
+  receivableCount?: null | number;
+}): ReportAlertRow[] {
+  const pick = (value: null | number | undefined) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : null;
+  return [
+    { count: pick(input.receivableCount), key: 'receivable', to: '/customer-payments' },
+    { count: pick(input.payableCount), key: 'payable', to: '/supplier-payments' },
+    { count: pick(input.lossCount), key: 'loss', to: '/reports?tab=orders' },
+  ];
+}
+
+/** 目标站三个 pill 页签；本地没有 /reports/orders、/reports/suppliers 路由，用查询串切换。 */
+export const REPORT_TABS = ['overview', 'orders', 'suppliers'] as const;
+
+export type ReportTab = (typeof REPORT_TABS)[number];
+
+export function parseReportTab(value: unknown): ReportTab {
+  const text = Array.isArray(value) ? value[0] : value;
+  return REPORT_TABS.find((tab) => tab === text) ?? 'overview';
 }

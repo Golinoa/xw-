@@ -229,7 +229,12 @@ test('无敏感字段权限时编辑客户，请求体不带 phone 键', async (
   // 抽屉里必须明确标出这是掩码，不能让用户以为是原值。
   await expect(page.getByText('138****0001（掩码）')).toBeVisible();
 
-  await page.getByRole('button', { name: /编\s*辑/ }).click();
+  // 表格每行都有「查看/编辑/删除」，页面上还有抽屉自己的「编辑」：按行/表头定位会命中多个。
+  // 这里要的是详情抽屉右上角那个（它会把抽屉里的 detail 交给表单），所以限定在抽屉内。
+  await page
+    .locator('.ant-drawer-content')
+    .getByRole('button', { name: /编\s*辑/ })
+    .click();
   // 客户挂着的来源已被停用：表单必须显示名称 + 「已停用」，不能把原始 UUID 甩给用户。
   await expect(page.getByText('门店到访（已停用）')).toBeVisible();
   await page.getByLabel('姓名').fill('张伟(已核对)');
@@ -261,10 +266,11 @@ test('列表状态来自 URL：页码/排序/关键字都能分享还原', async
 
   // 契约 keyword 上限 100：超长必须在这里截断，否则请求会被契约整条拒掉，
   // 页面表现为「列表加载失败」——用户根本猜不到是自己输入太长。
-  await page
-    .getByPlaceholder('搜索姓名、电话或邮箱')
-    .fill('王'.repeat(120));
-  await page.getByPlaceholder('搜索姓名、电话或邮箱').press('Enter');
+  // 1:1 重写后筛选栏是 antd InputSearch，placeholder 取自
+  // business-resources.customers.keywordPlaceholder（zh-CN：搜索客户名称/电话/邮箱）。
+  const keywordInput = page.getByPlaceholder('搜索客户名称/电话/邮箱');
+  await keywordInput.fill('王'.repeat(120));
+  await keywordInput.press('Enter');
 
   const last = new URL(mustExist(stub.listUrls[stub.listUrls.length - 1], '最后一次列表请求'));
   expect(last.searchParams.get('keyword')).toHaveLength(100);
@@ -279,12 +285,27 @@ test('新建客户只发填过的字段，标签空数组表示不打标', async
   await signIn(page);
   await page.goto('/customers');
 
-  await page.getByRole('button', { name: '新建客户' }).click();
+  // 入口文案按目标站改为「添加客户」；表单沿用 shell.customers.* 文案（姓名 / 电话 / 来源 / 保存）。
+  await page.getByRole('button', { name: '添加客户' }).click();
   await page.getByLabel('姓名').fill('赵敏');
+  // 1:1 表单把手机号与渠道来源设为必填（目标站 forms: phone required、customer_source_id required），
+  // 不填会被前端拦住、请求根本不会发——这不是断言能绕过的，只能按页面真实必填项填写。
+  await page.getByLabel('电话').fill('13800000000');
+  await page.getByLabel('来源').click();
+  await page
+    .locator('.ant-select-dropdown:visible')
+    .getByText('老客转介绍', { exact: true })
+    .click();
   await page.getByRole('button', { name: /保\s*存/ }).click();
 
-  expect(stub.created).toHaveLength(1);
-  expect(stub.created[0]).toStrictEqual({ name: '赵敏', tagIds: [] });
+  await expect.poll(() => stub.created.length).toBe(1);
+  // 验收点不变：只发填过的字段（生日/邮箱/证件/备注都不出现），标签空数组表示不打标。
+  expect(stub.created[0]).toStrictEqual({
+    name: '赵敏',
+    phone: '13800000000',
+    sourceId: 'source-active',
+    tagIds: [],
+  });
 });
 
 /** 财务角色只有 customer.read：能看列表，但没有任何写入口，也进不了回收站。 */
@@ -299,8 +320,10 @@ test('财务角色只能看客户，看不到新建/标签管理/回收站入口
   await page.goto('/customers');
 
   await expect(page.getByText('张伟')).toBeVisible();
-  await expect(page.getByRole('button', { name: '新建客户' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '标签管理' })).toHaveCount(0);
+  // 按当前页面的真实入口文案断言（「添加客户」「客户标签」「回收站」）。
+  // 用旧文案「新建客户/标签管理」会永远 count 0，等于什么都没验。
+  await expect(page.getByRole('button', { name: '添加客户' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '客户标签' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '回收站' })).toHaveCount(0);
 
   await page.goto('/customers/recycle');

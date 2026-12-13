@@ -249,6 +249,13 @@ async function openOrders(page: Page, options: OpenOptions = {}): Promise<OrderS
   await page.route('**/api/customers**', (route) =>
     fulfillJson(route, { items: [], page: 1, pageSize: 100, total: 0 }),
   );
+  // 列表页 onMounted 的 loadFilterOptions 还会去拉供应商 / 线路 / 客户来源 / 成员四个真接口；
+  // 不打桩就会打到 vite proxy 变成 502，混进「页面无控制台错误」的断言里，看起来像批量操作坏了。
+  const emptyList = { items: [], page: 1, pageSize: 100, total: 0 };
+  await page.route('**/api/suppliers**', (route) => fulfillJson(route, emptyList));
+  await page.route('**/api/routes**', (route) => fulfillJson(route, emptyList));
+  await page.route('**/api/customer-sources**', (route) => fulfillJson(route, { sources: [] }));
+  await page.route('**/api/organizations/**/members', (route) => fulfillJson(route, { members: [] }));
   const stubs = await installBatchOrderStubs(page, {
     items: ALL_ORDERS,
     exportItems: [EXPORT_ROW],
@@ -291,7 +298,8 @@ test('F17/F19 批量标记已对账：确认文案、请求体与刷新后的列
     orderIds: [ORDER_A, ORDER_B],
     reconciled: true,
   });
-  await expect(page.getByText('已选 0 条')).toBeVisible();
+  // 选中数归零后整条批量栏被 v-if 摘掉，页面不会再渲染「已选 0 条」。
+  await expect(page.getByTestId('orders-batch-bar')).toHaveCount(0);
   // 「共 N 个订单」在筛选行与分页合计各渲染一次，只取第一个。
   await expect(page.getByText('共 3 个订单').first()).toBeVisible();
   expect(stubs.listingRequests()).toBeGreaterThanOrEqual(2);
@@ -334,7 +342,9 @@ test('F17 批量移入回收站：删除确认文案、DELETE 请求体与列表
   await signIn(page);
   await selectFirstTwo(page);
 
-  await page.getByRole('button', { name: '移入回收站' }).click();
+  // 批量栏上的删除按钮文案是「删除」（business-orders.list.batchDelete）；
+  // 「移入回收站」只作确认框的确认按钮文案。
+  await page.getByRole('button', { name: '删除', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('确认删除订单')).toBeVisible();
   await expect(dialog.getByText('将把 2 个订单移入回收站，可在回收站恢复。')).toBeVisible();
@@ -356,13 +366,13 @@ test('F17 批量移入回收站：删除确认文案、DELETE 请求体与列表
 test('F29 导出 CSV：查询带筛选、下载文件名、BOM/CRLF/31 列与内容', async ({ page }) => {
   const errors = watchPageErrors(page);
   const stubs = await openOrders(page, {
-    query: '?keyword=千岛湖&status=active&orderType=active&sort=createdAt&order=desc',
+    query: '?keyword=千岛湖&tab=active&orderType=active&sort=createdAt&order=desc',
   });
   await signIn(page);
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: '导出 CSV' }).click(),
+    page.getByRole('button', { name: '导出', exact: true }).click(),
   ]);
   expect(download.suggestedFilename()).toMatch(/^orders-\d{8}-\d{4}\.csv$/);
   const csv = await readFile(await download.path(), 'utf8');
@@ -406,7 +416,7 @@ test('F29 导出被截断：仍下载文件并提示实际/总数', async ({ pag
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: '导出 CSV' }).click(),
+    page.getByRole('button', { name: '导出', exact: true }).click(),
   ]);
   expect(download.suggestedFilename()).toMatch(/^orders-\d{8}-\d{4}\.csv$/);
   await expect(
@@ -428,7 +438,7 @@ test('权限：无 order.read 不发业务请求，无 order.write 不显示批�
   expect(noRead.listingRequests()).toBe(0);
   await expect(page.getByRole('button', { name: '标记已对账' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '取消对账' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '移入回收站' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 
   // 独立 context：同一个 context 里的新 page 会共享 localStorage 里的登录态，
@@ -449,8 +459,8 @@ test('权限：无 order.read 不发业务请求，无 order.write 不显示批�
   expect(readOnly.state.items).toHaveLength(3);
   await expect(financePage.getByRole('button', { name: '标记已对账' })).toHaveCount(0);
   await expect(financePage.getByRole('button', { name: '取消对账' })).toHaveCount(0);
-  await expect(financePage.getByRole('button', { name: '移入回收站' })).toHaveCount(0);
-  await expect(financePage.getByRole('button', { name: '导出 CSV' })).toBeVisible();
+  await expect(financePage.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
+  await expect(financePage.getByTestId('orders-export')).toBeVisible();
   expect(financeErrors).toEqual([]);
   await financeContext.close();
 });

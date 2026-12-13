@@ -2,7 +2,6 @@
 import type {
   OrderDetail,
   OrderListItem,
-  OrderStatus,
   OrderType,
   Permission,
 } from '@erp/contracts';
@@ -12,14 +11,10 @@ import { useRoute, useRouter } from 'vue-router';
 
 import {
   authorizationForRole,
-  DEFAULT_PAGE_SIZE,
   ORDER_SORT_FIELDS,
-  ORDER_STATUSES,
-  PAGE_SIZE_OPTIONS,
   PERMISSIONS,
-  type SortOrder,
 } from '@erp/contracts';
-import { DatePicker, InputSearch, message, Modal, Select, Textarea } from 'ant-design-vue';
+import { message, Modal, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
@@ -33,29 +28,51 @@ import {
   exportFilename,
   ORDER_EXPORT_COLUMNS,
   ORDER_STATUS_LABEL_KEYS,
-  ORDER_STATUS_OPTIONS,
-  ORDER_STATUS_TAG_COLORS,
-  ORDER_TYPE_LABEL_KEYS,
-  ORDER_TYPE_OPTIONS,
   orderExportCell,
 } from './order-display';
 import OrderFormModal from './order-form-modal.vue';
+import {
+  applyOrderFetchPlan,
+  isOrderDateType,
+  isOrderTabKey,
+  ORDER_COUNT_PAGE_SIZE,
+  ORDER_DATE_TYPE_LABEL_KEYS,
+  ORDER_DATE_TYPE_OPTIONS,
+  ORDER_LIST_COLUMNS,
+  ORDER_PAGE_SIZES,
+  ORDER_TAB_KEYS,
+  ORDER_TAB_LABEL_KEYS,
+  type OrderDateType,
+  orderListQuery,
+  type OrderListState,
+  orderPageRange,
+  orderProgress,
+  type OrderTabKey,
+  planOrderFetch,
+  WINDOW_PAGE_SIZE,
+} from './order-list-view';
 
 defineOptions({ name: 'TradeOrders' });
 
 type OrderSortField = (typeof ORDER_SORT_FIELDS)[number];
+type ListView = 'calendar' | 'list';
 
-interface ListState {
-  customerId: string | undefined;
-  departureFrom: string | undefined;
-  departureTo: string | undefined;
-  keyword: string;
-  order: SortOrder;
-  orderType: OrderType | undefined;
-  page: number;
-  pageSize: number;
-  sort: OrderSortField;
-  status: OrderStatus | undefined;
+interface ListState extends OrderListState {
+  month: string;
+  view: ListView;
+}
+
+interface CalendarEntry {
+  customerName: string;
+  orderNumber: string;
+  personCount: number;
+  receivableTotal: number;
+}
+
+interface CalendarDay {
+  date: string;
+  departures: CalendarEntry[];
+  returns: CalendarEntry[];
 }
 
 const route = useRoute();
@@ -74,7 +91,6 @@ const {
   ensure: ensureCustomer,
   load: loadCustomers,
   options: customerOptions,
-  search: searchCustomers,
   select: selectCustomer,
 } = useCustomerOptions();
 
@@ -89,9 +105,6 @@ function firstQuery(value: unknown): string | undefined {
 function isSortField(value: string): value is OrderSortField {
   return (ORDER_SORT_FIELDS as readonly string[]).includes(value);
 }
-function isStatus(value: string): value is OrderStatus {
-  return (ORDER_STATUSES as readonly string[]).includes(value);
-}
 function isOrderType(value: string): value is OrderType {
   return value === 'booking' || value === 'active';
 }
@@ -101,29 +114,51 @@ function toPage(value: string | undefined): number {
 }
 function toPageSize(value: string | undefined): number {
   const parsed = Number(value);
-  return (PAGE_SIZE_OPTIONS as readonly number[]).includes(parsed) ? parsed : DEFAULT_PAGE_SIZE;
+  return (ORDER_PAGE_SIZES as readonly number[]).includes(parsed) ? parsed : 15;
 }
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 function toIsoDate(value: string | undefined): string | undefined {
   return value && ISO_DATE.test(value) ? value : undefined;
 }
+/** 待锁团页签要「出团日期不早于今天」，日期按本地日历取，避免 UTC 偏移把今天挪一天。 */
+function todayIso(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+function currentMonth(): string {
+  return todayIso().slice(0, 7);
+}
 
 function readState(): ListState {
-  const sortValue = firstQuery(route.query.sort);
-  const statusValue = firstQuery(route.query.status);
+  const tabValue = firstQuery(route.query.tab);
+  const dateTypeValue = firstQuery(route.query.dateType);
   const typeValue = firstQuery(route.query.orderType);
-  const customerId = firstQuery(route.query.customerId);
+  const sortValue = firstQuery(route.query.sort);
+  const reconciledValue = firstQuery(route.query.reconciled);
+  const viewValue = firstQuery(route.query.view);
+  const monthValue = firstQuery(route.query.month);
   return {
-    customerId: customerId || undefined,
-    departureFrom: toIsoDate(firstQuery(route.query.departureFrom)),
-    departureTo: toIsoDate(firstQuery(route.query.departureTo)),
+    creatorId: firstQuery(route.query.creatorId) || undefined,
+    customerId: firstQuery(route.query.customerId) || undefined,
+    customerSourceId: firstQuery(route.query.customerSourceId) || undefined,
+    dateFrom: toIsoDate(firstQuery(route.query.dateFrom)),
+    dateTo: toIsoDate(firstQuery(route.query.dateTo)),
+    dateType: isOrderDateType(dateTypeValue) ? dateTypeValue : 'departure_date',
     keyword: (firstQuery(route.query.keyword) ?? '').slice(0, 100),
+    month: monthValue && /^\d{4}-\d{2}$/.test(monthValue) ? monthValue : currentMonth(),
     order: firstQuery(route.query.order) === 'asc' ? 'asc' : 'desc',
     orderType: typeValue && isOrderType(typeValue) ? typeValue : undefined,
     page: toPage(firstQuery(route.query.page)),
     pageSize: toPageSize(firstQuery(route.query.pageSize)),
+    reconciled: reconciledValue === 'true' || reconciledValue === 'false' ? reconciledValue : '',
+    regionId: firstQuery(route.query.regionId) || undefined,
+    routeTypeId: firstQuery(route.query.routeTypeId) || undefined,
     sort: sortValue && isSortField(sortValue) ? sortValue : 'createdAt',
-    status: statusValue && isStatus(statusValue) ? statusValue : undefined,
+    supplierId: firstQuery(route.query.supplierId) || undefined,
+    tab: isOrderTabKey(tabValue) ? tabValue : 'all',
+    view: viewValue === 'calendar' ? 'calendar' : 'list',
   };
 }
 
@@ -133,15 +168,22 @@ function stateQuery(current: ListState): Record<string, string> {
     page: String(current.page),
     pageSize: String(current.pageSize),
     sort: current.sort,
+    tab: current.tab,
+    view: current.view,
   };
   if (current.keyword) query.keyword = current.keyword;
-  if (current.status) query.status = current.status;
+  if (current.dateType) query.dateType = current.dateType;
+  if (current.dateFrom) query.dateFrom = current.dateFrom;
+  if (current.dateTo) query.dateTo = current.dateTo;
   if (current.orderType) query.orderType = current.orderType;
   if (current.customerId) query.customerId = current.customerId;
-  if (current.departureFrom && current.departureTo) {
-    query.departureFrom = current.departureFrom;
-    query.departureTo = current.departureTo;
-  }
+  if (current.supplierId) query.supplierId = current.supplierId;
+  if (current.creatorId) query.creatorId = current.creatorId;
+  if (current.customerSourceId) query.customerSourceId = current.customerSourceId;
+  if (current.regionId) query.regionId = current.regionId;
+  if (current.routeTypeId) query.routeTypeId = current.routeTypeId;
+  if (current.reconciled) query.reconciled = current.reconciled;
+  if (current.view === 'calendar') query.month = current.month;
   return query;
 }
 
@@ -152,30 +194,30 @@ function isSameState(a: ListState, b: ListState): boolean {
     a.sort === b.sort &&
     a.order === b.order &&
     a.keyword === b.keyword &&
-    a.status === b.status &&
+    a.tab === b.tab &&
+    a.view === b.view &&
+    a.month === b.month &&
+    a.dateType === b.dateType &&
+    a.dateFrom === b.dateFrom &&
+    a.dateTo === b.dateTo &&
     a.orderType === b.orderType &&
     a.customerId === b.customerId &&
-    a.departureFrom === b.departureFrom &&
-    a.departureTo === b.departureTo
+    a.supplierId === b.supplierId &&
+    a.creatorId === b.creatorId &&
+    a.customerSourceId === b.customerSourceId &&
+    a.regionId === b.regionId &&
+    a.routeTypeId === b.routeTypeId &&
+    a.reconciled === b.reconciled
   );
 }
 
 const state = reactive<ListState>(readState());
 const keywordInput = ref(state.keyword);
-const statusFilter = ref<OrderStatus | undefined>(state.status);
-const typeFilter = ref<OrderType | undefined>(state.orderType);
+const moreFiltersOpen = ref(false);
 
 watch(
   () => state.keyword,
-  (v) => (keywordInput.value = v),
-);
-watch(
-  () => state.status,
-  (v) => (statusFilter.value = v),
-);
-watch(
-  () => state.orderType,
-  (v) => (typeFilter.value = v),
+  (value) => (keywordInput.value = value),
 );
 watch(
   () => state.customerId,
@@ -200,6 +242,38 @@ const batchLockOpen = ref(false);
 const batchLockReason = ref('');
 const batchLockError = ref('');
 
+/* --------------------------------------------------------- 页签计数 */
+
+const tabCounts = ref<Partial<Record<OrderTabKey, number>>>({});
+
+async function loadCounts() {
+  if (!canRead.value) return;
+  const today = todayIso();
+  try {
+    const results = await Promise.all(
+      ORDER_TAB_KEYS.map((tab) =>
+        authStore.api.call('listOrders', {
+          body: orderListQuery({ ...state, page: 1, pageSize: ORDER_COUNT_PAGE_SIZE, tab }, today),
+        }),
+      ),
+    );
+    const next: Partial<Record<OrderTabKey, number>> = {};
+    ORDER_TAB_KEYS.forEach((tab, index) => {
+      next[tab] = results[index]?.total ?? 0;
+    });
+    tabCounts.value = next;
+  } catch {
+    // 计数是辅助信息：拿不到就不显示数字，不影响列表本身。
+    tabCounts.value = {};
+  }
+}
+
+/* ------------------------------------------------------------ 列表 */
+
+function listBody(page: number, pageSize: number) {
+  return orderListQuery({ ...state, page, pageSize }, todayIso());
+}
+
 function clearSelection() {
   selectedRowKeys.value = [];
 }
@@ -217,29 +291,25 @@ async function load() {
   loading.value = true;
   loadFailed.value = '';
   try {
-    const result = await authStore.api.call('listOrders', {
-      body: {
-        order: state.order,
-        page: state.page,
-        pageSize: state.pageSize,
-        sort: state.sort,
-        ...(state.keyword ? { keyword: state.keyword } : {}),
-        ...(state.status ? { status: state.status } : {}),
-        ...(state.orderType ? { orderType: state.orderType } : {}),
-        ...(state.customerId ? { customerId: state.customerId } : {}),
-        ...(state.departureFrom && state.departureTo
-          ? { departureFrom: state.departureFrom, departureTo: state.departureTo }
-          : {}),
-      },
-    });
+    const plan = planOrderFetch(state.pageSize, state.page);
+    const responses = await Promise.all(
+      plan.requests.map((request) =>
+        authStore.api.call('listOrders', {
+          body: listBody(request.page, request.pageSize),
+        }),
+      ),
+    );
     if (seq !== requestSeq) return;
-    items.value = result.items;
-    total.value = result.total;
+    items.value = applyOrderFetchPlan(
+      responses.map((response) => response.items),
+      plan,
+    );
+    total.value = responses[0]?.total ?? 0;
     clearSelection();
     // 深链：审核工作台「查看」带 ?open=<orderId> 进来，列表命中后直接展开详情抽屉。
     const openId = firstQuery(route.query.open);
     if (openId && openId !== autoOpenedOrderId.value) {
-      const hit = result.items.find((item) => item.id === openId);
+      const hit = items.value.find((item) => item.id === openId);
       if (hit) {
         autoOpenedOrderId.value = openId;
         openDetail(hit);
@@ -270,6 +340,8 @@ async function applyState(patch: Partial<ListState>) {
   clearSelection();
   await router.replace({ query: stateQuery(state) });
   await load();
+  if (state.view === 'calendar') await loadCalendar();
+  await loadCounts();
 }
 
 watch(
@@ -286,28 +358,71 @@ watch(
   () => authStore.currentOrganization?.organizationId,
   () => {
     void loadCustomers();
+    void loadFilterOptions();
     void load();
+    void loadCounts();
   },
 );
 
 onMounted(() => {
   void loadCustomers();
+  void loadFilterOptions();
   void load();
+  void loadCounts();
+  if (state.view === 'calendar') void loadCalendar();
 });
+
+/* ------------------------------------------------------------ 筛选 */
 
 function submitKeyword() {
   void applyState({ keyword: keywordInput.value.trim().slice(0, 100), page: 1 });
 }
-function onStatusChange(value: unknown) {
+function onTabClick(tab: OrderTabKey) {
+  if (tab === state.tab) return;
+  void applyState({ page: 1, tab });
+}
+function onDateTypeChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
   void applyState({
+    dateType: isOrderDateType(value) ? value : 'departure_date',
     page: 1,
-    status: typeof value === 'string' && isStatus(value) ? value : undefined,
   });
 }
-function onTypeChange(value: unknown) {
+function onDateFromChange(event: Event) {
+  void applyState({ dateFrom: toIsoDate((event.target as HTMLInputElement).value), page: 1 });
+}
+function onDateToChange(event: Event) {
+  void applyState({ dateTo: toIsoDate((event.target as HTMLInputElement).value), page: 1 });
+}
+function onTypeChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  void applyState({ orderType: value && isOrderType(value) ? value : undefined, page: 1 });
+}
+function onSupplierChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  void applyState({ page: 1, supplierId: value || undefined });
+}
+function onCreatorChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  void applyState({ creatorId: value || undefined, page: 1 });
+}
+function onCustomerSourceChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  void applyState({ customerSourceId: value || undefined, page: 1 });
+}
+function onRegionChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  void applyState({ page: 1, regionId: value || undefined });
+}
+function onRouteTypeChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  void applyState({ page: 1, routeTypeId: value || undefined });
+}
+function onReconciledChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
   void applyState({
-    orderType: typeof value === 'string' && isOrderType(value) ? value : undefined,
     page: 1,
+    reconciled: value === 'true' || value === 'false' ? value : '',
   });
 }
 function onCustomerChange(value: unknown) {
@@ -315,51 +430,212 @@ function onCustomerChange(value: unknown) {
   selectCustomer(customerId);
   void applyState({ customerId, page: 1 });
 }
-const departureRange = computed<[string, string] | undefined>(() =>
-  state.departureFrom && state.departureTo ? [state.departureFrom, state.departureTo] : undefined,
-);
-function onDepartureChange(value: unknown) {
-  if (!Array.isArray(value) || value.length !== 2) {
-    void applyState({ departureFrom: undefined, departureTo: undefined, page: 1 });
-    return;
-  }
-  const [from, to] = value.map((item) => (typeof item === 'string' ? item : ''));
-  void applyState({ departureFrom: toIsoDate(from), departureTo: toIsoDate(to), page: 1 });
-}
-function resetFilters() {
-  keywordInput.value = '';
-  statusFilter.value = undefined;
-  typeFilter.value = undefined;
-  selectCustomer(undefined);
-  void applyState({
-    customerId: undefined,
-    departureFrom: undefined,
-    departureTo: undefined,
-    keyword: '',
-    orderType: undefined,
-    page: 1,
-    status: undefined,
-  });
-}
 function onPageChange(page: number, pageSize: number) {
   void applyState({ page: pageSize === state.pageSize ? page : 1, pageSize });
 }
-
-function exportQuery() {
-  return {
-    order: state.order,
-    page: 1,
-    pageSize: PAGE_SIZE_OPTIONS[PAGE_SIZE_OPTIONS.length - 1],
-    sort: state.sort,
-    ...(state.keyword ? { keyword: state.keyword } : {}),
-    ...(state.status ? { status: state.status } : {}),
-    ...(state.orderType ? { orderType: state.orderType } : {}),
-    ...(state.customerId ? { customerId: state.customerId } : {}),
-    ...(state.departureFrom && state.departureTo
-      ? { departureFrom: state.departureFrom, departureTo: state.departureTo }
-      : {}),
-  };
+function onPageSizeChange(event: Event) {
+  const value = Number((event.target as HTMLSelectElement).value);
+  if (!(ORDER_PAGE_SIZES as readonly number[]).includes(value)) return;
+  void applyState({ page: 1, pageSize: value });
 }
+function onSort(field: OrderSortField) {
+  if (state.sort === field) {
+    void applyState({ order: state.order === 'asc' ? 'desc' : 'asc', page: 1 });
+  } else {
+    void applyState({ order: 'desc', page: 1, sort: field });
+  }
+}
+
+/* ------------------------------------------------------ 筛选下拉数据 */
+
+interface LookupOption {
+  label: string;
+  value: string;
+}
+
+const supplierOptions = ref<LookupOption[]>([]);
+const creatorOptions = ref<LookupOption[]>([]);
+const sourceOptions = ref<LookupOption[]>([]);
+const regionOptions = ref<string[]>([]);
+const routeTypeOptions = ref<string[]>([]);
+
+/**
+ * 供应商 / 创建人 / 客户来源走各自的真接口；
+ * 地区与线路类型没有字典端点（后端只接收不筛），选项从线路主数据的
+ * 现有取值里去重生成——不硬编码枚举，也不假装它们是字典。
+ */
+async function loadFilterOptions() {
+  const organizationId = authStore.currentOrganization?.organizationId;
+  await Promise.all([
+    (async () => {
+      try {
+        const result = await authStore.api.call('listSuppliers', {
+          body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
+        });
+        supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+      } catch {
+        supplierOptions.value = [];
+      }
+    })(),
+    (async () => {
+      if (!organizationId) return;
+      try {
+        const result = await authStore.api.call('listMembers', {
+          params: { id: organizationId },
+        });
+        creatorOptions.value = result.members
+          .filter((member) => member.status === 'active')
+          .map((member) => ({
+            label: member.displayName ?? member.userId,
+            value: member.userId,
+          }));
+      } catch {
+        creatorOptions.value = [];
+      }
+    })(),
+    (async () => {
+      try {
+        const result = await authStore.api.call('listCustomerSources', { body: {} });
+        sourceOptions.value = result.sources
+          .filter((source) => source.isActive)
+          .map((source) => ({ label: source.name, value: source.id }));
+      } catch {
+        sourceOptions.value = [];
+      }
+    })(),
+    (async () => {
+      try {
+        const result = await authStore.api.call('listRoutes', {
+          body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
+        });
+        const regions = new Set<string>();
+        const types = new Set<string>();
+        for (const item of result.items) {
+          if (item.region) regions.add(item.region);
+          if (item.routeType) types.add(item.routeType);
+        }
+        regionOptions.value = [...regions].toSorted((a, b) => a.localeCompare(b));
+        routeTypeOptions.value = [...types].toSorted((a, b) => a.localeCompare(b));
+      } catch {
+        regionOptions.value = [];
+        routeTypeOptions.value = [];
+      }
+    })(),
+  ]);
+}
+
+/* -------------------------------------------------------------- 日历 */
+
+const calendarDays = ref<CalendarDay[]>([]);
+const calendarLoading = ref(false);
+const calendarTruncated = ref(false);
+
+async function loadCalendar() {
+  if (!canRead.value) return;
+  calendarLoading.value = true;
+  try {
+    const result = await authStore.api.call('getOrderCalendar', {
+      body: { month: state.month },
+    });
+    calendarDays.value = result.days;
+    calendarTruncated.value = result.truncated;
+  } catch (error_) {
+    calendarDays.value = [];
+    calendarTruncated.value = false;
+    message.error(
+      error_ instanceof ApiClientError ? error_.message : $t('business-orders.list.calendarFailed'),
+    );
+  } finally {
+    calendarLoading.value = false;
+  }
+}
+
+const calendarByDate = computed(() => {
+  const map = new Map<string, CalendarDay>();
+  for (const day of calendarDays.value) map.set(day.date, day);
+  return map;
+});
+
+const calendarCells = computed(() => {
+  const [yearText, monthText] = state.month.split('-');
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const lead = first.getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cells: { date: string; day: number }[] = [];
+  for (let index = 0; index < lead; index += 1) cells.push({ date: '', day: 0 });
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    cells.push({
+      date: `${state.month}-${String(day).padStart(2, '0')}`,
+      day,
+    });
+  }
+  return cells;
+});
+
+function shiftMonth(step: number) {
+  const [yearText, monthText] = state.month.split('-');
+  const base = new Date(Date.UTC(Number(yearText), Number(monthText) - 1 + step, 1));
+  const month = String(base.getUTCMonth() + 1).padStart(2, '0');
+  void applyState({ month: `${base.getUTCFullYear()}-${month}` });
+}
+function onCalendarDayClick(date: string) {
+  if (!date) return;
+  void applyState({ dateFrom: date, dateTo: date, dateType: 'departure_date', page: 1, view: 'list' });
+}
+
+/* -------------------------------------------------------------- 汇总 */
+
+const summaryOpen = ref(false);
+const summaryLoading = ref(false);
+const summaryRows = ref<OrderListItem[]>([]);
+const summaryCapped = ref(false);
+
+async function openSummary() {
+  summaryOpen.value = true;
+  summaryLoading.value = true;
+  summaryRows.value = [];
+  summaryCapped.value = false;
+  try {
+    const pages = Math.min(5, Math.max(1, Math.ceil(total.value / WINDOW_PAGE_SIZE)));
+    summaryCapped.value = total.value > pages * WINDOW_PAGE_SIZE;
+    const responses = await Promise.all(
+      Array.from({ length: pages }, (_unused, index) =>
+        authStore.api.call('listOrders', {
+          body: listBody(index + 1, WINDOW_PAGE_SIZE),
+        }),
+      ),
+    );
+    summaryRows.value = responses.flatMap((response) => response.items);
+  } catch (error_) {
+    message.error(
+      error_ instanceof ApiClientError ? error_.message : $t('business-orders.list.summaryFailed'),
+    );
+  } finally {
+    summaryLoading.value = false;
+  }
+}
+
+const summaryTotals = computed(() => {
+  const totals = {
+    payable: 0,
+    profit: 0,
+    receivable: 0,
+    uncollected: 0,
+    unpaid: 0,
+  };
+  for (const row of summaryRows.value) {
+    totals.receivable += row.receivableTotal;
+    totals.payable += row.payableTotal;
+    totals.profit += row.profit;
+    totals.uncollected += row.uncollectedAmount;
+    totals.unpaid += row.unpaidAmount;
+  }
+  return totals;
+});
+
+/* -------------------------------------------------------------- 导出 */
 
 function downloadCsv(csv: string, filename: string) {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -375,7 +651,9 @@ async function exportOrders() {
   if (batchAction.value) return;
   batchAction.value = 'export';
   try {
-    const result = await authStore.api.call('exportOrders', { body: exportQuery() });
+    const result = await authStore.api.call('exportOrders', {
+      body: listBody(1, WINDOW_PAGE_SIZE),
+    });
     const header = ORDER_EXPORT_COLUMNS.map((column) => $t(column.labelKey));
     const rows = result.items.map((row) =>
       ORDER_EXPORT_COLUMNS.map((column) => orderExportCell(row, column, (key) => $t(key))),
@@ -400,6 +678,8 @@ async function exportOrders() {
     batchAction.value = '';
   }
 }
+
+/* ---------------------------------------------------------- 批量动作 */
 
 async function reconcileSelected(reconciled: boolean) {
   const orderIds = [...selectedRowKeys.value];
@@ -440,6 +720,7 @@ async function reconcileSelected(reconciled: boolean) {
         }
         clearSelection();
         await load();
+        await loadCounts();
       } catch (error_) {
         message.error(
           error_ instanceof ApiClientError ? error_.message : $t('shell.orders.reconcileFailed'),
@@ -474,6 +755,7 @@ async function deleteSelected() {
         }
         clearSelection();
         await load();
+        await loadCounts();
       } catch (error_) {
         message.error(
           error_ instanceof ApiClientError ? error_.message : $t('shell.orders.deleteFailed'),
@@ -520,6 +802,7 @@ async function submitBatchLock() {
     batchLockOpen.value = false;
     clearSelection();
     await load();
+    await loadCounts();
   } catch (error_) {
     batchLockError.value =
       error_ instanceof ApiClientError ? error_.message : $t('shell.orders.batchLockFailed');
@@ -528,48 +811,7 @@ async function submitBatchLock() {
   }
 }
 
-const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
-const statusOptions = computed(() =>
-  ORDER_STATUS_OPTIONS.map((option) => ({ label: $t(option.labelKey), value: option.value })),
-);
-const typeOptions = computed(() =>
-  ORDER_TYPE_OPTIONS.map((option) => ({ label: $t(option.labelKey), value: option.value })),
-);
-const showTotal = (count: number) => $t('shell.orders.total', { total: count });
-
-const columns = computed(() => [
-  { key: 'orderNumber', title: $t('shell.orders.colOrderNumber'), width: 170, sort: 'orderNumber' },
-  { key: 'customerName', title: $t('shell.orders.colCustomer'), width: 140 },
-  { key: 'routeName', title: $t('shell.orders.colRoute') },
-  { key: 'status', title: $t('shell.orders.colStatus'), width: 100 },
-  { key: 'orderType', title: $t('shell.orders.colType'), width: 110 },
-  { key: 'departureDate', title: $t('shell.orders.colDates'), width: 210, sort: 'departureDate' },
-  { key: 'personCount', title: $t('shell.orders.colPeople'), width: 80, align: 'right' },
-  {
-    key: 'receivableTotal',
-    title: $t('shell.orders.colReceivableTotal'),
-    width: 140,
-    align: 'right',
-  },
-  { key: 'payableTotal', title: $t('shell.orders.colPayableTotal'), width: 140, align: 'right' },
-  { key: 'profit', title: $t('shell.orders.colProfit'), width: 140, align: 'right' },
-  {
-    key: 'uncollectedAmount',
-    title: $t('shell.orders.colUncollected'),
-    width: 130,
-    align: 'right',
-  },
-  { key: 'unpaidAmount', title: $t('shell.orders.colUnpaid'), width: 130, align: 'right' },
-  { key: 'createdAt', title: $t('shell.orders.colCreatedAt'), width: 170, sort: 'createdAt' },
-]);
-
-function onSort(field: OrderSortField) {
-  if (state.sort === field) {
-    void applyState({ order: state.order === 'asc' ? 'desc' : 'asc', page: 1 });
-  } else {
-    void applyState({ sort: field, order: 'desc', page: 1 });
-  }
-}
+/* ------------------------------------------------------------ 勾选 */
 
 const isSelected = (id: string) => selectedRowKeys.value.includes(id);
 function toggleSelected(id: string, checked: boolean) {
@@ -583,6 +825,8 @@ const allSelected = computed(
 function toggleAll(checked: boolean) {
   selectedRowKeys.value = checked ? items.value.map((item) => item.id) : [];
 }
+
+/* -------------------------------------------------------- 详情/表单 */
 
 const detailOpen = ref(false);
 const autoOpenedOrderId = ref<null | string>(null);
@@ -600,10 +844,6 @@ function onDetailOpenChange(open: boolean) {
   detailOpen.value = open;
   if (!open) detailSeed.value = null;
 }
-function openCreate() {
-  editingOrder.value = null;
-  formOpen.value = true;
-}
 function openEdit(order: OrderDetail) {
   editingOrder.value = order;
   detailOpen.value = false;
@@ -616,9 +856,36 @@ async function onSaved(order: OrderDetail) {
   detailOpen.value = true;
   formOpen.value = false;
   await load();
+  await loadCounts();
 }
 async function onChanged() {
   await load();
+  await loadCounts();
+}
+
+/* -------------------------------------------------------------- 视图 */
+
+const pageInfo = computed(() => orderPageRange(state.page, state.pageSize, total.value));
+const pageCount = computed(() =>
+  state.pageSize > 0 ? Math.max(1, Math.ceil(total.value / state.pageSize)) : 1,
+);
+const visiblePages = computed(() => {
+  const last = pageCount.value;
+  const start = Math.max(1, Math.min(state.page - 4, last - 9));
+  const end = Math.min(last, start + 9);
+  const pages: number[] = [];
+  for (let page = start; page <= end; page += 1) pages.push(page);
+  return pages;
+});
+const dateTypeOptions = computed(() =>
+  ORDER_DATE_TYPE_OPTIONS.map((value) => ({
+    label: $t(ORDER_DATE_TYPE_LABEL_KEYS[value as OrderDateType]),
+    value,
+  })),
+);
+const columnLabel = (key: string) => (key ? $t(key) : '');
+function rowProgress(row: OrderListItem) {
+  return orderProgress(row);
 }
 </script>
 
@@ -628,296 +895,464 @@ async function onChanged() {
       <span class="ov-page-title-icon"><i class="bi bi-card-list"></i></span>
       <div>
         <h5 class="mb-0">{{ $t('shell.menu.orders') }}</h5>
-        <p class="mb-0">{{ $t('shell.orders.description') }}</p>
+        <p class="mb-0 text-muted tx-sm">{{ $t('shell.orders.description') }}</p>
       </div>
     </div>
 
-    <div
-      v-if="!canRead || forbidden"
-      class="alert alert-warning"
-      data-testid="orders-no-permission"
-    >
-      <i class="bi bi-shield-lock me-2"></i>{{ $t('shell.orders.forbidden') }}
+    <div v-if="forbidden" class="alert alert-warning" data-testid="orders-no-permission">
+      {{ $t('shell.orders.forbidden') }}
     </div>
 
-    <template v-else>
-      <div class="card oms-card mb-3">
-        <div class="card-body py-2 px-3">
-          <div class="d-flex flex-wrap align-items-center gap-2">
-            <InputSearch
-              v-model:value="keywordInput"
-              allow-clear
-              class="w-60"
-              :maxlength="100"
-              :placeholder="$t('shell.orders.keywordPlaceholder')"
-              @search="submitKeyword"
-            />
-            <Select
-              v-model:value="statusFilter"
-              allow-clear
-              class="w-36"
-              :options="statusOptions"
-              :placeholder="$t('shell.orders.statusPlaceholder')"
-              @change="onStatusChange"
-            />
-            <Select
-              v-model:value="typeFilter"
-              allow-clear
-              class="w-36"
-              :options="typeOptions"
-              :placeholder="$t('shell.orders.typePlaceholder')"
-              @change="onTypeChange"
-            />
-            <Select
-              :filter-option="false"
-              :loading="false"
-              :options="customerOptions"
-              :placeholder="$t('shell.orders.customerPlaceholder')"
-              :value="state.customerId"
-              class="w-48"
-              show-search
-              allow-clear
-              @change="onCustomerChange"
-              @search="searchCustomers"
-            />
-            <DatePicker.RangePicker
-              :placeholder="[$t('shell.orders.departureFrom'), $t('shell.orders.departureTo')]"
-              :value="departureRange"
-              value-format="YYYY-MM-DD"
-              @change="onDepartureChange"
-            />
-            <button class="btn btn-sm btn-light" type="button" @click="resetFilters">
-              {{ $t('shell.orders.resetFilters') }}
-            </button>
-            <span class="text-muted tx-sm">{{ $t('shell.orders.total', { total }) }}</span>
-            <button
-              v-if="canWrite"
-              class="btn btn-sm btn-primary ms-auto"
-              type="button"
-              @click="openCreate"
-            >
-              <i class="bi bi-plus-lg me-1"></i>{{ $t('shell.orders.create') }}
-            </button>
-          </div>
-          <p v-if="loadFailed" class="text-danger small mt-2 mb-0" role="alert">{{ loadFailed }}</p>
+    <template v-if="!forbidden">
+      <div class="ov-toolbar d-flex align-items-center flex-wrap gap-2 mb-2" data-testid="orders-toolbar">
+        <div class="ov-btn-toggle btn-group" role="group" data-testid="orders-view-toggle">
+          <button
+            class="btn btn-sm view-toggle-btn"
+            :class="state.view === 'list' ? 'btn-dark active' : 'btn-outline-secondary'"
+            type="button"
+            data-testid="orders-view-list"
+            @click="applyState({ view: 'list' })"
+          >
+            <i class="bi bi-list-ul me-1"></i>{{ $t('business-orders.list.viewList') }}
+          </button>
+          <button
+            class="btn btn-sm view-toggle-btn"
+            :class="state.view === 'calendar' ? 'btn-dark active' : 'btn-outline-secondary'"
+            type="button"
+            data-testid="orders-view-calendar"
+            @click="applyState({ view: 'calendar' })"
+          >
+            <i class="bi bi-calendar3 me-1"></i>{{ $t('business-orders.list.viewCalendar') }}
+          </button>
         </div>
-      </div>
-
-      <div class="card oms-card mb-3">
-        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2">
-          <span class="text-muted tx-sm">
-            {{ $t('shell.orders.selectedCount', { count: selectedRowKeys.length }) }}
-          </span>
-          <button
-            class="btn btn-sm btn-light"
-            type="button"
-            :disabled="selectedRowKeys.length === 0"
-            @click="clearSelection"
+        <div class="ms-auto d-flex align-items-center gap-2">
+          <RouterLink
+            class="btn btn-sm btn-outline-secondary tx-sm"
+            data-testid="orders-recycle-bin"
+            to="/orders/recycle"
           >
-            {{ $t('shell.orders.clearSelection') }}
-          </button>
+            <i class="bi bi-trash3 me-1"></i>{{ $t('business-orders.list.recycleBin') }}
+          </RouterLink>
           <button
-            v-if="canWrite"
-            class="btn btn-sm btn-light"
+            class="btn btn-sm btn-ogreen tx-sm"
             type="button"
-            :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
-            @click="reconcileSelected(true)"
-          >
-            {{ $t('shell.orders.reconcile') }}
-          </button>
-          <button
-            v-if="canWrite"
-            class="btn btn-sm btn-light"
-            type="button"
-            :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
-            @click="reconcileSelected(false)"
-          >
-            {{ $t('shell.orders.unreconcile') }}
-          </button>
-          <button
-            v-if="canWrite"
-            class="btn btn-sm btn-light"
-            type="button"
-            :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
-            @click="openBatchLock"
-          >
-            {{ $t('shell.orders.batchLock') }}
-          </button>
-          <button
-            v-if="canWrite"
-            class="btn btn-sm btn-outline-danger"
-            type="button"
-            :disabled="selectedRowKeys.length === 0 || batchAction !== ''"
-            @click="deleteSelected"
-          >
-            {{ $t('shell.orders.delete') }}
-          </button>
-          <button
-            class="btn btn-sm btn-light ms-auto"
-            type="button"
-            :disabled="batchAction !== ''"
+            data-testid="orders-export"
+            :disabled="Boolean(batchAction)"
             @click="exportOrders"
           >
-            <i class="bi bi-download me-1"></i>{{ $t('shell.orders.export') }}
+            <i class="bi bi-box-arrow-down me-1"></i>{{ $t('business-orders.list.export') }}
           </button>
+          <button
+            class="btn btn-sm btn-outline-info tx-sm"
+            type="button"
+            data-testid="orders-summary"
+            @click="openSummary"
+          >
+            <i class="bi bi-pie-chart me-1"></i>{{ $t('business-orders.list.summary') }}
+          </button>
+          <RouterLink
+            v-if="canWrite"
+            class="btn btn-sm btn-primary"
+            data-testid="orders-create"
+            to="/orders/create"
+          >
+            {{ $t('shell.orders.create') }}
+          </RouterLink>
         </div>
       </div>
 
-      <div class="card oms-list-card">
-        <div class="table-responsive oms-table-scroll">
-          <table class="table oms-data-table table-hover align-middle mb-0">
-            <thead>
-              <tr>
-                <th class="oms-select-col" style="width: 40px">
-                  <input
-                    type="checkbox"
-                    :checked="allSelected"
-                    @change="toggleAll(($event.target as HTMLInputElement).checked)"
-                  />
-                </th>
-                <th
-                  v-for="col in columns"
-                  :key="col.key"
-                  :style="col.width ? { width: `${col.width }px` } : undefined"
-                  :class="col.align === 'right' ? 'text-end' : ''"
-                >
-                  <button
-                    v-if="col.sort"
-                    type="button"
-                    class="btn btn-link btn-sm p-0 text-decoration-none"
-                    @click="onSort(col.sort as OrderSortField)"
-                  >
-                    {{ col.title }}
-                    <i
-                      v-if="state.sort === col.sort"
-                      class="bi"
-                      :class="state.order === 'asc' ? 'bi-arrow-up' : 'bi-arrow-down'"
-                    ></i>
-                  </button>
-                  <span v-else>{{ col.title }}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="record in items" :key="record.id">
-                <td class="oms-select-col">
-                  <input
-                    type="checkbox"
-                    :checked="isSelected(record.id)"
-                    @change="toggleSelected(record.id, ($event.target as HTMLInputElement).checked)"
-                  />
-                </td>
-                <td>
-                  <button
-                    class="btn btn-link btn-sm p-0 text-decoration-none"
-                    type="button"
-                    @click.stop="openDetail(record)"
-                  >
-                    {{ record.orderNumber }}
-                  </button>
-                </td>
-                <td>{{ record.customerName }}</td>
-                <td>{{ record.routeName ?? '—' }}</td>
-                <td>
-                  <span
-                    class="badge"
-                    :class="ORDER_STATUS_TAG_COLORS[record.status as OrderStatus]"
-                  >
-                    {{ $t(ORDER_STATUS_LABEL_KEYS[record.status as OrderStatus]) }}
-                  </span>
-                </td>
-                <td>{{ $t(ORDER_TYPE_LABEL_KEYS[record.orderType as OrderType]) }}</td>
-                <td>
-                  <span class="d-block tx-xs"
-                    >{{ $t('shell.orders.departure') }} {{ record.departureDate ?? '—' }}</span
-                  >
-                  <span class="d-block tx-xs"
-                    >{{ $t('shell.orders.return') }} {{ record.returnDate ?? '—' }}</span
-                  >
-                </td>
-                <td class="text-end">{{ record.personCount }}</td>
-                <td class="text-end">{{ formatMoney(record.receivableTotal) }}</td>
-                <td class="text-end">{{ formatMoney(record.payableTotal) }}</td>
-                <td class="text-end" :class="record.profit < 0 ? 'text-danger' : 'text-success'">
-                  {{ formatMoney(record.profit) }}
-                </td>
-                <td class="text-end">{{ formatMoney(record.uncollectedAmount) }}</td>
-                <td class="text-end">{{ formatMoney(record.unpaidAmount) }}</td>
-                <td>{{ formatDateTime(record.createdAt) }}</td>
-              </tr>
-              <tr v-if="items.length === 0 && !loading">
-                <td :colspan="columns.length + 1" class="text-center text-muted py-4">
-                  <i class="bi bi-inbox me-2"></i
-                  >{{ canWrite ? $t('shell.orders.emptyWritable') : $t('shell.orders.empty') }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div v-if="total > 0" class="d-flex justify-content-end align-items-center gap-2 p-3">
-          <span class="text-muted tx-sm text-nowrap">{{ showTotal(total) }}</span>
-          <select
-            class="form-select form-select-sm oms-filter-select flex-grow-0"
-            style="width: 96px; min-width: 96px"
-            :value="state.pageSize"
-            @change="onPageChange(1, Number(($event.target as HTMLSelectElement).value))"
+      <div class="ov-tabs d-flex flex-wrap gap-2 mb-2" data-testid="orders-tabs">
+        <button
+          v-for="tab in ORDER_TAB_KEYS"
+          :key="tab"
+          class="btn btn-sm tab-btn-sm"
+          :class="state.tab === tab ? 'btn-primary' : 'btn-light'"
+          :data-testid="`orders-tab-${ tab}`"
+          type="button"
+          @click="onTabClick(tab)"
+        >
+          {{ $t(ORDER_TAB_LABEL_KEYS[tab]) }}
+          <span v-if="tabCounts[tab] !== undefined" class="ms-1">{{ tabCounts[tab] }}</span>
+        </button>
+      </div>
+
+      <div class="card oms-card filter-card mb-3">
+        <div class="card-body py-2 px-3">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <input
+              v-model="keywordInput"
+              class="form-control form-control-sm ov-search-input"
+              data-testid="orders-keyword"
+              :placeholder="$t('business-orders.list.keywordPlaceholder')"
+              type="text"
+              @keyup.enter="submitKeyword"
+            />
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.dateType"
+              data-testid="orders-date-type"
+              @change="onDateTypeChange"
+            >
+              <option v-for="option in dateTypeOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+            <input
+              class="form-control form-control-sm ov-filter-field"
+              data-testid="orders-date-from"
+              :value="state.dateFrom ?? ''"
+              :placeholder="$t('business-orders.list.dateFrom')"
+              type="date"
+              @change="onDateFromChange"
+            />
+            <input
+              class="form-control form-control-sm ov-filter-field"
+              data-testid="orders-date-to"
+              :value="state.dateTo ?? ''"
+              :placeholder="$t('business-orders.list.dateTo')"
+              type="date"
+              @change="onDateToChange"
+            />
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.orderType ?? ''"
+              data-testid="orders-order-type"
+              @change="onTypeChange"
+            >
+              <option value="">{{ $t('business-orders.list.typeAll') }}</option>
+              <option value="active">{{ $t('business-orders.createOrder.orderTypeActive') }}</option>
+              <option value="booking">{{ $t('business-orders.createOrder.orderTypeBooking') }}</option>
+            </select>
+            <button
+              class="btn btn-sm btn-light ov-filter-more"
+              type="button"
+              data-testid="orders-more-filters"
+              @click="moreFiltersOpen = !moreFiltersOpen"
+            >
+              {{ $t('business-orders.list.moreFilters') }}
+              <i class="bi" :class="moreFiltersOpen ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
+            </button>
+            <button class="btn btn-sm btn-primary ov-search-btn" type="button" @click="submitKeyword">
+              {{ $t('business-orders.list.search') }}
+            </button>
+            <RouterLink class="btn btn-sm btn-outline-secondary ov-search-btn" to="/orders">
+              {{ $t('shell.orders.resetFilters') }}
+            </RouterLink>
+            <span class="ms-auto text-muted tx-sm" data-testid="orders-total">
+              {{ $t('shell.orders.total', { total }) }}
+            </span>
+          </div>
+
+          <div
+            v-if="moreFiltersOpen"
+            class="d-flex flex-wrap align-items-center gap-2 mt-2 pt-2 border-top"
+            data-testid="orders-more-filter-panel"
           >
-            <option v-for="size in pageSizeOptions" :key="size" :value="Number(size)">
-              {{ size }}
-            </option>
-          </select>
-          <div class="btn-group btn-group-sm">
-            <button
-              class="btn btn-light"
-              type="button"
-              :disabled="state.page <= 1"
-              @click="onPageChange(state.page - 1, state.pageSize)"
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.supplierId ?? ''"
+              data-testid="orders-supplier-filter"
+              @change="onSupplierChange"
             >
-              <i class="bi bi-chevron-left"></i>
-            </button>
-            <button
-              v-for="n in Math.min(Math.ceil(total / state.pageSize), 12)"
-              :key="n"
-              class="btn"
-              :class="n === state.page ? 'btn-primary' : 'btn-light'"
-              type="button"
-              @click="onPageChange(n, state.pageSize)"
+              <option value="">{{ $t('business-orders.list.supplierAll') }}</option>
+              <option v-for="option in supplierOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.creatorId ?? ''"
+              data-testid="orders-creator-filter"
+              @change="onCreatorChange"
             >
-              {{ n }}
-            </button>
-            <button
-              class="btn btn-light"
-              type="button"
-              :disabled="state.page >= Math.ceil(total / state.pageSize)"
-              @click="onPageChange(state.page + 1, state.pageSize)"
+              <option value="">{{ $t('business-orders.list.creatorAll') }}</option>
+              <option v-for="option in creatorOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.customerSourceId ?? ''"
+              data-testid="orders-source-filter"
+              @change="onCustomerSourceChange"
             >
-              <i class="bi bi-chevron-right"></i>
+              <option value="">{{ $t('business-orders.list.customerSourceAll') }}</option>
+              <option v-for="option in sourceOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.regionId ?? ''"
+              data-testid="orders-region-filter"
+              @change="onRegionChange"
+            >
+              <option value="">{{ $t('business-orders.list.regionAll') }}</option>
+              <option v-for="region in regionOptions" :key="region" :value="region">
+                {{ region }}
+              </option>
+            </select>
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.routeTypeId ?? ''"
+              data-testid="orders-route-type-filter"
+              @change="onRouteTypeChange"
+            >
+              <option value="">{{ $t('business-orders.list.routeTypeAll') }}</option>
+              <option v-for="type in routeTypeOptions" :key="type" :value="type">{{ type }}</option>
+            </select>
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.reconciled"
+              data-testid="orders-reconciled-filter"
+              @change="onReconciledChange"
+            >
+              <option value="">{{ $t('business-orders.list.reconciledAll') }}</option>
+              <option value="true">{{ $t('business-orders.list.reconciledYes') }}</option>
+              <option value="false">{{ $t('business-orders.list.reconciledNo') }}</option>
+            </select>
+            <select
+              class="form-select form-select-sm ov-filter-field"
+              :value="state.customerId ?? ''"
+              data-testid="orders-customer-filter"
+              @change="(event) => onCustomerChange((event.target as HTMLSelectElement).value)"
+            >
+              <option value="">{{ $t('business-orders.list.customerAll') }}</option>
+              <option v-for="option in customerOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+            <span class="text-muted tx-sm">{{ $t('business-orders.list.regionGap') }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="loadFailed" class="alert alert-danger" data-testid="orders-load-failed">
+        {{ loadFailed }}
+      </div>
+
+      <template v-if="state.view === 'list'">
+        <div
+          v-if="selectedRowKeys.length > 0"
+          class="d-flex flex-wrap align-items-center gap-2 mb-2"
+          data-testid="orders-batch-bar"
+        >
+          <span class="tx-sm">{{ $t('shell.orders.selectedCount', { count: selectedRowKeys.length }) }}</span>
+          <button class="btn btn-sm btn-outline-success" type="button" :disabled="Boolean(batchAction)" @click="reconcileSelected(true)">
+            {{ $t('business-orders.list.batchReconcile') }}
+          </button>
+          <button class="btn btn-sm btn-outline-secondary" type="button" :disabled="Boolean(batchAction)" @click="reconcileSelected(false)">
+            {{ $t('business-orders.list.batchUnreconcile') }}
+          </button>
+          <button class="btn btn-sm btn-outline-success" type="button" :disabled="Boolean(batchAction)" @click="openBatchLock">
+            {{ $t('business-orders.list.batchLock') }}
+          </button>
+          <button class="btn btn-sm btn-outline-danger" type="button" :disabled="Boolean(batchAction)" @click="deleteSelected">
+            {{ $t('business-orders.list.batchDelete') }}
+          </button>
+          <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" @click="clearSelection">
+            {{ $t('business-orders.list.batchClear') }}
+          </button>
+        </div>
+
+        <div class="card oms-card">
+          <div class="table-responsive">
+            <table class="table oms-data-table table-hover align-middle mb-0" data-testid="orders-table">
+              <thead>
+                <tr>
+                  <th v-for="column in ORDER_LIST_COLUMNS" :key="column.key" :style="column.width ? { width: `${column.width }px` } : undefined" :class="column.key === 'select' ? 'oms-select-col' : undefined">
+                    <input
+                      v-if="column.key === 'select'"
+                      :checked="allSelected"
+                      type="checkbox"
+                      @change="(event) => toggleAll((event.target as HTMLInputElement).checked)"
+                    />
+                    <button
+                      v-else-if="column.sort"
+                      class="btn btn-link btn-sm p-0 text-decoration-none"
+                      type="button"
+                      @click="onSort(column.key === 'times' ? 'createdAt' : (column.key as OrderSortField))"
+                    >
+                      {{ columnLabel(column.labelKey) }}
+                      <i class="bi" :class="state.sort === (column.key === 'times' ? 'createdAt' : column.key) ? (state.order === 'asc' ? 'bi-sort-up' : 'bi-sort-down') : 'bi-arrow-down-up'"></i>
+                    </button>
+                    <span v-else>{{ columnLabel(column.labelKey) }}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in items" :key="row.id">
+                  <td class="oms-select-col">
+                    <input
+                      :checked="isSelected(row.id)"
+                      type="checkbox"
+                      @change="(event) => toggleSelected(row.id, (event.target as HTMLInputElement).checked)"
+                    />
+                  </td>
+                  <td>
+                    <button class="btn btn-link btn-sm p-0 text-decoration-none" type="button" @click="openDetail(row)">
+                      {{ row.orderNumber }}
+                    </button>
+                  </td>
+                  <td>{{ row.customerName }}</td>
+                  <td>{{ row.customerSource ?? '—' }}</td>
+                  <td class="text-truncate" style="max-width: 160px">{{ row.routeName ?? '—' }}</td>
+                  <td>
+                    <div>{{ row.departureDate ?? '—' }}</div>
+                    <div v-if="row.returnDate" class="text-muted tx-xs">{{ row.returnDate }}</div>
+                  </td>
+                  <td class="text-truncate" style="max-width: 140px">{{ row.supplierName ?? '—' }}</td>
+                  <td class="text-end">{{ formatMoney(row.receivableTotal) }}</td>
+                  <td class="text-end">{{ formatMoney(row.uncollectedAmount) }}</td>
+                  <td class="text-end">{{ formatMoney(row.payableTotal) }}</td>
+                  <td class="text-end">{{ formatMoney(row.unpaidAmount) }}</td>
+                  <td class="text-end">{{ formatMoney(row.profit) }}</td>
+                  <td>
+                    <div class="oms-progress" :title="$t('business-orders.list.colProgress')">
+                      <div class="oms-progress-line">
+                        <span class="tx-xs text-muted">{{ $t('business-orders.list.progressReceive') }}</span>
+                        <span class="tx-xs">{{ formatMoney(rowProgress(row).collected) }}</span>
+                      </div>
+                      <div class="progress oms-progress-bar">
+                        <div class="progress-bar bg-success" :style="{ width: `${rowProgress(row).receivePercent }%` }"></div>
+                      </div>
+                      <div class="oms-progress-line">
+                        <span class="tx-xs text-muted">{{ $t('business-orders.list.progressPay') }}</span>
+                        <span class="tx-xs">{{ formatMoney(rowProgress(row).paid) }}</span>
+                      </div>
+                      <div class="progress oms-progress-bar">
+                        <div class="progress-bar bg-info" :style="{ width: `${rowProgress(row).payPercent }%` }"></div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <span class="oms-status-badge" :class="`oms-status-${ row.status}`">
+                      {{ $t(ORDER_STATUS_LABEL_KEYS[row.status]) }}
+                    </span>
+                    <i v-if="row.reconciledAt" class="bi bi-check2-circle ms-1 text-success" :title="$t('business-orders.list.reconciledYes')"></i>
+                  </td>
+                  <td>{{ row.creatorName ?? '—' }}</td>
+                  <td>
+                    <div class="tx-xs">{{ formatDateTime(row.createdAt) }}</div>
+                    <div class="tx-xs text-muted">{{ formatDateTime(row.updatedAt) }}</div>
+                  </td>
+                  <td>
+                    <div class="d-flex gap-1">
+                      <button class="btn btn-sm btn-light" type="button" @click="openDetail(row)">
+                        {{ $t('business-orders.list.detail') }}
+                      </button>
+                      <button v-if="canWrite" class="btn btn-sm btn-light" type="button" @click="openDetail(row)">
+                        {{ $t('shell.orders.edit') }}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr v-if="items.length === 0 && !loading">
+                  <td :colspan="ORDER_LIST_COLUMNS.length" class="text-center py-5" data-testid="orders-empty">
+                    <div class="text-muted">{{ canWrite ? $t('business-orders.list.emptyWritable') : $t('business-orders.list.empty') }}</div>
+                    <RouterLink v-if="canWrite" class="btn btn-primary btn-sm mt-2" to="/orders/create">
+                      {{ $t('business-orders.list.createFirst') }}
+                    </RouterLink>
+                  </td>
+                </tr>
+                <tr v-if="loading && items.length === 0">
+                  <td :colspan="ORDER_LIST_COLUMNS.length" class="text-center py-4 text-muted" data-testid="orders-loading">
+                    {{ $t('business-orders.common.loading') }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-if="total > 0" class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2" data-testid="orders-pagination">
+            <span class="text-muted tx-sm" data-testid="orders-pagination-text">
+              {{ $t('business-orders.list.paginationText', { from: pageInfo.from, to: pageInfo.to, total }) }}
+            </span>
+            <div class="d-flex align-items-center gap-2">
+              <select class="form-select form-select-sm" :value="String(state.pageSize)" style="width: auto" @change="onPageSizeChange">
+                <option v-for="size in ORDER_PAGE_SIZES" :key="size" :value="String(size)">
+                  {{ $t('business-orders.list.pageSizeOption', { size }) }}
+                </option>
+              </select>
+              <button class="btn btn-sm btn-light" type="button" :disabled="state.page <= 1" @click="onPageChange(state.page - 1, state.pageSize)">
+                ‹
+              </button>
+              <button
+                v-for="page in visiblePages"
+                :key="page"
+                class="btn btn-sm"
+                :class="page === state.page ? 'btn-primary' : 'btn-light'"
+                type="button"
+                @click="onPageChange(page, state.pageSize)"
+              >
+                {{ page }}
+              </button>
+              <button class="btn btn-sm btn-light" type="button" :disabled="state.page >= pageCount" @click="onPageChange(state.page + 1, state.pageSize)">
+                ›
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <div v-else class="card oms-card" data-testid="orders-calendar">
+        <div class="card-body">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <button class="btn btn-sm btn-light" type="button" @click="shiftMonth(-1)">‹</button>
+            <strong>{{ state.month }}</strong>
+            <button class="btn btn-sm btn-light" type="button" @click="shiftMonth(1)">›</button>
+            <span v-if="calendarLoading" class="text-muted tx-sm">{{ $t('business-orders.common.loading') }}</span>
+            <span v-if="calendarTruncated" class="text-warning tx-sm ms-auto">{{ $t('business-orders.list.calendarTruncated') }}</span>
+          </div>
+          <div class="oms-calendar">
+            <div v-for="weekday in ['一', '二', '三', '四', '五', '六', '日']" :key="weekday" class="oms-calendar-head">
+              {{ weekday }}
+            </div>
+            <button
+              v-for="(cell, index) in calendarCells"
+              :key="cell.date || `blank-${ index}`"
+              class="oms-calendar-cell"
+              :class="{ 'is-empty': !cell.date }"
+              type="button"
+              :disabled="!cell.date"
+              @click="onCalendarDayClick(cell.date)"
+            >
+              <span class="oms-calendar-day">{{ cell.day || '' }}</span>
+              <span v-if="calendarByDate.get(cell.date)?.departures.length" class="oms-calendar-tag is-out">
+                {{ $t('business-orders.list.calendarDepartures', { count: calendarByDate.get(cell.date)?.departures.length }) }}
+              </span>
+              <span v-if="calendarByDate.get(cell.date)?.returns.length" class="oms-calendar-tag is-in">
+                {{ $t('business-orders.list.calendarReturns', { count: calendarByDate.get(cell.date)?.returns.length }) }}
+              </span>
             </button>
           </div>
         </div>
       </div>
     </template>
 
-    <Modal
-      :confirm-loading="batchAction === 'lock'"
-      :open="batchLockOpen"
-      :title="$t('shell.orders.batchLockTitle')"
-      :ok-text="$t('shell.orders.batchLock')"
-      :cancel-text="$t('shell.common.cancel')"
-      @cancel="batchLockOpen = false"
-      @ok="submitBatchLock"
-    >
-      <p class="mb-3 text-sm">
-        {{ $t('shell.orders.batchLockContent', { count: selectedRowKeys.length }) }}
-      </p>
-      <Textarea
-        v-model:value="batchLockReason"
-        :maxlength="500"
-        :placeholder="$t('shell.orders.reasonPlaceholder')"
-        :rows="3"
-        show-count
-      />
-      <p v-if="batchLockError" class="mt-2 text-danger tx-sm">{{ batchLockError }}</p>
+    <Modal v-model:open="summaryOpen" :footer="null" :title="$t('business-orders.list.summaryTitle')" width="520px">
+      <div v-if="summaryLoading" class="text-muted">{{ $t('business-orders.common.loading') }}</div>
+      <template v-else>
+        <table class="table table-sm mb-2">
+          <tbody>
+            <tr><td>{{ $t('business-orders.list.summaryOrders') }}</td><td class="text-end">{{ summaryRows.length }}</td></tr>
+            <tr><td>{{ $t('business-orders.list.summaryReceivable') }}</td><td class="text-end">{{ formatMoney(summaryTotals.receivable) }}</td></tr>
+            <tr><td>{{ $t('business-orders.list.summaryUncollected') }}</td><td class="text-end">{{ formatMoney(summaryTotals.uncollected) }}</td></tr>
+            <tr><td>{{ $t('business-orders.list.summaryPayable') }}</td><td class="text-end">{{ formatMoney(summaryTotals.payable) }}</td></tr>
+            <tr><td>{{ $t('business-orders.list.summaryUnpaid') }}</td><td class="text-end">{{ formatMoney(summaryTotals.unpaid) }}</td></tr>
+            <tr><td>{{ $t('business-orders.list.summaryProfit') }}</td><td class="text-end">{{ formatMoney(summaryTotals.profit) }}</td></tr>
+          </tbody>
+        </table>
+        <p class="text-muted tx-sm mb-0">
+          {{ summaryCapped ? $t('business-orders.list.summaryCapped', { count: summaryRows.length }) : $t('business-orders.list.summaryScope', { count: summaryRows.length }) }}
+        </p>
+      </template>
+    </Modal>
+
+    <Modal v-model:open="batchLockOpen" :confirm-loading="batchAction === 'lock'" :ok-text="$t('business-orders.list.batchLock')" :title="$t('shell.orders.batchLockTitle')" @ok="submitBatchLock">
+      <p class="text-muted tx-sm">{{ $t('business-orders.list.batchLockHint', { count: selectedRowKeys.length }) }}</p>
+      <Textarea v-model:value="batchLockReason" :rows="3" :placeholder="$t('shell.orders.reasonPlaceholder')" />
+      <p v-if="batchLockError" class="text-danger tx-sm mb-0 mt-1">{{ batchLockError }}</p>
     </Modal>
 
     <OrderDetailDrawer
@@ -936,15 +1371,102 @@ async function onChanged() {
 
 <style scoped>
 .orders-page .oms-select-col {
-  width: 40px;
   text-align: center;
+  width: 40px;
 }
-.orders-page .oms-data-table th button {
+.orders-page .ov-search-input {
+  min-width: 200px;
+  width: 220px;
+}
+.orders-page .ov-filter-field {
+  min-width: 140px;
+  width: auto;
+}
+.oms-data-table th {
+  white-space: nowrap;
+}
+.oms-data-table th button {
   color: inherit;
   font-weight: 600;
 }
-/* 列宽是下限而不是提示：中文在窄列里会逐字竖排，所以单元格禁止换行，超宽由 oms-table-scroll 横向滚动。 */
-.orders-page .oms-data-table > :is(tbody, tfoot) > tr > td {
+.oms-data-table tbody td {
   white-space: nowrap;
+}
+.oms-status-badge {
+  border-radius: 10px;
+  display: inline-block;
+  font-size: 12px;
+  padding: 1px 8px;
+}
+.oms-status-booking {
+  background: #fff7e6;
+  color: #ad6800;
+}
+.oms-status-active {
+  background: #e6f4ff;
+  color: #0958d9;
+}
+.oms-status-completed {
+  background: #f6ffed;
+  color: #237804;
+}
+.oms-status-cancelled {
+  background: #f5f5f5;
+  color: #595959;
+}
+.oms-progress {
+  min-width: 120px;
+}
+.oms-progress-line {
+  display: flex;
+  justify-content: space-between;
+  line-height: 1.4;
+}
+.oms-progress-bar {
+  height: 4px;
+  margin-bottom: 2px;
+}
+.oms-calendar {
+  display: grid;
+  gap: 2px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.oms-calendar-head {
+  color: #8c8c8c;
+  font-size: 12px;
+  padding: 4px;
+  text-align: center;
+}
+.oms-calendar-cell {
+  background: #fff;
+  border: 1px solid #f0f0f0;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 84px;
+  padding: 4px;
+  text-align: left;
+}
+.oms-calendar-cell.is-empty {
+  background: transparent;
+  border-color: transparent;
+}
+.oms-calendar-day {
+  font-size: 12px;
+  font-weight: 600;
+}
+.oms-calendar-tag {
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 0 4px;
+}
+.oms-calendar-tag.is-out {
+  background: #e6f4ff;
+  color: #0958d9;
+}
+.oms-calendar-tag.is-in {
+  background: #f6ffed;
+  color: #237804;
 }
 </style>

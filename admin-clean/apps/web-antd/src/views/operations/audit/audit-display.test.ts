@@ -10,6 +10,7 @@ import {
   classifyAction,
   csvCell,
   csvRow,
+  dateBoundaryOf,
   EMPTY_AUDIT_FILTERS,
   entityLabelOf,
   exportPages,
@@ -277,5 +278,55 @@ describe('exportPages', () => {
 
   it('不足一页也算一页', () => {
     expect(exportPages(1, 15, 5)).toEqual([1]);
+  });
+});
+
+describe('dateBoundaryOf', () => {
+  it('from 取当天本地 00:00，to 取当天本地 23:59:59.999，都转成 ISO', () => {
+    expect(dateBoundaryOf('2026-11-20', 'from')).toBe(
+      new Date('2026-11-20T00:00:00.000').toISOString(),
+    );
+    expect(dateBoundaryOf('2026-11-20', 'to')).toBe(
+      new Date('2026-11-20T23:59:59.999').toISOString(),
+    );
+  });
+
+  it('to 不是 00:00，否则选同一天会把当天记录全排除', () => {
+    expect(dateBoundaryOf('2026-11-20', 'to')).not.toBe(
+      new Date('2026-11-20T00:00:00.000').toISOString(),
+    );
+  });
+
+  it('空值与非法日期返回 undefined，不发会被契约拒掉的串', () => {
+    expect(dateBoundaryOf('', 'from')).toBeUndefined();
+    expect(dateBoundaryOf(undefined, 'to')).toBeUndefined();
+    expect(dateBoundaryOf('2026/11/20', 'from')).toBeUndefined();
+    expect(dateBoundaryOf('2026-13-45', 'from')).toBeUndefined();
+  });
+});
+
+describe('auditQueryOf 的日期区间', () => {
+  it('起止日期都选时带 from/to，其余筛选照旧', () => {
+    const query = auditQueryOf({
+      ...EMPTY_AUDIT_FILTERS,
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect(Object.keys(query).toSorted()).toEqual([
+      'from',
+      'order',
+      'page',
+      'pageSize',
+      'sort',
+      'to',
+    ]);
+    expect(query.from).toBe(new Date('2026-11-01T00:00:00.000').toISOString());
+    expect(query.to).toBe(new Date('2026-11-30T23:59:59.999').toISOString());
+  });
+
+  it('空日期不进查询串', () => {
+    const query = auditQueryOf({ ...EMPTY_AUDIT_FILTERS });
+    expect('from' in query).toBe(false);
+    expect('to' in query).toBe(false);
   });
 });

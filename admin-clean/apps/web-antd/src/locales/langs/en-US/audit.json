@@ -8,6 +8,8 @@
   "colStage": "Level",
   "colSummary": "Detail",
   "colTime": "Time",
+  "dateFrom": "Start date",
+  "dateTo": "End date",
   "description": "Audit log: who did what to which object, including the approval level text.",
   "empty": "No audit records",
   "entityPlaceholder": "Entity type",

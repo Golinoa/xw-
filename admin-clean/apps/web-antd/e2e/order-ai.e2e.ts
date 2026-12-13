@@ -169,9 +169,10 @@ function formItem(page: Page, label: string) {
 
 function summaryValue(page: Page, label: string) {
   return page
-    .locator('dl > div')
-    .filter({ has: page.locator('dt', { hasText: label }) })
-    .locator('dd');
+    .locator('.summary-card .d-flex.justify-content-between')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .locator('span, dd')
+    .last();
 }
 
 async function openCreate(page: Page) {
@@ -211,9 +212,10 @@ test('粘贴聊天记录解析后，点「填入表单」才改表单，建单�
   // 线路是 AutoComplete（antd 的 Select 内核），placeholder 渲染成独立 span 不在 input 上，
   // 所以按 FormItem 圈定再取 input，别用 getByPlaceholder。
   await expect(formItem(page, '线路名称').locator('input')).toHaveValue('云南六日游');
-  const dateInputs = page.getByPlaceholder('选择日期');
-  await expect(dateInputs.first()).toHaveValue('2026-12-20');
-  await expect(dateInputs.nth(1)).toHaveValue('2026-12-25');
+  // 页面上有三个 placeholder 为「选择日期」的 DatePicker：预定日期（默认今天，展示字段，AI 不填）、
+  // 出发日期、返回日期。序号定位会落到预定日期上，必须按 FormItem 圈定。
+  await expect(formItem(page, '出发日期').locator('input')).toHaveValue('2026-12-20');
+  await expect(formItem(page, '返回日期').locator('input')).toHaveValue('2026-12-25');
 
   // 总价落成一行团费应收，摘要按 §4 口径算。
   await expect(page.getByPlaceholder('如 团费、门票、车费').first()).toHaveValue('云南六日游 团款');

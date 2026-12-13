@@ -45,7 +45,7 @@ const supplierReport = supplierReportResponseSchema.parse({
   ],
 });
 
-test('资金账户页展示服务端算好的余额，调整带上账户与原因', async ({ page }) => {
+test('资金账户页展示服务端算好的余额，改期初余额按差额调整落账', async ({ page }) => {
   await installAuthStub(page);
 
   const adjustBodies: Record<string, unknown>[] = [];
@@ -64,34 +64,28 @@ test('资金账户页展示服务端算好的余额，调整带上账户与原�
   await page.goto('/account-balances');
 
   await expect(page.getByText('招商银行 6225')).toBeVisible();
+  // 账户目录固定 17 个（余额全 0），夹具里的「招商银行 6225」不在目录中，作为额外一行追加。
+  await expect(page.getByTestId('balances-row')).toHaveCount(18);
+  const accountRow = page.getByTestId('balances-row').filter({ hasText: '招商银行 6225' });
   // 余额是服务端字段，页面只做格式化：1000 + 500.5 − 200 − 10。
-  // 表格底部还有一行合计，值相同——断言必须限定在 tbody，否则 strict mode 命中两处。
-  await expect(page.locator('tbody').getByText('¥1,290.50')).toBeVisible();
-  // 计数文案来自 finance-pages.balances.count："{total} 个账户"。
-  await expect(page.getByText('1 个账户', { exact: true })).toBeVisible();
+  await expect(accountRow).toContainText('¥1,290.50');
+  // 三张 KPI 卡：总余额／总收款／总付款（其余 17 行都是 0）。
+  await expect(page.getByTestId('balances-kpi-total')).toContainText('¥1,290.50');
+  await expect(page.getByTestId('balances-kpi-in')).toContainText('¥500.50');
+  await expect(page.getByTestId('balances-kpi-out')).toContainText('¥200.00');
 
-  await page.getByRole('button', { name: '调整' }).click();
-  await expect(page.getByText('调整余额：招商银行 6225')).toBeVisible();
+  // 期初余额的改动以「差额调整」提交，原因由页面固定为「期初余额调整」（会记入审计流水）。
+  await accountRow.getByTestId('balances-set').click();
+  await expect(page.getByText('设置账户信息')).toBeVisible();
+  await page.locator('.ant-modal input.ant-input-number-input').fill('1050');
+  await page.locator('.ant-modal').getByRole('button', { name: /保\s*存/ }).click();
 
-  await page.getByRole('spinbutton').fill('50');
-  await page.getByPlaceholder('写明这次调整的依据，会记入审计流水').fill('银行手续费');
-  // 两步确认：先「提交调整」，再在确认弹窗里看清账户与金额后「确定」。
-  await page.getByRole('button', { name: '提交调整' }).click();
-  await expect(page.getByText('确认调整余额')).toBeVisible();
-  await expect(page.getByText(/将对「招商银行 6225」调整 ¥50\.00/)).toBeVisible();
-  // 确认弹窗的 ok 文案是 finance-pages.common.confirm（「确认」）。
-  await page
-    .getByRole('dialog')
-    .filter({ hasText: '确认调整余额' })
-    .getByRole('button', { name: '确 认' })
-    .click();
-
-  await expect(page.getByText('余额已调整')).toBeVisible();
+  await expect(page.getByText('账户信息已保存')).toBeVisible();
   expect(adjustBodies).toHaveLength(1);
   expect(adjustBodies[0]).toEqual({
     accountId: 'acc-1',
     amount: 50,
-    reason: '银行手续费',
+    reason: '期初余额调整',
   });
 });
 
@@ -120,17 +114,29 @@ test('报表按区间取数，含已取消的开关发出正确的查询值', as
   await signIn(page);
   await page.goto('/reports');
 
-  await expect(page.getByText('¥12,800.50')).toBeVisible();
-  await expect(page.getByText('¥3,800.50')).toBeVisible();
-  await expect(page.getByText('山水国旅')).toBeVisible();
+  // 经营总览页签的 KPI 卡：orderTotal 取 receivableTotal，profit 取 overview.profit。
+  await expect(page.getByTestId('report-metric-orderTotal')).toContainText('¥12,800.50');
+  await expect(page.getByTestId('report-metric-profit')).toContainText('¥3,800.50');
+  // 供应商应付在「供应商统计」页签里渲染，总览页签不显示。
+  await page.getByTestId('reports-tab-suppliers').click();
+  await expect(page.getByTestId('report-suppliers-table')).toContainText('山水国旅');
+  await page.getByTestId('reports-tab-overview').click();
 
   // 首次加载：不含已取消，且区间是本月 1 日到今天。
+  // 两个报表接口（tenant / suppliers）同批发出，按路径取各自的请求，不依赖到达顺序。
   expect(queries.length).toBeGreaterThanOrEqual(2);
-  expect(queries[0]?.includeCancelled).toBe('false');
-  expect(queries.some((item) => item.path.endsWith('/tenant'))).toBe(true);
+  expect(queries.some((item) => item.path.endsWith('/suppliers'))).toBe(true);
+  expect(queries.find((item) => item.path.endsWith('/tenant'))?.includeCancelled).toBe('false');
 
-  await page.getByText('含已取消').click();
+  // 勾上「含已取消」后重新取数，查询串里的 includeCancelled 必须变成 true。
+  await page.getByTestId('reports-include-cancelled').check();
   await expect
-    .poll(() => queries.at(-1)?.includeCancelled, { timeout: 10_000 })
+    .poll(
+      () =>
+        queries
+          .toReversed()
+          .find((item) => item.path.endsWith('/tenant'))?.includeCancelled,
+      { timeout: 10_000 },
+    )
     .toBe('true');
 });

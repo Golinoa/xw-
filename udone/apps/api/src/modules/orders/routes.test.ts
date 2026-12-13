@@ -173,6 +173,92 @@ describe('order routes', () => {
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: 'user-owner' }));
   });
 
+  /**
+   * 复刻版订单列表的筛选项与三列展示值。
+   *
+   * 这两件事必须一起测：筛选参数没传到仓储层是「筛选按了没反应」，
+   * 三列没出现在响应里是「列空着」——两种都不会 500，只会让复刻的界面
+   * 看起来「能用但不对」，是最难在联调时定位的一类问题。
+   */
+  it('forwards the replica filters and returns the three replica columns', async () => {
+    const list = vi.fn().mockResolvedValue({
+      items: [order({ customerSource: '抖音', creatorName: '王五' })],
+      total: 1,
+    });
+    const { testApp, env } = setup(repositoryStub({ list }));
+
+    const response = await testApp.request(
+      '/api/orders?page=1&pageSize=15&dateType=created_at&dateFrom=2026-11-01&dateTo=2026-11-30&supplierId=sup-1&creatorId=user-owner&reconciled=true',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dateType: 'created_at',
+        dateFrom: '2026-11-01',
+        dateTo: '2026-11-30',
+        supplierId: 'sup-1',
+        creatorId: 'user-owner',
+        reconciled: 'true',
+      }),
+    );
+
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({
+      customerSource: '抖音',
+      // 应付明细只有一个供应商时直接给名字。
+      supplierName: '某地接社',
+      creatorName: '王五',
+    });
+  });
+
+  it('collapses several suppliers into one list cell', async () => {
+    const repository = repositoryStub({
+      list: vi.fn().mockResolvedValue({
+        items: [
+          order({
+            payables: [
+              {
+                ...order().payables[0]!,
+                id: 'pay-1',
+                supplierId: 'sup-1',
+                supplierName: 'A 地接社',
+              },
+              {
+                ...order().payables[0]!,
+                id: 'pay-2',
+                supplierId: 'sup-2',
+                supplierName: 'B 车队',
+              },
+            ],
+          }),
+        ],
+        total: 1,
+      }),
+    });
+    const { testApp, env } = setup(repository);
+
+    const response = await testApp.request('/api/orders', { headers: authHeaders }, env);
+
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]?.supplierName).toBe('多家供应商');
+  });
+
+  it('omits supplierName when the order has no payable line', async () => {
+    const repository = repositoryStub({
+      list: vi.fn().mockResolvedValue({ items: [order({ payables: [] })], total: 1 }),
+    });
+    const { testApp, env } = setup(repository);
+
+    const response = await testApp.request('/api/orders', { headers: authHeaders }, env);
+
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    // 没有应付明细时这一列不该是空字符串或「无」：省略字段，界面自己决定显示什么。
+    expect(body.items[0]).not.toHaveProperty('supplierName');
+  });
+
   it('creates an order and returns server-side totals', async () => {
     const repository = repositoryStub({ create: vi.fn().mockResolvedValue(order()) });
     const { testApp, env } = setup(repository);

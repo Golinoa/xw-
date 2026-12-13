@@ -1,22 +1,25 @@
 <script lang="ts" setup>
-import type {
-  PaymentMethod,
-  SettlementBatch,
-  SettlementBatchDetail,
-  SettlementStatus,
-} from '@erp/contracts';
+import type { SettlementBatch, SettlementCandidate } from '@erp/contracts';
 
-import { computed, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 
 import {
   authorizationForRole,
+  DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
-  SETTLEMENT_SORT_FIELDS,
-  type SortOrder,
 } from '@erp/contracts';
-import { Drawer, message, Modal, Pagination, Select, Textarea } from 'ant-design-vue';
+import {
+  DatePicker,
+  Input,
+  InputNumber,
+  message,
+  Modal,
+  Pagination,
+  Select,
+  Textarea,
+} from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
@@ -24,232 +27,343 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import { PAYMENT_METHOD_LABEL_KEYS } from '../finance-application-display';
-import SettlementCreateModal from './settlement-create-modal.vue';
+import {
+  PAYMENT_METHOD_OPTIONS,
+  toPaymentMethod,
+} from '../receipts/receipt-page';
 import {
   canCancelSettlement,
   cancelNeedsReason,
   canConfirmSettlement,
   formatPeriodMonth,
-  isSettlementSortField,
   readSettlementQuery,
+  SETTLEMENT_STATUS_COLORS,
   SETTLEMENT_STATUS_LABEL_KEYS,
-  SETTLEMENT_STATUSES_ORDER,
-  type SettlementQueryState,
-  settlementSortOrderFor,
-  toSettlementQuery,
+  sumSelectedSettlement,
+  toSettlementDraftItems,
 } from './settlement-display';
 
 defineOptions({ name: 'FinanceSettlements' });
 
 /**
- * 批量结算分两步：先在弹窗里选明细、填月份与方式，复核合计后才提交。
- * 列表页只负责批次的生命周期：草稿可确认、已确认可作废（必须写原因）、已作废没有后续动作。
- * 能结多少由服务端 remainingAmount 给，页面不做应付减已结。
+ * 批量结算对齐目标站：左边勾选未付清应付明细、右边填付款日期/方式/备注，一次生成并确认一个批次。
+ * 候选必须带 supplierId（契约 settlementCandidateListQuerySchema 只接受供应商），
+ * 所以没选供应商时列表给的是提示，不是全量订单——页面不假装自己拿得到全量。
  */
 const route = useRoute();
-const router = useRouter();
 const authStore = useAuthStore();
+
+const query = readSettlementQuery(route.query as Record<string, unknown>);
 
 const permissions = computed(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
 });
-const canRead = computed(() => permissions.value.includes(PERMISSIONS.FINANCE_WRITE));
-
-const state = ref<SettlementQueryState>(
-  readSettlementQuery(route.query as Record<string, unknown>),
+const canRead = computed(() =>
+  permissions.value.includes(PERMISSIONS.FINANCE_WRITE),
 );
-const items = ref<SettlementBatch[]>([]);
-const total = ref(0);
-const viewState = ref<'error' | 'forbidden' | 'loading' | 'ready'>('loading');
-const errorText = ref('');
-let requestSeq = 0;
-
-const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
-
-const statusOptions = computed(() =>
-  SETTLEMENT_STATUSES_ORDER.map((value) => ({
-    label: $t(SETTLEMENT_STATUS_LABEL_KEYS[value]),
-    value,
-  })),
+const canWrite = computed(() =>
+  permissions.value.includes(PERMISSIONS.FINANCE_WRITE),
 );
+
+const viewState = ref<'forbidden' | 'loading' | 'ready'>('loading');
+
+/* ---------------- 供应商 ---------------- */
 const supplierOptions = ref<{ label: string; value: string }[]>([]);
-
-/** 从应付明细带过来的供应商：只作为初始筛选，可一键清掉。 */
-const presetSupplierName = computed(() => {
-  const raw = route.query.supplierName;
-  return typeof raw === 'string' ? raw : '';
-});
-const hasPresetSupplier = computed(() => Boolean(state.value.supplierId));
-
-const createOpen = ref(false);
-const detailOpen = ref(false);
-const detail = ref<null | SettlementBatchDetail>(null);
-const detailLoading = ref(false);
-const detailError = ref('');
-const actingId = ref('');
-
-/** 作废：先弹原因框，必填与否由批次状态决定。 */
-const cancelTarget = ref<null | SettlementBatch | SettlementBatchDetail>(null);
-const cancelOpen = ref(false);
-const cancelReason = ref('');
-const cancelling = ref(false);
-const cancelError = ref('');
+const supplierId = ref<string>(query.supplierId ?? '');
+const keyword = ref<string>('');
 
 async function loadSuppliers(): Promise<void> {
   try {
     const result = await authStore.api.call('listSuppliers', {
       body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
     });
-    supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+    supplierOptions.value = result.items.map((item) => ({
+      label: item.name,
+      value: item.id,
+    }));
   } catch {
     supplierOptions.value = [];
   }
 }
 
-async function load(): Promise<void> {
-  const seq = ++requestSeq;
-  if (!canRead.value) {
-    items.value = [];
-    total.value = 0;
-    viewState.value = 'forbidden';
+/* ---------------- 候选明细 ---------------- */
+const candidates = ref<SettlementCandidate[]>([]);
+const candidatesLoading = ref(false);
+const candidatesError = ref('');
+const selectedIds = ref<string[]>([]);
+/** 未填就是未填：undefined 让校验区分「没填」和「填了 0」。 */
+const itemAmounts = reactive<Record<string, number | undefined>>({});
+const page = ref(1);
+const pageSize = ref(DEFAULT_PAGE_SIZE);
+const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
+
+const filteredCandidates = computed(() => {
+  const text = keyword.value.trim().toLowerCase();
+  if (!text) return candidates.value;
+  return candidates.value.filter(
+    (item) =>
+      item.orderNumber.toLowerCase().includes(text) ||
+      item.payableName.toLowerCase().includes(text),
+  );
+});
+
+const pagedCandidates = computed(() => {
+  const start = (page.value - 1) * pageSize.value;
+  return filteredCandidates.value.slice(start, start + pageSize.value);
+});
+
+const selectedTotal = computed(() =>
+  sumSelectedSettlement(candidates.value, selectedIds.value, itemAmounts),
+);
+
+function clearAmounts(): void {
+  for (const key of Object.keys(itemAmounts)) delete itemAmounts[key];
+}
+
+function onAmountInput(
+  payableId: string,
+  value: null | number | string | undefined,
+): void {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    itemAmounts[payableId] = value;
     return;
   }
-  viewState.value = 'loading';
-  errorText.value = '';
-  const current = state.value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    itemAmounts[payableId] = Number.isFinite(parsed) ? parsed : undefined;
+    return;
+  }
+  itemAmounts[payableId] = undefined;
+}
+
+function toggleCandidate(item: SettlementCandidate, checked: boolean): void {
+  if (checked) {
+    if (!selectedIds.value.includes(item.payableId))
+      selectedIds.value.push(item.payableId);
+    if (typeof itemAmounts[item.payableId] !== 'number') {
+      itemAmounts[item.payableId] = item.remainingAmount;
+    }
+  } else {
+    selectedIds.value = selectedIds.value.filter((id) => id !== item.payableId);
+    itemAmounts[item.payableId] = undefined;
+  }
+}
+
+function isSelected(payableId: string): boolean {
+  return selectedIds.value.includes(payableId);
+}
+
+function selectAllOnPage(): void {
+  for (const item of pagedCandidates.value) toggleCandidate(item, true);
+}
+
+async function loadCandidates(): Promise<void> {
+  if (!supplierId.value) {
+    candidates.value = [];
+    return;
+  }
+  candidatesLoading.value = true;
+  candidatesError.value = '';
+  try {
+    const result = await authStore.api.call('listSettlementCandidates', {
+      body: { supplierId: supplierId.value },
+    });
+    candidates.value = result.items;
+    selectedIds.value = [];
+    clearAmounts();
+    page.value = 1;
+  } catch (error_) {
+    candidates.value = [];
+    candidatesError.value =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('finance-pages.settlements.loadFailed');
+  } finally {
+    candidatesLoading.value = false;
+  }
+}
+
+function applyFilters(): void {
+  page.value = 1;
+  void loadCandidates();
+}
+
+function resetFilters(): void {
+  supplierId.value = '';
+  keyword.value = '';
+  candidates.value = [];
+  selectedIds.value = [];
+  clearAmounts();
+  page.value = 1;
+}
+
+/* ---------------- 右侧结算表单 ---------------- */
+const paymentDate = ref<string>('');
+// 下拉里是目标站的 16 个具体渠道，落库时由 toPaymentMethod 收敛到 5 个枚举；
+// 默认值必须取目录里的 key，写 'bank' 会落不到任何选项、提交时被拦下。
+const method = ref<string>(PAYMENT_METHOD_OPTIONS[0]!.key);
+const note = ref<string>('');
+const submitError = ref('');
+const submitting = ref(false);
+
+const methodOptions = PAYMENT_METHOD_OPTIONS.map((option) => ({
+  label: $t(option.labelKey),
+  value: option.key,
+}));
+
+const supplierName = computed(
+  () =>
+    supplierOptions.value.find((item) => item.value === supplierId.value)
+      ?.label ?? '',
+);
+
+async function submitSettle(): Promise<void> {
+  if (submitting.value) return;
+  submitError.value = '';
+  if (!supplierId.value) {
+    submitError.value = $t('finance-pages.settlements.supplierRequired');
+    return;
+  }
+  if (selectedIds.value.length === 0) {
+    submitError.value = $t('finance-pages.settlements.selectItemsRequired');
+    return;
+  }
+  if (!paymentDate.value) {
+    submitError.value = $t('finance-pages.settlements.periodRequired');
+    return;
+  }
+  const wireMethod = toPaymentMethod(method.value);
+  if (!wireMethod) {
+    submitError.value = $t('finance-pages.settlements.amountInvalid');
+    return;
+  }
+  const items = toSettlementDraftItems(selectedIds.value, itemAmounts);
+  for (const item of items) {
+    const source = candidates.value.find(
+      (candidate) => candidate.payableId === item.payableId,
+    );
+    if (!Number.isFinite(item.amount) || item.amount <= 0) {
+      submitError.value = $t('finance-pages.settlements.amountInvalid');
+      return;
+    }
+    if (source && item.amount > source.remainingAmount) {
+      submitError.value = $t('finance-pages.settlements.amountExceeds', {
+        max: formatMoney(source.remainingAmount),
+      });
+      return;
+    }
+  }
+  const periodMonth = paymentDate.value.slice(0, 7);
+  submitting.value = true;
+  try {
+    const created = await authStore.api.call('createSettlement', {
+      body: {
+        items,
+        method: wireMethod,
+        periodMonth,
+        supplierId: supplierId.value,
+        ...(note.value.trim() ? { note: note.value.trim().slice(0, 500) } : {}),
+      },
+    });
+    const batchId = created.settlement.id;
+    await authStore.api.call('confirmSettlement', { params: { batchId } });
+    message.success(
+      $t('finance-pages.settlements.settledCreated', {
+        batchId,
+        count: items.length,
+        total: formatMoney(selectedTotal.value.total),
+      }),
+    );
+    selectedIds.value = [];
+    clearAmounts();
+    note.value = '';
+    await Promise.all([loadCandidates(), loadRecords()]);
+  } catch (error_) {
+    submitError.value =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('finance-pages.settlements.createFailed');
+  } finally {
+    submitting.value = false;
+  }
+}
+
+/* ---------------- 批量结算记录 ---------------- */
+const recordsOpen = ref(false);
+const records = ref<SettlementBatch[]>([]);
+const recordsTotal = ref(0);
+const recordsState = ref<'error' | 'loading' | 'ready'>('loading');
+const recordsError = ref('');
+const recordPage = ref(1);
+const recordPageSize = ref(DEFAULT_PAGE_SIZE);
+const actingId = ref('');
+
+async function loadRecords(): Promise<void> {
+  recordsState.value = 'loading';
+  recordsError.value = '';
   try {
     const result = await authStore.api.call('listSettlements', {
       body: {
-        order: current.order,
-        page: current.page,
-        pageSize: current.pageSize,
-        sort: current.sort,
-        ...(current.status === 'all' ? {} : { status: current.status }),
-        ...(current.supplierId ? { supplierId: current.supplierId } : {}),
+        order: 'desc',
+        page: recordPage.value,
+        pageSize: recordPageSize.value,
+        sort: 'createdAt',
       },
     });
-    if (seq !== requestSeq) return;
-    items.value = result.items;
-    total.value = result.total;
-    viewState.value = 'ready';
+    records.value = result.items;
+    recordsTotal.value = result.total;
+    recordsState.value = 'ready';
   } catch (error_) {
-    if (seq !== requestSeq) return;
-    items.value = [];
-    total.value = 0;
-    viewState.value = 'error';
-    errorText.value =
+    records.value = [];
+    recordsState.value = 'error';
+    recordsError.value =
       error_ instanceof ApiClientError
         ? error_.message
         : $t('finance-pages.settlements.loadFailed');
   }
 }
 
-async function applyState(patch: Partial<SettlementQueryState>): Promise<void> {
-  state.value = { ...state.value, ...patch };
-  if (state.value.page < 1) state.value.page = 1;
-  await router.replace({ query: toSettlementQuery(state.value) });
-  await load();
+function openRecords(): void {
+  recordsOpen.value = true;
+  recordPage.value = 1;
+  void loadRecords();
 }
 
-/** Select 的 change 给的是宽类型，收窄一次再接状态，避免模板里写类型标注。 */
-function onStatusSelect(value: unknown): void {
-  state.value.status = typeof value === 'string' && value ? (value as SettlementStatus) : 'all';
-  void applyState({ page: 1 });
-}
-
-function onSupplierChange(): void {
-  void applyState({ page: 1 });
-}
-
-function clearPresetSupplier(): void {
-  void applyState({ page: 1, supplierId: '' });
-}
-
-function onPageChange(page: number, pageSize: number): void {
-  void applyState({ page: pageSize === state.value.pageSize ? page : 1, pageSize });
-}
-
-function onTableChange(
-  _pagination: unknown,
-  _filters: unknown,
-  sorter:
-    | { columnKey?: number | string; order?: null | string }
-    | { columnKey?: number | string; order?: null | string }[],
-): void {
-  const active = Array.isArray(sorter) ? sorter[0] : sorter;
-  const key = typeof active?.columnKey === 'string' ? active.columnKey : '';
-  const sort = isSettlementSortField(key) ? key : state.value.sort;
-  void applyState({
-    order: active?.order === 'ascend' ? 'asc' : 'desc',
-    page: 1,
-    sort,
-  });
-}
-
-async function openDetail(batchId: string): Promise<void> {
-  detailOpen.value = true;
-  detailLoading.value = true;
-  detailError.value = '';
-  detail.value = null;
-  try {
-    const result = await authStore.api.call('getSettlement', { params: { batchId } });
-    detail.value = result.settlement;
-  } catch (error_) {
-    detailError.value =
-      error_ instanceof ApiClientError
-        ? error_.message
-        : $t('finance-pages.settlements.detailFailed');
-  } finally {
-    detailLoading.value = false;
-  }
-}
-
-/** 表格 bodyCell 的 record 是 antd 的宽类型，收窄一次再用，别在模板里到处断言。 */
-function asSettlementBatch(record: unknown): SettlementBatch {
-  return record as SettlementBatch;
-}
-
-/** 确认是不可逆动作：锁定的应付明细会退出候选，所以在弹窗里写清影响。 */
-function askConfirm(row: SettlementBatch): void {
-  Modal.confirm({
-    cancelText: $t('finance-pages.common.cancel'),
-    content: $t('finance-pages.settlements.confirmContent'),
-    okText: $t('finance-pages.settlements.confirm'),
-    onOk: () => submitConfirm(row.id),
-    title: $t('finance-pages.settlements.confirmTitle'),
-  });
-}
-
-async function submitConfirm(batchId: string): Promise<void> {
+async function confirmRecord(batchId: string): Promise<void> {
   if (actingId.value) return;
   actingId.value = batchId;
   try {
     await authStore.api.call('confirmSettlement', { params: { batchId } });
-    message.success($t('finance-pages.settlements.confirmed'));
-    await load();
-    if (detailOpen.value && detail.value) await openDetail(detail.value.id);
+    message.success($t('finance-pages.settlements.settledConfirmedOk'));
+    await Promise.all([loadRecords(), loadCandidates()]);
   } catch (error_) {
-    errorText.value =
+    message.error(
       error_ instanceof ApiClientError
         ? error_.message
-        : $t('finance-pages.settlements.actionFailed');
+        : $t('finance-pages.settlements.actionFailed'),
+    );
   } finally {
     actingId.value = '';
   }
 }
 
-function askCancel(row: SettlementBatch | SettlementBatchDetail): void {
+/* ---------------- 作废 ---------------- */
+const cancelTarget = ref<null | SettlementBatch>(null);
+const cancelReason = ref('');
+const cancelling = ref(false);
+const cancelError = ref('');
+
+function openCancel(row: SettlementBatch): void {
   cancelTarget.value = row;
   cancelReason.value = '';
   cancelError.value = '';
-  cancelOpen.value = true;
 }
 
 async function submitCancel(): Promise<void> {
   const target = cancelTarget.value;
   if (!target || cancelling.value) return;
-  const reason = cancelReason.value.trim().slice(0, 500);
+  const reason = cancelReason.value.trim();
   if (cancelNeedsReason(target.status) && !reason) {
     cancelError.value = $t('finance-pages.settlements.cancelReasonRequired');
     return;
@@ -262,10 +376,8 @@ async function submitCancel(): Promise<void> {
       params: { batchId: target.id },
     });
     message.success($t('finance-pages.settlements.cancelled'));
-    cancelOpen.value = false;
     cancelTarget.value = null;
-    await load();
-    if (detailOpen.value && detail.value) await openDetail(detail.value.id);
+    await loadRecords();
   } catch (error_) {
     cancelError.value =
       error_ instanceof ApiClientError
@@ -276,450 +388,434 @@ async function submitCancel(): Promise<void> {
   }
 }
 
-function onCreated(batchId: string): void {
-  message.success($t('finance-pages.settlements.created'));
-  void load();
-  void openDetail(batchId);
-}
-
-watch(
-  () => route.query,
-  (next) => {
-    const parsed = readSettlementQuery(next as Record<string, unknown>);
-    const same =
-      parsed.order === state.value.order &&
-      parsed.page === state.value.page &&
-      parsed.pageSize === state.value.pageSize &&
-      parsed.sort === state.value.sort &&
-      parsed.status === state.value.status &&
-      parsed.supplierId === state.value.supplierId;
-    if (same) return;
-    state.value = parsed;
-    void load();
-  },
-);
-
-onMounted(() => {
-  void load();
-  void loadSuppliers();
+onMounted(async () => {
+  if (!canRead.value) {
+    viewState.value = 'forbidden';
+    return;
+  }
+  await loadSuppliers();
+  viewState.value = 'ready';
+  if (supplierId.value) await loadCandidates();
 });
-
-interface ColumnSpec {
-  align?: 'left' | 'right';
-  dataIndex: string;
-  key: string;
-  sorter?: boolean;
-  sortOrder?: 'ascend' | 'descend' | null;
-  title: string;
-  width?: number;
-}
-
-const columns = computed<ColumnSpec[]>(() => {
-  const sortState = { order: state.value.order as SortOrder, sort: state.value.sort };
-  const sortable = (field: (typeof SETTLEMENT_SORT_FIELDS)[number]): Partial<ColumnSpec> => ({
-    sorter: true,
-    sortOrder: settlementSortOrderFor(sortState.sort, sortState.order, field),
-  });
-  return [
-    {
-      dataIndex: 'supplierName',
-      key: 'supplierName',
-      title: $t('finance-pages.settlements.colSupplier'),
-      width: 170,
-    },
-    {
-      dataIndex: 'periodMonth',
-      key: 'periodMonth',
-      title: $t('finance-pages.settlements.colPeriod'),
-      width: 130,
-      ...sortable('periodMonth'),
-    },
-    {
-      align: 'right',
-      dataIndex: 'totalAmount',
-      key: 'totalAmount',
-      title: $t('finance-pages.settlements.colAmount'),
-      width: 140,
-      ...sortable('totalAmount'),
-    },
-    {
-      align: 'right',
-      dataIndex: 'itemCount',
-      key: 'itemCount',
-      title: $t('finance-pages.settlements.colItems'),
-      width: 90,
-    },
-    {
-      dataIndex: 'method',
-      key: 'method',
-      title: $t('finance-pages.settlements.colMethod'),
-      width: 110,
-    },
-    {
-      dataIndex: 'status',
-      key: 'status',
-      title: $t('finance-pages.settlements.colStatus'),
-      width: 100,
-    },
-    {
-      dataIndex: 'createdAt',
-      key: 'createdAt',
-      title: $t('finance-pages.settlements.colCreatedAt'),
-      width: 170,
-      ...sortable('createdAt'),
-    },
-    {
-      dataIndex: 'action',
-      key: 'action',
-      title: $t('finance-pages.settlements.colAction'),
-      width: 190,
-    },
-  ];
-});
-
-const detailItems = computed(() => detail.value?.items ?? []);
-
-interface DetailColumnSpec {
-  align?: 'left' | 'right';
-  dataIndex: string;
-  key: string;
-  title: string;
-  width?: number;
-}
-
-const detailColumns: DetailColumnSpec[] = [
-  {
-    dataIndex: 'orderNumber',
-    key: 'orderNumber',
-    title: $t('finance-pages.settlements.itemOrder'),
-    width: 160,
-  },
-  { dataIndex: 'payableName', key: 'payableName', title: $t('finance-pages.settlements.itemName') },
-  {
-    align: 'right',
-    dataIndex: 'amount',
-    key: 'amount',
-    title: $t('finance-pages.settlements.itemAmount'),
-    width: 130,
-  },
-  {
-    dataIndex: 'confirmed',
-    key: 'confirmed',
-    title: $t('finance-pages.settlements.itemLocked'),
-    width: 100,
-  },
-];
-
-function methodLabel(method: PaymentMethod | string): string {
-  const key = PAYMENT_METHOD_LABEL_KEYS[method as PaymentMethod];
-  return key ? $t(key) : String(method);
-}
-
-function statusLabel(status: SettlementStatus): string {
-  return $t(SETTLEMENT_STATUS_LABEL_KEYS[status]);
-}
 </script>
 
 <template>
   <div class="target-page settlements-page">
     <div class="ov-page-title">
-      <span class="ov-page-title-icon"><i class="bi bi-journal-check"></i></span>
+      <span class="ov-page-title-icon"><i class="bi bi-cash-stack"></i></span>
       <div>
         <h5>{{ $t('finance-pages.menu.batchSettle') }}</h5>
-        <p>{{ $t('finance-pages.settlements.description') }}</p>
+        <p>{{ $t('finance-pages.settlements.pageDesc') }}</p>
       </div>
+      <button
+        type="button"
+        class="btn btn-outline-secondary btn-sm ms-auto"
+        data-testid="settle-records"
+        @click="openRecords"
+      >
+        {{ $t('finance-pages.settlements.recordsLink') }}
+      </button>
     </div>
 
-    <div v-if="!canRead || viewState === 'forbidden'" class="alert alert-warning" role="alert">
+    <div
+      v-if="!canRead || viewState === 'forbidden'"
+      class="alert alert-warning"
+      role="alert"
+    >
       {{ $t('finance-pages.settlements.forbidden') }}
     </div>
 
-    <div v-else class="card oms-card">
-      <div class="card-body">
-        <div
-          v-if="viewState === 'error'"
-          class="alert alert-danger d-flex justify-content-between align-items-center"
-          role="alert"
-        >
-          <span>{{ errorText || $t('finance-pages.settlements.loadFailed') }}</span>
-          <button type="button" class="btn btn-sm btn-outline-secondary" @click="load">
-            {{ $t('finance-pages.common.retry') }}
-          </button>
-        </div>
-        <div
-          v-if="hasPresetSupplier"
-          class="alert alert-info d-flex justify-content-between align-items-center mb-3"
-        >
-          <span>{{
-            $t('finance-pages.settlements.fromPayableHint', {
-              filter: presetSupplierName || state.supplierId,
-            })
-          }}</span>
-          <button type="button" class="btn btn-sm btn-link p-0" @click="clearPresetSupplier">
-            {{ $t('finance-pages.settlements.clearFilter') }}
-          </button>
-        </div>
-
-        <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
-          <Select
-            v-model:value="state.supplierId"
-            allow-clear
-            class="w-56"
-            :options="supplierOptions"
-            :placeholder="$t('finance-pages.settlements.supplierPlaceholder')"
-            show-search
-            option-filter-prop="label"
-            @change="onSupplierChange"
-          />
-          <Select
-            :value="state.status === 'all' ? undefined : state.status"
-            allow-clear
-            class="w-44"
-            :options="statusOptions"
-            :placeholder="$t('finance-pages.settlements.statusPlaceholder')"
-            @change="onStatusSelect"
-          />
-          <span class="text-muted small">{{
-            $t('finance-pages.settlements.total', { total })
-          }}</span>
-          <button type="button" class="btn btn-primary btn-sm ms-auto" @click="createOpen = true">
-            {{ $t('finance-pages.settlements.create') }}
-          </button>
-        </div>
-
-        <div class="oms-table-scroll">
-          <table class="table table-hover oms-data-table">
-            <thead>
-              <tr>
-                <th v-for="column in columns" :key="column.key">
-                  <button
-                    v-if="column.sorter"
-                    type="button"
-                    class="btn btn-link btn-sm p-0 text-decoration-none"
-                    @click="
-                      onTableChange(null, null, {
-                        columnKey: column.key,
-                        order: column.sortOrder === 'ascend' ? 'descend' : 'ascend',
-                      })
-                    "
-                  >
-                    {{ column.title }}
-                    {{
-                      column.sortOrder === 'ascend'
-                        ? '▲'
-                        : column.sortOrder === 'descend'
-                          ? '▼'
-                          : '↕'
-                    }}
-                  </button>
-                  <span v-else>{{ column.title }}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in items" :key="row.id">
-                <td v-for="column in columns" :key="column.key">
-                  <a
-                    v-if="column.key === 'supplierName'"
-                    class="text-primary"
-                    href="javascript:void(0)"
-                    @click="openDetail(row.id)"
-                    >{{ row.supplierName }}</a
-                  >
-                  <span v-else-if="column.key === 'periodMonth'">{{
-                    formatPeriodMonth(row.periodMonth)
-                  }}</span>
-                  <span v-else-if="column.key === 'totalAmount'" class="fw-semibold">{{
-                    formatMoney(row.totalAmount)
-                  }}</span>
-                  <span v-else-if="column.key === 'method'">{{ methodLabel(row.method) }}</span>
-                  <span
-                    v-else-if="column.key === 'status'"
-                    class="badge bg-light text-dark border"
-                    >{{ statusLabel(row.status) }}</span
-                  >
-                  <span v-else-if="column.key === 'createdAt'">{{
-                    formatDateTime(row.createdAt)
-                  }}</span>
-                  <span v-else-if="column.key === 'action'" class="d-flex flex-wrap gap-1">
-                    <button
-                      type="button"
-                      class="btn btn-sm btn-link p-0"
-                      @click="openDetail(row.id)"
-                    >
-                      {{ $t('finance-pages.settlements.detail') }}
-                    </button>
-                    <button
-                      v-if="canConfirmSettlement(row.status)"
-                      type="button"
-                      class="btn btn-sm btn-link p-0"
-                      @click="askConfirm(asSettlementBatch(row))"
-                    >
-                      {{ $t('finance-pages.settlements.confirm') }}
-                    </button>
-                    <button
-                      v-if="canCancelSettlement(row.status)"
-                      type="button"
-                      class="btn btn-sm btn-link p-0 text-danger"
-                      @click="askCancel(asSettlementBatch(row))"
-                    >
-                      {{ $t('finance-pages.settlements.cancel') }}
-                    </button>
-                  </span>
-                  <span v-else>{{ row[column.dataIndex as keyof SettlementBatch] }}</span>
-                </td>
-              </tr>
-              <tr v-if="items.length === 0">
-                <td :colspan="columns.length" class="text-center text-muted py-4">
-                  <p class="mb-2">{{ $t('finance-pages.settlements.empty') }}</p>
-                  <button type="button" class="btn btn-primary btn-sm" @click="createOpen = true">
-                    {{ $t('finance-pages.settlements.create') }}
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div v-if="total > 0" class="d-flex justify-content-end mt-3">
-          <Pagination
-            :current="state.page"
-            :page-size="state.pageSize"
-            :page-size-options="pageSizeOptions"
-            :total="total"
-            show-size-changer
-            @change="onPageChange"
-          />
+    <template v-else>
+      <div class="card oms-card mb-3">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-end gap-2">
+            <div class="flex-grow-1" style="min-width: 220px">
+              <Input
+                v-model:value="keyword"
+                :placeholder="
+                  $t('finance-pages.settlements.keywordPlaceholderAll')
+                "
+                allow-clear
+                data-testid="settle-keyword"
+                @press-enter="applyFilters"
+              />
+            </div>
+            <div style="min-width: 200px">
+              <Select
+                v-model:value="supplierId"
+                :filter-option="true"
+                :options="supplierOptions"
+                :placeholder="$t('finance-pages.settlements.supplierPicker')"
+                allow-clear
+                data-testid="settle-supplier"
+                show-search
+                style="width: 100%"
+                @change="applyFilters"
+              />
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              data-testid="settle-search"
+              @click="applyFilters"
+            >
+              {{ $t('finance-pages.receipts.actionSearch') }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm"
+              data-testid="settle-reset"
+              @click="resetFilters"
+            >
+              {{ $t('finance-pages.receipts.actionReset') }}
+            </button>
+          </div>
+          <p class="tx-xs c-muted mt-2 mb-0">
+            {{ $t('finance-pages.settlements.filterGap') }}
+          </p>
         </div>
       </div>
-    </div>
 
-    <SettlementCreateModal
-      v-model:open="createOpen"
-      :preset-supplier-id="state.supplierId || undefined"
-      :supplier-options="supplierOptions"
-      @created="onCreated"
-      @error="(text: string) => (errorText = text)"
-    />
+      <div class="row g-3">
+        <div class="col-12 col-xl-8">
+          <div class="card oms-card h-100">
+            <div class="card-body">
+              <div
+                class="d-flex align-items-center justify-content-between mb-2"
+              >
+                <span class="tx-xs c-muted" data-testid="settle-count">
+                  {{
+                    $t('finance-pages.settlements.resultsCount', {
+                      count: filteredCandidates.length,
+                    })
+                  }}
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-link btn-sm p-0"
+                  data-testid="settle-select-page"
+                  @click="selectAllOnPage"
+                >
+                  {{ $t('finance-pages.settlements.candidatesSection') }}
+                </button>
+              </div>
 
-    <Drawer
-      v-model:open="detailOpen"
-      :title="$t('finance-pages.settlements.detailTitle')"
-      :width="760"
-    >
-      <p v-if="detailLoading" class="text-muted small">
-        {{ $t('finance-pages.settlements.detailLoading') }}
-      </p>
-      <div v-else-if="detailError" class="alert alert-danger" role="alert">{{ detailError }}</div>
-      <template v-else-if="detail">
-        <div class="row g-2 mb-3">
-          <div class="col-md-6">
-            <span class="text-muted small">{{ $t('finance-pages.settlements.colSupplier') }}</span>
-            <div>{{ detail.supplierName }}</div>
-          </div>
-          <div class="col-md-6">
-            <span class="text-muted small">{{ $t('finance-pages.settlements.colPeriod') }}</span>
-            <div>{{ formatPeriodMonth(detail.periodMonth) }}</div>
-          </div>
-          <div class="col-md-6">
-            <span class="text-muted small">{{ $t('finance-pages.settlements.colMethod') }}</span>
-            <div>{{ methodLabel(detail.method) }}</div>
-          </div>
-          <div class="col-md-6">
-            <span class="text-muted small">{{ $t('finance-pages.settlements.colStatus') }}</span>
-            <div>
-              <span class="badge bg-light text-dark border">{{ statusLabel(detail.status) }}</span>
+              <div
+                v-if="candidatesError"
+                class="alert alert-danger"
+                role="alert"
+              >
+                {{ candidatesError }}
+              </div>
+              <div
+                v-else-if="!supplierId"
+                class="alert alert-info mb-0"
+                role="status"
+              >
+                {{ $t('finance-pages.settlements.supplierRequired') }}
+              </div>
+
+              <div class="oms-table-scroll">
+                <table class="table table-hover oms-data-table">
+                  <thead>
+                    <tr>
+                      <th class="rv-row-check"></th>
+                      <th>{{ $t('finance-pages.settlements.itemOrder') }}</th>
+                      <th>{{ $t('finance-pages.settlements.colSupplier') }}</th>
+                      <th>{{ $t('finance-pages.settlements.itemName') }}</th>
+                      <th class="text-end">
+                        {{ $t('finance-pages.settlements.colAmount') }}
+                      </th>
+                      <th class="text-end">
+                        {{ $t('finance-pages.settlements.itemRemaining') }}
+                      </th>
+                      <th class="text-end" style="width: 140px">
+                        {{ $t('finance-pages.settlements.itemAmount') }}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-if="candidatesLoading">
+                      <td colspan="7" class="text-center text-muted py-4">
+                        {{ $t('finance-pages.common.loading') }}
+                      </td>
+                    </tr>
+                    <tr v-else-if="!supplierId">
+                      <td colspan="7" class="text-center text-muted py-4">
+                        {{ $t('finance-pages.settlements.noCandidates') }}
+                      </td>
+                    </tr>
+                    <tr v-else-if="pagedCandidates.length === 0">
+                      <td colspan="7" class="text-center text-muted py-4">
+                        {{ $t('finance-pages.settlements.empty') }}
+                      </td>
+                    </tr>
+                    <tr
+                      v-for="item in pagedCandidates"
+                      :key="item.payableId"
+                      data-testid="settle-row"
+                    >
+                      <td class="rv-row-check">
+                        <input
+                          :checked="isSelected(item.payableId)"
+                          class="form-check-input"
+                          type="checkbox"
+                          @change="
+                            toggleCandidate(
+                              item,
+                              ($event.target as HTMLInputElement).checked,
+                            )
+                          "
+                        />
+                      </td>
+                      <td class="tx-s">{{ item.orderNumber }}</td>
+                      <td class="tx-s">{{ supplierName }}</td>
+                      <td class="tx-s">{{ item.payableName }}</td>
+                      <td class="text-end">
+                        {{ formatMoney(item.payableAmount) }}
+                      </td>
+                      <td class="text-end">
+                        {{ formatMoney(item.remainingAmount) }}
+                      </td>
+                      <td class="text-end">
+                        <InputNumber
+                          :disabled="!isSelected(item.payableId)"
+                          :max="item.remainingAmount"
+                          :min="0"
+                          :precision="2"
+                          :value="itemAmounts[item.payableId]"
+                          class="w-full"
+                          size="small"
+                          @update:value="
+                            (value) => onAmountInput(item.payableId, value)
+                          "
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3"
+              >
+                <span class="fw-semibold" data-testid="settle-selected-summary">
+                  {{
+                    $t('finance-pages.settlements.selectedSummary', {
+                      count: selectedTotal.count,
+                      total: formatMoney(selectedTotal.total),
+                    })
+                  }}
+                </span>
+                <Pagination
+                  v-model:current="page"
+                  v-model:page-size="pageSize"
+                  :page-size-options="pageSizeOptions"
+                  :show-size-changer="true"
+                  :total="filteredCandidates.length"
+                  size="small"
+                />
+              </div>
             </div>
           </div>
-          <div class="col-md-6">
-            <span class="text-muted small">{{ $t('finance-pages.settlements.colAmount') }}</span>
-            <div class="fw-semibold">{{ formatMoney(detail.totalAmount) }}</div>
-          </div>
-          <div class="col-md-6">
-            <span class="text-muted small">{{ $t('finance-pages.settlements.colItems') }}</span>
-            <div>{{ detail.itemCount }}</div>
-          </div>
-          <div class="col-md-6">
-            <span class="text-muted small">{{ $t('finance-pages.settlements.colCreatedAt') }}</span>
-            <div>{{ formatDateTime(detail.createdAt) }}</div>
-          </div>
-          <div class="col-md-6">
-            <span class="text-muted small">{{
-              $t('finance-pages.settlements.colCancelReason')
-            }}</span>
-            <div>{{ detail.cancelReason || $t('finance-pages.common.none') }}</div>
-          </div>
         </div>
-        <h3 class="h6 fw-semibold mb-2">{{ $t('finance-pages.settlements.itemsSection') }}</h3>
-        <div class="oms-table-scroll">
-          <table class="table table-hover oms-data-table">
-            <thead>
-              <tr>
-                <th v-for="column in detailColumns" :key="column.key">{{ column.title }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="item in detailItems" :key="item.id">
-                <td>{{ item.orderNumber }}</td>
-                <td>{{ item.payableName }}</td>
-                <td class="text-end">{{ formatMoney(item.amount) }}</td>
-                <td>
+
+        <div class="col-12 col-xl-4">
+          <div class="card oms-card h-100">
+            <div class="card-body">
+              <div class="mb-3">
+                <label class="form-label" for="settle-date">
+                  {{ $t('finance-pages.settlements.paymentDate') }}
+                  <span class="c-red">*</span>
+                </label>
+                <DatePicker
+                  id="settle-date"
+                  v-model:value="paymentDate"
+                  class="w-full"
+                  data-testid="settle-date"
+                  value-format="YYYY-MM-DD"
+                />
+                <p v-if="paymentDate" class="tx-xs c-muted mt-1 mb-0">
                   {{
-                    item.confirmed
-                      ? $t('finance-pages.settlements.itemYes')
-                      : $t('finance-pages.settlements.itemNo')
+                    $t('finance-pages.settlements.periodDerivedHint', {
+                      period: formatPeriodMonth(paymentDate.slice(0, 7)),
+                    })
                   }}
-                </td>
-              </tr>
-              <tr v-if="detailItems.length === 0">
-                <td :colspan="detailColumns.length" class="text-center text-muted">
-                  {{ $t('finance-pages.common.none') }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                </p>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="settle-method">
+                  {{ $t('finance-pages.settlements.paymentMethod') }}
+                  <span class="c-red">*</span>
+                </label>
+                <Select
+                  id="settle-method"
+                  v-model:value="method"
+                  :options="methodOptions"
+                  data-testid="settle-method"
+                  style="width: 100%"
+                />
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="settle-note">{{
+                  $t('finance-pages.settlements.noteLabel')
+                }}</label>
+                <Textarea
+                  id="settle-note"
+                  v-model:value="note"
+                  :maxlength="500"
+                  :placeholder="$t('finance-pages.settlements.notePlaceholder')"
+                  :rows="3"
+                  data-testid="settle-note"
+                />
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="settle-voucher">{{
+                  $t('finance-pages.settlements.voucher')
+                }}</label>
+                <Input
+                  id="settle-voucher"
+                  :disabled="true"
+                  data-testid="settle-voucher"
+                />
+                <p class="tx-xs c-muted mt-1 mb-0">
+                  {{ $t('finance-pages.settlements.voucherGap') }}
+                </p>
+              </div>
+              <div v-if="submitError" class="alert alert-danger" role="alert">
+                {{ submitError }}
+              </div>
+              <button
+                v-if="canWrite"
+                type="button"
+                class="btn btn-primary w-100"
+                :disabled="submitting"
+                data-testid="settle-submit"
+                @click="submitSettle"
+              >
+                {{ $t('finance-pages.settlements.submitSettle') }}
+              </button>
+            </div>
+          </div>
         </div>
-        <div class="d-flex gap-2 mt-3">
-          <button
-            v-if="canConfirmSettlement(detail.status)"
-            type="button"
-            class="btn btn-primary btn-sm"
-            @click="askConfirm(detail)"
-          >
-            {{ $t('finance-pages.settlements.confirm') }}
-          </button>
-          <button
-            v-if="canCancelSettlement(detail.status)"
-            type="button"
-            class="btn btn-outline-danger btn-sm"
-            @click="askCancel(detail)"
-          >
-            {{ $t('finance-pages.settlements.cancel') }}
-          </button>
-        </div>
-      </template>
-    </Drawer>
+      </div>
+    </template>
+
+    <Modal
+      :footer="null"
+      :open="recordsOpen"
+      :title="$t('finance-pages.settlements.recordsTitle')"
+      :width="900"
+      @cancel="recordsOpen = false"
+    >
+      <div v-if="recordsError" class="alert alert-danger" role="alert">
+        {{ recordsError }}
+      </div>
+      <div class="oms-table-scroll">
+        <table class="table table-hover oms-data-table">
+          <thead>
+            <tr>
+              <th>{{ $t('finance-pages.settlements.colSupplier') }}</th>
+              <th>{{ $t('finance-pages.settlements.colPeriod') }}</th>
+              <th class="text-end">
+                {{ $t('finance-pages.settlements.colAmount') }}
+              </th>
+              <th class="text-end">
+                {{ $t('finance-pages.settlements.colItems') }}
+              </th>
+              <th>{{ $t('finance-pages.settlements.colMethod') }}</th>
+              <th>{{ $t('finance-pages.settlements.colStatus') }}</th>
+              <th>{{ $t('finance-pages.settlements.colCreatedAt') }}</th>
+              <th>{{ $t('finance-pages.settlements.colAction') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="recordsState === 'loading'">
+              <td colspan="8" class="text-center text-muted py-4">
+                {{ $t('finance-pages.common.loading') }}
+              </td>
+            </tr>
+            <tr v-else-if="records.length === 0">
+              <td colspan="8" class="text-center text-muted py-4">
+                {{ $t('finance-pages.settlements.recordsEmpty') }}
+              </td>
+            </tr>
+            <tr
+              v-for="record in records"
+              :key="record.id"
+              data-testid="settle-record-row"
+            >
+              <td>{{ record.supplierName }}</td>
+              <td>{{ formatPeriodMonth(record.periodMonth) }}</td>
+              <td class="text-end">{{ formatMoney(record.totalAmount) }}</td>
+              <td class="text-end">{{ record.itemCount }}</td>
+              <td>{{ $t(PAYMENT_METHOD_LABEL_KEYS[record.method]) }}</td>
+              <td>
+                <span
+                  class="badge"
+                  :class="SETTLEMENT_STATUS_COLORS[record.status]"
+                >
+                  {{ $t(SETTLEMENT_STATUS_LABEL_KEYS[record.status]) }}
+                </span>
+              </td>
+              <td class="tx-s">{{ formatDateTime(record.createdAt) }}</td>
+              <td>
+                <button
+                  v-if="canConfirmSettlement(record.status) && canWrite"
+                  type="button"
+                  class="btn btn-link btn-sm p-0 me-2"
+                  :disabled="actingId === record.id"
+                  @click="confirmRecord(record.id)"
+                >
+                  {{ $t('finance-pages.settlements.confirm') }}
+                </button>
+                <button
+                  v-if="canCancelSettlement(record.status) && canWrite"
+                  type="button"
+                  class="btn btn-link btn-sm p-0 c-red"
+                  @click="openCancel(record)"
+                >
+                  {{ $t('finance-pages.settlements.cancel') }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="d-flex justify-content-end mt-3">
+        <Pagination
+          v-model:current="recordPage"
+          v-model:page-size="recordPageSize"
+          :page-size-options="pageSizeOptions"
+          :show-size-changer="true"
+          :total="recordsTotal"
+          size="small"
+          @change="loadRecords"
+        />
+      </div>
+    </Modal>
 
     <Modal
       :cancel-text="$t('finance-pages.common.cancel')"
       :confirm-loading="cancelling"
       :mask-closable="!cancelling"
       :ok-text="$t('finance-pages.settlements.cancel')"
-      :open="cancelOpen"
+      :open="cancelTarget !== null"
       :title="$t('finance-pages.settlements.cancelTitle')"
-      destroy-on-close
-      @cancel="cancelOpen = false"
+      @cancel="cancelTarget = null"
       @ok="submitCancel"
     >
-      <p class="text-muted small mb-3">{{ $t('finance-pages.settlements.cancelHint') }}</p>
+      <p class="tx-s">{{ $t('finance-pages.settlements.cancelHint') }}</p>
       <Textarea
         v-model:value="cancelReason"
         :maxlength="500"
         :placeholder="$t('finance-pages.settlements.cancelReasonPlaceholder')"
         :rows="3"
-        show-count
+        data-testid="settle-cancel-reason"
       />
-      <div v-if="cancelError" class="alert alert-danger mt-3" role="alert">{{ cancelError }}</div>
+      <div v-if="cancelError" class="alert alert-danger mt-2" role="alert">
+        {{ cancelError }}
+      </div>
     </Modal>
   </div>
 </template>

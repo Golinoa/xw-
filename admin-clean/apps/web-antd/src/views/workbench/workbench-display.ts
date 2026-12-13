@@ -240,3 +240,172 @@ export function recentActivities(
     summary: (event.summary ?? '').trim(),
   }));
 }
+
+/* ==========================================================================
+ * 目标站仪表盘（pages/dashboard.json）的补充纯逻辑
+ *
+ * 目标站首屏顺序：标题 + 日期 · 快捷入口（新建订单/申请收款/申请付款/去审核/查看经营分析）
+ * → 四张 KPI（今日有效订单 / 进行中订单 / 待我审核事项 / 本月已收款）
+ * → 待我审核收款·付款 → 待收款订单·待付款订单 → 本月资金收付趋势 · 有效订单状态
+ * → 我的线索 → 风险提醒 → 近期出发订单 · 最近有效订单 → 查看完整经营分析。
+ * 每个数字都来自真实端点；端点给不出的给 null，页面显示「—」，不写死 0。
+ * ========================================================================== */
+
+/** 目标站快捷入口，顺序即页面顺序；to 都是仓库里真实存在的路由。 */
+export interface QuickAction {
+  icon: string;
+  key: 'createOrder' | 'createPayment' | 'createReceipt' | 'reports' | 'review';
+  to: string;
+}
+
+export const DASHBOARD_QUICK_ACTIONS: QuickAction[] = [
+  { icon: 'bi-plus-circle', key: 'createOrder', to: '/orders/create' },
+  { icon: 'bi-cash-coin', key: 'createReceipt', to: '/customer-payments?kind=receipt' },
+  { icon: 'bi-credit-card', key: 'createPayment', to: '/supplier-payments?kind=payment' },
+  { icon: 'bi-check2-circle', key: 'review', to: '/review' },
+  { icon: 'bi-graph-up', key: 'reports', to: '/reports' },
+];
+
+/** 副标题日期：2026年10月01日（目标站写法，月/日补两位）。 */
+export function formatCnDate(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const [year, month, day] = iso.split('-');
+  return `${year}年${month}月${day}日`;
+}
+
+/** 有效订单口径：进行中 + 已锁团（completed），预订单与已取消不计。 */
+export const VALID_ORDER_STATUSES = ['active', 'completed'] as const;
+
+/** 某个状态区间（如「今天」）内的有效订单数；byStatus 缺失时 null。 */
+export function validOrderCount(byStatus: DashboardStatusSlice[] | undefined): null | number {
+  if (!Array.isArray(byStatus)) return null;
+  return byStatus
+    .filter((row) => (VALID_ORDER_STATUSES as readonly string[]).includes(row.status))
+    .reduce((sum, row) => sum + (Number.isFinite(row.count) ? Math.max(0, row.count) : 0), 0);
+}
+
+/** 待收 / 待付：应收 − 已确认 − 审批中（与经营分析同口径）；端点缺失时 null。 */
+export function outstandingOf(
+  report: null | ReportResponse | undefined,
+): { payable: null | number; receivable: null | number; } {
+  if (!report) return { payable: null, receivable: null };
+  const { confirmedIn, confirmedOut, pendingIn, pendingOut } = report.finance;
+  return {
+    payable: report.overview.payableTotal - confirmedOut - pendingOut,
+    receivable: report.overview.receivableTotal - confirmedIn - pendingIn,
+  };
+}
+
+/** 风险提醒：真实数据里出现未收/未付/审批积压才提示，否则显示「当前暂无风险提醒」。 */
+export interface RiskItem {
+  amount?: null | number;
+  count: null | number;
+  key: 'overdueReceivable' | 'payable' | 'pendingApproval';
+  to: string;
+}
+
+export function riskItems(input: {
+  payable?: null | number;
+  pendingApplications?: null | number;
+  receivable?: null | number;
+}): RiskItem[] {
+  const rows: RiskItem[] = [
+    { amount: input.receivable ?? null, count: toCount(input.receivable), key: 'overdueReceivable', to: '/customer-payments' },
+    { amount: input.payable ?? null, count: toCount(input.payable), key: 'payable', to: '/supplier-payments' },
+    { count: toCount(input.pendingApplications), key: 'pendingApproval', to: '/review' },
+  ];
+  return rows.filter((row) => (row.count ?? 0) > 0);
+}
+
+/** 表格行只需要这些字段（orderListItemSchema 的结构子集）。 */
+export interface OrderTableSourceRow {
+  customerName: string;
+  departureDate?: null | string;
+  creatorName?: null | string;
+  id: string;
+  orderNumber: string;
+  payableTotal?: null | number;
+  profit?: null | number;
+  receivableTotal: number;
+  routeName?: null | string;
+  uncollectedAmount?: null | number;
+  unpaidAmount?: null | number;
+}
+
+export interface OrderTableRow {
+  customerName: string;
+  departureDate: string;
+  id: string;
+  orderNumber: string;
+  routeName: string;
+  /** 表格要显示「未收 / 未付 / 应付 / 利润」，缺失时 0 而不是 NaN。 */
+  uncollectedAmount: number;
+  unpaidAmount: number;
+  payableTotal: number;
+  profit: number;
+  creatorName: string;
+  receivableTotal: number;
+}
+
+function amountOf(value: null | number | undefined): number {
+  return Number.isFinite(value ?? 0) ? (value ?? 0) : 0;
+}
+
+export function orderTableRows(rows: readonly OrderTableSourceRow[]): OrderTableRow[] {
+  return rows.map((row) => ({
+    creatorName: (row.creatorName ?? '').trim(),
+    customerName: (row.customerName ?? '').trim(),
+    departureDate: (row.departureDate ?? '').trim(),
+    id: row.id,
+    orderNumber: row.orderNumber,
+    payableTotal: amountOf(row.payableTotal),
+    profit: amountOf(row.profit),
+    receivableTotal: Number.isFinite(row.receivableTotal) ? row.receivableTotal : 0,
+    routeName: (row.routeName ?? '').trim(),
+    uncollectedAmount: amountOf(row.uncollectedAmount),
+    unpaidAmount: amountOf(row.unpaidAmount),
+  }));
+}
+
+/**
+ * 日期平移：YYYY-MM-DD 加减天数，返回同样形状的字符串。
+ *
+ * 「近期出发订单 · 近7天」= 今天起 7 天（含今天），所以调用方传 days = 6。
+ * 非法输入原样返回，不抛错：页面宁可显示空表，也不要因为日期算错白屏。
+ */
+export function shiftIso(iso: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match || !Number.isFinite(days)) return iso;
+  const base = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (Number.isNaN(base.getTime())) return iso;
+  base.setUTCDate(base.getUTCDate() + Math.trunc(days));
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return String(base.getUTCFullYear()) + '-' + pad(base.getUTCMonth() + 1) + '-' + pad(base.getUTCDate());
+}
+
+/** 线索跟进：今天待跟进 = nextFollowUpAt 是今天；逾期未跟 = 早于今天且仍未成交。 */
+export interface FollowUpBucket {
+  overdue: number;
+  today: number;
+}
+
+export function followUpBuckets(
+  leads: readonly { nextFollowUpAt?: null | string; stage: string; }[],
+  today: string,
+): FollowUpBucket {
+  let todayCount = 0;
+  let overdue = 0;
+  for (const lead of leads) {
+    if (lead.stage === 'won' || lead.stage === 'lost') continue;
+    const at = (lead.nextFollowUpAt ?? '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(at)) continue;
+    if (at === today) todayCount += 1;
+    else if (at < today) overdue += 1;
+  }
+  return { overdue, today: todayCount };
+}
+
+/** 今日有效订单 KPI：今天创建的订单里 active + completed 的条数。 */
+export function todayValidOrders(byStatus: DashboardStatusSlice[] | undefined): null | number {
+  return validOrderCount(byStatus);
+}

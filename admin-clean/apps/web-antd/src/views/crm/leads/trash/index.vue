@@ -1,7 +1,8 @@
 <script lang="ts" setup>
-import type { LeadStage, Permission } from '@erp/contracts';
+import type { Lead, Permission } from '@erp/contracts';
 
 import type { TrashRow } from './lead-trash-display';
+import type { TrashTableRow } from './lead-trash-table';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
@@ -14,25 +15,22 @@ import {
 import { Button, message, Pagination, Popconfirm, Tag } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
-import { displayText, formatDateTime } from '#/lib/format';
+import { displayText, formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import CrmPageHeader from '../crm-page-header.vue';
 import { stageLabelKey, stageTagColor } from '../lead-display';
-import {
-  canRestore,
-  clampRestoreDetail,
-  restoreDetail,
-  toTrashRows,
-  trashSummary,
-} from './lead-trash-display';
+import { canRestore, clampRestoreDetail, restoreDetail, toTrashRow } from './lead-trash-display';
+import { toTrashTableRows } from './lead-trash-table';
 
 /**
- * 线索回收站。
+ * 线索回收站（目标站 leads_trash 的内容区）。
  *
  * 事实：leads 表没有 deleted_at，契约里也没有删除/恢复端点。业务上「放弃」= stage lost，
  * 所以本页列的是 lost 阶段线索，恢复动作走 followUpLead（把阶段推回「需求沟通」）。
- * 页面显式写明这一点，避免让人以为存在真正的软删除。
+ * 表头逐列对齐目标站（12 列），行模型在 trash/lead-trash-table.ts：
+ * 「编号」用 id 前八位大写，「删除时间」用 last_follow_up_at（缺失退回 created_at）。
  */
 defineOptions({ name: 'CrmLeadsTrash' });
 
@@ -40,7 +38,7 @@ const authStore = useAuthStore();
 
 const loading = ref(true);
 const errorText = ref('');
-const items = ref<TrashRow[]>([]);
+const leads = ref<Lead[]>([]);
 const total = ref(0);
 const restoringId = ref<null | string>(null);
 
@@ -54,13 +52,33 @@ const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRI
 const filters = reactive({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
 
-const summary = computed(() => trashSummary(items.value));
+const rows = computed<TrashTableRow[]>(() => toTrashTableRows(leads.value));
+const trashRows = computed(() => {
+  const map = new Map<string, TrashRow>();
+  for (const lead of leads.value) map.set(lead.id, toTrashRow(lead));
+  return map;
+});
+
+function budgetText(row: TrashTableRow): string {
+  if (row.budgetMin === null && row.budgetMax === null) return '—';
+  return formatMoney(row.budgetMin ?? 0) + ' ~ ' + formatMoney(row.budgetMax ?? 0);
+}
+
+function canRestoreRow(row: TrashTableRow): boolean {
+  const target = trashRows.value.get(row.id);
+  return target ? canRestore(target) : false;
+}
+
+function restoreDetailOf(row: TrashTableRow): string {
+  const target = trashRows.value.get(row.id);
+  return target ? restoreDetail(target) : '';
+}
 
 let requestSeq = 0;
 
 async function load() {
   if (!canRead.value) {
-    items.value = [];
+    leads.value = [];
     total.value = 0;
     loading.value = false;
     return;
@@ -79,11 +97,11 @@ async function load() {
       },
     });
     if (seq !== requestSeq) return;
-    items.value = toTrashRows(result.items);
+    leads.value = result.items;
     total.value = result.total;
   } catch (error) {
     if (seq !== requestSeq) return;
-    items.value = [];
+    leads.value = [];
     total.value = 0;
     errorText.value = error instanceof ApiClientError ? error.message : $t('leadTrash.loadFailed');
   } finally {
@@ -91,7 +109,7 @@ async function load() {
   }
 }
 
-async function restore(row: TrashRow) {
+async function restore(row: TrashTableRow) {
   if (!canWrite.value) {
     message.warning($t('leadTrash.restoreNoPermission'));
     return;
@@ -100,7 +118,7 @@ async function restore(row: TrashRow) {
   try {
     await authStore.api.call('followUpLead', {
       body: {
-        detail: clampRestoreDetail(restoreDetail(row)),
+        detail: clampRestoreDetail(restoreDetailOf(row)),
         leadId: row.id,
         stage: 'contacting',
       },
@@ -125,23 +143,16 @@ onMounted(load);
 
 <template>
   <div class="target-page lead-trash-page">
-    <div class="ov-page-title">
-      <h5 class="mb-1">{{ $t('shell.menu.leadsTrash') }}</h5>
-      <p class="mb-0">{{ $t('leadTrash.description') }}</p>
-    </div>
+    <CrmPageHeader
+      :subtitle="$t('leadTrash.count', { total })"
+      :title="$t('shell.menu.leadsTrash')"
+    />
 
     <div v-if="!canRead" class="alert alert-warning" data-testid="trash-no-permission" role="alert">
       <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('leadTrash.noPermission') }}
     </div>
 
     <template v-else>
-      <div class="alert alert-info" data-testid="trash-no-soft-delete" role="alert">
-        <i class="bi bi-info-circle me-2"></i>{{ $t('leadTrash.noSoftDelete') }}
-      </div>
-      <div class="alert alert-warning" role="alert">
-        <i class="bi bi-exclamation-triangle me-2"></i>{{ $t('leadTrash.restoreHint') }}
-      </div>
-
       <div v-if="errorText" class="alert alert-danger" data-testid="trash-error" role="alert">
         <div class="d-flex align-items-center gap-2">
           <i class="bi bi-x-circle"></i>
@@ -152,46 +163,44 @@ onMounted(load);
 
       <div class="card oms-card oms-list-card">
         <div class="card-body p-0">
-          <div class="d-flex flex-wrap align-items-center gap-2 p-3 text-muted small">
-            <span>
-              {{
-                $t('leadTrash.summary', {
-                  total: summary.total,
-                  owned: summary.owned,
-                  unowned: summary.unowned,
-                })
-              }}
-            </span>
-            <span class="ms-auto">{{ $t('leadTrash.total', { total }) }}</span>
-          </div>
-
           <div class="oms-table-scroll">
-            <table class="table table-hover oms-data-table mb-0">
+            <table class="table table-hover oms-data-table mb-0" data-testid="crm-trash-table">
               <thead>
                 <tr>
-                  <th>{{ $t('leadTrash.colLead') }}</th>
+                  <th style="width: 110px">{{ $t('leadTrash.colNumber') }}</th>
+                  <th>{{ $t('leadTrash.colName') }}</th>
+                  <th style="width: 130px">{{ $t('leadTrash.colPhone') }}</th>
+                  <th style="width: 120px">{{ $t('leadTrash.colDestination') }}</th>
+                  <th style="width: 110px">{{ $t('leadTrash.colDepartureCity') }}</th>
+                  <th style="width: 120px">{{ $t('leadTrash.colDepartureDate') }}</th>
+                  <th style="width: 150px">{{ $t('leadTrash.colBudget') }}</th>
                   <th style="width: 110px">{{ $t('leadTrash.colStage') }}</th>
-                  <th style="width: 140px">{{ $t('leadTrash.colOwner') }}</th>
-                  <th style="width: 170px">{{ $t('leadTrash.colCreatedAt') }}</th>
-                  <th style="width: 120px">{{ $t('leadTrash.colAction') }}</th>
+                  <th style="width: 100px">{{ $t('leadTrash.colSource') }}</th>
+                  <th style="width: 110px">{{ $t('leadTrash.colOwner') }}</th>
+                  <th style="width: 160px">{{ $t('leadTrash.colDeletedAt') }}</th>
+                  <th style="width: 90px">{{ $t('leadTrash.colAction') }}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="row in items" :key="row.id">
-                  <td>
-                    <div class="fw-semibold">{{ row.name }}</div>
-                    <div class="text-muted small">{{ displayText(row.contact) }}</div>
-                  </td>
+                <tr v-for="row in rows" :key="row.id">
+                  <td class="text-muted">{{ row.number }}</td>
+                  <td class="fw-semibold">{{ row.name }}</td>
+                  <td>{{ displayText(row.contact) }}</td>
+                  <td>{{ displayText(row.destination) }}</td>
+                  <td>{{ displayText(row.departureCity) }}</td>
+                  <td>{{ displayText(row.expectedDate) }}</td>
+                  <td>{{ budgetText(row) }}</td>
                   <td>
                     <Tag :color="stageTagColor(row.stage)">
-                      {{ $t(stageLabelKey(row.stage as LeadStage)) }}
+                      {{ $t(stageLabelKey(row.stage)) }}
                     </Tag>
                   </td>
+                  <td>{{ displayText(row.source) }}</td>
                   <td>{{ displayText(row.ownerName) }}</td>
-                  <td>{{ formatDateTime(row.createdAt) }}</td>
+                  <td>{{ formatDateTime(row.deletedAt) }}</td>
                   <td>
                     <Popconfirm
-                      v-if="canWrite && canRestore(row)"
+                      v-if="canWrite && canRestoreRow(row)"
                       :cancel-text="$t('common.cancel')"
                       :ok-text="$t('leadTrash.restore')"
                       :title="$t('leadTrash.restoreConfirm', { name: row.name })"
@@ -204,9 +213,9 @@ onMounted(load);
                     <span v-else class="text-muted">{{ $t('leadTrash.noAction') }}</span>
                   </td>
                 </tr>
-                <tr v-if="items.length === 0">
-                  <td class="text-center text-muted py-5" colspan="5">
-                    {{ loading ? $t('common.loading') : $t('leadTrash.empty') }}
+                <tr v-if="rows.length === 0">
+                  <td class="text-center text-muted py-5" colspan="12">
+                    {{ loading ? $t('common.loading') : $t('leadTrash.emptyNow') }}
                   </td>
                 </tr>
               </tbody>
@@ -218,8 +227,8 @@ onMounted(load);
               :current="filters.page"
               :page-size="filters.pageSize"
               :page-size-options="pageSizeOptions"
-              :total="total"
               :show-size-changer="true"
+              :total="total"
               @change="onPageChange"
             />
           </div>

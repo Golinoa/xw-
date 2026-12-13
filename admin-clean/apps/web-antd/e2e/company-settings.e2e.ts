@@ -27,13 +27,17 @@ const flow = approvalFlowSchema.parse({
 /**
  * 二次确认是这张页面最容易做坏的一条链路：
  *
- * 服务端改审批/订单规则时返回 400 + `details.field='confirmed'`，前端必须弹确认框，
+ * 服务端认为这次写属于敏感变更时返回 400 + `details.field='confirmed'`，前端必须弹确认框，
  * 用户点「确认保存」后再发一次带 `confirmed: true` 的请求。
  * 旧前端的判断是 `message.includes('confirmation')`——而 `api-client` 已经把
- * `message` 换成了错误码对应的中文文案，那条件永远为假，于是「改审批规则」怎么都存不进去，
+ * `message` 换成了错误码对应的中文文案，那条件永远为假，于是怎么都存不进去，
  * 用户只会看到「提交的内容不合法」。这条用例就是钉住这个行为。
+ *
+ * 页面已按目标站拆成 8 个分区（公司资料 / 审批流 / 订单设置 …），这里走公司资料分区：
+ * 公司名在契约里叫「公司全称」，保存按钮是「保存设置」，成功提示是「设置已保存」。
+ * 版本号不再单独显示在页面上，改用保存请求里的 `expectedVersion` 证明读到的版本是 3。
  */
-test('改订单规则要求二次确认，确认后才真正保存', async ({ page }) => {
+test('改公司资料要求二次确认，确认后才真正保存', async ({ page }) => {
   await installAuthStub(page);
 
   const savedBodies: Record<string, unknown>[] = [];
@@ -74,17 +78,18 @@ test('改订单规则要求二次确认，确认后才真正保存', async ({ pa
   await signIn(page);
   await page.goto('/settings/company');
 
-  await expect(page.getByText('当前版本 3', { exact: false })).toBeVisible();
-  await expect(page.getByLabel('公司名称')).toHaveValue('Alpha Travel');
+  // 配置真的渲染进了表单：公司全称与联系电话都来自夹具。
+  await expect(page.getByLabel('公司全称')).toHaveValue('Alpha Travel');
+  await expect(page.getByLabel('联系电话')).toHaveValue('021-12345678');
 
-  // 勾上「下单必须收定金」，这是服务端认定的敏感改动。
-  await page.getByText('下单必须收定金').click();
-  await page.getByRole('button', { name: '保存配置' }).click();
+  // 改一个公司资料字段再保存：服务端对 confirmed=false 的写回 400，页面必须弹二次确认。
+  await page.getByLabel('公司全称').fill('Alpha Travel 2');
+  await page.getByTestId('settings-company-save').click();
 
-  await expect(page.getByText('本次修改包含 审批规则 / 订单规则')).toBeVisible();
+  await expect(page.getByText('关闭操作密码属于敏感变更')).toBeVisible();
   await page.getByRole('button', { name: '确认保存' }).click();
 
-  await expect(page.getByText('公司配置已保存')).toBeVisible();
+  await expect(page.getByText('设置已保存')).toBeVisible();
 
   expect(savedBodies).toHaveLength(2);
   expect(savedBodies[0]?.confirmed).toBe(false);
@@ -92,11 +97,16 @@ test('改订单规则要求二次确认，确认后才真正保存', async ({ pa
   const confirmedSave = savedBodies[1];
   if (!confirmedSave) throw new Error('没有记录到二次确认后的保存请求');
   expect(confirmedSave.expectedVersion).toBe(3);
-  const confirmedData = confirmedSave.data as { orderRules: { requireDeposit: boolean } };
-  expect(confirmedData.orderRules.requireDeposit).toBe(true);
+  const confirmedData = confirmedSave.data as {
+    companyName?: string;
+    orderRules?: { defaultOrderType?: string; requireDeposit?: boolean };
+  };
+  expect(confirmedData.companyName).toBe('Alpha Travel 2');
+  // 整份覆盖写入：本页不编辑的 orderRules 必须原样带回（冲掉它等于清空订单默认值）。
+  expect(confirmedData.orderRules).toEqual({ defaultOrderType: 'active', requireDeposit: false });
 });
 
-/** 业务操作员的角色矩阵里没有 `settings.manage`：页面只读，两个保存按钮都不该出现。 */
+/** 业务操作员的角色矩阵里没有 `settings.manage`：页面只读——提示条在、输入禁用、保存按钮点不动。 */
 test('业务操作员看得到配置但改不了', async ({ page }) => {
   await installAuthStub(page, {
     memberships: [
@@ -111,7 +121,7 @@ test('业务操作员看得到配置但改不了', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings/company');
 
-  await expect(page.getByLabel('公司名称')).toBeDisabled();
-  await expect(page.getByRole('button', { name: '保存配置' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '保存审批流' })).toHaveCount(0);
+  await expect(page.getByLabel('公司全称')).toBeDisabled();
+  await expect(page.getByTestId('settings-read-only')).toBeVisible();
+  await expect(page.getByTestId('settings-company-save')).toBeDisabled();
 });

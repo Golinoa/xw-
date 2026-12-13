@@ -54,18 +54,21 @@ test('parity dashboard capture', async ({ page }, testInfo) => {
   await signIn(page);
   await page.waitForURL('/');
   await expect(page.getByRole('heading', { name: '仪表盘' })).toBeVisible();
-  await expect(page.getByText('成功没有捷径，唯有坚持不懈。')).toBeVisible();
-  await expect(page.getByText('有效期至 2026-12-14')).toBeVisible();
+  // 目标站顶栏没有口号与有效期，三行信息全部收进侧栏页脚。
+  await expect(page.getByText('有效订单状态')).toBeVisible();
+  await expect(page.locator('.sidebar-slogan')).toHaveText(
+    '今天的努力，是明天成功的基石。',
+  );
+  await expect(page.locator('.sidebar-expiry')).toHaveText(
+    '有效期至 2026-12-14',
+  );
   await expect(page.getByText('有单OMS v3.8.18 © 2026').first()).toBeVisible();
-  for (const group of [
-    '工作台',
-    '散拼业务',
-    '地接业务',
-    '财务管理',
-    '数据分析',
-    '基础数据',
-    '系统设置',
-  ]) {
+  await expect(page.locator('.navbar-quote')).toHaveCount(0);
+  await expect(page.locator('.saas-expiry-badge')).toHaveCount(0);
+  for (const legacy of ['散拼业务', '散拼订单', '财务管理', '数据分析']) {
+    await expect(page.getByText(legacy, { exact: true })).toHaveCount(0);
+  }
+  for (const group of ['基础数据', '地接业务', '系统设置']) {
     await expect(page.locator('.nav-section', { hasText: group }).first()).toBeVisible();
   }
   for (const label of [

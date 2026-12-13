@@ -1,11 +1,11 @@
 <script lang="ts" setup>
-import type { OrderAction, OrderDetail, OrderFinanceSummary, OrderPayable } from '@erp/contracts';
+import type { OrderAction, OrderDetail, OrderFinanceSummary, OrderPayable, OrderReceivable } from '@erp/contracts';
 
 import type { ApplicationTarget } from '../../finance/finance-application-form-modal.vue';
 
 import { computed, ref, watch } from 'vue';
 
-import { Button, Drawer, Form, FormItem, Modal, Skeleton, Space, Textarea } from 'ant-design-vue';
+import { Button, Drawer, Form, FormItem, Modal, Space, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney, formatRatio } from '#/lib/format';
@@ -60,9 +60,28 @@ const reason = ref('');
 const transitionError = ref('');
 const transitioning = ref(false);
 
+/** 供应商结算方式只用于应付明细的备注列（目标站写「(基础成本)非月结」），取自供应商列表。 */
+const settlementById = ref<Record<string, 'monthly' | 'per_trip'>>({});
+
+/**
+ * 订单操作日志：目标站四表之一。
+ *
+ * 数据源现状（契约层事实）：`listAuditEvents` 支持 `entityType`/`action`/`actorId`/`from`/`to`，
+ * 但**没有 entityId 参数**，且 `apps/api/src/modules/orders` 目前不写 audit_events。
+ * 所以这里按 entityType='order' 拉一页再按 entityId 过滤：有数据就真显示，没数据就明说缺口，
+ * 不造假行、不用 updatedAt 之类的近似值冒充操作历史。
+ */
+const logs = ref<
+  { action: string; actorName: string; createdAt: string; detail: string; id: string }[]
+>([]);
+const logsLoading = ref(false);
+const logsError = ref('');
+
+const applyPickerKind = ref<'' | 'payment' | 'receipt'>('');
+const applyPickerLines = ref<{ availableAmount: number; id: string; name: string }[]>([]);
+
 let requestSeq = 0;
 
-/** 财务摘要单独取，失败静默降级为「不显示」：用户至少要能看到订单主体。 */
 async function loadFinance(orderId: string, seq: number) {
   try {
     const result = await authStore.api.call('getOrderFinance', { params: { orderId } });
@@ -70,6 +89,55 @@ async function loadFinance(orderId: string, seq: number) {
     finance.value = result.finance;
   } catch {
     if (seq === requestSeq) finance.value = null;
+  }
+}
+
+async function loadSettlements(order: OrderDetail, seq: number) {
+  const supplierIds = new Set(order.payables.map((line) => line.supplierId));
+  if (supplierIds.size === 0) {
+    settlementById.value = {};
+    return;
+  }
+  try {
+    const result = await authStore.api.call('listSuppliers', {
+      body: { activeOnly: 'true', page: 1, pageSize: 100 },
+    });
+    if (seq !== requestSeq) return;
+    const map: Record<string, 'monthly' | 'per_trip'> = {};
+    for (const supplier of result.items) {
+      if (supplierIds.has(supplier.id)) map[supplier.id] = supplier.settlement;
+    }
+    settlementById.value = map;
+  } catch {
+    // 结算方式只是备注里的附加信息，取不到就不写，不影响订单主体。
+    if (seq === requestSeq) settlementById.value = {};
+  }
+}
+
+async function loadLogs(orderId: string, seq: number) {
+  logsLoading.value = true;
+  logsError.value = '';
+  try {
+    const result = await authStore.api.call('listAuditEvents', {
+      body: { entityType: 'order', order: 'desc', page: 1, pageSize: 100, sort: 'createdAt' },
+    });
+    if (seq !== requestSeq) return;
+    logs.value = result.items
+      .filter((event) => event.entityId === orderId)
+      .map((event) => ({
+        action: event.action,
+        actorName: event.actorName,
+        createdAt: event.createdAt,
+        detail: event.summary,
+        id: event.id,
+      }));
+  } catch (error_) {
+    if (seq !== requestSeq) return;
+    logs.value = [];
+    logsError.value =
+      error_ instanceof ApiClientError ? error_.message : $t('business-orders.detail.logsFailed');
+  } finally {
+    if (seq === requestSeq) logsLoading.value = false;
   }
 }
 
@@ -83,6 +151,8 @@ async function load(orderId: string) {
     detail.value = result.order;
     finance.value = null;
     void loadFinance(orderId, seq);
+    void loadSettlements(result.order, seq);
+    void loadLogs(orderId, seq);
   } catch (error_) {
     if (seq !== requestSeq) return;
     const text =
@@ -107,6 +177,9 @@ watch(
       pendingAction.value = null;
       transitionError.value = '';
       reason.value = '';
+      logs.value = [];
+      logsError.value = '';
+      applyPickerKind.value = '';
       return;
     }
     if (!orderId) return;
@@ -149,6 +222,44 @@ function startApplication(
     orderNumber: order.orderNumber,
   };
   applicationOpen.value = true;
+}
+
+/** 申请入口是订单级的（对齐目标站顶部按钮）；具体挂到哪一行由这里选。 */
+function openApplyPicker(kind: 'payment' | 'receipt') {
+  const order = detail.value;
+  if (!order) return;
+  const rows = (kind === 'receipt' ? order.receivables : order.payables).filter(
+    (line) => line.availableAmount > 0,
+  );
+  if (rows.length === 0) {
+    applyPickerLines.value = [];
+    applyPickerKind.value = '';
+    return;
+  }
+  if (rows.length === 1) {
+    const only = rows[0]!;
+    startApplication(kind, only);
+    return;
+  }
+  applyPickerKind.value = kind;
+  applyPickerLines.value = rows.map((line) => ({
+    availableAmount: line.availableAmount,
+    id: line.id,
+    name: line.name,
+  }));
+}
+
+function applyPickerTitle(): string {
+  return applyPickerKind.value === 'receipt'
+    ? $t('business-orders.detail.pickReceivable')
+    : $t('business-orders.detail.pickPayable');
+}
+
+function pickApplyLine(line: { availableAmount: number; id: string; name: string }) {
+  const kind = applyPickerKind.value;
+  if (kind !== 'receipt' && kind !== 'payment') return;
+  applyPickerKind.value = '';
+  startApplication(kind, line);
 }
 
 /** 申请后在途金额变了，回读订单与摘要；只改本地数字会让上限停在旧值。 */
@@ -225,23 +336,169 @@ function actionLabel(action: OrderAction): string {
 function statusBadgeClass(status: string): string {
   return `badge badge-status badge-${status}`;
 }
+
+/* ---------------------------------------------------------------- 四表口径 */
+
+const receivableTotal = computed(() =>
+  (detail.value?.receivables ?? []).reduce((sum, line) => sum + line.amount, 0),
+);
+const payableTotal = computed(() =>
+  (detail.value?.payables ?? []).reduce((sum, line) => sum + line.amount, 0),
+);
+
+/** 目标站「应收项目（¥7,500.00）」——标题里带合计，不另起一列。 */
+const receivableTitle = computed(() =>
+  $t('business-orders.detail.receivableTitle', { amount: formatMoney(receivableTotal.value) }),
+);
+const payableTitle = computed(() =>
+  $t('business-orders.detail.payableTitle', { amount: formatMoney(payableTotal.value) }),
+);
+
+/** 费用类型只用于备注列；历史行可能为 null，明确显示「未分类」而不是猜一个类型。 */
+const FEE_CATEGORY_KEYS: Record<string, string> = {
+  other: 'shell.orders.feeCategoryOther',
+  ticket: 'shell.orders.feeCategoryTicket',
+  total: 'shell.orders.feeCategoryTotal',
+  vehicle: 'shell.orders.feeCategoryVehicle',
+};
+
+function feeCategoryText(line: OrderReceivable): string {
+  if (!line.feeCategory) return $t('business-orders.detail.uncategorized');
+  const key = FEE_CATEGORY_KEYS[line.feeCategory];
+  return key ? $t(key) : $t('business-orders.detail.uncategorized');
+}
+
+/** 应付备注照目标站写「供应商名(费用类型)结算方式」。 */
+function payableRemark(line: OrderPayable): string {
+  const settlement = settlementById.value[line.supplierId];
+  const settlementText =
+    settlement === 'monthly'
+      ? $t('business-orders.detail.settlementMonthly')
+      : (settlement === 'per_trip'
+        ? $t('business-orders.detail.settlementPerTrip')
+        : '');
+  return `${line.supplierName}(${feeCategoryText(line)})${settlementText}`;
+}
+
+/** 操作日志的 action 是机器值（如 order.status_changed），能翻就翻，翻不了原样显示。 */
+const LOG_ACTION_KEYS: Record<string, string> = {
+  'order.created': 'business-orders.detail.logActionCreated',
+  'order.deleted': 'business-orders.detail.logActionDeleted',
+  'order.status_changed': 'business-orders.detail.logActionStatus',
+  'order.updated': 'business-orders.detail.logActionUpdated',
+};
+
+function logActionText(action: string): string {
+  const key = LOG_ACTION_KEYS[action];
+  return key ? $t(key) : action;
+}
+
+/**
+ * 名单模板下载：目标站给的是一份 CSV 模板（/templates/tourist_import_template.csv）。
+ * 这里用同一套列名就地生成——列名与导入向导读的列一一对应，不需要后端出文件。
+ */
+const TEMPLATE_COLUMNS = [
+  '姓名',
+  '证件类型',
+  '证件号',
+  '手机',
+  '类型',
+  '年龄',
+  '性别',
+  '备注',
+] as const;
+
+function downloadTemplate() {
+  const csv = '\uFEFF' + TEMPLATE_COLUMNS.join(',') + '\r\n';
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'tourist_import_template.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+const financeRows = computed(() => {
+  const value = finance.value;
+  if (!value) return [];
+  return [
+    {
+      label: $t('shell.orders.finReceivedUncollected'),
+      value: `${formatMoney(value.confirmedReceivable)} / ${formatMoney(value.uncollectedAmount)}`,
+    },
+    {
+      label: $t('shell.orders.finPaidUnpaid'),
+      value: `${formatMoney(value.confirmedPayable)} / ${formatMoney(value.unpaidAmount)}`,
+    },
+    {
+      label: $t('shell.orders.finCollectionProgress'),
+      value: formatRatio(value.collectionProgress),
+    },
+    { label: $t('shell.orders.finPaymentProgress'), value: formatRatio(value.paymentProgress) },
+    {
+      label: $t('shell.orders.finApplicableReceivable'),
+      value: formatMoney(value.applicableReceivable),
+    },
+    {
+      label: $t('shell.orders.finApplicablePayable'),
+      value: formatMoney(value.applicablePayable),
+    },
+    { label: $t('shell.orders.finGrossMargin'), value: formatRatio(value.grossMargin) },
+    { label: $t('shell.orders.finNetCashflow'), value: formatMoney(value.netCashflow) },
+  ];
+});
 </script>
 
 <template>
-  <Drawer :open="open" :title="$t('shell.orders.detailTitle')" :width="760" @close="close">
+  <Drawer
+    :open="open"
+    :title="$t('shell.orders.detailTitle')"
+    :width="920"
+    data-testid="order-detail-drawer"
+    @close="close"
+  >
     <template #extra>
-      <Space v-if="detail && canWrite" wrap>
-        <Button :disabled="!editable" @click="startEdit">{{ $t('shell.orders.edit') }}</Button>
-        <Button @click="ownershipOpen = true">{{ $t('shell.orders.assignTitle') }}</Button>
+      <Space v-if="detail" wrap>
+        <Button
+          v-if="canWrite"
+          :disabled="!editable"
+          data-testid="detail-edit-button"
+          @click="startEdit"
+        >
+          {{ $t('shell.orders.edit') }}
+        </Button>
+        <Button
+          v-if="canApplyHere"
+          data-testid="detail-apply-receipt"
+          @click="openApplyPicker('receipt')"
+        >
+          {{ $t('shell.orders.applyReceipt') }}
+        </Button>
+        <Button
+          v-if="canApplyHere"
+          data-testid="detail-apply-payment"
+          @click="openApplyPicker('payment')"
+        >
+          {{ $t('shell.orders.applyPayment') }}
+        </Button>
         <Button
           v-for="action in actions"
           :key="action"
           :danger="action === 'cancel'"
+          :data-testid="`detail-action-${action}`"
           :type="action === 'confirm' ? 'primary' : 'default'"
           @click="startAction(action)"
         >
           {{ actionLabel(action) }}
         </Button>
+        <Button v-if="canWrite" @click="ownershipOpen = true">
+          {{ $t('shell.orders.assignTitle') }}
+        </Button>
+        <Button data-testid="detail-download-template" @click="downloadTemplate">
+          {{ $t('business-orders.detail.downloadTemplate') }}
+        </Button>
+        <Button type="link" @click="close">{{ $t('business-orders.detail.backToList') }}</Button>
       </Space>
     </template>
 
@@ -267,229 +524,194 @@ function statusBadgeClass(status: string): string {
         </div>
       </div>
 
-      <div class="oms-table-scroll">
-        <table class="table table-sm table-bordered oms-detail-table mb-0">
-          <tbody>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colOrderNumber') }}</th>
-              <td>{{ detail.orderNumber }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.colStatus') }}</th>
-              <td>
-                <span :class="statusBadgeClass(detail.status)">
-                  {{ $t(ORDER_STATUS_LABEL_KEYS[detail.status]) }}
-                </span>
-              </td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colType') }}</th>
-              <td>{{ $t(ORDER_TYPE_LABEL_KEYS[detail.orderType]) }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.colCustomer') }}</th>
-              <td>{{ detail.customerName }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colRoute') }}</th>
-              <td>{{ detail.routeName ?? '—' }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.colDates') }}</th>
-              <td>{{ detail.departureDate ?? '—' }} → {{ detail.returnDate ?? '—' }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colPeople') }}</th>
-              <td>{{ detail.adultCount }} / {{ detail.childCount }} / {{ detail.personCount }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.colReceivableTotal') }}</th>
-              <td>{{ formatMoney(detail.receivableTotal) }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colPayableTotal') }}</th>
-              <td>{{ formatMoney(detail.payableTotal) }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.colProfit') }}</th>
-              <td :class="detail.profit < 0 ? 'text-danger' : 'text-success'">
-                {{ formatMoney(detail.profit) }}
-              </td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colCreatedAt') }}</th>
-              <td>{{ formatDateTime(detail.createdAt) }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.colUpdatedAt') }}</th>
-              <td>{{ formatDateTime(detail.updatedAt) }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colRemark') }}</th>
-              <td colspan="3" class="text-break" style="white-space: pre-wrap">
-                {{ detail.remark ?? '—' }}
-              </td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colStatusReason') }}</th>
-              <td colspan="3">{{ detail.statusReason ?? '—' }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.colVersion') }}</th>
-              <td colspan="3">{{ detail.version }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <section data-testid="detail-basic-info">
+        <h4 class="oms-section-title">{{ $t('business-orders.detail.basicTitle') }}</h4>
+        <div class="oms-table-scroll">
+          <table class="table table-sm table-bordered oms-detail-table mb-0">
+            <tbody>
+              <tr>
+                <th class="oms-detail-label">{{ $t('shell.orders.colOrderNumber') }}</th>
+                <td>{{ detail.orderNumber }}</td>
+                <th class="oms-detail-label">{{ $t('shell.orders.colStatus') }}</th>
+                <td>
+                  <span :class="statusBadgeClass(detail.status)">
+                    {{ $t(ORDER_STATUS_LABEL_KEYS[detail.status]) }}
+                  </span>
+                </td>
+              </tr>
+              <tr>
+                <th class="oms-detail-label">{{ $t('shell.orders.colType') }}</th>
+                <td>{{ $t(ORDER_TYPE_LABEL_KEYS[detail.orderType]) }}</td>
+                <th class="oms-detail-label">{{ $t('shell.orders.colCustomer') }}</th>
+                <td>{{ detail.customerName }}</td>
+              </tr>
+              <tr>
+                <th class="oms-detail-label">{{ $t('shell.orders.colRoute') }}</th>
+                <td>{{ detail.routeName ?? '—' }}</td>
+                <th class="oms-detail-label">{{ $t('shell.orders.colDates') }}</th>
+                <td>{{ detail.departureDate ?? '—' }} → {{ detail.returnDate ?? '—' }}</td>
+              </tr>
+              <tr>
+                <th class="oms-detail-label">{{ $t('shell.orders.colPeople') }}</th>
+                <td>{{ detail.adultCount }} / {{ detail.childCount }} / {{ detail.personCount }}</td>
+                <th class="oms-detail-label">{{ $t('shell.orders.colReceivableTotal') }}</th>
+                <td>{{ formatMoney(detail.receivableTotal) }}</td>
+              </tr>
+              <tr>
+                <th class="oms-detail-label">{{ $t('shell.orders.colPayableTotal') }}</th>
+                <td>{{ formatMoney(detail.payableTotal) }}</td>
+                <th class="oms-detail-label">{{ $t('shell.orders.colProfit') }}</th>
+                <td :class="detail.profit < 0 ? 'text-danger' : 'text-success'">
+                  {{ formatMoney(detail.profit) }}
+                </td>
+              </tr>
+              <tr>
+                <th class="oms-detail-label">{{ $t('shell.orders.colCreatedAt') }}</th>
+                <td>{{ formatDateTime(detail.createdAt) }}</td>
+                <th class="oms-detail-label">{{ $t('shell.orders.colUpdatedAt') }}</th>
+                <td>{{ formatDateTime(detail.updatedAt) }}</td>
+              </tr>
+              <tr>
+                <th class="oms-detail-label">{{ $t('shell.orders.colStatusReason') }}</th>
+                <td>{{ detail.statusReason ?? '—' }}</td>
+                <th class="oms-detail-label">{{ $t('shell.orders.colVersion') }}</th>
+                <td>{{ detail.version }}</td>
+              </tr>
+              <tr>
+                <th class="oms-detail-label">{{ $t('shell.orders.colRemark') }}</th>
+                <td colspan="3" class="text-break" style="white-space: pre-wrap">
+                  {{ detail.remark ?? '—' }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-      <h4 class="oms-section-title">{{ $t('shell.orders.financeSection') }}</h4>
-      <div v-if="finance" class="oms-table-scroll">
-        <table class="table table-sm table-bordered oms-detail-table mb-0">
-          <tbody>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.finReceivedUncollected') }}</th>
-              <td>
-                {{ formatMoney(finance.confirmedReceivable) }} /
-                {{ formatMoney(finance.uncollectedAmount) }}
-              </td>
-              <th class="oms-detail-label">{{ $t('shell.orders.finPaidUnpaid') }}</th>
-              <td>
-                {{ formatMoney(finance.confirmedPayable) }} /
-                {{ formatMoney(finance.unpaidAmount) }}
-              </td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.finCollectionProgress') }}</th>
-              <td>{{ formatRatio(finance.collectionProgress) }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.finPaymentProgress') }}</th>
-              <td>{{ formatRatio(finance.paymentProgress) }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.finPendingReceivable') }}</th>
-              <td>{{ formatMoney(finance.pendingReceivable) }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.finPendingPayable') }}</th>
-              <td>{{ formatMoney(finance.pendingPayable) }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.finApplicableReceivable') }}</th>
-              <td>{{ formatMoney(finance.applicableReceivable) }}</td>
-              <th class="oms-detail-label">{{ $t('shell.orders.finApplicablePayable') }}</th>
-              <td>{{ formatMoney(finance.applicablePayable) }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.finGrossMargin') }}</th>
-              <td :class="(finance.grossMargin ?? 0) < 0 ? 'text-danger' : 'text-success'">
-                {{ formatRatio(finance.grossMargin) }}
-              </td>
-              <th class="oms-detail-label">{{ $t('shell.orders.finRevenuePerPerson') }}</th>
-              <td>{{ formatMoney(finance.revenuePerPerson) }}</td>
-            </tr>
-            <tr>
-              <th class="oms-detail-label">{{ $t('shell.orders.finNetCashflow') }}</th>
-              <td :class="finance.netCashflow < 0 ? 'text-danger' : 'text-success'">
-                {{ formatMoney(finance.netCashflow) }}
-              </td>
-              <th class="oms-detail-label">{{ $t('shell.orders.finPersonCount') }}</th>
-              <td>{{ finance.personCount }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <Skeleton v-else active :paragraph="{ rows: 2 }" />
+      <section v-if="financeRows.length > 0" data-testid="detail-finance-strip">
+        <h4 class="oms-section-title">{{ $t('shell.orders.financeSection') }}</h4>
+        <dl class="oms-finance-strip">
+          <div v-for="row in financeRows" :key="row.label" class="oms-finance-item">
+            <dt>{{ row.label }}</dt>
+            <dd>{{ row.value }}</dd>
+          </div>
+        </dl>
+      </section>
 
-      <h4 class="oms-section-title">{{ $t('shell.orders.receivablesSection') }}</h4>
-      <div class="oms-table-scroll">
-        <table class="table table-hover oms-data-table mb-0">
-          <thead>
-            <tr>
-              <th>{{ $t('shell.orders.colName') }}</th>
-              <th class="text-end" style="width: 130px">{{ $t('shell.orders.colAmount') }}</th>
-              <th class="text-end" style="width: 130px">{{ $t('shell.orders.colConfirmed') }}</th>
-              <th class="text-end" style="width: 130px">{{ $t('shell.orders.colPending') }}</th>
-              <th class="text-end" style="width: 140px">{{ $t('shell.orders.colApplicable') }}</th>
-              <th style="width: 110px">{{ $t('shell.orders.colAction') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="line in detail.receivables" :key="line.id">
-              <td>{{ line.name }}</td>
-              <td class="text-end">{{ formatMoney(line.amount) }}</td>
-              <td class="text-end">{{ formatMoney(line.confirmedAmount) }}</td>
-              <td class="text-end">{{ formatMoney(line.pendingAmount) }}</td>
-              <td class="text-end">{{ formatMoney(line.availableAmount) }}</td>
-              <td>
-                <button
-                  v-if="canApplyHere && line.availableAmount > 0"
-                  class="btn btn-link btn-sm p-0 text-decoration-none"
-                  type="button"
-                  @click="startApplication('receipt', line)"
-                >
-                  {{ $t('shell.orders.applyReceipt') }}
-                </button>
-                <span v-else class="small text-muted">
-                  {{ line.availableAmount > 0 ? '—' : $t('shell.orders.fullAmount') }}
-                </span>
-              </td>
-            </tr>
-            <tr v-if="detail.receivables.length === 0">
-              <td class="py-3 text-center text-muted" colspan="6">
-                {{ $t('shell.orders.noReceivables') }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <section data-testid="detail-receivables">
+        <h4 class="oms-section-title">{{ receivableTitle }}</h4>
+        <div class="oms-table-scroll">
+          <table class="table table-hover oms-data-table mb-0">
+            <thead>
+              <tr>
+                <th style="width: 52px">{{ $t('business-orders.detail.colIndex') }}</th>
+                <th>{{ $t('business-orders.detail.colReceivableItem') }}</th>
+                <th class="text-end" style="width: 140px">{{ $t('shell.orders.colAmount') }}</th>
+                <th>{{ $t('shell.orders.colRemark') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(line, index) in detail.receivables" :key="line.id">
+                <td>{{ index + 1 }}</td>
+                <td>{{ line.name }}</td>
+                <td class="text-end">{{ formatMoney(line.amount) }}</td>
+                <td class="text-muted">{{ feeCategoryText(line) }}</td>
+              </tr>
+              <tr v-if="detail.receivables.length === 0">
+                <td class="py-3 text-center text-muted" colspan="4">
+                  {{ $t('shell.orders.noReceivables') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-      <div class="mt-4">
-        <h4 class="oms-section-title">{{ $t('shell.orders.invoicesSection') }}</h4>
-        <AttachmentPanel :can-write="canApply" :entity-id="detail.id" entity-type="order_invoice" />
-      </div>
+      <section data-testid="detail-payables">
+        <h4 class="oms-section-title">{{ payableTitle }}</h4>
+        <div class="oms-table-scroll">
+          <table class="table table-hover oms-data-table mb-0">
+            <thead>
+              <tr>
+                <th style="width: 52px">{{ $t('business-orders.detail.colIndex') }}</th>
+                <th>{{ $t('business-orders.detail.colPayableItem') }}</th>
+                <th class="text-end" style="width: 140px">{{ $t('shell.orders.colAmount') }}</th>
+                <th>{{ $t('shell.orders.colRemark') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(line, index) in detail.payables" :key="line.id">
+                <td>{{ index + 1 }}</td>
+                <td>{{ line.name }}</td>
+                <td class="text-end">{{ formatMoney(line.amount) }}</td>
+                <td class="text-muted">
+                  <span>{{ payableRemark(line as OrderPayable) }}</span>
+                  <button
+                    class="btn btn-link btn-sm p-0 ms-2 text-decoration-none"
+                    type="button"
+                    @click="startArrangement(line as OrderPayable)"
+                  >
+                    {{
+                      line.arrangement
+                        ? $t(
+                            `shell.orders.arrange${line.arrangement.status.charAt(0).toUpperCase()}${line.arrangement.status.slice(1)}`,
+                          )
+                        : $t('shell.orders.editArrangement')
+                    }}
+                  </button>
+                </td>
+              </tr>
+              <tr v-if="detail.payables.length === 0">
+                <td class="py-3 text-center text-muted" colspan="4">
+                  {{ $t('shell.orders.noPayables') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="mt-2 small text-muted">{{ $t('shell.orders.availableNote') }}</p>
+      </section>
 
-      <h4 class="oms-section-title">{{ $t('shell.orders.payablesSection') }}</h4>
-      <div class="oms-table-scroll">
-        <table class="table table-hover oms-data-table mb-0">
-          <thead>
-            <tr>
-              <th style="width: 160px">{{ $t('shell.orders.colSupplier') }}</th>
-              <th>{{ $t('shell.orders.colName') }}</th>
-              <th class="text-end" style="width: 140px">{{ $t('shell.orders.colAmount') }}</th>
-              <th class="text-end" style="width: 140px">{{ $t('shell.orders.colApplicable') }}</th>
-              <th style="width: 110px">{{ $t('shell.orders.colAction') }}</th>
-              <th style="width: 130px">{{ $t('shell.orders.colArrangement') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="line in detail.payables" :key="line.id">
-              <td>{{ line.supplierName }}</td>
-              <td>{{ line.name }}</td>
-              <td class="text-end">{{ formatMoney(line.amount) }}</td>
-              <td class="text-end">{{ formatMoney(line.availableAmount) }}</td>
-              <td>
-                <button
-                  v-if="canApplyHere && line.availableAmount > 0"
-                  class="btn btn-link btn-sm p-0 text-decoration-none"
-                  type="button"
-                  @click="startApplication('payment', line)"
-                >
-                  {{ $t('shell.orders.applyPayment') }}
-                </button>
-                <span v-else class="small text-muted">
-                  {{ line.availableAmount > 0 ? '—' : $t('shell.orders.fullAmount') }}
-                </span>
-              </td>
-              <td>
-                <button
-                  class="btn btn-link btn-sm p-0 text-decoration-none"
-                  type="button"
-                  @click="startArrangement(line as OrderPayable)"
-                >
-                  {{
-                    line.arrangement
-                      ? $t(
-                          `shell.orders.arrange${line.arrangement.status.charAt(0).toUpperCase()}${line.arrangement.status.slice(1)}`,
-                        )
-                      : $t('shell.orders.editArrangement')
-                  }}
-                </button>
-              </td>
-            </tr>
-            <tr v-if="detail.payables.length === 0">
-              <td class="py-3 text-center text-muted" colspan="6">
-                {{ $t('shell.orders.noPayables') }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="mt-2 small text-muted">{{ $t('shell.orders.availableNote') }}</p>
+      <section data-testid="detail-logs">
+        <h4 class="oms-section-title">{{ $t('business-orders.detail.logTitle') }}</h4>
+        <div class="oms-table-scroll">
+          <table class="table table-hover oms-data-table mb-0">
+            <thead>
+              <tr>
+                <th style="width: 170px">{{ $t('business-orders.detail.colLogTime') }}</th>
+                <th style="width: 140px">{{ $t('business-orders.detail.colLogActor') }}</th>
+                <th style="width: 160px">{{ $t('business-orders.detail.colLogAction') }}</th>
+                <th>{{ $t('business-orders.detail.colLogDetail') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in logs" :key="row.id">
+                <td>{{ formatDateTime(row.createdAt) }}</td>
+                <td>{{ row.actorName }}</td>
+                <td>{{ logActionText(row.action) }}</td>
+                <td class="text-muted">{{ row.detail }}</td>
+              </tr>
+              <tr v-if="logs.length === 0">
+                <td class="py-3 text-center text-muted" colspan="4">
+                  <div v-if="logsLoading">{{ $t('shell.common.loading') }}</div>
+                  <template v-else>
+                    <div>{{ logsError || $t('business-orders.detail.logsEmpty') }}</div>
+                    <div class="small mt-1">{{ $t('business-orders.detail.logsGap') }}</div>
+                  </template>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section data-testid="detail-tourists">
+        <TouristRosterSection
+          :can-write="canWrite"
+          :order-id="detail.id"
+          @changed="() => emit('changed', detail!)"
+        />
+      </section>
 
       <div class="mt-4">
         <OrderItinerarySection
@@ -500,11 +722,8 @@ function statusBadgeClass(status: string): string {
       </div>
 
       <div class="mt-4">
-        <TouristRosterSection
-          :can-write="canWrite"
-          :order-id="detail.id"
-          @changed="() => emit('changed', detail!)"
-        />
+        <h4 class="oms-section-title">{{ $t('shell.orders.invoicesSection') }}</h4>
+        <AttachmentPanel :can-write="canApply" :entity-id="detail.id" entity-type="order_invoice" />
       </div>
     </template>
   </Drawer>
@@ -523,6 +742,22 @@ function statusBadgeClass(status: string): string {
     @changed="emit('changed', $event)"
     @update:open="arrangementOpen = $event"
   />
+
+  <Modal
+    :footer="null"
+    :open="applyPickerKind !== ''"
+    :title="applyPickerTitle()"
+    @cancel="applyPickerKind = ''"
+  >
+    <ul class="oms-pick-list">
+      <li v-for="line in applyPickerLines" :key="line.id">
+        <button class="btn btn-link p-0 text-decoration-none" type="button" @click="pickApplyLine(line)">
+          {{ line.name }}
+        </button>
+        <span class="small text-muted ms-2">{{ formatMoney(line.availableAmount) }}</span>
+      </li>
+    </ul>
+  </Modal>
 
   <Modal
     :cancel-text="$t('shell.common.cancel')"
@@ -589,5 +824,41 @@ function statusBadgeClass(status: string): string {
   color: #4b5563;
   font-weight: 500;
   background: #f8fafc;
+}
+
+/** 财务摘要条：8 个数字一排，比一张双列键值表省一半竖向空间。 */
+.oms-finance-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fbfcfd;
+}
+
+.oms-finance-item dt {
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.oms-finance-item dd {
+  margin: 2px 0 0;
+  color: #111827;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/** 选行弹窗：应收/应付多行时挑一行挂申请。 */
+.oms-pick-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oms-pick-list li + li {
+  margin-top: 8px;
 }
 </style>

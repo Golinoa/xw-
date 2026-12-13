@@ -1,4 +1,4 @@
-import type { OrderAction, OrderStatus, OrderType, SortOrder } from '@erp/contracts';
+import type { OrderAction, OrderDateType, OrderStatus, OrderType, SortOrder } from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { createRestClient } from '../../lib/rest-client';
 import { inList, sanitizeKeyword } from '../../lib/postgrest';
@@ -49,6 +49,34 @@ const SORT_COLUMNS: Record<string, string> = {
   departureDate: 'departure_date',
   orderNumber: 'order_number',
 };
+
+/**
+ * 日期筛选的列白名单（契约里的 `dateType` 取值 → 实际列名）。
+ *
+ * 为什么不是 `query.set(filter.dateType, `gte.${filter.dateFrom}`)` 了事：
+ * PostgREST 的列名位于标识符位置，不能绑定参数。用户输入一旦进了列名位置，
+ * 拼错就是一个 400、拼对了但是别的列就是一个「筛选按了但筛错」的静默故障。
+ * 映射表让非法取值退化成默认列，而不是进 URL。
+ *
+ * 目前四个取值与列名同名，仍然保留映射：改列名时这里改一次，
+ * 契约与前端不用动。
+ */
+const DATE_COLUMNS: Record<string, string> = {
+  departure_date: 'departure_date',
+  created_at: 'created_at',
+  return_date: 'return_date',
+  updated_at: 'updated_at',
+};
+const DEFAULT_DATE_COLUMN = DATE_COLUMNS.departure_date ?? 'departure_date';
+
+/**
+ * 「两跳筛选」拿到空集合时用的哨兵 id。
+ *
+ * 供应商一条应付都没有、客户来源下没有任何客户时，如果直接省略条件，
+ * 查询会退化成「没有筛选」把整张表放出来——用户看到的是「筛过了」但拿到全部。
+ * 写一个合法的、永不存在的 uuid 等价于「结果为空」，且参数形状保持一致。
+ */
+const NO_MATCH_ID = '00000000-0000-0000-0000-000000000000';
 
 type OrderRow = {
   id: string;
@@ -199,8 +227,24 @@ export interface OrderListFilter {
   status?: OrderStatus;
   orderType?: OrderType;
   customerId?: string;
+  /** 旧参数：等价于 dateType=departure_date。 */
   departureFrom?: string;
   departureTo?: string;
+  /** 日期列白名单；缺省按 departure_date 处理。 */
+  dateType?: OrderDateType;
+  dateFrom?: string;
+  dateTo?: string;
+  /** 存在 supplier_id 匹配的应付明细。 */
+  supplierId?: string;
+  /** orders.created_by。 */
+  creatorId?: string;
+  /** 经 customers.source_id 反查客户 id 后过滤。 */
+  customerSourceId?: string;
+  /** 地区 / 线路类型：契约接受，但库内无可反查的 id 载体，服务层明确不筛。 */
+  regionId?: string;
+  routeTypeId?: string;
+  /** 对账状态：true = reconciled_at 非空。 */
+  reconciled?: 'true' | 'false';
   page: number;
   pageSize: number;
   sort: string;
@@ -398,11 +442,19 @@ export function createSupabaseOrderRepository(
   async function loadCustomers(
     organizationId: string,
     customerIds: string[],
-    extras = false,
+    extras: { contact?: boolean; source?: boolean } = {},
   ): Promise<Map<string, CustomerContact>> {
     const unique = [...new Set(customerIds)].filter(Boolean);
     if (unique.length === 0) return new Map();
-    const columns = extras ? 'id,name,phone,email,id_number,source_id' : 'id,name,phone';
+    // 来源名称既给导出，也给列表的「客户来源」列；两者共用同一次 customers 查询，
+    // 区别只是 select 里要不要多带 source_id（联系方式仍然只有导出才取）。
+    const withContact = Boolean(extras.contact);
+    const withSource = withContact || Boolean(extras.source);
+    const columns = withContact
+      ? 'id,name,phone,email,id_number,source_id'
+      : withSource
+        ? 'id,name,phone,source_id'
+        : 'id,name,phone';
     const rows = await client.rest<
       Array<{
         id: string;
@@ -416,7 +468,7 @@ export function createSupabaseOrderRepository(
       `customers?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(unique)}&select=${columns}`,
       { organizationId },
     );
-    const sourceIds = extras
+    const sourceIds = withSource
       ? ([...new Set(rows.map((row) => row.source_id).filter(Boolean))] as string[])
       : [];
     const sourceNames = new Map<string, string>();
@@ -597,7 +649,12 @@ export function createSupabaseOrderRepository(
   async function decorate(
     organizationId: string,
     rows: OrderRow[],
-    extras: { customerContact?: boolean; routeSnapshot?: boolean; creatorName?: boolean } = {},
+    extras: {
+      customerContact?: boolean;
+      customerSource?: boolean;
+      routeSnapshot?: boolean;
+      creatorName?: boolean;
+    } = {},
   ): Promise<OrderRecord[]> {
     if (rows.length === 0) return [];
     const orderIds = rows.map((row) => row.id);
@@ -605,7 +662,10 @@ export function createSupabaseOrderRepository(
       loadCustomers(
         organizationId,
         rows.map((row) => row.customer_id),
-        Boolean(extras.customerContact),
+        {
+          contact: Boolean(extras.customerContact),
+          source: Boolean(extras.customerSource),
+        },
       ),
       loadLines(organizationId, orderIds),
       extras.routeSnapshot
@@ -638,8 +698,12 @@ export function createSupabaseOrderRepository(
           ? {
               customerEmail: customer?.email ?? undefined,
               customerIdNumber: customer?.idNumber ?? undefined,
-              customerSource: customer?.sourceName ?? undefined,
             }
+          : {}),
+        // 列表只展示来源名称，不需要联系方式：把两者绑在同一个开关上，
+        // 列表就会顺带把邮箱和证件号查出来放进记录里，多一次不必要的泄露面。
+        ...(extras.customerContact || extras.customerSource
+          ? { customerSource: customer?.sourceName ?? undefined }
           : {}),
         salesOwnerId: toOptional(row.sales_owner_id),
         departureOwnerId: toOptional(row.departure_owner_id),
@@ -741,16 +805,76 @@ export function createSupabaseOrderRepository(
     customerId?: string;
     departureFrom?: string;
     departureTo?: string;
+    dateType?: OrderDateType;
+    dateFrom?: string;
+    dateTo?: string;
+    supplierId?: string;
+    creatorId?: string;
+    customerSourceId?: string;
+    regionId?: string;
+    routeTypeId?: string;
+    reconciled?: 'true' | 'false';
     ownerUserId?: string;
   }): Promise<URLSearchParams> {
     const query = new URLSearchParams();
     query.set('organization_id', `eq.${filter.organizationId}`);
-    if (filter.ownerUserId) query.set('created_by', `eq.${filter.ownerUserId}`);
     if (filter.status) query.set('status', `eq.${filter.status}`);
     if (filter.orderType) query.set('order_type', `eq.${filter.orderType}`);
     if (filter.customerId) query.set('customer_id', `eq.${filter.customerId}`);
-    if (filter.departureFrom) query.set('departure_date', `gte.${filter.departureFrom}`);
-    if (filter.departureTo) query.append('departure_date', `lte.${filter.departureTo}`);
+
+    // 日期区间：新参数（dateType / dateFrom / dateTo）一旦出现就以它为准，
+    // 旧参数只在三者都没有时生效。叠加会让「按创建日期筛」暗中再按出团日期筛一遍，
+    // 条数永远偏少，而界面上看不出第二条条件从哪里来。
+    const typedRange = Boolean(filter.dateType || filter.dateFrom || filter.dateTo);
+    const dateColumn = DATE_COLUMNS[filter.dateType ?? DEFAULT_DATE_COLUMN] ?? DEFAULT_DATE_COLUMN;
+    const dateFrom = typedRange ? filter.dateFrom : filter.departureFrom;
+    const dateTo = typedRange ? filter.dateTo : filter.departureTo;
+    if (dateFrom) query.set(dateColumn, `gte.${dateFrom}`);
+    if (dateTo) query.append(dateColumn, `lte.${dateTo}`);
+
+    // 创建人：own 数据范围先写 created_by，creatorId 再写会覆盖它。两个都给了却指向
+    // 不同的人时，正确答案是「空集」，而不是悄悄按后者筛出别人的单。
+    if (filter.ownerUserId) query.set('created_by', `eq.${filter.ownerUserId}`);
+    if (filter.creatorId) {
+      const conflicts = Boolean(filter.ownerUserId) && filter.ownerUserId !== filter.creatorId;
+      query.set('created_by', conflicts ? inList([NO_MATCH_ID]) : `eq.${filter.creatorId}`);
+    }
+
+    // 供应商不在订单表上：先按应付明细收窄到 order_id 集合，再用 in 过滤订单
+    //（与财务申请的 applySupplier 同一口径，两处看到的是同一批订单）。
+    if (filter.supplierId) {
+      const payableOrders = await client.rest<Array<{ order_id: string }>>(
+        `order_payables?organization_id=eq.${encodeURIComponent(filter.organizationId)}&supplier_id=eq.${encodeURIComponent(filter.supplierId)}&select=order_id`,
+        { organizationId: filter.organizationId },
+      );
+      const orderIds = [...new Set(payableOrders.map((row) => row.order_id))];
+      query.set('id', inList(orderIds.length > 0 ? orderIds : [NO_MATCH_ID]));
+    }
+
+    // 客户来源：customers.source_id → 客户 id 集合 → orders.customer_id。
+    if (filter.customerSourceId) {
+      const sourceCustomers = await client.rest<Array<{ id: string }>>(
+        `customers?organization_id=eq.${encodeURIComponent(filter.organizationId)}&source_id=eq.${encodeURIComponent(filter.customerSourceId)}&select=id`,
+        { organizationId: filter.organizationId },
+      );
+      const customerIds = [...new Set(sourceCustomers.map((row) => row.id))];
+      // 与 customerId 落在同一列：两个条件取交集，而不是让后写的覆盖掉前一个。
+      if (filter.customerId) {
+        const matched = customerIds.includes(filter.customerId);
+        query.set('customer_id', matched ? `eq.${filter.customerId}` : inList([NO_MATCH_ID]));
+      } else {
+        query.set('customer_id', inList(customerIds.length > 0 ? customerIds : [NO_MATCH_ID]));
+      }
+    }
+
+    // 对账状态：列可能存在也可能为空，两个方向都必须显式写，不能靠「省略 = 全部」。
+    if (filter.reconciled) {
+      query.set('reconciled_at', filter.reconciled === 'true' ? 'not.is.null' : 'is.null');
+    }
+
+    // regionId / routeTypeId：契约接受（复刻前端按目标站原样带上），这里明确不筛。
+    // orders 上没有这两列；routes 表只有 region / route_type 两段自由文本，
+    // 既没有 id 也没有字典表，任何反查都只能靠名称猜——宁可先不动，也不发明列名。
 
     const keyword = filter.keyword ? sanitizeKeyword(filter.keyword) : '';
     if (keyword) {
@@ -809,6 +933,13 @@ export function createSupabaseOrderRepository(
         ...(filter.customerId ? { customerId: filter.customerId } : {}),
         ...(filter.departureFrom ? { departureFrom: filter.departureFrom } : {}),
         ...(filter.departureTo ? { departureTo: filter.departureTo } : {}),
+        ...(filter.dateType ? { dateType: filter.dateType } : {}),
+        ...(filter.dateFrom ? { dateFrom: filter.dateFrom } : {}),
+        ...(filter.dateTo ? { dateTo: filter.dateTo } : {}),
+        ...(filter.supplierId ? { supplierId: filter.supplierId } : {}),
+        ...(filter.creatorId ? { creatorId: filter.creatorId } : {}),
+        ...(filter.customerSourceId ? { customerSourceId: filter.customerSourceId } : {}),
+        ...(filter.reconciled ? { reconciled: filter.reconciled } : {}),
         ...(filter.ownerUserId ? { ownerUserId: filter.ownerUserId } : {}),
       });
       query.set('deleted_at', 'is.null');
@@ -822,7 +953,15 @@ export function createSupabaseOrderRepository(
       });
       // 列表要展示「未收 / 未付」（R-ORDER-03），这两个数只能从明细行算出来。
       // 明细按当前页订单批量取一次，不会退化成 N+1。
-      return { items: await decorate(filter.organizationId, page.rows), total: page.total };
+      // 复刻版列表还要「客户来源」「创建人」两列：来源复用同一次客户查询的
+      // source_id，创建人走一次组织级成员名单 RPC（组织不大，一次就够）。
+      return {
+        items: await decorate(filter.organizationId, page.rows, {
+          customerSource: true,
+          creatorName: true,
+        }),
+        total: page.total,
+      };
     },
 
     async listDeleted(organizationId, query) {

@@ -14,6 +14,7 @@ import {
   matrixSize,
   permissionGroups,
   permissionLabelKey,
+  roleGroupCounts,
   roleRows,
   unlistedPermissions,
 } from './roles-display';
@@ -58,6 +59,7 @@ const roleViews = computed(() =>
         : 'basic-system.roles.dataScopeOwn',
     permissionCount: draft.value[row.code as AuthRole]?.size ?? 0,
     granted: new Set<string>(draft.value[row.code as AuthRole]),
+    groupCounts: roleGroupCounts(new Set<string>(draft.value[row.code as AuthRole])),
   })),
 );
 
@@ -271,7 +273,12 @@ watch(organizationId, (id) => {
           <div class="row g-3 mt-1">
             <div v-for="role in roleViews" :key="role.code" class="col-md-6">
               <div class="card h-100">
-                <div class="card-header fw-semibold">{{ $t(role.roleLabelKey) }}</div>
+                <div class="card-header d-flex align-items-center justify-content-between">
+                  <span class="fw-semibold">{{ $t(role.roleLabelKey) }}</span>
+                  <span class="badge bg-secondary-subtle text-secondary">{{
+                    $t('basic-system.roles.permissionCount', { count: role.permissionCount })
+                  }}</span>
+                </div>
                 <div class="card-body small">
                   <p class="mb-1">
                     <span class="text-muted">{{ $t('basic-system.roles.colCode') }}：</span
@@ -286,12 +293,11 @@ watch(organizationId, (id) => {
                     >{{ $t('basic-system.roles.permissionCount', { count: role.permissionCount }) }}
                   </p>
                   <span
-                    v-for="group in groups.filter((entry) =>
-                      entry.permissions.some((permission) => role.granted.has(permission)),
-                    )"
-                    :key="group.group"
+                    v-for="entry in role.groupCounts"
+                    :key="entry.group"
                     class="badge bg-primary-subtle text-primary me-1"
-                    >{{ $t(group.labelKey) }}</span
+                    :data-testid="`role-group-${role.code}-${entry.group}`"
+                    >{{ $t(entry.labelKey) }} {{ entry.count }}</span
                   >
                 </div>
               </div>

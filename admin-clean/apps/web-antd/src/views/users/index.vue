@@ -17,6 +17,7 @@ import {
   isInviteEmailValid,
   MEMBER_ROLE_OPTIONS,
   MEMBER_STATUS_OPTIONS,
+  memberCompanyLabel,
   memberName,
   memberRoleLabelKey,
 } from './users-display';
@@ -53,6 +54,13 @@ const permissions = computed<readonly Permission[]>(() => {
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORGANIZATION_READ));
 const canManage = computed(() => permissions.value.includes(PERMISSIONS.MEMBER_MANAGE));
 
+const organizationId = computed(() => authStore.currentOrganization?.organizationId ?? '');
+/**
+ * 公司名：成员接口不带公司名，只能从 getCompanySettings 取。
+ * 没有 settings 读权限或接口失败时留空，表格退回组织 ID，不伪造。
+ */
+const companyName = ref('');
+
 const visibleMembers = computed(() => filterMembers(members.value, filters));
 const counts = computed(() => countMembers(members.value));
 
@@ -70,6 +78,7 @@ const statusOptions = MEMBER_STATUS_OPTIONS.map((status) => ({
 
 const columns = [
   { dataIndex: 'displayName', key: 'displayName', title: $t('basic-system.users.colName') },
+  { key: 'company', title: $t('basic-system.users.colCompany'), width: 200 },
   { dataIndex: 'userId', key: 'userId', title: $t('basic-system.users.colUserId') },
   { dataIndex: 'role', key: 'role', title: $t('basic-system.users.colRole'), width: 120 },
   { dataIndex: 'status', key: 'status', title: $t('basic-system.users.colStatus'), width: 100 },
@@ -98,6 +107,21 @@ async function load() {
     loadFailed.value = describeError(error, 'basic-system.users.loadFailed');
   } finally {
     loading.value = false;
+  }
+  await loadCompanyName();
+}
+
+/**
+ * 公司名单独取一次，失败不算列表失败：没有 settings 读权限时这一列照常显示组织 ID。
+ * 只有成功拿到 companyName 才覆盖，避免一次 403 把已有值清空。
+ */
+async function loadCompanyName() {
+  try {
+    const settings = await authStore.api.call('getCompanySettings');
+    const name = (settings.data?.companyName ?? '').trim();
+    if (name) companyName.value = name;
+  } catch {
+    // 无权限或接口异常：保留空值，表格退回组织 ID
   }
 }
 
@@ -267,6 +291,17 @@ onMounted(load);
         </div>
       </div>
       <div class="card oms-card oms-list-card">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+          <span class="fw-semibold">{{ $t('basic-system.users.totalTitle') }}</span>
+          <span class="badge bg-secondary" data-testid="users-total">{{ counts.total }}</span>
+          <span class="text-muted small" data-testid="users-total-detail">{{
+            $t('basic-system.users.total', {
+              total: counts.total,
+              active: counts.active,
+              disabled: counts.disabled,
+            })
+          }}</span>
+        </div>
         <div class="card-body p-0">
           <div class="oms-table-scroll">
             <table class="table table-hover oms-data-table mb-0">
@@ -279,6 +314,11 @@ onMounted(load);
                 <tr v-for="record in visibleMembers" :key="record.userId">
                   <td v-for="col in columns" :key="String(col.key)">
                     <template v-if="col.key === 'displayName'">{{ memberName(record) }}</template>
+                    <template v-else-if="col.key === 'company'">
+{{
+                      memberCompanyLabel(companyName, organizationId)
+                    }}
+</template>
                     <template v-else-if="col.key === 'userId'">{{ record.userId }}</template>
                     <template v-else-if="col.key === 'role'">
 {{
@@ -334,7 +374,12 @@ onMounted(load);
                     </template>
                   </td>
                 </tr>
-                <tr v-if="visibleMembers.length === 0">
+                <tr v-if="loading">
+                  <td :colspan="columns.length" class="text-center text-muted py-5">
+                    {{ $t('common.loading') }}
+                  </td>
+                </tr>
+                <tr v-else-if="visibleMembers.length === 0">
                   <td :colspan="columns.length" class="text-center text-muted py-5">
                     {{
                       members.length === 0

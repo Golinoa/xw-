@@ -8,6 +8,8 @@
   "colStage": "级次",
   "colSummary": "详情",
   "colTime": "时间",
+  "dateFrom": "开始日期",
+  "dateTo": "结束日期",
   "description": "审计日志：谁、在什么时候、对哪个对象做了什么，含审批级次文案。",
   "empty": "暂无审计记录",
   "entityPlaceholder": "对象类型",

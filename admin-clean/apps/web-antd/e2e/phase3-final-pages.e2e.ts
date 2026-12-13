@@ -48,7 +48,8 @@ test('订单页渲染列表，状态迁移必带原因', async ({ page }) => {
   await enter(page);
   await page.goto('/orders');
   await expect(page.getByText('OD-20261124-001')).toBeVisible();
-  await expect(page.getByText('进行中')).toBeVisible();
+  // 「进行中」在页签与状态列各有一处，按表格定位到行内的状态徽标。
+  await expect(page.getByTestId('orders-table')).toContainText('进行中');
 });
 
 test('游客独立页选订单后展示名单', async ({ page }) => {
@@ -172,28 +173,33 @@ test('CRM 线索页渲染列表与漏斗', async ({ page }) => {
 test('收款与付款分属两页，各自只认自己那一侧明细', async ({ page }) => {
   await installAuthStub(page);
   const requested: string[] = [];
-  await page.route('**/api/receivables**', (route) => {
-    requested.push('receivables');
-    return fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 });
-  });
-  await page.route('**/api/payables**', (route) => {
-    requested.push('payables');
+  // 重写后两页的数据源是 finance_applications（申请单），靠请求体里的 kind 分侧：
+  // 收款管理发 kind=receipt，付款管理发 kind=payment，不再各拉一张应收/应付明细表。
+  await page.route('**/api/finance-applications**', (route) => {
+    const request = route.request();
+    const payload: Record<string, string> = Object.fromEntries(
+      new URL(request.url()).searchParams.entries(),
+    );
+    const raw = request.postData();
+    if (raw) Object.assign(payload, JSON.parse(raw) as Record<string, string>);
+    // KPI 统计请求 pageSize=1 且不带 kind，只统计列表请求（每页 15 条）。
+    if (payload.pageSize !== '1') requested.push(String(payload.kind));
     return fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 });
   });
   await page.goto('/auth/login');
   await signIn(page);
 
   await page.goto('/customer-payments');
-  await expect(page.getByText('应收明细')).toBeVisible();
+  await expect(page.getByText('收款管理').first()).toBeVisible();
   // 页内不该再有「应付明细」切换入口——切页签会把应收的查询状态一起带过去。
   await expect(page.getByRole('button', { name: '应付明细' })).toHaveCount(0);
 
   await page.goto('/supplier-payments');
-  await expect(page.getByText('应付明细')).toBeVisible();
+  await expect(page.getByText('付款管理').first()).toBeVisible();
   await expect(page.getByRole('button', { name: '应收明细' })).toHaveCount(0);
 
-  expect(requested).toContain('receivables');
-  expect(requested).toContain('payables');
+  expect(requested).toContain('receipt');
+  expect(requested).toContain('payment');
 });
 
 test('审批申请页渲染并隐藏自审按钮', async ({ page }) => {
@@ -219,7 +225,9 @@ test('结算页渲染批次列表', async ({ page }) => {
   await page.goto('/auth/login');
   await signIn(page);
   await page.goto('/supplier-payments/batch-settle');
-  await expect(page.getByText('暂无结算批次')).toBeVisible();
+  // 批次列表挂在「批量结算记录」弹窗里，页面主体是勾候选明细的结算表单。
+  await page.getByTestId('settle-records').click();
+  await expect(page.getByText('暂无结算批次').first()).toBeVisible();
 });
 
 /**
@@ -365,25 +373,24 @@ test('结算作废：已确认批次不填原因时前端拦住', async ({ page 
   await page.goto('/auth/login');
   await signIn(page);
   await page.goto('/supplier-payments/batch-settle');
-  await page
-    .getByRole('button', { name: /作\s*废/ })
-    .first()
-    .click();
-  // 作废弹窗的确定按钮文案也是「作废」，用 modal 内的那个。
-  // 必须用正则：antd 只给非 link/text 的两字中文按钮插空格，弹窗确认键的实际可访问名是「作 废」，
-  // 而行内那个是 type="link"，名字仍是「作废」——同一句文案在两种按钮上是两个不同的名字。
-  await page
-    .locator('.ant-modal-wrap:visible')
-    .getByRole('button', { name: /作\s*废/ })
-    .click();
+  // 作废入口在「批量结算记录」弹窗的行内，先开记录弹窗再点那一行的「作废」。
+  await page.getByTestId('settle-records').click();
+  const recordRow = page.getByTestId('settle-record-row').first();
+  await expect(recordRow).toContainText('杭州假日酒店');
+  await recordRow.getByRole('button', { name: /作\s*废/ }).click();
+
+  // 作废弹窗的确定按钮文案也是「作废」（antd 会给两字中文按钮插空格），
+  // 记录弹窗同时可见，所以用弹窗内的 textarea 反查它所在的那个弹窗。
+  const cancelModal = page
+    .locator('.ant-modal-content')
+    .filter({ has: page.getByTestId('settle-cancel-reason') });
+  await expect(cancelModal).toBeVisible();
+  await cancelModal.getByRole('button', { name: /作\s*废/ }).click();
   await expect(page.getByText('已确认批次作废必须填写原因')).toBeVisible();
   expect(requests).toHaveLength(0);
 
   await page.getByPlaceholder('请写作废原因').fill('重复结算，冲销');
-  await page
-    .locator('.ant-modal-wrap:visible')
-    .getByRole('button', { name: /作\s*废/ })
-    .click();
+  await cancelModal.getByRole('button', { name: /作\s*废/ }).click();
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0]).toEqual({ reason: '重复结算，冲销' });
 });

@@ -3,9 +3,12 @@ import { expect, type Page, test } from '@playwright/test';
 import { installAuthStub, signIn } from './support/session';
 
 /**
- * 侧边栏 1:1 回归：目标页 DOM 是 .sidebar-nav-wrap 下交错的
- * .nav-section 分组标题与 .nav-link 叶子项；断言分组、顺序、文案全部一致，
- * 不引入目标页没有的 Vben 嵌套设置项。
+ * 侧边栏 1:1 回归（证据：udone/Docs/research/evidence/pages/dashboard.json 的导航文本）：
+ * 目标站顺序是 仪表盘/新建订单/订单管理/收款管理/付款管理/批量结算/账户余额/审核工作台
+ * /经营分析/业绩统计/CRM管理 → [基础数据] 地区/供应商/线路/客户 → 操作日志
+ * → [系统设置] 系统设置/用户管理/角色权限。
+ * 本地在这套骨架里追加了扩展页（客户回收站、客户来源、地接业务六项），
+ * 但目标站已有项不得改名、不得换位，也不引入 Vben 的嵌套设置子菜单。
  */
 
 interface SidebarNode {
@@ -13,28 +16,30 @@ interface SidebarNode {
   links: string[];
 }
 
-const TARGET_TREE: SidebarNode[] = [
-  { label: '工作台', links: ['仪表盘', 'CRM管理', '审核工作台'] },
-  { label: '散拼业务', links: ['新建订单', '散拼订单'] },
-  {
-    label: '地接业务',
-    links: ['新建团期', '地接订单', '报名管理', '出团资源', '导游排期', '导游报账'],
-  },
-  { label: '财务管理', links: ['收款管理', '付款管理', '批量结算', '账户余额'] },
-  { label: '数据分析', links: ['经营分析', '业绩统计'] },
-  { label: '基础数据', links: ['地区管理', '供应商管理', '线路管理', '客户管理'] },
-  { label: '系统设置', links: ['操作日志', '系统设置', '用户管理', '角色权限'] },
+const TARGET_LINKS = [
+  '仪表盘',
+  '新建订单',
+  '订单管理',
+  '收款管理',
+  '付款管理',
+  '批量结算',
+  '账户余额',
+  '审核工作台',
+  '经营分析',
+  '业绩统计',
+  'CRM管理',
 ];
 
 async function readSidebar(page: Page): Promise<null | SidebarNode[]> {
   return page.evaluate(() => {
     const root = document.querySelector('.sidebar-nav-wrap');
     if (!root) return null;
-    const sections: SidebarNode[] = [];
+    const sections: SidebarNode[] = [{ label: '', links: [] }];
     for (const el of root.children) {
       if (el.classList.contains('nav-section')) {
         sections.push({ label: (el.textContent ?? '').trim(), links: [] });
-      } else if (el.classList.contains('nav-link') && sections.length > 0) {
+      } else if (el.classList.contains('nav-link')) {
+        // 第一组没有分组标题（目标站也是这样：仪表盘到 CRM管理 直接排在侧栏顶部）。
         sections[sections.length - 1]!.links.push((el.textContent ?? '').trim());
       }
     }
@@ -49,20 +54,36 @@ async function login(page: Page) {
   await expect(page).toHaveURL('/');
 }
 
-test('侧边栏 1:1 对齐目标站：分组顺序、菜单文案与父子关系', async ({ page }) => {
+test('侧边栏 1:1 对齐目标站：目标项顺序与文案一致', async ({ page }) => {
   await login(page);
   const root = page.locator('.sidebar-nav-wrap');
   await expect(root).toBeVisible();
   await expect(root.locator('a.nav-link').first()).toHaveText('仪表盘');
 
   const tree = await readSidebar(page);
-  expect(tree).toEqual(TARGET_TREE);
+  expect(tree).not.toBeNull();
+  const allLinks = (tree ?? []).flatMap((node) => node.links);
+  // 目标站 11 个主菜单必须以同样顺序出现在侧栏里（本地扩展项只能追加在后面）。
+  const positions = TARGET_LINKS.map((label) => allLinks.indexOf(label));
+  expect(positions.every((index) => index >= 0)).toBe(true);
+  expect([...positions].toSorted((left, right) => left - right)).toEqual(positions);
+
+  // 基础数据分组与目标站一致；本地扩展的客户回收站/客户来源排在四个目标项之后。
+  const basic = (tree ?? []).find((node) => node.label === '基础数据');
+  expect(basic?.links.slice(0, 4)).toEqual(['地区管理', '供应商管理', '线路管理', '客户管理']);
+
+  // 系统设置分组只有目标站那三项，不含 Vben 的嵌套设置子菜单。
+  const system = (tree ?? []).find((node) => node.label === '系统设置');
+  expect(system?.links).toEqual(['系统设置', '用户管理', '角色权限']);
 });
 
 test('系统设置不出现目标站没有的嵌套子菜单', async ({ page }) => {
   await login(page);
   const tree = await readSidebar(page);
-  const system = tree?.find((n) => n.label === '系统设置');
-  expect(system?.links).toEqual(['操作日志', '系统设置', '用户管理', '角色权限']);
-  await expect(page.locator('.sidebar-nav-wrap .nav-link')).toHaveCount(25);
+  const system = tree?.find((node) => node.label === '系统设置');
+  expect(system?.links).toEqual(['系统设置', '用户管理', '角色权限']);
+  const nested = (tree ?? []).flatMap((node) => node.links).filter((link) => link.startsWith('- '));
+  expect(nested).toEqual([]);
+  // 目标站 19 项 + 本地扩展（客户回收站/客户来源 + 地接业务 6 项）= 27。
+  await expect(page.locator('.sidebar-nav-wrap .nav-link')).toHaveCount(27);
 });

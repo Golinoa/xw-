@@ -411,7 +411,10 @@ test('§7-5 申请收款 3000：走订单明细提交，已收不变、未收降
   await enter(page);
   await openOrderDrawer(page);
   const drawer = page.locator('.ant-drawer-content');
-  await expect(drawer.getByText('应收明细').first()).toBeVisible();
+  // 抽屉重写：应收明细变成 data-testid="detail-receivables" 分区，标题是「应收项目（合计）」。
+  await expect(drawer.getByTestId('detail-receivables')).toBeVisible();
+  await expect(drawer.getByTestId('detail-receivables')).toContainText('应收项目');
+  await expect(drawer.getByTestId('detail-receivables')).toContainText('团费');
 
   await drawer.getByRole('button', { name: '申请收款' }).first().click();
   const modal = page.locator('.ant-modal');
@@ -431,17 +434,21 @@ test('§7-5 申请收款 3000：走订单明细提交，已收不变、未收降
   });
   expect(String(created[0].occurredOn)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-  // 应收明细页：已收合计仍是 3000，未收 4500，待确认 3000。
+  // 收款管理页（/customer-payments）对齐目标站后是按订单分组的申请记录 + 四张 KPI：
+  // 刚提交的 3000 还是「待审批」，所以只抬待审批笔数与本页/总记录数，不计入已确认收款。
+  // 旧的三条「本页合计」在页面上已不存在（未收合计随目标站改版搬到订单应收侧）。
   await page.goto('/customer-payments');
   await expect(
-    page.getByText('未收合计（本页合计）', { exact: true }).locator('xpath=..'),
-  ).toContainText('¥4,500.00');
-  await expect(
-    page.getByText('已收合计（本页合计）', { exact: true }).locator('xpath=..'),
-  ).toContainText('¥3,000.00');
-  await expect(
-    page.getByText('待确认（本页合计）', { exact: true }).locator('xpath=..'),
-  ).toContainText('¥3,000.00');
+    page.getByTestId('receipts-kpi-confirmed').locator('xpath=..'),
+  ).toContainText('已确认收款');
+  await expect(page.getByTestId('receipts-kpi-confirmed')).toHaveText('¥0.00');
+  await expect(page.getByTestId('receipts-kpi-pending')).toHaveText('1');
+  await expect(page.getByTestId('receipts-kpi-page')).toHaveText('1');
+  await expect(page.getByTestId('receipts-kpi-total')).toHaveText('1');
+  await expect(page.getByTestId('receipts-group-row').first()).toContainText(
+    '小计 ¥3,000.00',
+  );
+  await expect(page.getByTestId('receipts-row').first()).toContainText('待审批');
 
   // 审批页：这条申请落在「待审核 / 待确认」分区，流程停在第一级（待财务审核）。
   await page.goto('/review');
@@ -580,12 +587,13 @@ test('§7-7 已收 3000、已付 4800：净现金流与账户总余额都是 -18
 
   await page.goto('/account-balances');
   await expect(page.locator('tbody').getByText('-¥1,800.00').first()).toBeVisible();
-  await expect(page.getByText('本页合计（1 个账户）')).toBeVisible();
-  await expect(page.getByText('¥3,000.00').first()).toBeVisible();
-  await expect(page.getByText('¥4,800.00').first()).toBeVisible();
+  // 余额页重写：没有页脚「本页合计」，改成三张 KPI 卡（总余额 / 总收款（已审核）/ 总付款（已审核））。
+  await expect(page.getByTestId('balances-kpi-total')).toHaveText('-¥1,800.00');
+  await expect(page.getByTestId('balances-kpi-in')).toHaveText('¥3,000.00');
+  await expect(page.getByTestId('balances-kpi-out')).toHaveText('¥4,800.00');
   await expect(
     page.getByText(
-      '余额 = 期初 + 已确认收款 − 已付款 + 调整。审批中和已驳回的申请不计入；调整只追加流水，不改写历史。',
+      '余额 = 期初 + 已确认收款 − 已付款 + 调整；账户由账户目录固定 17 个，与目标站一致。',
     ),
   ).toBeVisible();
 });
@@ -813,31 +821,63 @@ test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 230
     ),
   );
 
+  // 付款管理页（/supplier-payments）读的是财务申请单：批次确认后这条应付已结清，
+  // 所以那一页只应有一条「已通过」的付款申请，没有待审批。桩跟着 batchStatus 走。
+  await page.route('**/api/finance-applications**', (route) =>
+    fulfillJson(
+      route,
+      financeApplicationListResponseSchema.parse({
+        items: [
+          {
+            ...applicationItem({
+              amount: 2300,
+              currentStep: 2,
+              status: batchStatus === 'confirmed' ? 'approved' : 'pending',
+              version: 2,
+            }),
+            id: 'app-pay-1',
+            kind: 'payment' as const,
+            lineId: PAYABLE_ID,
+            lineName: '地接',
+            supplierName: '山水国旅',
+          },
+        ],
+        page: 1,
+        pageSize: 15,
+        total: 1,
+      }),
+    ),
+  );
+
   await enter(page);
   await page.goto('/supplier-payments/batch-settle');
   await expect(page.getByText('批量结算').first()).toBeVisible();
-  await page.getByRole('button', { name: '新建批次' }).first().click();
 
-  const modal = page.locator('.ant-modal-content');
-  await expect(modal.getByText('第一步：选择供应商、月份与方式')).toBeVisible();
-  await modal.locator('.ant-select').first().click();
-  await page.locator('.ant-select-dropdown:visible').getByText('山水国旅', { exact: true }).click();
-  await expect(modal.getByText('待结算明细（勾选要结的行）')).toBeVisible();
-  await modal
-    .getByRole('row', { name: /OD-20261208-001/ })
-    .getByRole('checkbox')
-    .check();
-  await expect(modal.getByText(/已选 1 笔，合计 ¥2,300\.00/)).toBeVisible();
+  // 现版是单页批量结算：左边勾未付清明细，右边填付款日期/方式，一次生成并确认一个批次
+  // （目标站没有「新建批次 → 第一步/第二步」弹窗）。
+  await page.getByTestId('settle-supplier').click();
+  await page
+    .locator('.ant-select-dropdown:visible')
+    .getByText('山水国旅', { exact: true })
+    .click();
+  await expect(page.getByTestId('settle-count')).toContainText('1 条结果');
+  await expect(page.getByTestId('settle-select-page')).toHaveText(
+    '待结算明细（勾选要结的行）',
+  );
 
-  await modal.getByRole('button', { name: '第二步：复核明细与合计' }).first().click();
-  await expect(
-    modal.getByText('请再核对一遍明细、方式与合计。提交后批次立即生效，金额不能再改。'),
-  ).toBeVisible();
-  await expect(modal.getByText('本次将结算 1 笔应付明细')).toBeVisible();
-  await expect(modal.getByText('合计', { exact: true })).toBeVisible();
-  await expect(modal.getByText('¥2,300.00').first()).toBeVisible();
+  const candidate = page
+    .getByTestId('settle-row')
+    .filter({ hasText: ORDER_NUMBER });
+  await expect(candidate).toBeVisible();
+  await candidate.getByRole('checkbox').check();
+  // 勾选即按剩余可结金额预填 2300，底部给出「已选 N 单 合计 X」。
+  await expect(page.getByTestId('settle-selected-summary')).toHaveText(
+    /已选 1 单\s+合计 ¥2,300\.00/,
+  );
 
-  await modal.getByRole('button', { name: '确认提交' }).first().click();
+  await fillSettleDate(page, '2026-12-20');
+  await page.getByTestId('settle-submit').click();
+
   await expect.poll(() => created.length).toBe(1);
   expect(created[0]).toMatchObject({
     items: [{ amount: 2300, payableId: PAYABLE_ID }],
@@ -846,19 +886,33 @@ test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 230
     supplierId: SUPPLIER_ID,
   });
 
-  // 列表页 + 详情抽屉：批次进入「已确认」。
-  await expect(page.locator('tbody').getByText('已确认').first()).toBeVisible();
-  await expect(page.locator('.ant-drawer-content').getByText('结算批次详情').first()).toBeVisible();
-  await expect(page.locator('.ant-drawer-content').getByText('已确认').first()).toBeVisible();
+  // 批次创建后立即确认：记录弹窗里出现一条「已确认」。
+  await expect(page.getByText(/结算批次已生成：batch-1/)).toBeVisible();
+  await page.getByTestId('settle-records').click();
+  const recordRow = page
+    .getByTestId('settle-record-row')
+    .filter({ hasText: '山水国旅' });
+  await expect(recordRow).toContainText('已确认');
+  await expect(recordRow).toContainText('¥2,300.00');
 
+  // 付款管理：2300 记成已确认付款，待审批 0（旧页的「已付/未付合计」随目标站改版去掉）。
   await page.goto('/supplier-payments');
-  await expect(
-    page.getByText('已付合计（本页合计）', { exact: true }).locator('xpath=..'),
-  ).toContainText('¥2,300.00');
-  await expect(
-    page.getByText('未付合计（本页合计）', { exact: true }).locator('xpath=..'),
-  ).toContainText('¥0.00');
+  await expect(page.getByText('付款管理').first()).toBeVisible();
+  await expect(page.getByTestId('receipts-kpi-confirmed')).toHaveText(
+    '¥2,300.00',
+  );
+  await expect(page.getByTestId('receipts-kpi-pending')).toHaveText('0');
+  await expect(page.getByTestId('receipts-row').first()).toContainText('已通过');
 });
+
+/** antd DatePicker：点开输入框后键入日期并回车（value-format="YYYY-MM-DD" 直接吃 ISO 串）。 */
+async function fillSettleDate(page: Page, iso: string): Promise<void> {
+  const input = page.locator('.ant-picker-input input').first();
+  await input.click();
+  // 直接点面板里的日期格：先 fill 再 Enter 会把面板关掉，随后的格子定位只在隐藏 DOM 里。
+  await page.locator(`.ant-picker-dropdown:visible td.ant-picker-cell[title="${iso}"]`).first().click();
+  await expect(input).toHaveValue(iso);
+}
 
 function batchDetail() {
   return {
