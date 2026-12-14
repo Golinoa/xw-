@@ -48,10 +48,21 @@ describe('storageBaseOf', () => {
     );
   });
 
-  it('falls back to the local stack when the binding is absent', () => {
+  it('prefers the platform Supabase URL over the local-stack default', () => {
+    // 线上不配 OPS_STORAGE_PUBLIC_URL，此时必须落到 SUPABASE_URL。
+    // 落到 127.0.0.1 的后果是 Cloudflare 对回环 fetch 回 403，
+    // 接口报 "Object storage is unavailable"，排查方向会被带偏到凭据上。
+    expect(
+      storageBaseOf(
+        env({ OPS_STORAGE_PUBLIC_URL: undefined, SUPABASE_URL: 'https://demo.supabase.co/' }),
+      ),
+    ).toBe('https://demo.supabase.co');
+  });
+
+  it('falls back to the local stack when no base is configured at all', () => {
     // 后端在测试里跑时不注入任何东西，这里必须是 54321 而不是空串——空串会
     // 拼出 `/storage/v1/object/...` 这种相对地址，fetch 直接抛「Failed to parse URL」。
-    expect(storageBaseOf(env({ OPS_STORAGE_PUBLIC_URL: undefined }))).toBe(
+    expect(storageBaseOf(env({ OPS_STORAGE_PUBLIC_URL: undefined, SUPABASE_URL: undefined }))).toBe(
       'http://127.0.0.1:54321',
     );
   });

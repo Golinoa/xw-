@@ -1304,14 +1304,16 @@ describe('POST /api/v1/ops/contracts/{contractId}/attachments', () => {
     });
   });
 
-  it('falls back to the local storage base when OPS_STORAGE_PUBLIC_URL is unset', async () => {
+  it('falls back to the platform Supabase base when OPS_STORAGE_PUBLIC_URL is unset', async () => {
+    // 线上从不配 OPS_STORAGE_PUBLIC_URL，缺了第二级 SUPABASE_URL 兜底就会拼出
+    // 127.0.0.1:54321，Cloudflare 对回环 fetch 回 403，接口一律报存储不可用。
     stubFetch({
       rpc: { create_contract_attachment: { status: 'ok', attachment: attachmentRow() } },
     });
 
     const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
 
-    expect(response.body.uploadUrl.startsWith('http://127.0.0.1:54321/')).toBe(true);
+    expect(response.body.uploadUrl.startsWith('https://supabase.test/')).toBe(true);
   });
 
   it('rejects a create without Idempotency-Key', async () => {

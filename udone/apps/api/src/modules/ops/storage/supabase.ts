@@ -18,9 +18,18 @@ export function joinStorageUrl(base: string, relative: string): string {
   return `${base}/storage/v1${path}`;
 }
 
+/**
+ * 存储网关基址。
+ *
+ * 三级兜底顺序是硬要求：`OPS_STORAGE_PUBLIC_URL` 是「自己前置了一层代理/CDN」的
+ * 显式配置，没配就该走平台自带的 `SUPABASE_URL`。跳过第二级直接落到
+ * `127.0.0.1:54321` 的后果线上真实发生过：Cloudflare 对回环地址的 fetch 直接回
+ * 403，接口报 "Object storage is unavailable"，看着像凭据问题，其实是基址是本机。
+ */
 export function storageBaseOf(environment: StorageBindings): string {
-  const configured = environment.OPS_STORAGE_PUBLIC_URL;
-  return (configured ?? DEFAULT_STORAGE_BASE).replace(/\/+$/, '');
+  const configured =
+    environment.OPS_STORAGE_PUBLIC_URL ?? environment.SUPABASE_URL ?? DEFAULT_STORAGE_BASE;
+  return configured.replace(/\/+$/, '');
 }
 
 function storageAuthHeaders(

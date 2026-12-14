@@ -28,7 +28,10 @@ export type StorageBucket =
 export type StorageBackendName = 'qiniu' | 'supabase';
 
 export interface StorageBindings {
+  /** 存储网关基址。线上通常留空，由平台自己的 `SUPABASE_URL` 兜底。 */
   OPS_STORAGE_PUBLIC_URL?: string;
+  /** 平台 Supabase 地址。存储走它自己的 /storage/v1，所以基址缺省就取这里。 */
+  SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   /** 选后端。缺省 = supabase，保持既有部署与测试零变化。 */
   STORAGE_BACKEND?: string;
