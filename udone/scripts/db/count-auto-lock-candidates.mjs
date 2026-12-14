@@ -24,12 +24,12 @@ where orders.organization_id = '${organizationId}'::uuid
   and orders.receivable_total > 0
   and orders.payable_total > 0
   and (
-    select pg_catalog.coalesce(pg_catalog.sum(receivables.confirmed_amount), 0)
+    select coalesce(pg_catalog.sum(receivables.confirmed_amount), 0)
     from public.order_receivables as receivables
     where receivables.order_id = orders.id
   ) >= orders.receivable_total
   and (
-    select pg_catalog.coalesce(pg_catalog.sum(payables.confirmed_amount), 0)
+    select coalesce(pg_catalog.sum(payables.confirmed_amount), 0)
     from public.order_payables as payables
     where payables.order_id = orders.id
   ) >= orders.payable_total`;
