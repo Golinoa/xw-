@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs / reload-pgrst"
+        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs / reload-pgrst / count-auto-lock"
         required: true
         default: "dry-run"
         type: choice
@@ -37,6 +37,7 @@ on:
           - storage-apply
           - inspect-order-rpcs
           - reload-pgrst
+          - count-auto-lock
 
 permissions:
   contents: read
@@ -64,6 +65,7 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TARGET_ORGANIZATION_ID: 7c448f21-b953-4060-9f56-a7b6bceeffb0
         run: |
           case "${{ inputs.mode }}" in
             apply) node scripts/db/apply-migrations.mjs --apply ;;
@@ -75,6 +77,7 @@ jobs:
             storage) node scripts/db/ensure-storage-buckets.mjs ;;
             storage-apply) node scripts/db/ensure-storage-buckets.mjs --apply ;;
             inspect-order-rpcs) node scripts/db/inspect-order-rpcs.mjs ;;
+            count-auto-lock) node scripts/db/count-auto-lock-candidates.mjs ;;
             reload-pgrst) node scripts/db/reload-postgrest-schema.mjs ;;
             *) node scripts/db/apply-migrations.mjs --dry-run ;;
           esac
