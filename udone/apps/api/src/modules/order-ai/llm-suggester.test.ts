@@ -148,6 +148,25 @@ describe('probeLlmConnection', () => {
     expect(result.latencyMs).toBeGreaterThanOrEqual(0);
   });
 
+  it('把上游 JSON 错误压成一行，不把整段花括号塞进设置页', async () => {
+    const body = JSON.stringify({
+      error: {
+        message:
+          'Incorrect API key provided: sk-probe*********************0000. You can find your API key at https://platform.openai.com/account/api-keys.',
+        type: 'invalid_request_error',
+      },
+    });
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(body, { status: 401 }));
+
+    const result = await probeLlmConnection({ ...connection, fetchImpl });
+
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('API Key 无效或没有权限');
+    expect(result.message).toContain('Incorrect API key provided');
+    expect(result.message).not.toContain('{');
+    expect(result.message).not.toContain('\n');
+  });
+
   it('returns ok:false instead of throwing so the settings page can show the reason', async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error('network down'));
 

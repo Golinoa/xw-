@@ -113,7 +113,7 @@ async function callChat(
   }
 
   if (!response.ok) {
-    const detail = await response.text().catch(() => '');
+    const detail = upstreamDetail(await response.text().catch(() => ''));
     const hint =
       response.status === 401 || response.status === 403
         ? 'API Key 无效或没有权限'
@@ -122,9 +122,7 @@ async function callChat(
           : response.status === 429
             ? '触发模型服务限流'
             : '模型服务返回错误';
-    throw new LlmProviderError(
-      `${hint}（HTTP ${response.status}${detail ? `：${detail.slice(0, 120)}` : ''}）`,
-    );
+    throw new LlmProviderError(`${hint}（HTTP ${response.status}${detail ? `：${detail}` : ''}）`);
   }
 
   const payload = (await response.json().catch(() => null)) as ChatResponse | null;
@@ -133,6 +131,31 @@ async function callChat(
     throw new LlmProviderError(payload?.error?.message ?? '模型没有返回内容');
   }
   return content;
+}
+
+/**
+ * 把上游错误体压成一行短句。
+ *
+ * 直接把 OpenAI 的 JSON 原文塞进设置页的 alert 会变成一坨换行缩进，
+ * 用户只会看到「API Key 无效」后面跟一整段花括号。这里取 error.message
+ * 优先，失败就压平空白，最后限 120 字。
+ */
+function upstreamDetail(raw: string): string {
+  const text = raw.trim();
+  if (text === '') return '';
+  const flat = (() => {
+    try {
+      const parsed = JSON.parse(text) as { error?: { message?: unknown }; message?: unknown };
+      const message = parsed.error?.message ?? parsed.message;
+      if (typeof message === 'string') return message;
+    } catch {
+      // 不是 JSON：按纯文本压平。
+    }
+    return text;
+  })()
+    .replace(/\s+/g, ' ')
+    .trim();
+  return flat.length > 120 ? flat.slice(0, 117) + '...' : flat;
 }
 
 /** 从模型输出里取出 JSON 对象：允许它多嘴加了代码块或前后缀。 */
