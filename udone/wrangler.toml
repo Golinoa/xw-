@@ -5,6 +5,9 @@ workers_dev = true
 
 [vars]
 APP_VERSION = "development"
+# 邀请邮件的回跳地址和「接受链接」都靠它。缺这一项时接口只能回 null，
+# 管理员拿不到可转发的链接（生产曾经因此只显示「邮件没发出去」却没有链接）。
+APP_BASE_URL = "http://localhost:5173"
 
 [version_metadata]
 binding = "CF_VERSION_METADATA"
@@ -32,6 +35,7 @@ name = "udone-oms-staging"
 
 [env.staging.vars]
 APP_VERSION = "staging"
+APP_BASE_URL = "https://udone-oms-staging.qq151536422.workers.dev"
 
 [env.staging.version_metadata]
 binding = "CF_VERSION_METADATA"
@@ -41,6 +45,7 @@ name = "udone-oms-production"
 
 [env.production.vars]
 APP_VERSION = "production"
+APP_BASE_URL = "https://udone-oms-production.qq151536422.workers.dev"
 
 [env.production.version_metadata]
 binding = "CF_VERSION_METADATA"
