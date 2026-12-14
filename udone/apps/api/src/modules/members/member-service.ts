@@ -6,7 +6,16 @@ import { RestConflictError, RestRequestError, createRestClient } from '../../lib
 
 type MemberRole = AuthRole;
 type MemberStatus = 'active' | 'disabled';
-type Invitation = { id: string; status: 'pending'; expiresAt: string; created: boolean };
+type Invitation = {
+  id: string;
+  status: 'pending';
+  expiresAt: string;
+  created: boolean;
+  /** 邮件是否真的发出去了；发不出去时降级为 manual，由管理员把链接和初始密码转达。 */
+  delivery: 'email' | 'manual' | 'reused';
+  acceptUrl: null | string;
+  temporaryPassword: null | string;
+};
 
 async function rpc<T>(
   environment: ApiEnvironment['Bindings'],
@@ -48,23 +57,31 @@ async function rpc<T>(
   }
 }
 
+/** 邀请接受链接；没配 APP_BASE_URL 时为空，前端只展示邀请信息不展示链接。 */
+function invitationRedirect(
+  environment: ApiEnvironment['Bindings'],
+  invitationId: string,
+): null | string {
+  const base = environment.APP_BASE_URL;
+  if (!base) return null;
+  return `${base.replace(/\/$/, '')}/login?invitationId=${encodeURIComponent(invitationId)}`;
+}
+
+/**
+ * 发邀请/找回邮件。
+ * 返回 true 表示 Supabase Auth 已接管投递；false 表示邮件通道不可用（生产没配 SMTP、
+ * 服务密钥缺失或被上游拒绝）。这里不抛错：邀请行已经写进库，把管理员挡在
+ * 「Invitation email could not be sent」后面等于邀请建了却没人能用。
+ */
 async function sendInvitationEmail(
   environment: ApiEnvironment['Bindings'],
   email: string,
   invitationId: string,
-): Promise<void> {
+): Promise<boolean> {
   const serviceKey = environment.SUPABASE_SERVICE_ROLE_KEY;
-  if (!serviceKey) {
-    throw new ApiHttpError(
-      503,
-      ERROR_CODES.INTERNAL_ERROR,
-      'Invitation delivery is not configured',
-    );
-  }
+  if (!serviceKey) return false;
   const client = createRestClient(environment, '');
-  const redirect = environment.APP_BASE_URL
-    ? `${environment.APP_BASE_URL.replace(/\/$/, '')}/login?invitationId=${encodeURIComponent(invitationId)}`
-    : undefined;
+  const redirect = invitationRedirect(environment, invitationId);
   const redirectQuery = redirect ? `?redirect_to=${encodeURIComponent(redirect)}` : '';
   const adminResponse = await client.auth(`/auth/v1/invite${redirectQuery}`, {
     method: 'POST',
@@ -72,7 +89,7 @@ async function sendInvitationEmail(
     bearer: serviceKey,
     body: { email },
   });
-  if (adminResponse.ok) return;
+  if (adminResponse.ok) return true;
 
   // Existing Auth identities cannot be invited a second time; send a recovery link
   // to the same email with the invitation return path, without exposing account state.
@@ -81,9 +98,41 @@ async function sendInvitationEmail(
       method: 'POST',
       body: { email },
     });
-    if (recoveryResponse.ok) return;
+    if (recoveryResponse.ok) return true;
   }
-  throw new ApiHttpError(503, ERROR_CODES.INTERNAL_ERROR, 'Invitation email could not be sent');
+  console.warn(
+    `[invite] email delivery unavailable email=${email} invitation=${invitationId} status=${adminResponse.status}`,
+  );
+  return false;
+}
+
+/** 一次性初始密码：18 位大小写字母数字，能手抄，不含 base64 的 +/= 。 */
+function generateTemporaryPassword(): string {
+  const raw = crypto.randomUUID().replaceAll('-', '');
+  return `Ud${raw.slice(0, 18)}!9`;
+}
+
+/**
+ * 邮件发不出去时的备案：用 Auth Admin 把账号建好并给一次性密码。
+ * 账号已存在（422 already registered）时不动密码——改密码不是邀请该做的事。
+ */
+async function provisionAccount(
+  environment: ApiEnvironment['Bindings'],
+  email: string,
+): Promise<null | string> {
+  const serviceKey = environment.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey) return null;
+  const client = createRestClient(environment, '');
+  const password = generateTemporaryPassword();
+  const created = await client.auth('/auth/v1/admin/users', {
+    method: 'POST',
+    apiKey: serviceKey,
+    bearer: serviceKey,
+    body: { email, email_confirm: true, password },
+  });
+  if (created.ok) return password;
+  console.warn(`[invite] account provisioning skipped email=${email} status=${created.status}`);
+  return null;
 }
 
 export async function createInvitation(
@@ -93,13 +142,6 @@ export async function createInvitation(
   email: string,
   role: MemberRole,
 ): Promise<Invitation> {
-  if (!environment.SUPABASE_SERVICE_ROLE_KEY) {
-    throw new ApiHttpError(
-      503,
-      ERROR_CODES.INTERNAL_ERROR,
-      'Invitation delivery is not configured',
-    );
-  }
   const rows = await rpc<
     Array<{
       invitation_id: string;
@@ -121,12 +163,25 @@ export async function createInvitation(
   const row = rows[0];
   if (!row)
     throw new ApiHttpError(500, ERROR_CODES.INTERNAL_ERROR, 'Invitation could not be created');
-  if (row.invitation_created) await sendInvitationEmail(environment, email, row.invitation_id);
-  return {
+  const acceptUrl = invitationRedirect(environment, row.invitation_id);
+  const base = {
     id: row.invitation_id,
     status: row.invitation_status,
     expiresAt: row.invitation_expires_at,
     created: row.invitation_created,
+    acceptUrl,
+  };
+  if (!row.invitation_created) {
+    // 该邮箱已有待接受邀请，本次没发信，不能谎报成 email。
+    return { ...base, delivery: 'reused', temporaryPassword: null };
+  }
+  if (await sendInvitationEmail(environment, email, row.invitation_id)) {
+    return { ...base, delivery: 'email', temporaryPassword: null };
+  }
+  return {
+    ...base,
+    delivery: 'manual',
+    temporaryPassword: await provisionAccount(environment, email),
   };
 }
 

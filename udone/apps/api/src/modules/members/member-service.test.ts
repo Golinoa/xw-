@@ -41,6 +41,9 @@ describe('member service', () => {
       status: 'pending',
       expiresAt: '2026-10-12T00:00:00Z',
       created: true,
+      delivery: 'email',
+      acceptUrl: 'https://app.example.test/login?invitationId=invite-1',
+      temporaryPassword: null,
     });
 
     const rpcHeaders = new Headers(fetcher.mock.calls[0]?.[1]?.headers);
@@ -149,5 +152,127 @@ describe('member service', () => {
     expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
       'Bearer admin-user-jwt',
     );
+  });
+
+  /**
+   * 生产没有配 SMTP 时 /auth/v1/invite 直接失败，旧实现抛 503「Invitation email could
+   * not be sent」：邀请行已经写进库，对方却永远收不到邮件，管理员只看到一个报错。
+   * 现在降级为一次性初始密码，接口照常 201，前端把链接和密码交给管理员转达。
+   */
+  it('falls back to a one-time password when the mail channel is unavailable', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            invitation_id: 'invite-3',
+            invitation_status: 'pending',
+            invitation_expires_at: '2026-10-12T00:00:00Z',
+            invitation_created: true,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(json({ message: 'Error sending invite email' }, 500))
+      .mockResolvedValueOnce(json({ id: 'auth-user-9' }));
+    vi.stubGlobal('fetch', fetcher);
+
+    const invitation = await createInvitation(
+      environment,
+      'caller-user-jwt',
+      'org-1',
+      'newcomer@example.test',
+      'finance',
+    );
+
+    expect(invitation.delivery).toBe('manual');
+    expect(invitation.acceptUrl).toBe('https://app.example.test/login?invitationId=invite-3');
+    expect(invitation.temporaryPassword).toMatch(/^Ud[0-9a-f]{18}!9$/);
+    const provisionUrl = String(fetcher.mock.calls[2]?.[0]);
+    expect(provisionUrl).toContain('/auth/v1/admin/users');
+    const provisionBody = JSON.parse(String(fetcher.mock.calls[2]?.[1]?.body));
+    expect(provisionBody.email).toBe('newcomer@example.test');
+    expect(provisionBody.email_confirm).toBe(true);
+    expect(provisionBody.password).toBe(invitation.temporaryPassword);
+  });
+
+  it('does not hand out a password when the identity already exists', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            invitation_id: 'invite-4',
+            invitation_status: 'pending',
+            invitation_expires_at: '2026-10-12T00:00:00Z',
+            invitation_created: true,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(json({ message: 'Error sending invite email' }, 500))
+      .mockResolvedValueOnce(json({ code: 'email_exists' }, 422));
+    vi.stubGlobal('fetch', fetcher);
+
+    const invitation = await createInvitation(
+      environment,
+      'caller-user-jwt',
+      'org-1',
+      'existing@example.test',
+      'finance',
+    );
+
+    expect(invitation.delivery).toBe('manual');
+    expect(invitation.temporaryPassword).toBeNull();
+  });
+
+  it('still creates the invitation when the service role key is absent', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(
+      json([
+        {
+          invitation_id: 'invite-5',
+          invitation_status: 'pending',
+          invitation_expires_at: '2026-10-12T00:00:00Z',
+          invitation_created: true,
+        },
+      ]),
+    );
+    vi.stubGlobal('fetch', fetcher);
+
+    const invitation = await createInvitation(
+      { ...environment, SUPABASE_SERVICE_ROLE_KEY: '' },
+      'caller-user-jwt',
+      'org-1',
+      'nokey@example.test',
+      'operator',
+    );
+
+    expect(invitation.delivery).toBe('manual');
+    expect(invitation.temporaryPassword).toBeNull();
+    expect(invitation.acceptUrl).toBe('https://app.example.test/login?invitationId=invite-5');
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('reports a replayed invitation as reused instead of pretending to mail it', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(
+      json([
+        {
+          invitation_id: 'invite-6',
+          invitation_status: 'pending',
+          invitation_expires_at: '2026-10-12T00:00:00Z',
+          invitation_created: false,
+        },
+      ]),
+    );
+    vi.stubGlobal('fetch', fetcher);
+
+    const invitation = await createInvitation(
+      environment,
+      'caller-user-jwt',
+      'org-1',
+      'staff@example.test',
+      'operator',
+    );
+
+    expect(invitation.delivery).toBe('reused');
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 });

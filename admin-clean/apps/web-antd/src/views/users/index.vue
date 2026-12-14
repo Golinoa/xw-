@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { OrganizationMember, Permission } from '@erp/contracts';
+import type { OrganizationInvitation, OrganizationMember, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
@@ -40,6 +40,8 @@ const filters = reactive<{
 }>({ keyword: '', role: '', status: '' });
 
 const inviteOpen = ref(false);
+/** 邮件通道不可用时的降级结果：链接 + 一次性密码，只能在这里展示一次。 */
+const inviteResult = ref<null | OrganizationInvitation>(null);
 const inviteEmail = ref('');
 const inviteRole = ref<OrganizationMember['role']>('operator');
 const editOpen = ref(false);
@@ -162,13 +164,31 @@ async function submitInvite() {
       return;
     }
     inviteOpen.value = false;
-    message.success($t('basic-system.users.inviteDone', { expiresAt: invitation.expiresAt }));
+    // 邮件真发出去才报成功；没发出去就把链接和一次性密码交给管理员，不再当失败处理。
+    if (invitation.delivery === 'email') {
+      message.success($t('basic-system.users.inviteDone', { expiresAt: invitation.expiresAt }));
+    } else {
+      inviteResult.value = invitation;
+    }
     await load();
   } catch (error) {
     actionError.value = describeError(error, 'basic-system.users.inviteFailed');
   } finally {
     busy.value = false;
   }
+}
+
+async function copyInvite(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    message.success($t('basic-system.users.inviteCopied'));
+  } catch {
+    message.error($t('basic-system.users.inviteCopyFailed'));
+  }
+}
+
+function closeInviteResult() {
+  inviteResult.value = null;
 }
 
 function openEdit(member: OrganizationMember) {
@@ -412,6 +432,66 @@ onMounted(load);
         <label class="form-label" for="invite-role">{{ $t('basic-system.users.inviteRole') }}</label
         ><Select id="invite-role" v-model:value="inviteRole" class="w-100" :options="roleOptions" />
       </div>
+    </Modal>
+    <Modal
+      :footer="null"
+      :open="Boolean(inviteResult)"
+      :title="$t('basic-system.users.inviteManualTitle')"
+      @cancel="closeInviteResult"
+    >
+      <template v-if="inviteResult">
+        <div class="alert alert-warning" role="alert">
+          {{
+            inviteResult.delivery === 'reused'
+              ? $t('basic-system.users.inviteReusedNotice')
+              : $t('basic-system.users.inviteManualNotice')
+          }}
+        </div>
+        <div v-if="inviteResult.acceptUrl" class="mb-3">
+          <label class="form-label" for="invite-accept-link">{{
+            $t('basic-system.users.inviteAcceptLink')
+          }}</label>
+          <div class="d-flex gap-2">
+            <Input id="invite-accept-link" :value="inviteResult.acceptUrl" readonly />
+            <Button @click="copyInvite(inviteResult.acceptUrl)">
+{{
+              $t('basic-system.users.inviteCopy')
+            }}
+</Button>
+          </div>
+        </div>
+        <p v-else class="text-muted small">{{ $t('basic-system.users.inviteNoLink') }}</p>
+        <div v-if="inviteResult.temporaryPassword" class="mb-3">
+          <label class="form-label" for="invite-temp-password">{{
+            $t('basic-system.users.inviteTemporaryPassword')
+          }}</label>
+          <div class="d-flex gap-2">
+            <Input
+              id="invite-temp-password"
+              :value="inviteResult.temporaryPassword"
+              readonly
+            />
+            <Button @click="copyInvite(inviteResult.temporaryPassword)">
+{{
+              $t('basic-system.users.inviteCopy')
+            }}
+</Button>
+          </div>
+        </div>
+        <p v-else-if="inviteResult.delivery === 'manual'" class="text-muted small">
+          {{ $t('basic-system.users.invitePasswordMissing') }}
+        </p>
+        <p class="text-muted small mb-0">
+          {{ $t('basic-system.users.inviteExpiresAt', { expiresAt: inviteResult.expiresAt }) }}
+        </p>
+        <div class="d-flex justify-content-end mt-3">
+          <Button type="primary" @click="closeInviteResult">
+{{
+            $t('basic-system.users.inviteClose')
+          }}
+</Button>
+        </div>
+      </template>
     </Modal>
     <Modal
       v-model:open="editOpen"

@@ -131,7 +131,16 @@ describe('frontend auth store', () => {
       .mockResolvedValueOnce(jsonResponse({ userId: 'user-fixture', memberships }))
       .mockResolvedValueOnce(
         jsonResponse(
-          { invitation: { id: 'invite-1', status: 'pending', expiresAt: '2026-10-12T00:00:00Z' } },
+          {
+            invitation: {
+              id: 'invite-1',
+              status: 'pending',
+              expiresAt: '2026-10-12T00:00:00Z',
+              delivery: 'email',
+              acceptUrl: 'https://app.example.test/login?invitationId=invite-1',
+              temporaryPassword: null,
+            },
+          },
           201,
         ),
       );
@@ -142,6 +151,9 @@ describe('frontend auth store', () => {
       id: 'invite-1',
       status: 'pending',
       expiresAt: '2026-10-12T00:00:00Z',
+      delivery: 'email',
+      acceptUrl: 'https://app.example.test/login?invitationId=invite-1',
+      temporaryPassword: null,
     });
     expect(fetcher).toHaveBeenNthCalledWith(
       2,
