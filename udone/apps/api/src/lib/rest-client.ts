@@ -21,7 +21,17 @@ export class RestRequestError extends Error {
  * 只能一个个人工比对迁移清单。
  */
 export class RestMissingResourceError extends RestRequestError {
-  constructor(readonly resource: string) {
+  constructor(
+    readonly resource: string,
+    /**
+     * PostgREST 的原始报错（code / message / hint）。
+     *
+     * 只凭「资源不存在」三个字没法定位：可能是迁移没应用，也可能是缓存里没有这个
+     * 函数签名。PGRST202 的 hint 会直接写出它到底拿什么参数去找哪个函数，
+     * 所以这段必须带出来，否则线上只能靠猜。
+     */
+    readonly upstream?: { code?: string; message?: string; hint?: string },
+  ) {
     super(404, `Supabase resource missing: ${resource}`);
     this.name = 'RestMissingResourceError';
   }
@@ -103,6 +113,22 @@ function isMissingResource(payload: unknown): boolean {
   if (typeof payload !== 'object' || payload === null) return false;
   const code = (payload as { code?: unknown }).code;
   return code === 'PGRST202' || code === 'PGRST205';
+}
+
+/** 从 PostgREST 报错体里摘出可读的三段；缺失或非字符串一律不带。 */
+function missingUpstreamOf(payload: unknown): { code?: string; message?: string; hint?: string } {
+  if (typeof payload !== 'object' || payload === null) return {};
+  const source = payload as { code?: unknown; message?: unknown; hint?: unknown };
+  const pick = (value: unknown): string | undefined =>
+    typeof value === 'string' && value.trim() ? value.trim().slice(0, 400) : undefined;
+  const result: { code?: string; message?: string; hint?: string } = {};
+  const code = pick(source.code);
+  const message = pick(source.message);
+  const hint = pick(source.hint);
+  if (code) result.code = code;
+  if (message) result.message = message;
+  if (hint) result.hint = hint;
+  return result;
 }
 
 function isUniqueViolation(payload: unknown): boolean {
@@ -187,7 +213,7 @@ export function createRestClient(
       }
       if (response.status === 404 || isMissingResource(payload)) {
         // path 里已经带了 `rpc/xxx` 或表名，正是排查时最需要的那一条信息。
-        throw new RestMissingResourceError(path.split('?')[0] ?? path);
+        throw new RestMissingResourceError(path.split('?')[0] ?? path, missingUpstreamOf(payload));
       }
       throw new RestRequestError(response.status, `Supabase request failed (${response.status})`);
     }

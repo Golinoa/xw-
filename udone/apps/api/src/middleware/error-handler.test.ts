@@ -15,6 +15,14 @@ app.get('/failure', () => {
 app.get('/missing-dependency', () => {
   throw new RestMissingResourceError('rpc/convert_lead_to_order');
 });
+app.get('/missing-dependency-with-upstream', () => {
+  throw new RestMissingResourceError('rpc/soft_delete_orders', {
+    code: 'PGRST202',
+    message:
+      'Could not find the function public.soft_delete_orders(requested_order_ids) in the schema cache',
+    hint: 'Perhaps you meant to call the function public.soft_delete_orders(requested_order_id => ...)',
+  });
+});
 
 describe('errorHandler', () => {
   it('returns a standard internal error without exposing exception details', async () => {
@@ -46,6 +54,27 @@ describe('errorHandler', () => {
       expect(body.details?.dependency).toBe('rpc/convert_lead_to_order');
       expect(spy).toHaveBeenCalledWith(expect.stringContaining('rpc/convert_lead_to_order'));
       expect(JSON.stringify(body)).not.toContain('Supabase resource missing');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('errorHandler missing dependency upstream', () => {
+  it('exposes the PostgREST code and hint so the signature can be checked', async () => {
+    // 只写「资源不存在」无法区分「迁移没应用」和「缓存里没有这个签名」；
+    // PGRST202 的 hint 会直接写出 PostgREST 拿什么参数去找哪个函数。
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await app.request('/missing-dependency-with-upstream');
+      expect(response.status).toBe(500);
+      const body = (await response.json()) as {
+        details?: { dependency?: string; upstream?: { code?: string; hint?: string } | null };
+      };
+      expect(body.details?.dependency).toBe('rpc/soft_delete_orders');
+      expect(body.details?.upstream?.code).toBe('PGRST202');
+      expect(body.details?.upstream?.hint).toContain('requested_order_id');
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('PGRST202'));
     } finally {
       spy.mockRestore();
     }

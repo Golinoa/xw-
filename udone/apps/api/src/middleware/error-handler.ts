@@ -28,14 +28,18 @@ export const errorHandler: ErrorHandler<ApiEnvironment> = (error, context) => {
    * `details.dependency` 也带出去，方便看日志的人一步定位。
    */
   if (error instanceof RestMissingResourceError) {
-    console.error(`[dependency-missing] requestId=${requestId} resource=${error.resource}`);
+    console.error(
+      `[dependency-missing] requestId=${requestId} resource=${error.resource} upstream=${JSON.stringify(
+        error.upstream ?? null,
+      )}`,
+    );
     context.header('X-Request-Id', requestId);
     return context.json(
       {
         code: ERROR_CODES.INTERNAL_ERROR,
         message: 'A required backend resource is missing',
         requestId,
-        details: { dependency: error.resource },
+        details: { dependency: error.resource, upstream: error.upstream ?? null },
       },
       500,
     );
