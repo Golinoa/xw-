@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 88
+- Migration sources scanned: 89
 - Tables discovered: 79
-- Functions discovered: 329
+- Functions discovered: 333
 - Indexes discovered: 114
 - RLS policies discovered: 95
 - Triggers discovered: 16
@@ -100,3 +100,4 @@
 | `20261214000001_tenant_daily_report.sql` | — | `public.tenant_daily_report` | — | — | — |
 | `20261215000001_order_ai_provider.sql` | `public.organization_ai_provider` | `public.get_order_ai_provider`, `public.set_order_ai_provider`, `public.resolve_order_ai_provider` | — | — | — |
 | `20261215000002_order_contract_attachments.sql` | — | `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment` | — | — | — |
+| `20261215000003_fix_qualified_coalesce.sql` | — | `public.reconcile_orders`, `public.soft_delete_orders`, `public.batch_lock_orders`, `public.auto_lock_completed_orders` | — | — | — |

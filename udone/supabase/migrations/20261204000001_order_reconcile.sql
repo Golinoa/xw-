@@ -67,7 +67,7 @@ BEGIN
       orders.id
   )
   SELECT
-    pg_catalog.coalesce(pg_catalog.array_agg (updated.id), ARRAY[]::uuid[]) INTO touched
+    coalesce(pg_catalog.array_agg (updated.id), ARRAY[]::uuid[]) INTO touched
   FROM
     updated;
   RETURN touched;
@@ -140,7 +140,7 @@ BEGIN
       orders.id
   )
   SELECT
-    pg_catalog.coalesce(pg_catalog.array_agg (updated.id), ARRAY[]::uuid[]) INTO touched
+    coalesce(pg_catalog.array_agg (updated.id), ARRAY[]::uuid[]) INTO touched
   FROM
     updated;
   RETURN touched;

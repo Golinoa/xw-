@@ -47,7 +47,7 @@ BEGIN
       AND orders.payable_total > 0
       AND (
         SELECT
-          pg_catalog.coalesce(pg_catalog.sum (receivables.confirmed_amount), 0)
+          coalesce(pg_catalog.sum (receivables.confirmed_amount), 0)
         FROM
           public.order_receivables AS receivables
         WHERE
@@ -55,7 +55,7 @@ BEGIN
       ) >= orders.receivable_total
       AND (
         SELECT
-          pg_catalog.coalesce(pg_catalog.sum (payables.confirmed_amount), 0)
+          coalesce(pg_catalog.sum (payables.confirmed_amount), 0)
         FROM
           public.order_payables AS payables
         WHERE
