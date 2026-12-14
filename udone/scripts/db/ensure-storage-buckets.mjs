@@ -59,7 +59,9 @@ const missing = BUCKETS.filter((bucket) => !existing.includes(bucket.id));
 if (missing.length === 0) {
   console.log('三个桶都在，无需创建。');
 } else if (!apply) {
-  console.log(`缺 ${missing.length} 个：${missing.map((bucket) => `${bucket.id}（${bucket.note}）`).join(', ')}`);
+  console.log(
+    `缺 ${missing.length} 个：${missing.map((bucket) => `${bucket.id}（${bucket.note}）`).join(', ')}`,
+  );
   console.log('加 --apply 创建。');
 } else {
   let failed = 0;
