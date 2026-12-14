@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs"
+        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs / reload-pgrst"
         required: true
         default: "dry-run"
         type: choice
@@ -36,6 +36,7 @@ on:
           - storage
           - storage-apply
           - inspect-order-rpcs
+          - reload-pgrst
 
 permissions:
   contents: read
@@ -74,5 +75,6 @@ jobs:
             storage) node scripts/db/ensure-storage-buckets.mjs ;;
             storage-apply) node scripts/db/ensure-storage-buckets.mjs --apply ;;
             inspect-order-rpcs) node scripts/db/inspect-order-rpcs.mjs ;;
+            reload-pgrst) node scripts/db/reload-postgrest-schema.mjs ;;
             *) node scripts/db/apply-migrations.mjs --dry-run ;;
           esac
