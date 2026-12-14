@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes"
+        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply"
         required: true
         default: "dry-run"
         type: choice
@@ -33,6 +33,8 @@ on:
           - history-apply
           - verify
           - cleanup-probes
+          - storage
+          - storage-apply
 
 permissions:
   contents: read
@@ -59,6 +61,7 @@ jobs:
         working-directory: udone
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           case "${{ inputs.mode }}" in
             apply) node scripts/db/apply-migrations.mjs --apply ;;
@@ -67,5 +70,7 @@ jobs:
             history-apply) node scripts/db/sync-history.mjs --write ;;
             verify) node scripts/db/verify-schema.mjs ;;
             cleanup-probes) node scripts/db/cleanup-probes.mjs --apply ;;
+            storage) node scripts/db/ensure-storage-buckets.mjs ;;
+            storage-apply) node scripts/db/ensure-storage-buckets.mjs --apply ;;
             *) node scripts/db/apply-migrations.mjs --dry-run ;;
           esac
