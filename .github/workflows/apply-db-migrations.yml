@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply"
+        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs"
         required: true
         default: "dry-run"
         type: choice
@@ -35,6 +35,7 @@ on:
           - cleanup-probes
           - storage
           - storage-apply
+          - inspect-order-rpcs
 
 permissions:
   contents: read
@@ -72,5 +73,6 @@ jobs:
             cleanup-probes) node scripts/db/cleanup-probes.mjs --apply ;;
             storage) node scripts/db/ensure-storage-buckets.mjs ;;
             storage-apply) node scripts/db/ensure-storage-buckets.mjs --apply ;;
+            inspect-order-rpcs) node scripts/db/inspect-order-rpcs.mjs ;;
             *) node scripts/db/apply-migrations.mjs --dry-run ;;
           esac
