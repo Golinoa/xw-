@@ -316,3 +316,115 @@ describe('batch trash actions', () => {
     );
   });
 });
+
+describe('refund a receipt through the database function', () => {
+  it('sends the receipt id and the money fields to create_finance_refund', async () => {
+    // 退款的写库只有一条路：调库函数。函数内部才锁原收款算余量，
+    // 这里能验证的是「键名与数值一个都不能错位」——错位不会报错，只会写进别人的单子。
+    const calls: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: { body?: string }) => {
+        const url = String(input);
+        calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+        return new Response(
+          JSON.stringify([{ result_application_id: null, error_code: 'AMOUNT_EXCEEDS_AVAILABLE' }]),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'Content-Range': '0-0/1' },
+          },
+        );
+      }),
+    );
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+    const result = await repository.createRefund('org-alpha', {
+      receiptApplicationId: 'app-1',
+      amount: 1200,
+      method: 'bank',
+      occurredOn: '2026-12-16',
+      remark: '退差价',
+    });
+
+    expect(result).toEqual({ ok: false, errorCode: 'AMOUNT_EXCEEDS_AVAILABLE' });
+    const rpcCall = calls.find((call) => call.url.includes('rpc/create_finance_refund'));
+    expect(rpcCall, 'the refund must go through the database function').toBeDefined();
+    expect(rpcCall?.body).toEqual({
+      requested_receipt_application_id: 'app-1',
+      requested_amount: 1200,
+      requested_method: 'bank',
+      requested_occurred_on: '2026-12-16',
+      requested_remark: '退差价',
+      requested_voucher_url: null,
+    });
+  });
+
+  it('passes the database error codes through instead of collapsing them into not found', async () => {
+    for (const code of ['RECEIPT_NOT_FOUND', 'REFUND_STATE_CONFLICT', 'DATE_INVALID']) {
+      vi.unstubAllGlobals();
+      stubRest([
+        {
+          match: 'rpc/create_finance_refund',
+          rows: [{ result_application_id: null, error_code: code }],
+        },
+      ]);
+      const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+      const result = await repository.createRefund('org-alpha', {
+        receiptApplicationId: 'app-1',
+        amount: 10,
+        method: 'cash',
+        occurredOn: '2026-12-16',
+      });
+
+      expect(result).toEqual({ ok: false, errorCode: code });
+    }
+  });
+
+  it('reads the stored refund back so the caller gets refundOf', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        const rows = url.includes('rpc/create_finance_refund')
+          ? [{ result_application_id: 'app-refund', error_code: null }]
+          : url.includes('finance_applications?')
+            ? [
+                applicationRow({
+                  id: 'app-refund',
+                  kind: 'refund',
+                  refund_of: 'app-1',
+                  receivable_id: null,
+                  payable_id: null,
+                  amount: 1200,
+                  occurred_on: '2026-12-16',
+                  status: 'pending',
+                }),
+              ]
+            : [];
+        return new Response(JSON.stringify(rows), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}`,
+          },
+        });
+      }),
+    );
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+    const result = await repository.createRefund('org-alpha', {
+      receiptApplicationId: 'app-1',
+      amount: 1200,
+      method: 'bank',
+      occurredOn: '2026-12-16',
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.application.kind).toBe('refund');
+      expect(result.application.refundOf).toBe('app-1');
+      expect(result.application.status).toBe('pending');
+    }
+  });
+});

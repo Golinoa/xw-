@@ -116,6 +116,12 @@ const orderFieldsShape = {
   routeName: z.string().trim().max(100).nullable().optional(),
   departureDate: isoDateSchema.nullable().optional(),
   returnDate: isoDateSchema.nullable().optional(),
+  /**
+   * 带团导游。指向 guides 主数据，不是自由文本，也不拷贝姓名快照：
+   * 排期页与报账页都要按 guide_id 聚合，文本快照做不到这件事。
+   * 可以为 null——新单排导游常常在出团前才定。
+   */
+  guideId: z.string().min(1).max(64).nullable().optional(),
   adultCount: z.number().int().min(0).max(999),
   childCount: z.number().int().min(0).max(999),
   remark: z.string().max(2000).nullable().optional(),
@@ -487,6 +493,9 @@ export const orderListItemSchema = z.object({
   /** 归属与指派只存 user_id；姓名由前端从成员列表映射，避免跨用户读 profiles。 */
   salesOwnerId: z.string().optional(),
   departureOwnerId: z.string().optional(),
+  /** 带团导游 id / 姓名。姓名由后端 join guides 回填，前端不必再猜。 */
+  guideId: z.string().optional(),
+  guideName: z.string().optional(),
   routeName: z.string().optional(),
   departureDate: z.string().optional(),
   returnDate: z.string().optional(),

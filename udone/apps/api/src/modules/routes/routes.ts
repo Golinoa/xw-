@@ -6,6 +6,7 @@ import {
   createTourRouteRequestSchema,
   tourRouteListQuerySchema,
   tourRouteParamsSchema,
+  tourRouteRecycleBinQuerySchema,
   updateTourRouteRequestSchema,
 } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
@@ -52,6 +53,48 @@ routeRoutes.get(
       page: query.page,
       pageSize: query.pageSize,
     });
+  },
+);
+
+/**
+ * 回收站列表。注册在 /api/routes/:routeId 之前，否则 recycle-bin 会被当成一个 routeId。
+ * 权限 route.restore：能读已删除 = 能恢复，与客户 / 供应商回收站同一口径。
+ */
+routeRoutes.get(
+  ROUTES.listRouteRecycleBin.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ROUTE_RESTORE),
+  async (context) => {
+    const query = parseQuery(context, tourRouteRecycleBinQuerySchema);
+    const page = await tourRouteRepository(context.env, context.get('authToken')).listDeleted({
+      organizationId: context.get('auth').organizationId,
+      keyword: query.keyword,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+    return respond(context, 'listRouteRecycleBin', {
+      items: page.items,
+      total: page.total,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+  },
+);
+
+routeRoutes.post(
+  ROUTES.restoreRoute.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ROUTE_RESTORE),
+  async (context) => {
+    const { routeId } = parseParams(context, tourRouteParamsSchema);
+    const restored = await tourRouteRepository(context.env, context.get('authToken')).restore(
+      context.get('auth').organizationId,
+      routeId,
+    );
+    if (!restored) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Route is not in the recycle bin');
+    }
+    return respond(context, 'restoreRoute', { restoredRouteId: routeId });
   },
 );
 

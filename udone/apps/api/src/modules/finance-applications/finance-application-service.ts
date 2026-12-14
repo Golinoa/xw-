@@ -3,6 +3,7 @@ import type {
   FinanceApplicationActionItem,
   FinanceApplicationItem,
   FinanceApplicationKind,
+  FinanceApplicationRecordKind,
   FinanceApplicationStatus,
   PaymentMethod,
   SortOrder,
@@ -32,6 +33,7 @@ const APPLICATION_COLUMNS = [
   'order_id',
   'receivable_id',
   'payable_id',
+  'refund_of',
   'line_name',
   'amount',
   'method',
@@ -54,12 +56,15 @@ const SORT_COLUMNS: Record<string, string> = {
 
 type ApplicationRow = {
   id: string;
-  kind: FinanceApplicationKind;
+  /** 读侧认得 refund；创建端点仍然只收 receipt / payment。 */
+  kind: FinanceApplicationRecordKind;
   status: FinanceApplicationStatus;
   current_step: number;
   order_id: string;
   receivable_id: string | null;
   payable_id: string | null;
+  /** 退款指向的原收款申请 id；收款与付款为 NULL。 */
+  refund_of: string | null;
   line_name: string | null;
   amount: number;
   method: PaymentMethod;
@@ -99,7 +104,7 @@ type OrderBriefRow = {
 
 export interface FinanceApplicationListFilter {
   organizationId: string;
-  kind?: FinanceApplicationKind;
+  kind?: FinanceApplicationRecordKind;
   status?: FinanceApplicationStatus;
   orderId?: string;
   keyword?: string;
@@ -138,6 +143,21 @@ export interface CreateFinanceApplicationInput {
 }
 
 /**
+ * 创建客户退款。
+ *
+ * 只有原收款 id：订单、明细行、收款对象都由原收款决定。金额上限（原收款金额减去
+ * 已退含在途）依赖别的行，服务层不算——库函数锁住原收款后算，那是唯一权威。
+ */
+export interface CreateFinanceRefundInput {
+  receiptApplicationId: string;
+  amount: number;
+  method: PaymentMethod;
+  occurredOn: string;
+  remark?: string;
+  voucherUrl?: string;
+}
+
+/**
  * 重新提交时可改的字段。
  *
  * 全部可选：创建人可能只改备注就再送一次，也可能换了收款方式与凭证。
@@ -168,6 +188,9 @@ export type FinanceApplicationMutationError =
   | 'AMOUNT_INVALID'
   | 'KIND_INVALID'
   | 'ACTION_INVALID'
+  | 'RECEIPT_NOT_FOUND'
+  | 'REFUND_STATE_CONFLICT'
+  | 'DATE_INVALID'
   | 'FORBIDDEN';
 
 export type FinanceApplicationMutationResult =
@@ -183,6 +206,11 @@ export interface FinanceApplicationRepository {
   create(
     organizationId: string,
     input: CreateFinanceApplicationInput,
+  ): Promise<FinanceApplicationMutationResult>;
+  /** 客户退款：在原收款下开一笔 kind = 'refund' 的申请，走同一条审批流。 */
+  createRefund(
+    organizationId: string,
+    input: CreateFinanceRefundInput,
   ): Promise<FinanceApplicationMutationResult>;
   decide(
     organizationId: string,
@@ -230,6 +258,9 @@ const KNOWN_ERRORS: readonly FinanceApplicationMutationError[] = [
   'AMOUNT_INVALID',
   'KIND_INVALID',
   'ACTION_INVALID',
+  'RECEIPT_NOT_FOUND',
+  'REFUND_STATE_CONFLICT',
+  'DATE_INVALID',
   'FORBIDDEN',
 ];
 
@@ -394,6 +425,7 @@ export function createSupabaseFinanceApplicationRepository(
     return {
       id: row.id,
       kind: row.kind,
+      refundOf: row.refund_of ?? null,
       status: row.status,
       currentStep: row.current_step,
       orderId: row.order_id,
@@ -587,6 +619,34 @@ export function createSupabaseFinanceApplicationRepository(
 
       // 申请创建后立刻重读，而不是把入参拼成一条「成功的响应」：金额以库为准，
       // 前端看到的就是库里真正写下的那一笔。
+      const detail = await findDetail(organizationId, outcome.result_application_id);
+      if (!detail) return mutationFailure('NOT_FOUND');
+      return { ok: true, application: detail.application };
+    },
+
+    async createRefund(organizationId, input) {
+      const rows = await client
+        .rest<Array<{ result_application_id: string | null; error_code: string | null }>>(
+          'rpc/create_finance_refund',
+          {
+            method: 'POST',
+            organizationId,
+            body: {
+              requested_receipt_application_id: input.receiptApplicationId,
+              requested_amount: input.amount,
+              requested_method: input.method,
+              requested_occurred_on: input.occurredOn,
+              requested_remark: input.remark ?? null,
+              requested_voucher_url: input.voucherUrl ?? null,
+            },
+          },
+        )
+        .catch(rethrowPermission);
+
+      const outcome = rows[0];
+      if (!outcome?.result_application_id) return mutationFailure(outcome?.error_code ?? null);
+
+      // 与 create 一样重读一次：金额与状态以库里真正写下的那一行为准。
       const detail = await findDetail(organizationId, outcome.result_application_id);
       if (!detail) return mutationFailure('NOT_FOUND');
       return { ok: true, application: detail.application };

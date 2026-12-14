@@ -23,6 +23,8 @@ function lead(overrides: Record<string, unknown> = {}) {
     ownerId: null,
     ownerName: null,
     phone: '13800138001',
+    previousOwnerId: null,
+    previousOwnerName: null,
     remark: null,
     source: '抖音',
     stage: 'contacting' as const,
@@ -33,6 +35,7 @@ function lead(overrides: Record<string, unknown> = {}) {
   } as never;
 }
 
+/** createdAt 2026-03-01 → NOW 2026-03-10，闲置 9 天。 */
 const NOW = new Date('2026-03-10T00:00:00.000Z');
 
 describe('toPoolTableRow', () => {
@@ -54,12 +57,33 @@ describe('toPoolTableRow', () => {
     });
   });
 
-  it('原负责人字段在契约里不存在，恒为空串（页面显示「—」）', () => {
-    expect(toPoolTableRow(lead({ ownerName: '张三' }), NOW).originalOwner).toBe('');
+  it('「原负责人」取服务端 previous_owner_id 对应的 previousOwnerName', () => {
+    const row = toPoolTableRow(lead({ previousOwnerId: 'user-9', previousOwnerName: '张三' }), NOW);
+    expect(row.previousOwner).toBe('张三');
+  });
+
+  it('当前负责人（ownerName）不会被当成原负责人', () => {
+    const row = toPoolTableRow(lead({ ownerName: '李四' }), NOW);
+    expect(row.previousOwner).toBe('');
+  });
+
+  it('从未被回收过（previousOwnerName 为空/null）给空串，页面显示「—」', () => {
+    expect(toPoolTableRow(lead({ previousOwnerName: null }), NOW).previousOwner).toBe('');
+    expect(toPoolTableRow(lead({ previousOwnerName: '   ' }), NOW).previousOwner).toBe('');
   });
 
   it('出行日期缺失给空串，不渲染 null', () => {
     expect(toPoolTableRow(lead({ expectedDate: null }), NOW).expectedDate).toBe('');
+  });
+
+  it('超阈值按传进来的服务端配置判定，而不是写死 7 天', () => {
+    expect(toPoolTableRow(lead(), NOW).stale).toBe(true); // 闲置 9 天 > 默认 7 天
+    expect(toPoolTableRow(lead(), NOW, 30).stale).toBe(false);
+    expect(toPoolTableRow(lead(), NOW, 0).stale).toBe(true);
+  });
+
+  it('回收规则为手动（阈值 null）时没有任何行被判为已超阈值', () => {
+    expect(toPoolTableRow(lead(), NOW, null).stale).toBe(false);
   });
 });
 
@@ -70,6 +94,11 @@ describe('toPoolTableRows', () => {
       NOW,
     );
     expect(rows.map((row) => row.id)).toEqual(['lead-1']);
+  });
+
+  it('阈值透传给每一行', () => {
+    const rows = toPoolTableRows([lead()], NOW, 30);
+    expect(rows.map((row) => row.stale)).toEqual([false]);
   });
 
   it('空输入给空数组', () => {

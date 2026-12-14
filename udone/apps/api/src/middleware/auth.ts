@@ -7,6 +7,7 @@ import type { OrderRepository } from '../modules/orders/order-service';
 import type { SupplierRepository } from '../modules/suppliers/supplier-service';
 import type { TourRouteRepository } from '../modules/routes/route-service';
 import type { TouristRepository } from '../modules/tourists/tourist-service';
+import type { GuideRepository } from '../modules/guides/guides-service';
 import type { FinanceRepository } from '../modules/finance/finance-service';
 import type { FinanceApplicationRepository } from '../modules/finance-applications/finance-application-service';
 import type { SettlementRepository } from '../modules/settlements/settlement-service';
@@ -18,6 +19,8 @@ import type { NotificationRepository } from '../modules/notifications/notificati
 import type { BalanceRepository } from '../modules/balances/balance-service';
 import type { ReportRepository } from '../modules/reports/report-service';
 import type { LeadRepository } from '../modules/crm/lead-service';
+import type { LeadSettingsRepository } from '../modules/crm/lead-settings-service';
+import type { LocalTourRosterRepository } from '../modules/local-tours/local-tour-roster-service';
 import type { OrderAiSuggester } from '../modules/order-ai/order-ai-service';
 import { ApiHttpError } from './error-handler';
 import { createSupabaseAuthVerifier } from '../services/supabase-auth-verifier';
@@ -46,6 +49,7 @@ export interface ApiEnvironment {
     SUPPLIER_REPOSITORY?: SupplierRepository;
     ROUTE_REPOSITORY?: TourRouteRepository;
     TOURIST_REPOSITORY?: TouristRepository;
+    GUIDE_REPOSITORY?: GuideRepository;
     FINANCE_REPOSITORY?: FinanceRepository;
     FINANCE_APPLICATION_REPOSITORY?: FinanceApplicationRepository;
     SETTLEMENT_REPOSITORY?: SettlementRepository;
@@ -57,6 +61,8 @@ export interface ApiEnvironment {
     BALANCE_REPOSITORY?: BalanceRepository;
     REPORT_REPOSITORY?: ReportRepository;
     LEAD_REPOSITORY?: LeadRepository;
+    LEAD_SETTINGS_REPOSITORY?: LeadSettingsRepository;
+    LOCAL_TOUR_ROSTER_REPOSITORY?: LocalTourRosterRepository;
     /**
      * GoTrue 的注入点，只存在于测试。
      *

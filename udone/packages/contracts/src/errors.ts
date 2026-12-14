@@ -66,6 +66,17 @@ export const ERROR_CODES = {
   SYNC_TARGET_UNAVAILABLE: 'SYNC_TARGET_UNAVAILABLE',
   RATE_LIMITED: 'RATE_LIMITED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
+  /**
+   * 要把订单排给一个不存在 / 已删除 / 已停用的导游。
+   *
+   * 不复用通用 VALIDATION_ERROR：前端要据此把人引到「导游管理」去启用他，
+   * 而不是让用户对着「参数不合法」重填一遍订单表单。
+   */
+  GUIDE_INVALID: 'GUIDE_INVALID',
+  /** 同一组织下已有同名且未删除的导游。 */
+  GUIDE_NAME_CONFLICT: 'GUIDE_NAME_CONFLICT',
+  /** 报账单据已经审批/驳回，不能再改结论；或请求的结论与当前状态一致。 */
+  GUIDE_EXPENSE_STATE_CONFLICT: 'GUIDE_EXPENSE_STATE_CONFLICT',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

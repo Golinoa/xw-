@@ -27,8 +27,8 @@ import { toTrashTableRows } from './lead-trash-table';
 /**
  * 线索回收站（目标站 leads_trash 的内容区）。
  *
- * 事实：leads 表没有 deleted_at，契约里也没有删除/恢复端点。业务上「放弃」= stage lost，
- * 所以本页列的是 lost 阶段线索，恢复动作走 followUpLead（把阶段推回「需求沟通」）。
+ * 「放弃」在这套业务里就是 stage = lost：本页列出 lost 阶段线索，恢复动作走
+ * followUpLead（把阶段推回「需求沟通」），服务端记一条 stage_changed。
  * 表头逐列对齐目标站（12 列），行模型在 trash/lead-trash-table.ts：
  * 「编号」用 id 前八位大写，「删除时间」用 last_follow_up_at（缺失退回 created_at）。
  */

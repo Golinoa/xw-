@@ -77,6 +77,7 @@ function repositoryStub(
     list: vi.fn().mockResolvedValue({ items: [], total: 0 }),
     findDetail: vi.fn().mockResolvedValue(null),
     create: vi.fn(),
+    createRefund: vi.fn(),
     decide: vi.fn(),
     withdraw: vi.fn(),
     undo: vi.fn(),
@@ -757,5 +758,224 @@ describe('resubmit a rejected application', () => {
 
     expect(response.status).toBe(403);
     expect(resubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('refund a receipt', () => {
+  const refundBody = {
+    receiptApplicationId: 'app-1',
+    amount: 1200,
+    method: 'bank',
+    occurredOn: '2026-12-16',
+    remark: '客户退团退差价',
+  };
+
+  function refundApplication() {
+    return application({
+      id: 'app-refund',
+      kind: 'refund',
+      refundOf: 'app-1',
+      amount: 1200,
+      occurredOn: '2026-12-16',
+      remark: '客户退团退差价',
+    });
+  }
+
+  it('creates a refund application against the original receipt', async () => {
+    const createRefund = vi.fn().mockResolvedValue({ ok: true, application: refundApplication() });
+    const { testApp, env } = setup({ applications: repositoryStub({ createRefund }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(refundBody),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(createRefund).toHaveBeenCalledWith(
+      'org-alpha',
+      expect.objectContaining({
+        receiptApplicationId: 'app-1',
+        amount: 1200,
+        method: 'bank',
+        occurredOn: '2026-12-16',
+        remark: '客户退团退差价',
+      }),
+    );
+    const body = (await response.json()) as { application: { kind: string; refundOf: string } };
+    expect(body.application.kind).toBe('refund');
+    expect(body.application.refundOf).toBe('app-1');
+  });
+
+  it('omits the optional fields the caller left empty instead of sending nulls', async () => {
+    const createRefund = vi.fn().mockResolvedValue({ ok: true, application: refundApplication() });
+    const { testApp, env } = setup({ applications: repositoryStub({ createRefund }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...refundBody, remark: undefined, voucherUrl: undefined }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    const forwarded = createRefund.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(forwarded).not.toHaveProperty('remark');
+    expect(forwarded).not.toHaveProperty('voucherUrl');
+  });
+
+  it('returns 409 with its own code when the refund exceeds the remaining amount', async () => {
+    const createRefund = vi
+      .fn()
+      .mockResolvedValue({ ok: false, errorCode: 'AMOUNT_EXCEEDS_AVAILABLE' });
+    const { testApp, env } = setup({ applications: repositoryStub({ createRefund }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(refundBody),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('FINANCE_AMOUNT_EXCEEDS_AVAILABLE');
+  });
+
+  it('returns 409 when the receipt was never approved', async () => {
+    const createRefund = vi
+      .fn()
+      .mockResolvedValue({ ok: false, errorCode: 'REFUND_STATE_CONFLICT' });
+    const { testApp, env } = setup({ applications: repositoryStub({ createRefund }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(refundBody),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('FINANCE_APPLICATION_STATE_CONFLICT');
+  });
+
+  it('returns 404 when the receipt does not belong to this organization', async () => {
+    const createRefund = vi.fn().mockResolvedValue({ ok: false, errorCode: 'RECEIPT_NOT_FOUND' });
+    const { testApp, env } = setup({ applications: repositoryStub({ createRefund }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(refundBody),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(404);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('NOT_FOUND');
+  });
+
+  it('rejects an unknown refund method before calling the repository', async () => {
+    const createRefund = vi.fn();
+    const { testApp, env } = setup({ applications: repositoryStub({ createRefund }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...refundBody, method: 'ccb' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(createRefund).not.toHaveBeenCalled();
+  });
+
+  it('rejects a body without the receipt id', async () => {
+    const createRefund = vi.fn();
+    const { testApp, env } = setup({ applications: repositoryStub({ createRefund }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: 10, method: 'cash', occurredOn: '2026-12-16' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(createRefund).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller without finance.write', async () => {
+    const createRefund = vi.fn();
+    const { testApp, env } = setup({
+      applications: repositoryStub({ createRefund }),
+      identity: outsiderIdentity,
+    });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(refundBody),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(createRefund).not.toHaveBeenCalled();
+  });
+
+  it('lets an operator file a refund but not approve it', async () => {
+    const createRefund = vi.fn().mockResolvedValue({ ok: true, application: refundApplication() });
+    const { testApp, env } = setup({
+      applications: repositoryStub({ createRefund }),
+      identity: operatorIdentity,
+    });
+
+    const filed = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(refundBody),
+      },
+      env,
+    );
+    const decided = await testApp.request(
+      '/api/finance-applications/app-refund',
+      {
+        method: 'PATCH',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve', version: 1 }),
+      },
+      env,
+    );
+
+    expect(filed.status).toBe(201);
+    expect(decided.status).toBe(403);
   });
 });

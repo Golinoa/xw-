@@ -3,11 +3,11 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 89
-- Tables discovered: 79
-- Functions discovered: 333
-- Indexes discovered: 114
-- RLS policies discovered: 95
+- Migration sources scanned: 96
+- Tables discovered: 82
+- Functions discovered: 350
+- Indexes discovered: 125
+- RLS policies discovered: 105
 - Triggers discovered: 16
 
 | Migration | Tables | Functions | Indexes | Policies | Triggers |
@@ -101,3 +101,10 @@
 | `20261215000001_order_ai_provider.sql` | `public.organization_ai_provider` | `public.get_order_ai_provider`, `public.set_order_ai_provider`, `public.resolve_order_ai_provider` | — | — | — |
 | `20261215000002_order_contract_attachments.sql` | — | `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment` | — | — | — |
 | `20261215000003_fix_qualified_coalesce.sql` | — | `public.reconcile_orders`, `public.soft_delete_orders`, `public.batch_lock_orders`, `public.auto_lock_completed_orders` | — | — | — |
+| `20261216000001_supplier_route_recycle.sql` | — | `public.soft_delete_supplier`, `public.soft_delete_route`, `public.restore_supplier`, `public.restore_route` | `suppliers_organization_deleted_idx`, `routes_organization_deleted_idx` | `suppliers_select_reader`, `routes_select_reader`, `suppliers_select_restorable`, `routes_select_restorable` | — |
+| `20261216000003_order_audit_entity.sql` | — | — | `audit_events_entity_created_at_idx` | — | — |
+| `20261216000004_receipt_refund.sql` | — | `public.create_finance_refund`, `public.release_finance_application_hold`, `public.confirm_finance_application_hold`, `public.release_finance_application_confirm`, `public.notify_application_decision` | `finance_applications_refund_index` | — | — |
+| `20261216000006_local_tour_roster.sql` | — | `public.local_tour_roster_summary`, `public.update_local_tour_registration_status` | `group_tour_bookings_roster_idx` | — | — |
+| `20261216000007_guides.sql` | `public.guides`, `public.guide_expenses` | `public.set_order_guide`, `public.decide_guide_expense` | `guides_organization_name_key`, `guides_organization_status_idx`, `orders_guide_idx`, `guide_expenses_guide_occurred_idx`, `guide_expenses_order_idx` | `guides_select_reader`, `guides_insert_writer`, `guides_update_writer`, `guide_expenses_select_reader`, `guide_expenses_insert_writer`, `guide_expenses_update_writer` | — |
+| `20261216000008_customer_purge.sql` | — | `public.purge_customers` | — | — | — |
+| `20261216000009_lead_settings.sql` | `public.lead_settings` | `public.get_lead_settings`, `public.update_lead_settings`, `public.recycle_stale_leads` | `leads_org_previous_owner_idx` | — | — |

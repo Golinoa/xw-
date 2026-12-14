@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * 证据：D:/Coding/UdoneOMS/udone/Docs/research/evidence/pages/*.json
  * 每页内容区结构固定为：一行 CRM 导航（.crm-nav-btn × 5）→ crm-title 标题 + 副标题
  * → 页面主体区块。这里用「读源码断言结构」的方式盯住：页头共用、表头逐列、空态、
- * 分页、真实接口调用，防止以后被改回 ov-page-title 或凭空换列。
+ * 分页、真实接口调用，防止以后被改回 ov-page-title、凭空换列，或把真接口退回成假控件。
  */
 function locate(relative: string): string {
   const fromCwd = resolve(process.cwd(), relative);
@@ -88,6 +88,17 @@ describe('CRM 公海页 · 表头与操作对齐目标站（11 列）', () => {
     expect(source).toContain("$t('leadPool.emptyNow')");
   });
 
+  it('「原负责人」展示 previousOwnerName，不拿当前负责人顶替', () => {
+    expect(source).toContain('row.previousOwner');
+    expect(source).not.toContain('row.originalOwner');
+  });
+
+  it('回收阈值读自线索设置（getLeadSettings），不是写死的常量', () => {
+    expect(source).toContain("api.call('getLeadSettings'");
+    expect(source).toContain("$t('leadPool.recycleNote'");
+    expect(source).toContain('data-testid="pool-recycle-note"');
+  });
+
   it('认领是真接口 claimLead，带二次确认与版本号', () => {
     expect(source).toContain("api.call('claimLead'");
     expect(source).toContain('version: row.version');
@@ -132,9 +143,14 @@ describe('CRM 回收站页 · 表头与操作对齐目标站（12 列）', () =>
     expect(source).toContain("stage: 'contacting'");
     expect(source).toContain('clampRestoreDetail');
   });
+
+  it('页面不再挂「没有删除/恢复端点」的缺口说明', () => {
+    expect(source).not.toContain('noSoftDelete');
+    expect(source).not.toContain('deleted_at');
+  });
 });
 
-describe('CRM 设置页 · 公海设置 + 阶段管理', () => {
+describe('CRM 设置页 · 公海设置 + 阶段管理（真读写）', () => {
   const source = read(pages.settings);
 
   it('两块主体与目标站一致：公海设置、阶段管理', () => {
@@ -146,21 +162,41 @@ describe('CRM 设置页 · 公海设置 + 阶段管理', () => {
     expect(source).toContain("$t('leadSettings.stageHint')");
   });
 
-  it('数值来自服务端事实：poolTimeoutView + stageConfigRows', () => {
-    expect(source).toContain('poolTimeoutView()');
+  it('表单逻辑来自 ./lead-settings-config（收敛、提交、比对）', () => {
+    expect(source).toContain('leadSettingsForm(');
+    expect(source).toContain('leadSettingsPayload(');
+    expect(source).toContain('sameLeadSettings(');
     expect(source).toContain('stageConfigRows()');
     expect(source).toContain("from './lead-settings-config'");
   });
 
-  it('没有对应端点时不伪造可保存：控件禁用并写明缺口', () => {
-    expect(source).toContain('disabled');
-    expect(source).toContain("$t('leadSettings.gapNote')");
-    expect(source).toContain('data-testid="settings-readonly-gap"');
+  it('真实接口：先 GET 读、再 PUT 存、存完回读比对', () => {
+    expect(source).toContain("api.call('getLeadSettings'");
+    expect(source).toContain("api.call('updateLeadSettings'");
+    expect(source).toContain("$t('leadSettings.readBackMismatch')");
+    expect(source).toContain('data-testid="settings-save"');
     expect(source).not.toContain("api.call('getCompanySettings'");
   });
 
-  it('权限门控仍跟着后端权限走', () => {
-    expect(source).toContain('PERMISSIONS.ORGANIZATION_READ');
+  it('四个可改字段都有真实控件（超时天数、回收规则、分配上限、重复手机号）', () => {
+    expect(source).toContain('data-testid="settings-auto-recycle-days"');
+    expect(source).toContain('data-testid="settings-recycle-rule"');
+    expect(source).toContain('data-testid="settings-assign-limit"');
+    expect(source).toContain('data-testid="settings-allow-duplicate-phone"');
+    expect(source).toContain('v-model:value="form.autoRecycleDays"');
+    expect(source).toContain('v-model:checked="form.allowDuplicatePhone"');
+  });
+
+  it('没有缺口文案，也没有置灰的假按钮', () => {
+    expect(source).not.toContain('gapNote');
+    expect(source).not.toContain('settings-readonly-gap');
+    expect(source).not.toContain('addStage');
+    expect(source).not.toContain("$t('leadSettings.readOnly') + ' / '");
+  });
+
+  it('权限门控跟着后端权限走：读 order.read、写 settings.manage', () => {
+    expect(source).toContain('PERMISSIONS.ORDER_READ');
+    expect(source).toContain('PERMISSIONS.SETTINGS_MANAGE');
   });
 });
 

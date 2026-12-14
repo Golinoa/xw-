@@ -27,7 +27,10 @@ function readSource(relative: string): string {
   return readFileSync(resolve(WEB_ROOT, relative), 'utf8');
 }
 
-function readLocale(locale: 'en-US' | 'zh-CN', file: string): Record<string, unknown> {
+function readLocale(
+  locale: 'en-US' | 'zh-CN',
+  file: string,
+): Record<string, unknown> {
   const path = resolve(WEB_ROOT, 'src/locales/langs', locale, file + '.json');
   return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
 }
@@ -35,12 +38,19 @@ function readLocale(locale: 'en-US' | 'zh-CN', file: string): Record<string, unk
 function lookup(source: Record<string, unknown>, key: string): unknown {
   let current: unknown = source;
   // locale 文件本身就是命名空间根（业务键形如 business-orders.list.colCustomer），先剥掉前缀。
-  const parts = key.startsWith('business-orders.') ? key.slice('business-orders.'.length).split('.') : key.split('.');
+  const parts = key.startsWith('business-orders.')
+    ? key.slice('business-orders.'.length).split('.')
+    : key.split('.');
   for (const part of parts) {
     if (typeof current !== 'object' || current === null) return undefined;
     current = (current as Record<string, unknown>)[part];
   }
   return current;
+}
+
+/** 源码断言里比对多行表达式时用：把连续空白折叠成一个空格。 */
+function compact(source: string): string {
+  return source.replaceAll(/\s+/g, ' ');
 }
 
 function expectI18nKey(key: string) {
@@ -53,7 +63,9 @@ const enOrders = readLocale('en-US', 'business-orders');
 
 const listSource = readSource('src/views/trade/order/index.vue');
 const createSource = readSource('src/views/orders/create/index.vue');
-const drawerSource = readSource('src/views/trade/order/order-detail-drawer.vue');
+const drawerSource = readSource(
+  'src/views/trade/order/order-detail-drawer.vue',
+);
 
 /** 在源文件里按出现顺序找锚点：断言顺序，而不只是「存在」。 */
 function expectOrdered(source: string, anchors: readonly string[]) {
@@ -137,10 +149,21 @@ describe('订单列表页结构与目标站一致', () => {
       sort: 'createdAt',
       tab: 'all',
     } as unknown as Parameters<typeof orderListQuery>[0];
-    expect(Object.values(orderListQuery(blank, '2026-05-20')).every((v) => v !== '' && v !== undefined)).toBe(true);
+    expect(
+      Object.values(orderListQuery(blank, '2026-05-20')).every(
+        (v) => v !== '' && v !== undefined,
+      ),
+    ).toBe(true);
 
     const filtered = orderListQuery(
-      { ...blank, creatorId: 'u1', keyword: '  YN-0501 ', orderType: 'booking', regionId: 'r1', supplierId: 's1' },
+      {
+        ...blank,
+        creatorId: 'u1',
+        keyword: '  YN-0501 ',
+        orderType: 'booking',
+        regionId: 'r1',
+        supplierId: 's1',
+      },
       '2026-05-20',
     );
     expect(filtered).toMatchObject({
@@ -152,11 +175,35 @@ describe('订单列表页结构与目标站一致', () => {
     });
     expect(filtered.dateType).toBeUndefined();
 
-    const locked = orderListQuery({ ...blank, dateType: 'created_at', dateFrom: '2026-05-01', tab: 'to_lock' }, '2026-05-20');
-    expect(locked).toMatchObject({ dateFrom: '2026-05-20', dateType: 'departure_date', status: 'active' });
+    const locked = orderListQuery(
+      {
+        ...blank,
+        dateType: 'created_at',
+        dateFrom: '2026-05-01',
+        tab: 'to_lock',
+      },
+      '2026-05-20',
+    );
+    expect(locked).toMatchObject({
+      dateFrom: '2026-05-20',
+      dateType: 'departure_date',
+      status: 'active',
+    });
 
-    const ranged = orderListQuery({ ...blank, dateFrom: '2026-05-01', dateTo: '2026-05-31', dateType: 'return_date' }, '2026-05-20');
-    expect(ranged).toMatchObject({ dateFrom: '2026-05-01', dateTo: '2026-05-31', dateType: 'return_date' });
+    const ranged = orderListQuery(
+      {
+        ...blank,
+        dateFrom: '2026-05-01',
+        dateTo: '2026-05-31',
+        dateType: 'return_date',
+      },
+      '2026-05-20',
+    );
+    expect(ranged).toMatchObject({
+      dateFrom: '2026-05-01',
+      dateTo: '2026-05-31',
+      dateType: 'return_date',
+    });
   });
 
   it('分页给到目标站的 10/13/15/20/30/50/100', () => {
@@ -164,7 +211,10 @@ describe('订单列表页结构与目标站一致', () => {
   });
 
   it('空态与「创建第一个订单」入口在位', () => {
-    expectOrdered(listSource, ['business-orders.list.empty', 'business-orders.list.createFirst']);
+    expectOrdered(listSource, [
+      'business-orders.list.empty',
+      'business-orders.list.createFirst',
+    ]);
     expect(listSource).toContain('data-testid="orders-empty"');
     expect(listSource).toContain('/orders/create');
   });
@@ -195,11 +245,17 @@ describe('新建订单页结构与目标站一致', () => {
   });
 
   it('线路区块有地区、选线路、快捷加线路、预定日期', () => {
-    for (const testId of ['create-region-select', 'pick-route-button', 'quick-route-button']) {
+    for (const testId of [
+      'create-region-select',
+      'pick-route-button',
+      'quick-route-button',
+    ]) {
       expect(createSource, testId).toContain(testId);
     }
     expect(createSource).toContain('预定日期');
-    expect(createSource).toContain('展示字段：createOrderRequest 无 bookingDate');
+    expect(createSource).toContain(
+      '展示字段：createOrderRequest 无 bookingDate',
+    );
   });
 
   it('基础应付有快捷加供应商', () => {
@@ -207,7 +263,9 @@ describe('新建订单页结构与目标站一致', () => {
   });
 
   it('?business_type=local_tour 有可见提示', () => {
-    expect(createSource).toContain("route.query.business_type === 'local_tour'");
+    expect(createSource).toContain(
+      "route.query.business_type === 'local_tour'",
+    );
     expect(createSource).toContain('local-tour-banner');
   });
 
@@ -246,7 +304,7 @@ describe('订单详情抽屉四表与目标站一致', () => {
     expectOrdered(drawerSource, [
       'business-orders.detail.colIndex',
       'business-orders.detail.colReceivableItem',
-      "shell.orders.colAmount",
+      'shell.orders.colAmount',
       'shell.orders.colRemark',
     ]);
   });
@@ -269,8 +327,15 @@ describe('订单详情抽屉四表与目标站一致', () => {
   });
 
   it('小节标题带合计金额', () => {
-    expect(drawerSource).toContain("'business-orders.detail.receivableTitle', { amount: formatMoney(receivableTotal.value) }");
-    expect(drawerSource).toContain("'business-orders.detail.payableTitle', { amount: formatMoney(payableTotal.value) }");
+    // 断言的是「哪个标题绑了哪个合计」，不是源码排版：格式化工具会拆行、加尾逗号，
+    // 按字面匹配整句的断言会因为排版改动而假红。
+    const source = compact(drawerSource);
+    expect(source).toMatch(
+      /\$t\('business-orders\.detail\.receivableTitle', \{ amount: formatMoney\(receivableTotal\.value\),? \}\)/,
+    );
+    expect(source).toMatch(
+      /\$t\('business-orders\.detail\.payableTitle', \{ amount: formatMoney\(payableTotal\.value\),? \}\)/,
+    );
   });
 
   it('动作区覆盖：修改 / 申请收款 / 申请付款 / 状态迁移 / 下载模板 / 返回列表', () => {
@@ -286,9 +351,14 @@ describe('订单详情抽屉四表与目标站一致', () => {
     expect(drawerSource).toContain('business-orders.detail.backToList');
   });
 
-  it('操作日志如实标注接口缺口，不造假行', () => {
-    expect(drawerSource).toContain('business-orders.detail.logsGap');
+  it('操作日志是真表格：服务端按 entityId 收窄，空态不编造内容', () => {
     expect(drawerSource).toContain("call('listAuditEvents'");
+    // 收窄必须发给服务端：客户端 filter 在组织日志超过一页时会静默漏行。
+    expect(drawerSource).toContain('entityId: orderId');
+    expect(drawerSource).toContain('orderLogActionLabel(row.action, $t)');
+    expect(drawerSource).toContain('ORDER_LOG_EMPTY_KEY');
+    // 抽屉里不再交代「接口缺口」：缺口已经补齐，留一段说明只会误导读者。
+    expect(drawerSource).not.toContain('logsGap');
   });
 
   it('模板下载生成真实 CSV 文件，不是空函数', () => {

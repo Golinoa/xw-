@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { listQuerySchema } from './pagination';
+import {
+  DEFAULT_PAGE_SIZE,
+  listQuerySchema,
+  pagedResponseSchema,
+  pageNumberSchema,
+  pageSizeSchema,
+} from './pagination';
 
 /**
  * 线路主数据契约（R-ROUTE-01）。
@@ -85,4 +91,30 @@ export const tourRouteResponseSchema = z.object({ route: tourRouteSchema });
 /** 删除回执。线路被删除后历史订单仍保留名称快照，因此不做引用阻断。 */
 export const tourRouteDeletedResponseSchema = z.object({
   deletedRouteId: z.string().min(1),
+});
+
+/**
+ * 回收站行（A6）。线路的 routeType / days 都可空，回收站照实回显，
+ * 免得「已删线路」只剩一个名字，看不出删的是哪一条。
+ */
+export const tourRouteRecycleBinItemSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  routeType: z.string().optional(),
+  days: z.number().int().positive().optional(),
+  deletedAt: z.string(),
+});
+export type TourRouteRecycleBinItem = z.infer<typeof tourRouteRecycleBinItemSchema>;
+
+export const tourRouteRecycleBinQuerySchema = z.object({
+  page: pageNumberSchema.default(1),
+  pageSize: pageSizeSchema.default(DEFAULT_PAGE_SIZE),
+  keyword: z.string().trim().max(100).optional(),
+});
+export type TourRouteRecycleBinQuery = z.infer<typeof tourRouteRecycleBinQuerySchema>;
+
+export const tourRouteRecycleBinResponseSchema = pagedResponseSchema(tourRouteRecycleBinItemSchema);
+
+export const tourRouteRestoredResponseSchema = z.object({
+  restoredRouteId: z.string().min(1),
 });

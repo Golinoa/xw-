@@ -1,4 +1,5 @@
 import type {
+  GuideScheduleItem,
   OrderDetail,
   OrderFinanceSummary,
   OrderListItem,
@@ -17,6 +18,7 @@ import {
   decideFinanceApplicationRequestSchema,
   financeApplicationListResponseSchema,
   financeApplicationResponseSchema,
+  guideScheduleResponseSchema,
   leadFunnelResponseSchema,
   leadListResponseSchema,
   listTenantAttachmentsResponseSchema,
@@ -1092,107 +1094,92 @@ test('§7-16 新线索推进到需求沟通并记录跟进，请求体带阶段�
   await expect(page.locator('tbody').getByText('需求沟通').first()).toBeVisible();
 });
 
-test('§7-17 排期日历按出发日分组：同一天两个团各自挂导游，回团日不进格子', async ({ page }) => {
-  const day1 = orderWith({ departureOwnerId: 'user-guide-1' });
-  const day2 = orderWith({
-    adultCount: 1,
-    childCount: 0,
-    customerName: '李娜',
-    departureDate: '2026-12-08',
-    departureOwnerId: 'user-guide-2',
-    id: '5b2c7d11-2c3d-4e5f-8a90-1a2b3c4d5e6f',
-    orderNumber: 'OD-20261208-002',
-    payableTotal: 0,
-    personCount: 1,
-    profit: 800,
-    receivableTotal: 2600,
-    returnDate: '2026-12-09',
-    routeName: '宋城一日游',
-    uncollectedAmount: 2600,
-    unpaidAmount: 0,
-  });
-  const day3 = orderWith({
-    adultCount: 1,
-    childCount: 0,
-    customerName: '周杰',
-    departureDate: '2026-12-09',
-    id: '7c3d8e22-3d4e-5f60-9b01-2b3c4d5e6f70',
-    orderNumber: 'OD-20261209-003',
-    payableTotal: 0,
-    personCount: 1,
-    profit: 600,
-    receivableTotal: 1800,
-    returnDate: '2026-12-10',
-    routeName: '西湖夜游',
-    salesOwnerId: 'user-guide-1',
-    uncollectedAmount: 1800,
-    unpaidAmount: 0,
-  });
-
-  await page.route('**/api/orders**', async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/finance')) {
-      await fulfillJson(
-        route,
-        orderFinanceResponseSchema.parse({ finance: financeFor(day1, -1800) }),
-      );
-      return;
-    }
-    if (/\/api\/orders\/[^/]+$/.test(path)) {
-      await fulfillJson(route, { order: orderWith() });
-      return;
-    }
+test('§7-17 导游排期只读导游排期接口：同导游同日撞团标红，回团日不进格子', async ({ page }) => {
+  const items: GuideScheduleItem[] = [
+    {
+      customerName: '张伟',
+      departureDate: '2026-12-08',
+      guideId: 'guide-wang',
+      guideName: '王强',
+      orderId: '4a1b6c00-1b2c-4d3e-9f80-0a1b2c3d4e5f',
+      orderNumber: 'OD-20261208-001',
+      personCount: 3,
+      returnDate: '2026-12-09',
+      routeName: '千岛湖二日游',
+      status: 'active',
+    },
+    {
+      customerName: '李娜',
+      departureDate: '2026-12-08',
+      guideId: 'guide-wang',
+      guideName: '王强',
+      orderId: '5b2c7d11-2c3d-4e5f-8a90-1a2b3c4d5e6f',
+      orderNumber: 'OD-20261208-002',
+      personCount: 1,
+      returnDate: '2026-12-09',
+      routeName: '宋城一日游',
+      status: 'active',
+    },
+    {
+      customerName: '周杰',
+      departureDate: '2026-12-09',
+      guideId: 'guide-liu',
+      guideName: '刘敏',
+      orderId: '7c3d8e22-3d4e-5f60-9b01-2b3c4d5e6f70',
+      orderNumber: 'OD-20261209-003',
+      personCount: 1,
+      returnDate: '2026-12-10',
+      routeName: '西湖夜游',
+      status: 'active',
+    },
+  ];
+  let scheduleCalls = 0;
+  let orderCalls = 0;
+  await page.route('**/api/guides/schedule**', async (route) => {
+    scheduleCalls += 1;
     await fulfillJson(
       route,
-      orderListResponseSchema.parse({
-        items: [toListItem(day1), toListItem(day2), toListItem(day3)],
-        page: 1,
-        pageSize: 100,
-        total: 3,
-      }),
+      guideScheduleResponseSchema.parse({ from: '2026-12-01', items, to: '2026-12-31' }),
     );
   });
-  await page.route('**/api/organizations/**', (route) =>
-    fulfillJson(
+  await page.route('**/api/orders**', async (route) => {
+    orderCalls += 1;
+    await fulfillJson(
       route,
-      memberListResponseSchema.parse({
-        members: [
-          { displayName: '王强', role: 'operator', status: 'active', userId: 'user-guide-1' },
-          { displayName: '刘敏', role: 'operator', status: 'active', userId: 'user-guide-2' },
-        ],
-      }),
-    ),
-  );
+      orderListResponseSchema.parse({ items: [], page: 1, pageSize: 100, total: 0 }),
+    );
+  });
 
   await enter(page);
   await page.goto('/guide-schedule?month=2026-12');
+
   await expect(page.getByText('导游排期').first()).toBeVisible();
   await expect(page.getByText(/当月在团\s*3/)).toBeVisible();
+  await expect(page.getByText(/撞团导游\s*1/)).toBeVisible();
+  // 排期一趟 GET /api/guides/schedule 拿整月；谁把它改回「拉订单 + 负责人反推」这里就红。
+  expect(scheduleCalls).toBeGreaterThan(0);
+  expect(orderCalls).toBe(0);
 
-  // 出发日 12-08 的格子里有两条团，各自挂自己的导游；回团日 12-09 只放 12-09 出发的那一条。
-  // antd Calendar 的日期格是 td.ant-picker-cell，插槽内容在 .ant-picker-calendar-date-content 内。
-  const departCell = page
-    .locator('td.ant-picker-cell')
-    .filter({ hasText: '千岛湖二日游 · 3 人' })
-    .first();
-  await expect(departCell.getByText(/千岛湖二日游 · 3 人/).first()).toBeVisible();
-  await expect(departCell.getByText('宋城一日游 · 1 人')).toBeVisible();
-  await expect(departCell).toContainText('王强');
-  await expect(departCell).toContainText('刘敏');
+  // 12-08 出发两条团都挂王强 → 王强当天撞团，格子上挂撞团数 1。
+  const departCell = page.locator('td.ant-picker-cell[title="2026-12-08"]');
+  await expect(departCell.getByText('张伟 · 3 人 · 千岛湖二日游')).toBeVisible();
+  await expect(departCell.getByText('李娜 · 1 人 · 宋城一日游')).toBeVisible();
+  await expect(departCell.getByText('王强')).toHaveCount(2);
+  await expect(departCell.locator('.ant-tag')).toHaveText('1');
 
-  const returnDayCell = page
-    .locator('td.ant-picker-cell')
-    .filter({ hasText: '西湖夜游 · 1 人' })
-    .first();
-  await expect(returnDayCell).toBeVisible();
-  await expect(returnDayCell).toContainText('王强（销售负责人代管）');
-  await expect(returnDayCell.getByText('千岛湖二日游 · 3 人')).toHaveCount(0);
-  await expect(returnDayCell.getByText('宋城一日游 · 1 人')).toHaveCount(0);
+  // 12-09 只放当天出发的西湖夜游；12-08 出发的团回团日是 12-09，但回团日不进格子。
+  const nextDayCell = page.locator('td.ant-picker-cell[title="2026-12-09"]');
+  await expect(nextDayCell.getByText('周杰 · 1 人 · 西湖夜游')).toBeVisible();
+  await expect(nextDayCell.getByText('张伟 · 3 人 · 千岛湖二日游')).toHaveCount(0);
+  await expect(nextDayCell.getByText('李娜 · 1 人 · 宋城一日游')).toHaveCount(0);
 
-  // 点出发日：右栏出当天两个团与导游负载，两个导游各 1 个团 → 没有撞团。
+  // 点出发日：右栏是当天两条团 + 王强负载 2 个团 + 撞团告警。
   await departCell.click();
   await expect(page.getByText('2026-12-08 出团')).toBeVisible();
-  await expect(page.getByText('王强 · 1 个团')).toBeVisible();
-  await expect(page.getByText('刘敏 · 1 个团')).toBeVisible();
+  await expect(page.getByText(/王强\s*·\s*2 个团/)).toBeVisible();
+  await expect(page.getByText(/撞团：王强\s*当天接了\s*2 个团/)).toBeVisible();
+
+  await nextDayCell.click();
+  await expect(page.getByText(/刘敏\s*·\s*1 个团/)).toBeVisible();
   await expect(page.getByText('当天没有导游撞团。')).toBeVisible();
 });

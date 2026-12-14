@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import type { Lead, Permission } from '@erp/contracts';
+import type { Lead, LeadRecycleRule, Permission } from '@erp/contracts';
 
-import type { PoolTableRow } from './lead-pool-table';
+import type { PoolTableRow, RecycleThreshold } from './lead-pool-table';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 
@@ -19,7 +19,7 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import CrmPageHeader from '../crm-page-header.vue';
-import { stageLabelKey, stageTagColor } from '../lead-display';
+import { LEAD_RECYCLE_DAYS, stageLabelKey, stageTagColor } from '../lead-display';
 import { toPoolTableRows } from './lead-pool-table';
 
 /**
@@ -28,7 +28,10 @@ import { toPoolTableRows } from './lead-pool-table';
  * 数据来自 listLeads + inPool=true（服务端把 inPool 翻成 owner_id is null），
  * 认领走 claimLead（服务端要求 owner_id 为空、未转客户、version 匹配）。
  * 表头逐列对齐目标站（11 列），行模型在 pool/lead-pool-table.ts：
- * 「原负责人」契约里没有字段，恒显示「—」，并在 parity 文档里列为后端缺口。
+ * - 「原负责人」= leads.previous_owner_id → previousOwnerName，服务端 recycle_stale_leads
+ *   清空负责人时写入，页面直接显示这个字段，不拿当前负责人顶替；
+ * - 「已超回收阈值」按线索设置里的 auto_recycle_days 判定（getLeadSettings），
+ *   回收规则为 manual 时服务端不跑批，页面也不标红。
  */
 defineOptions({ name: 'CrmLeadsPool' });
 
@@ -50,13 +53,37 @@ const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRI
 const filters = reactive({ page: 1, pageSize: DEFAULT_PAGE_SIZE });
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
 
-const rows = computed<PoolTableRow[]>(() => toPoolTableRows(leads.value, new Date()));
+const recycleDays = ref<null | number>(LEAD_RECYCLE_DAYS);
+const recycleRule = ref<LeadRecycleRule>('auto');
+const threshold = computed<RecycleThreshold>(() =>
+  recycleRule.value === 'manual' ? null : recycleDays.value,
+);
+
+const rows = computed<PoolTableRow[]>(() =>
+  toPoolTableRows(leads.value, new Date(), threshold.value),
+);
 
 function budgetText(row: PoolTableRow): string {
   if (row.budgetMin === null && row.budgetMax === null) return '—';
   const min = row.budgetMin ?? 0;
   const max = row.budgetMax ?? 0;
   return formatMoney(min) + ' ~ ' + formatMoney(max);
+}
+
+/**
+ * 回收阈值读自线索设置（GET /api/leads/settings）。读不到就退回契约默认 7 天：
+ * 这只是「哪几行标红」的提示，不该让整页因为设置接口失败而不可用。
+ */
+async function loadRecycleSettings() {
+  if (!canRead.value) return;
+  try {
+    const settings = await authStore.api.call('getLeadSettings');
+    recycleDays.value = settings.autoRecycleDays;
+    recycleRule.value = settings.recycleRule;
+  } catch {
+    recycleDays.value = LEAD_RECYCLE_DAYS;
+    recycleRule.value = 'auto';
+  }
 }
 
 /** 请求序号：翻页快于响应时，后到的旧响应会被丢掉，避免页码与内容错位。 */
@@ -118,7 +145,10 @@ function onPageChange(page: number, pageSize: number) {
   void load();
 }
 
-onMounted(load);
+onMounted(() => {
+  void loadRecycleSettings();
+  void load();
+});
 </script>
 
 <template>
@@ -133,6 +163,14 @@ onMounted(load);
     </div>
 
     <template v-else>
+      <div class="text-muted small mb-2" data-testid="pool-recycle-note">
+        {{
+          recycleRule === 'manual'
+            ? $t('leadPool.recycleManualNote')
+            : $t('leadPool.recycleNote', { days: recycleDays ?? LEAD_RECYCLE_DAYS })
+        }}
+      </div>
+
       <div v-if="errorText" class="alert alert-danger" data-testid="pool-error" role="alert">
         <div class="d-flex align-items-center gap-2">
           <i class="bi bi-x-circle"></i>
@@ -174,7 +212,7 @@ onMounted(load);
                     </Tag>
                   </td>
                   <td>{{ displayText(row.source) }}</td>
-                  <td>{{ displayText(row.originalOwner) }}</td>
+                  <td>{{ displayText(row.previousOwner) }}</td>
                   <td>{{ formatDateTime(row.createdAt) }}</td>
                   <td>
                     <Popconfirm

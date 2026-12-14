@@ -31,6 +31,13 @@ export const auditListQuerySchema = listQuerySchema(AUDIT_SORT_FIELDS).extend({
   actorId: z.string().uuid().optional(),
   action: z.string().trim().min(1).max(80).optional(),
   entityType: z.string().trim().min(1).max(80).optional(),
+  /**
+   * 按对象收窄，用于「这一条订单 / 这一个客户」的详情页时间线。
+   *
+   * 必须走服务端：客户端拿一页日志再自己 filter，只要该组织的审计行超过一页，
+   * 详情页就会莫名其妙少几条记录，而且看起来「加载成功」。
+   */
+  entityId: z.string().uuid().optional(),
   from: z.string().datetime().optional(),
   to: z.string().datetime().optional(),
 });

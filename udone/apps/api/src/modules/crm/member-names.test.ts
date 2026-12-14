@@ -81,6 +81,31 @@ describe('lead owner names', () => {
     expect(calls.some((url) => url.includes('rpc/list_member_display_names'))).toBe(true);
     expect(calls.some((url) => url.includes('profiles?organization_id'))).toBe(false);
   });
+
+  it('公海线索的原负责人也换成名字（否则这一列只能显示 uuid 或「—」）', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes('/rest/v1/leads?')) {
+          return json([{ ...leadRow, owner_id: null, previous_owner_id: OWNER }]);
+        }
+        if (url.includes('/rest/v1/rpc/list_member_display_names')) {
+          return json([{ user_id: OWNER, display_name: '张三' }]);
+        }
+        throw new Error(`unexpected request: ${url}`);
+      }),
+    );
+
+    const result = await leadRepository(env(), 'token').list(
+      { inPool: true, page: 1, pageSize: 20, sort: 'createdAt', order: 'desc' } as never,
+      ORG,
+    );
+
+    expect(result.items[0]?.previousOwnerId).toBe(OWNER);
+    expect(result.items[0]?.previousOwnerName).toBe('张三');
+    expect(result.items[0]?.ownerName).toBeNull();
+  });
 });
 
 describe('audit actor names', () => {

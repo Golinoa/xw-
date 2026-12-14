@@ -337,6 +337,83 @@ export type CustomerRecycleBinQuery = z.infer<typeof customerRecycleBinQuerySche
 export const customerRecycleBinResponseSchema = pagedResponseSchema(customerRecycleBinItemSchema);
 export type CustomerRecycleBinResponse = z.infer<typeof customerRecycleBinResponseSchema>;
 
+/**
+ * 彻底删除（回收站 purge）请求。
+ *
+ * 一次可以传多个 ID：前端回收站既能单条彻底删除也能批量彻底删除，
+ * 分成两个端点会让「一半成功一半失败」变成两种不同的事务语义。
+ * 上限与批量打标一致（200），超过这个量级应当走运维脚本而不是点选。
+ */
+export const customerPurgeRequestSchema = z.object({
+  customerIds: z.array(z.string().min(1).max(64)).min(1).max(200),
+});
+export type CustomerPurgeRequest = z.infer<typeof customerPurgeRequestSchema>;
+
+/**
+ * 彻底删除回执。只回被物理删除的 ID；被业务单据引用而没删的，
+ * 走 409 的 details.blockedCustomers，不在成功响应里混着说。
+ */
+export const customerPurgeResponseSchema = z.object({
+  purgedCustomerIds: z.array(z.string().min(1)),
+});
+export type CustomerPurgeResponse = z.infer<typeof customerPurgeResponseSchema>;
+
+/**
+ * 导出行的形状。
+ *
+ * 结构化行而不是 text/csv：respond() 只做出站 zod 校验，直接回 CSV 文本会让
+ * 列顺序、BOM、文件名三件事同时脱离契约（与 orders.ts 的 orderExportRowSchema 同理）。
+ * 标签只给名称——CSV 要的是可读文本，颜色与 ID 是界面才需要的东西。
+ */
+export const customerExportRowSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  phoneMasked: z.string().optional(),
+  emailMasked: z.string().optional(),
+  sourceName: z.string().optional(),
+  tagNames: z.array(z.string()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type CustomerExportRow = z.infer<typeof customerExportRowSchema>;
+
+/**
+ * 导出查询：与列表共用同一套筛选与排序。
+ *
+ * customerIds 在查询串里是逗号分隔的一串（前端把数组交给 toQueryString，
+ * 数组会被 String(raw) 拼成 "a,b"），所以这里用 preprocess 还原成数组，
+ * 而不是要求前端自己拼字符串——拼错一次就是静默地导出全部。
+ */
+export const customerExportQuerySchema = listQuerySchema(CUSTOMER_SORT_FIELDS).extend({
+  keyword: z.string().trim().max(100).optional(),
+  sourceId: z.string().min(1).max(64).optional(),
+  tagId: z.string().min(1).max(64).optional(),
+  customerIds: z.preprocess(
+    (value) =>
+      typeof value === 'string'
+        ? value
+            .split(',')
+            .map((item) => item.trim())
+            .filter((item) => item.length > 0)
+        : value,
+    z.array(z.string().min(1).max(64)).min(1).max(200).optional(),
+  ),
+});
+export type CustomerExportQuery = z.infer<typeof customerExportQuerySchema>;
+
+/**
+ * 导出响应。
+ *
+ * truncated 必须由服务端判定：只有 items.length 与 total 时，也分不清
+ * 「导出完了」和「到上限被截断」——total 大于 items.length 时两种都可能。
+ */
+export const customerExportResponseSchema = z.object({
+  items: z.array(customerExportRowSchema),
+  total: z.number().int().min(0),
+  truncated: z.boolean(),
+});
+export type CustomerExportResponse = z.infer<typeof customerExportResponseSchema>;
+
 export type CreateCustomerRequest = z.infer<typeof createCustomerRequestSchema>;
 export type UpdateCustomerRequest = z.infer<typeof updateCustomerRequestSchema>;
 export type CustomerResponse = z.infer<typeof customerResponseSchema>;

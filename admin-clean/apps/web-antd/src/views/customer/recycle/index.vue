@@ -17,14 +17,18 @@ import { formatDateTime } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import { blockedCustomersSummary, parseBlockedCustomers } from './purge-display';
+
 defineOptions({ name: 'CustomerRecycleBin' });
 
 /**
  * 客户回收站。权限绑定 customer.restore（不是 customer.read）：能读已删除数据与能恢复
  * 是同一种能力，服务端也只认这个权限，所以整页都用它做门禁。
  *
- * 目标站在回收站里同时给「恢复」和「彻底删除」；契约只有 restoreCustomer，
- * 彻底删除按钮保留位置，点击说明缺口（backend 需补 DELETE /api/customers/:customerId/purge）。
+ * 目标站在回收站里同时给「恢复」和「彻底删除」：恢复走 restoreCustomer，
+ * 彻底删除走 POST /api/customers/purge（物理删除，服务端在事务里整批判定）。
+ * 彻底删除额外要 settings.manage：restore 只是把数据放回列表，物理删除是删历史，
+ * 不该由同一个权限一起放行。
  */
 const authStore = useAuthStore();
 const router = useRouter();
@@ -34,6 +38,11 @@ const permissions = computed<readonly Permission[]>(() => {
   return role ? authorizationForRole(role).permissions : [];
 });
 const canRestore = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_RESTORE));
+const canPurge = computed(
+  () =>
+    permissions.value.includes(PERMISSIONS.CUSTOMER_RESTORE) &&
+    permissions.value.includes(PERMISSIONS.SETTINGS_MANAGE),
+);
 
 const items = ref<CustomerRecycleBinItem[]>([]);
 const total = ref(0);
@@ -44,9 +53,8 @@ const keywordInput = ref('');
 const loading = ref(true);
 const loadFailed = ref('');
 const busy = ref(false);
+const purging = ref(false);
 const selected = ref<Set<string>>(new Set());
-const gapOpen = ref(false);
-const gapTitle = ref('');
 let requestSeq = 0;
 
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
@@ -176,11 +184,68 @@ async function batchRestore() {
   await load();
 }
 
-function openPurgeGap(item?: CustomerRecycleBinItem) {
-  gapTitle.value = item
-    ? $t('business-resources.customerRecycle.purgeConfirm', { name: item.name })
-    : $t('business-resources.customerRecycle.purge');
-  gapOpen.value = true;
+/**
+ * 彻底删除入口：行内按钮与批量按钮都先过 Popconfirm，再弹一次 Modal 确认。
+ *
+ * 两次确认不是仪式感——物理删除没有回收站可退，误点的代价是客户资料和它的标签关联
+ * 一起消失；而「整批全删或整批不删」是服务端事务的语义，前端不能假装能部分成功。
+ */
+function requestPurge(item?: CustomerRecycleBinItem) {
+  const customerIds = item ? [item.id] : [...selected.value];
+  if (customerIds.length === 0) return;
+  Modal.confirm({
+    okText: $t('business-resources.customerRecycle.purge'),
+    okType: 'danger',
+    cancelText: $t('business-resources.customerRecycle.cancel'),
+    title: item
+      ? $t('business-resources.customerRecycle.purgeConfirm', { name: item.name })
+      : $t('business-resources.customerRecycle.purgeBatchConfirm', { count: customerIds.length }),
+    content: $t('business-resources.customerRecycle.purgeIrreversible'),
+    onOk: () => confirmPurge(customerIds),
+  });
+}
+
+async function confirmPurge(customerIds: string[]) {
+  if (purging.value) return;
+  purging.value = true;
+  try {
+    const result = await authStore.api.call('purgeCustomers', { body: { customerIds } });
+    message.success(
+      $t('business-resources.customerRecycle.purged', { count: result.purgedCustomerIds.length }),
+    );
+    selected.value = new Set();
+    // 本页被删空就退一页，别把用户留在空白页上以为还有数据。
+    if (items.value.length === customerIds.length && page.value > 1) page.value -= 1;
+    await load();
+  } catch (error) {
+    if (error instanceof ApiClientError && error.code === 'OBJECT_REFERENCED') {
+      // 409 的 details 是自由形状：解析成受控结构再拼文案，坏数据不该让提示炸掉。
+      const summary = blockedCustomersSummary(parseBlockedCustomers(error.details));
+      Modal.error({
+        title: $t('business-resources.customerRecycle.purgeBlockedTitle'),
+        content: $t(
+          summary.hidden > 0
+            ? 'business-resources.customerRecycle.purgeBlockedMore'
+            : 'business-resources.customerRecycle.purgeBlockedOne',
+          {
+            hidden: summary.hidden,
+            names: summary.names.join($t('business-resources.customerRecycle.nameSeparator')),
+            orderCount: summary.orderCount,
+          },
+        ),
+      });
+      // 引用关系是服务端的事实：刷新一次，让被挡住的客户照旧留在列表里。
+      await load();
+      return;
+    }
+    message.error(
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-resources.customerRecycle.purgeFailed'),
+    );
+  } finally {
+    purging.value = false;
+  }
 }
 </script>
 
@@ -216,9 +281,16 @@ function openPurgeGap(item?: CustomerRecycleBinItem) {
               {{ $t('business-resources.customerRecycle.batchRestore') }}
             </button>
           </Popconfirm>
-          <button class="btn btn-sm btn-ored" type="button" @click="openPurgeGap()">
-            {{ $t('business-resources.customerRecycle.purge') }}
-          </button>
+          <Popconfirm
+            v-if="canPurge"
+            :ok-text="$t('business-resources.customerRecycle.purge')"
+            :title="$t('business-resources.customerRecycle.purgeBatchConfirm', { count: selected.size })"
+            @confirm="requestPurge()"
+          >
+            <button :disabled="purging" class="btn btn-sm btn-ored" type="button">
+              {{ $t('business-resources.customerRecycle.purge') }}
+            </button>
+          </Popconfirm>
           <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" @click="selected = new Set()">
             {{ $t('business-resources.customerRecycle.cancelSelection') }}
           </button>
@@ -306,9 +378,16 @@ function openPurgeGap(item?: CustomerRecycleBinItem) {
                         {{ $t('business-resources.customerRecycle.restore') }}
                       </button>
                     </Popconfirm>
-                    <button class="btn btn-sm btn-outline-danger" type="button" @click="openPurgeGap(item)">
-                      {{ $t('business-resources.customerRecycle.purge') }}
-                    </button>
+                    <Popconfirm
+                      v-if="canPurge"
+                      :ok-text="$t('business-resources.customerRecycle.purge')"
+                      :title="$t('business-resources.customerRecycle.purgeConfirm', { name: item.name })"
+                      @confirm="requestPurge(item)"
+                    >
+                      <button :disabled="purging" class="btn btn-sm btn-outline-danger" type="button">
+                        {{ $t('business-resources.customerRecycle.purge') }}
+                      </button>
+                    </Popconfirm>
                   </div>
                 </td>
               </tr>
@@ -346,15 +425,5 @@ function openPurgeGap(item?: CustomerRecycleBinItem) {
 
       <p class="text-muted small mt-2 mb-0">{{ $t('business-resources.customerRecycle.gapFields') }}</p>
     </template>
-
-    <Modal :footer="null" :open="gapOpen" :title="$t('business-resources.customerRecycle.purgeGapTitle')" @update:open="gapOpen = $event">
-      <p class="small mb-0">{{ $t('business-resources.customerRecycle.noPurgeNotice') }}</p>
-      <p v-if="gapTitle" class="text-muted small mb-0 mt-2">{{ gapTitle }}</p>
-      <div class="d-flex justify-content-end mt-3">
-        <button class="btn btn-sm btn-muted" type="button" @click="gapOpen = false">
-          {{ $t('business-resources.customerRecycle.cancel') }}
-        </button>
-      </div>
-    </Modal>
-  </div>
+</div>
 </template>

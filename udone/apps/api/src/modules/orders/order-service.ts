@@ -2,6 +2,12 @@ import type { OrderAction, OrderDateType, OrderStatus, OrderType, SortOrder } fr
 import type { ApiEnvironment } from '../../middleware/auth';
 import { createRestClient } from '../../lib/rest-client';
 import { inList, sanitizeKeyword } from '../../lib/postgrest';
+import {
+  describeOrderChanges,
+  loadOrderAuditSnapshots,
+  recordOrderAudit,
+  snapshotOfOrder,
+} from './order-audit';
 
 /**
  * 订单域服务与仓储（R-ORDER-01/02/03）。
@@ -21,9 +27,9 @@ import { inList, sanitizeKeyword } from '../../lib/postgrest';
  * 少了它，导出的创建人只能靠猜或者逐单再查一次。
  */
 const LIST_COLUMNS =
-  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,route_name,tour_code,product_details,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,created_by,created_at,updated_at';
+  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,guide_id,route_name,tour_code,product_details,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,created_by,created_at,updated_at';
 const DETAIL_COLUMNS =
-  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,route_name,tour_code,product_details,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,status_reason,remark,version,created_by,created_at,updated_at';
+  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,guide_id,route_name,tour_code,product_details,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,status_reason,remark,version,created_by,created_at,updated_at';
 
 /**
  * 回收站列集：比列表多 `deleted_at`（回收站唯一关心的排序键）与 `previous_status`，
@@ -87,6 +93,8 @@ type OrderRow = {
   customer_id: string;
   sales_owner_id: string | null;
   departure_owner_id: string | null;
+  /** 只有列表 / 详情的 select 带这一列；回收站不带，所以声明成可选。 */
+  guide_id?: string | null;
   route_name: string | null;
   departure_date: string | null;
   return_date: string | null;
@@ -172,6 +180,9 @@ export interface OrderRecord {
   customerName: string;
   salesOwnerId?: string;
   departureOwnerId?: string;
+  /** 带团导游 id 与姓名。姓名由 guides 表 join 回填，前端不再自己猜。 */
+  guideId?: string;
+  guideName?: string;
   routeName?: string;
   /**
    * 线路类型 / 出发城市 / 天数：按 route_name 回查 routes 表得到，只有导出会查。
@@ -271,6 +282,14 @@ export interface PayableLineInput extends OrderLineInput {
 export interface OrderWriteInput {
   customerId: string;
   orderType: OrderType;
+  /**
+   * 带团导游。undefined = 本次不改（更新时不传就保留原值），null = 清空。
+   *
+   * 它不走订单写入 RPC：那两支函数（create/update_order_with_items）的签名里
+   * 没有 guide_id，硬塞参数会让 PostgREST 直接 404。导游改动走独立的
+   * set_order_guide，带版本校验并自带审计。
+   */
+  guideId?: string | null;
   routeName?: string | null;
   departureDate?: string | null;
   returnDate?: string | null;
@@ -296,6 +315,8 @@ export type OrderMutationError =
   | 'LINE_AMOUNT_CONFLICT'
   /** 转后端/锁团时缺详细行程（逐日文字或已上传图片）。 */
   | 'ITINERARY_REQUIRED'
+  /** 导游不存在、已删除或已停用（不能把订单排给一个停用的导游）。 */
+  | 'GUIDE_INVALID'
   /** 资源安排写到了别的组织的应付行，或状态/类型非法。 */
   | 'PAYABLE_NOT_FOUND'
   | 'INVALID_RESOURCE_TYPE'
@@ -400,6 +421,14 @@ export class OrderCustomerInvalidError extends Error {
   constructor() {
     super('The customer does not belong to this organization');
     this.name = 'OrderCustomerInvalidError';
+  }
+}
+
+/** 导游不存在 / 已停用 / 已删除：订单不能排给这样一个人。 */
+export class OrderGuideInvalidError extends Error {
+  constructor() {
+    super('The guide does not belong to this organization or is inactive');
+    this.name = 'OrderGuideInvalidError';
   }
 }
 
@@ -525,6 +554,27 @@ export function createSupabaseOrderRepository(
         },
       ]),
     );
+  }
+
+  /**
+   * 导游姓名：直接查 guides（按组织 + id 集合），一次请求解决一整个列表页。
+   *
+   * 不退回「id 前 8 位」：导游 id 是 uuid，前 8 位对用户没有任何意义，
+   * 而「这单谁带」是排期与报账两个页面的主键信息，宁可显示「（导游已删除）」。
+   */
+  async function loadGuideNames(
+    organizationId: string,
+    guideIds: string[],
+  ): Promise<Map<string, string>> {
+    const unique = [...new Set(guideIds)].filter(Boolean);
+    if (unique.length === 0) return new Map();
+    const rows = await client
+      .rest<Array<{ id: string; name: string }>>(
+        `guides?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(unique)}&select=id,name`,
+        { organizationId },
+      )
+      .catch(() => []);
+    return new Map(rows.map((row) => [row.id, row.name]));
   }
 
   /** 创建人显示名：RPC 按当前组织返回，取不到时退回 id 前 8 位。 */
@@ -672,7 +722,7 @@ export function createSupabaseOrderRepository(
   ): Promise<OrderRecord[]> {
     if (rows.length === 0) return [];
     const orderIds = rows.map((row) => row.id);
-    const [customers, lines, routeSnapshots, creatorNames] = await Promise.all([
+    const [customers, lines, routeSnapshots, creatorNames, guideNames] = await Promise.all([
       loadCustomers(
         organizationId,
         rows.map((row) => row.customer_id),
@@ -694,6 +744,12 @@ export function createSupabaseOrderRepository(
             rows.map((row) => row.created_by),
           )
         : Promise.resolve(new Map<string, string>()),
+      // 导游名一律查：列表要显示「这单谁带」，详情要显示同一个名字。
+      // 只在有 row 真的带导游时才发这一次请求，空集合直接给空 Map。
+      loadGuideNames(
+        organizationId,
+        rows.map((row) => row.guide_id).filter((id): id is string => Boolean(id)),
+      ),
     ]);
 
     return rows.map((row) => {
@@ -721,6 +777,13 @@ export function createSupabaseOrderRepository(
           : {}),
         salesOwnerId: toOptional(row.sales_owner_id),
         departureOwnerId: toOptional(row.departure_owner_id),
+        ...(row.guide_id
+          ? {
+              guideId: row.guide_id,
+              // 导游被停用（未删除）时仍然显示名字；只有真删了才找不到。
+              guideName: guideNames.get(row.guide_id) ?? '（导游已删除）',
+            }
+          : {}),
         routeName: toOptional(row.route_name),
         ...(extras.routeSnapshot && route
           ? {
@@ -769,6 +832,43 @@ export function createSupabaseOrderRepository(
     if (!row) return null;
     const [decorated] = await decorate(organizationId, [row]);
     return decorated ?? null;
+  }
+
+  /**
+   * 把订单排给导游（guideId 为 null 即清空）。
+   *
+   * 返回 null 表示写成功，否则是函数给出的稳定错误码。版本由调用方传「刚回读到的值」，
+   * 所以这里不猜「更新后版本是几」——猜错的表现是导游静默没写进去。
+   */
+  async function writeGuide(
+    organizationId: string,
+    orderId: string,
+    guideId: string | null,
+    version: number,
+  ): Promise<string | null> {
+    const rows = await client.rest<Array<{ error_code: string | null }>>('rpc/set_order_guide', {
+      method: 'POST',
+      organizationId,
+      body: {
+        requested_order_id: orderId,
+        requested_guide_id: guideId,
+        requested_version: version,
+      },
+    });
+    return rows[0]?.error_code ?? null;
+  }
+
+  async function applyGuide(
+    organizationId: string,
+    order: OrderRecord,
+    guideId: string | null | undefined,
+  ): Promise<OrderRecord> {
+    if (guideId === undefined) return order;
+    const code = await writeGuide(organizationId, order.id, guideId, order.version);
+    if (code === 'GUIDE_INVALID') throw new OrderGuideInvalidError();
+    if (code) throw new Error(`Order guide could not be assigned: ${code}`);
+    const refreshed = await findById(organizationId, order.id);
+    return refreshed ?? order;
   }
 
   function rpcBody(input: OrderWriteInput) {
@@ -919,6 +1019,7 @@ export function createSupabaseOrderRepository(
       'LINE_HAS_PAYMENTS',
       'LINE_AMOUNT_CONFLICT',
       'ITINERARY_REQUIRED',
+      'GUIDE_INVALID',
       'PAYABLE_NOT_FOUND',
       'INVALID_RESOURCE_TYPE',
       'INVALID_STATUS',
@@ -1021,21 +1122,53 @@ export function createSupabaseOrderRepository(
     },
 
     async softDeleteMany(organizationId, orderIds) {
+      // 删除前取单号：删完这些行就进软删状态，普通策略查不到了，
+      // 而「删了哪几张单」正是回收站与审计最需要回答的问题。
+      const before = await loadOrderAuditSnapshots(client, organizationId, orderIds);
       const touched = await client.rest<string[]>('rpc/soft_delete_orders', {
         method: 'POST',
         organizationId,
         body: { requested_order_ids: orderIds },
       });
-      return touched ?? [];
+      const deleted = touched ?? [];
+      await recordOrderAudit(
+        client,
+        organizationId,
+        deleted.map((orderId) => ({
+          action: 'order.delete' as const,
+          entityId: orderId,
+          metadata: before.get(orderId)?.orderNumber
+            ? { orderNumber: before.get(orderId)?.orderNumber }
+            : {},
+        })),
+      );
+      return deleted;
     },
 
     async batchLock(organizationId, orderIds, reason) {
+      const before = await loadOrderAuditSnapshots(client, organizationId, orderIds);
       const touched = await client.rest<string[]>('rpc/batch_lock_orders', {
         method: 'POST',
         organizationId,
         body: { requested_order_ids: orderIds, requested_reason: reason ?? null },
       });
-      return touched ?? [];
+      const locked = touched ?? [];
+      // 批量锁定就是一次 action=lock 的状态迁移，日志口径与单条迁移保持一致。
+      await recordOrderAudit(
+        client,
+        organizationId,
+        locked.map((orderId) => ({
+          action: 'order.transition' as const,
+          entityId: orderId,
+          metadata: {
+            ...(before.get(orderId)?.status ? { from: before.get(orderId)?.status } : {}),
+            to: 'completed',
+            action: 'lock',
+            ...(reason ? { reason } : {}),
+          },
+        })),
+      );
+      return locked;
     },
 
     async restore(organizationId, orderId) {
@@ -1046,7 +1179,21 @@ export function createSupabaseOrderRepository(
         organizationId,
         body: { requested_order_id: orderId },
       });
-      return restored ?? null;
+      const restoredId = restored ?? null;
+      if (restoredId) {
+        // 恢复后行重新对普通策略可见，这时才读得到单号。
+        const after = await loadOrderAuditSnapshots(client, organizationId, [restoredId]);
+        await recordOrderAudit(client, organizationId, [
+          {
+            action: 'order.restore',
+            entityId: restoredId,
+            metadata: after.get(restoredId)?.orderNumber
+              ? { orderNumber: after.get(restoredId)?.orderNumber }
+              : {},
+          },
+        ]);
+      }
+      return restoredId;
     },
 
     async exportRows(organizationId, filter) {
@@ -1090,13 +1237,25 @@ export function createSupabaseOrderRepository(
         throw cause;
       }
       if (!newId) throw new Error('Order creation returned no identifier');
-      const created = await findById(organizationId, newId);
-      if (!created) throw new Error('Created order could not be read back');
+      const readBack = await findById(organizationId, newId);
+      if (!readBack) throw new Error('Created order could not be read back');
+      const created = await applyGuide(organizationId, readBack, input.guideId);
       await applyFeeCategories(organizationId, created, input.receivables);
+      // 审计写在业务写成功之后：函数已经提交，日志失败不能让调用方以为没下单。
+      await recordOrderAudit(client, organizationId, [
+        {
+          action: 'order.create',
+          entityId: created.id,
+          metadata: { orderNumber: created.orderNumber, status: created.status },
+        },
+      ]);
       return created;
     },
 
     async update(organizationId, orderId, version, input) {
+      // 改前快照必须在 RPC 之前拿：函数提交后再读，只能看到「改后」，
+      // 而「金额从 12000 变成 13000」这类信息一旦丢了就补不回来。
+      const before = await loadOrderAuditSnapshots(client, organizationId, [orderId]);
       const rows = await client.rest<RpcOutcome[]>('rpc/update_order_with_items', {
         method: 'POST',
         organizationId,
@@ -1108,9 +1267,28 @@ export function createSupabaseOrderRepository(
       });
       const outcome = rows[0];
       if (!outcome?.result_order_id) return mutationFailure(outcome?.error_code ?? null);
-      const order = await findById(organizationId, orderId);
+      let order = await findById(organizationId, orderId);
       if (!order) return mutationFailure('NOT_FOUND');
+      if (input.guideId !== undefined) {
+        // 版本用刚回读的值：函数已经把 version +1，调用方给的版本这一刻已经过期。
+        const guideCode = await writeGuide(organizationId, order.id, input.guideId, order.version);
+        if (guideCode) return mutationFailure(guideCode);
+        const refreshed = await findById(organizationId, order.id);
+        if (refreshed) order = refreshed;
+      }
       await applyFeeCategories(organizationId, order, input.receivables);
+      const changes = describeOrderChanges(before.get(orderId), snapshotOfOrder(order));
+      await recordOrderAudit(client, organizationId, [
+        {
+          action: 'order.update',
+          entityId: orderId,
+          // 空 changes 不落键：服务端摘要会退回到「订单 X」，而不是一个空数组。
+          metadata: {
+            orderNumber: order.orderNumber,
+            ...(changes.length ? { changes } : {}),
+          },
+        },
+      ]);
       return { ok: true, order };
     },
 
@@ -1159,6 +1337,8 @@ export function createSupabaseOrderRepository(
     },
 
     async transition(organizationId, orderId, version, action, reason) {
+      // 改前状态同样只能从库里读：target 状态由 RPC 返回，source 状态没人告诉这一层。
+      const before = await loadOrderAuditSnapshots(client, organizationId, [orderId]);
       const rows = await client.rest<
         Array<{
           result_order_id: string | null;
@@ -1179,6 +1359,19 @@ export function createSupabaseOrderRepository(
       if (!outcome?.result_order_id) return mutationFailure(outcome?.error_code ?? null);
       const order = await findById(organizationId, orderId);
       if (!order) return mutationFailure('NOT_FOUND');
+      const fromStatus = before.get(orderId)?.status;
+      await recordOrderAudit(client, organizationId, [
+        {
+          action: 'order.transition',
+          entityId: orderId,
+          metadata: {
+            ...(fromStatus ? { from: fromStatus } : {}),
+            to: order.status,
+            action,
+            ...(reason ? { reason } : {}),
+          },
+        },
+      ]);
       return { ok: true, order };
     },
   };

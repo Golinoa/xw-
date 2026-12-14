@@ -15,6 +15,8 @@ import {
   leadDetailResponseSchema,
   leadListQuerySchema,
   leadListResponseSchema,
+  leadSettingsSchema,
+  updateLeadSettingsRequestSchema,
 } from './crm';
 import {
   orderAiProviderSchema,
@@ -73,9 +75,13 @@ import {
   batchCustomerTagsRequestSchema,
   batchCustomerTagsResponseSchema,
   customerDeletedResponseSchema,
+  customerExportQuerySchema,
+  customerExportResponseSchema,
   customerListQuerySchema,
   customerListResponseSchema,
   customerParamsSchema,
+  customerPurgeRequestSchema,
+  customerPurgeResponseSchema,
   customerRecycleBinQuerySchema,
   customerRecycleBinResponseSchema,
   customerResponseSchema,
@@ -313,6 +319,7 @@ import { opsMetaResponseSchema } from './ops/meta';
 import { opsPermissionListResponseSchema, opsSessionResponseSchema } from './ops/session';
 import {
   createFinanceApplicationRequestSchema,
+  createFinanceRefundRequestSchema,
   decideFinanceApplicationRequestSchema,
   financeApplicationBatchRequestSchema,
   financeApplicationBatchResponseSchema,
@@ -337,6 +344,12 @@ import {
   upsertGroupTourDepartureRequestSchema,
   upsertGroupTourProductRequestSchema,
 } from './group-tours';
+import {
+  listLocalTourRegistrationsQuerySchema,
+  listLocalTourRegistrationsResponseSchema,
+  updateLocalTourRegistrationStatusRequestSchema,
+  updateLocalTourRegistrationStatusResponseSchema,
+} from './local-tours';
 import {
   assignOrderOwnersRequestSchema,
   createOrderRequestSchema,
@@ -366,7 +379,10 @@ import {
   supplierListQuerySchema,
   supplierListResponseSchema,
   supplierParamsSchema,
+  supplierRecycleBinQuerySchema,
+  supplierRecycleBinResponseSchema,
   supplierResponseSchema,
+  supplierRestoredResponseSchema,
   updateSupplierRequestSchema,
 } from './suppliers';
 import {
@@ -385,7 +401,10 @@ import {
   tourRouteListQuerySchema,
   tourRouteListResponseSchema,
   tourRouteParamsSchema,
+  tourRouteRecycleBinQuerySchema,
+  tourRouteRecycleBinResponseSchema,
   tourRouteResponseSchema,
+  tourRouteRestoredResponseSchema,
   updateTourRouteRequestSchema,
 } from './tour-routes';
 import { healthResponseSchema } from './health';
@@ -402,6 +421,22 @@ import {
   touristTemplateResponseSchema,
   updateTouristRequestSchema,
 } from './tourists';
+import {
+  createGuideExpenseRequestSchema,
+  createGuideRequestSchema,
+  guideDeletedResponseSchema,
+  guideExpenseDecideRequestSchema,
+  guideExpenseListQuerySchema,
+  guideExpenseListResponseSchema,
+  guideExpenseResponseSchema,
+  guideListQuerySchema,
+  guideListResponseSchema,
+  guideParamsSchema,
+  guideResponseSchema,
+  guideScheduleQuerySchema,
+  guideScheduleResponseSchema,
+  updateGuideRequestSchema,
+} from './guides';
 import {
   acceptInvitationResponseSchema,
   createOrganizationInvitationRequestSchema,
@@ -465,6 +500,19 @@ export const ROUTES = {
     path: '/api/leads',
     request: leadListQuerySchema,
     response: leadListResponseSchema,
+  }),
+  /** 线索设置：读当前组织的公海回收规则（缺行返回默认值）。 */
+  getLeadSettings: defineRoute({
+    method: 'GET',
+    path: '/api/leads/settings',
+    response: leadSettingsSchema,
+  }),
+  /** 写设置要 settings.manage；返回落库后的整份设置，前端直接回读。 */
+  updateLeadSettings: defineRoute({
+    method: 'PUT',
+    path: '/api/leads/settings',
+    request: updateLeadSettingsRequestSchema,
+    response: leadSettingsSchema,
   }),
   getLead: defineRoute({
     method: 'GET',
@@ -660,6 +708,18 @@ export const ROUTES = {
     response: createCustomerResponseSchema,
   }),
   /**
+   * 客户导出。与列表同一套筛选条件，但不回分页字段：
+   * 导出要的是「当前筛选下的全部」，分页参数在导出里没有意义（orders 的导出同理）。
+   *
+   * 静态段必须排在 `/api/customers/:customerId` 之前，否则 `export` 会被当成客户 ID。
+   */
+  exportCustomers: defineRoute({
+    method: 'GET',
+    path: '/api/customers/export',
+    request: customerExportQuerySchema,
+    response: customerExportResponseSchema,
+  }),
+  /**
    * 回收站列表。独立路径而不是给 `listCustomers` 加 `includeDeleted`：
    * 「能读已删除」绑定的是 `customer.restore`，与列表的 `customer.read` 是两种权限，
    * 塞进同一个端点就得在服务端按权限分流同一个查询。
@@ -672,6 +732,16 @@ export const ROUTES = {
     path: '/api/customers/recycle-bin',
     request: customerRecycleBinQuerySchema,
     response: customerRecycleBinResponseSchema,
+  }),
+  /**
+   * 回收站彻底删除。集合上的动作 + POST：一次请求处理用户勾选的一批客户，
+   * 与 `batchTagCustomers` 同形。同样是静态段，必须排在 `/api/customers/:customerId` 之前。
+   */
+  purgeCustomers: defineRoute({
+    method: 'POST',
+    path: '/api/customers/purge',
+    request: customerPurgeRequestSchema,
+    response: customerPurgeResponseSchema,
   }),
   getCustomer: defineRoute({
     method: 'GET',
@@ -781,6 +851,25 @@ export const ROUTES = {
     path: '/api/group-tours/bookings',
     request: createGroupTourBookingRequestSchema,
     response: groupTourListResponseSchema,
+  }),
+  /**
+   * 报名名单（某个团期下的报名记录）。
+   *
+   * 路径挂在团期下而不是 `/api/group-tours/bookings`：名单是团期的子资源，
+   * 「所有团期的报名」不是任何页面的需求，放成顶层列表会让租户级全表扫描变成默认可调用。
+   */
+  listLocalTourRegistrations: defineRoute({
+    method: 'GET',
+    path: '/api/local-tours/:tourId/registrations',
+    request: listLocalTourRegistrationsQuerySchema,
+    response: listLocalTourRegistrationsResponseSchema,
+  }),
+  /** 报名状态流转（待确认/已确认/已取消）。名单的「状态」列靠它才是真数据。 */
+  updateLocalTourRegistrationStatus: defineRoute({
+    method: 'PATCH',
+    path: '/api/local-tours/:tourId/registrations/:registrationId',
+    request: updateLocalTourRegistrationStatusRequestSchema,
+    response: updateLocalTourRegistrationStatusResponseSchema,
   }),
   listOrders: defineRoute({
     method: 'GET',
@@ -994,6 +1083,63 @@ export const ROUTES = {
     path: '/api/tourists/import-template',
     response: touristTemplateResponseSchema,
   }),
+  /**
+   * 导游（R-GUIDE-01 主数据 / R-GUIDE-02 报账）。
+   *
+   * 三条固定路径必须排在 `/:guideId` 之前：`/api/guides/schedule`、
+   * `/api/guides/expenses/:expenseId/decide` 和 `/api/guides/:guideId` 在同层
+   * 段数上会撞车，Hono 按注册顺序匹配，倒过来注册会把 `schedule` 当成 guideId
+   * 解析（与 `/api/orders/calendar` 完全同一个坑）。
+   */
+  getGuideSchedule: defineRoute({
+    method: 'GET',
+    path: '/api/guides/schedule',
+    request: guideScheduleQuerySchema,
+    response: guideScheduleResponseSchema,
+  }),
+  listGuides: defineRoute({
+    method: 'GET',
+    path: '/api/guides',
+    request: guideListQuerySchema,
+    response: guideListResponseSchema,
+  }),
+  createGuide: defineRoute({
+    method: 'POST',
+    path: '/api/guides',
+    request: createGuideRequestSchema,
+    response: guideResponseSchema,
+  }),
+  /** 审批 / 驳回。结论只走这里，PATCH 单据改不了 status。 */
+  decideGuideExpense: defineRoute({
+    method: 'POST',
+    path: '/api/guides/expenses/:expenseId/decide',
+    request: guideExpenseDecideRequestSchema,
+    response: guideExpenseResponseSchema,
+  }),
+  listGuideExpenses: defineRoute({
+    method: 'GET',
+    path: '/api/guides/:guideId/expenses',
+    request: guideExpenseListQuerySchema,
+    response: guideExpenseListResponseSchema,
+  }),
+  createGuideExpense: defineRoute({
+    method: 'POST',
+    path: '/api/guides/:guideId/expenses',
+    request: createGuideExpenseRequestSchema,
+    response: guideExpenseResponseSchema,
+  }),
+  updateGuide: defineRoute({
+    method: 'PATCH',
+    path: '/api/guides/:guideId',
+    request: updateGuideRequestSchema,
+    response: guideResponseSchema,
+  }),
+  deleteGuide: defineRoute({
+    method: 'DELETE',
+    path: '/api/guides/:guideId',
+    request: guideParamsSchema,
+    response: guideDeletedResponseSchema,
+  }),
   listSuppliers: defineRoute({
     method: 'GET',
     path: '/api/suppliers',
@@ -1018,6 +1164,24 @@ export const ROUTES = {
     request: supplierParamsSchema,
     response: supplierDeletedResponseSchema,
   }),
+  /**
+   * 供应商回收站。独立路径而不是给 listSuppliers 加 includeDeleted：
+   * 「能读已删除」与「能恢复」是同一个能力（supplier.restore），
+   * 混进普通列表会让只有读权限的岗位也看到已删行。
+   * 注册顺序必须排在 /api/suppliers/:supplierId 之前，否则 recycle-bin 会被当成 ID。
+   */
+  listSupplierRecycleBin: defineRoute({
+    method: 'GET',
+    path: '/api/suppliers/recycle-bin',
+    request: supplierRecycleBinQuerySchema,
+    response: supplierRecycleBinResponseSchema,
+  }),
+  restoreSupplier: defineRoute({
+    method: 'POST',
+    path: '/api/suppliers/:supplierId/restore',
+    request: supplierParamsSchema,
+    response: supplierRestoredResponseSchema,
+  }),
   listRoutes: defineRoute({
     method: 'GET',
     path: '/api/routes',
@@ -1041,6 +1205,19 @@ export const ROUTES = {
     path: '/api/routes/:routeId',
     request: tourRouteParamsSchema,
     response: tourRouteDeletedResponseSchema,
+  }),
+  /** 线路回收站，口径同 listSupplierRecycleBin：读已删除绑定 route.restore。 */
+  listRouteRecycleBin: defineRoute({
+    method: 'GET',
+    path: '/api/routes/recycle-bin',
+    request: tourRouteRecycleBinQuerySchema,
+    response: tourRouteRecycleBinResponseSchema,
+  }),
+  restoreRoute: defineRoute({
+    method: 'POST',
+    path: '/api/routes/:routeId/restore',
+    request: tourRouteParamsSchema,
+    response: tourRouteRestoredResponseSchema,
   }),
   /**
    * 批量结算（R-SETTLE-01）。
@@ -1112,6 +1289,17 @@ export const ROUTES = {
     method: 'POST',
     path: '/api/finance-applications',
     request: createFinanceApplicationRequestSchema,
+    response: financeApplicationResponseSchema,
+  }),
+  /**
+   * 客户退款：在一条已确认的收款下再开一笔 kind = 'refund' 的申请，走同一条审批流
+   * 与同一张表（多一个 refund_of 指回原收款）。金额上限由库函数在锁住原收款后判断，
+   * 所以这里不提供"能退多少"的查询端点——列表里已有原收款的金额与它自己的退款记录。
+   */
+  createFinanceRefund: defineRoute({
+    method: 'POST',
+    path: '/api/finance-applications/refund',
+    request: createFinanceRefundRequestSchema,
     response: financeApplicationResponseSchema,
   }),
   getFinanceApplication: defineRoute({

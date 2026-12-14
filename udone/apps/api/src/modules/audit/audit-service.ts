@@ -31,6 +31,13 @@ export interface AuditRepository {
 /** 从 metadata 里挑出能安全展示的字段，绝不整份回传。 */
 function summarize(row: AuditRow): string {
   const metadata = row.metadata ?? {};
+  // 变更清单优先：一次更新动了好几个字段时，「订单 X」这种摘要等于什么都没说。
+  // 清单由写审计的一方按「字段 旧值 → 新值」逐条给出，这里只做拼接与截断。
+  const changes = metadata.changes;
+  if (Array.isArray(changes)) {
+    const lines = changes.filter((item): item is string => typeof item === 'string' && !!item);
+    if (lines.length) return lines.join('；').slice(0, 300);
+  }
   const orderNumber = metadata.orderNumber;
   if (typeof orderNumber === 'string' && orderNumber) return `订单 ${orderNumber}`;
   const from = metadata.from;
@@ -58,6 +65,7 @@ export function auditRepository(
       if (filter.actorId) query.set('actor_id', `eq.${filter.actorId}`);
       if (filter.action) query.set('action', `eq.${filter.action}`);
       if (filter.entityType) query.set('entity_type', `eq.${filter.entityType}`);
+      if (filter.entityId) query.set('entity_id', `eq.${filter.entityId}`);
       if (filter.from) query.set('created_at', `gte.${filter.from}`);
       if (filter.to) query.append('created_at', `lte.${filter.to}`);
 

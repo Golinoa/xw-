@@ -10,7 +10,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Pagination } from 'ant-design-vue';
+import { message, Pagination } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
@@ -24,6 +24,7 @@ import {
 } from '../finance-application-display';
 import {
   applyRecordFilters,
+  buildRefundRequest,
   creatorOptionsOf,
   defaultReceiptQueryState,
   type FinanceRecordKind,
@@ -405,6 +406,7 @@ const refundMethodKey = ref('ccb');
 const refundAmount = ref('');
 const refundRemark = ref('');
 const refundError = ref('');
+const refundSubmitting = ref(false);
 
 function openRefund(row: FinanceApplicationItem): void {
   refundRow.value = row;
@@ -416,35 +418,44 @@ function openRefund(row: FinanceApplicationItem): void {
   refundOpen.value = true;
 }
 
-function buildRefund(): {
-  amount: number;
-  date: string;
-  method: string;
-  remark: string;
-} {
-  return {
-    amount: Number(refundAmount.value),
-    date: refundDate.value,
-    method: toPaymentMethod(refundMethodKey.value) ?? '',
-    remark: refundRemark.value.trim(),
-  };
-}
-
 /**
- * 目标站的「客户退款」在契约里没有对应端点（routes.ts 里没有任何 refund 路由），
- * 所以这里只做本地校验并把缺口原样说出来——不假装成功，也不吞掉用户填的内容。
+ * 客户退款：真的发一次请求。
+ *
+ * 退款单不是本地状态变化，它会走和收款一样的审批流（有人审、可能被驳回、能撤回），
+ * 所以这里只有一条正确路径——调 createFinanceRefund 拿回申请单，关弹窗、刷新列表。
+ * 服务端能拒绝的原因（原收款没通过审核、超过可退余额、已删）都在库里判断，
+ * 报错原样展示给用户，不自造「大概成功」的提示。
  */
-function confirmRefund(): void {
-  const draft = buildRefund();
-  if (!draft.date) {
-    refundError.value = $t('finance-pages.receipts.refundDateRequired');
+async function confirmRefund(): Promise<void> {
+  if (refundSubmitting.value) return;
+  const row = refundRow.value;
+  if (!row) return;
+  const draft = buildRefundRequest({
+    amountText: refundAmount.value,
+    date: refundDate.value,
+    methodKey: refundMethodKey.value,
+    receiptApplicationId: row.id,
+    remark: refundRemark.value,
+  });
+  if (!draft.ok) {
+    refundError.value = $t(`finance-pages.receipts.${draft.errorKey}`);
     return;
   }
-  if (!Number.isFinite(draft.amount) || draft.amount <= 0) {
-    refundError.value = $t('finance-pages.receipts.refundAmountInvalid');
-    return;
+  refundSubmitting.value = true;
+  refundError.value = '';
+  try {
+    await authStore.api.call('createFinanceRefund', { body: draft.body });
+    refundOpen.value = false;
+    message.success($t('finance-pages.receipts.refundSubmitted'));
+    await load();
+  } catch (error_) {
+    refundError.value =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('finance-pages.receipts.refundSubmitFailed');
+  } finally {
+    refundSubmitting.value = false;
   }
-  refundError.value = $t('finance-pages.receipts.refundGap');
 }
 
 onMounted(() => {
@@ -1019,7 +1030,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 客户退款：契约没有退款端点，这里只校验 + 说清缺口 -->
+    <!-- 客户退款：提交到 POST /api/finance-applications/refund，按 kind=refund 进入审批流 -->
     <div
       v-if="refundOpen"
       class="rv-modal-mask"
@@ -1108,6 +1119,7 @@ onMounted(() => {
           <button
             type="button"
             class="btn btn-sm btn-danger px-4"
+            :disabled="refundSubmitting"
             data-testid="receipts-refund-submit"
             @click="confirmRefund"
           >

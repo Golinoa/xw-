@@ -107,6 +107,7 @@
     "groupSupplier": "供应商",
     "groupRoute": "线路",
     "groupFinance": "财务与审批",
+    "groupGuide": "导游",
     "groupOther": "其他",
     "permission": {
       "audit_read": "查看操作日志",
@@ -116,6 +117,10 @@
       "customer_write": "编辑客户",
       "finance_approve": "审批收付款申请",
       "finance_write": "创建收付款申请",
+      "guide_read": "查看导游与报账",
+      "guide_write": "管理导游与报账",
+      "route_restore": "恢复已删除线路",
+      "supplier_restore": "恢复已删除供应商",
       "member_manage": "管理成员与邀请",
       "order_read": "查看订单",
       "order_restore": "恢复已删除订单",

@@ -44,12 +44,18 @@ const ORDER_ACTIONS_BY_STATUS: Record<OrderStatus, readonly OrderAction[]> = {
   cancelled: ['restore'],
 };
 
-export function availableOrderActions(status: OrderStatus): readonly OrderAction[] {
+export function availableOrderActions(
+  status: OrderStatus,
+): readonly OrderAction[] {
   return ORDER_ACTIONS_BY_STATUS[status];
 }
 
 /** 契约要求这三个动作必须带原因，服务端同样校验。 */
-const ORDER_ACTIONS_REQUIRING_REASON: readonly OrderAction[] = ['lock', 'unlock', 'cancel'];
+const ORDER_ACTIONS_REQUIRING_REASON: readonly OrderAction[] = [
+  'lock',
+  'unlock',
+  'cancel',
+];
 
 export function requiresReason(action: OrderAction): boolean {
   return (ORDER_ACTIONS_REQUIRING_REASON as readonly string[]).includes(action);
@@ -97,7 +103,12 @@ export function isEditable(status: OrderStatus): boolean {
  * 3. 时间列：目标站是 `YYYY-MM-DD HH:mm` 本地时间，复刻版沿用同一格式，
  *    不输出 ISO 串——导出是给人看的表，带 T 和 Z 的时间在 Excel 里不是时间。
  */
-export type OrderExportCellKind = 'datetime' | 'enum' | 'money' | 'number' | 'text';
+export type OrderExportCellKind =
+  | 'datetime'
+  | 'enum'
+  | 'money'
+  | 'number'
+  | 'text';
 
 export interface OrderExportColumn {
   /** kind 为 enum 时把机器值翻成文案键；未收录的值原样输出，不做猜测。 */
@@ -110,41 +121,145 @@ export interface OrderExportColumn {
 }
 
 export const ORDER_EXPORT_COLUMNS: readonly OrderExportColumn[] = [
-  { field: 'orderNumber', kind: 'text', labelKey: 'shell.orders.exportColOrderNumber' },
+  {
+    field: 'orderNumber',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColOrderNumber',
+  },
   {
     enumLabelKeys: ORDER_STATUS_LABEL_KEYS,
     field: 'status',
     kind: 'enum',
     labelKey: 'shell.orders.exportColStatus',
   },
-  { field: 'tourCode', kind: 'text', labelKey: 'shell.orders.exportColTourCode' },
-  { field: 'customerName', kind: 'text', labelKey: 'shell.orders.exportColCustomer' },
-  { field: 'contactMasked', kind: 'text', labelKey: 'shell.orders.exportColContact' },
-  { field: 'customerEmail', kind: 'text', labelKey: 'shell.orders.exportColCustomerEmail' },
-  { field: 'idNumberMasked', kind: 'text', labelKey: 'shell.orders.exportColIdNumber' },
-  { field: 'customerSource', kind: 'text', labelKey: 'shell.orders.exportColCustomerSource' },
+  {
+    field: 'tourCode',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColTourCode',
+  },
+  {
+    field: 'customerName',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColCustomer',
+  },
+  {
+    field: 'contactMasked',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColContact',
+  },
+  {
+    field: 'customerEmail',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColCustomerEmail',
+  },
+  {
+    field: 'idNumberMasked',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColIdNumber',
+  },
+  {
+    field: 'customerSource',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColCustomerSource',
+  },
   { field: 'routeName', kind: 'text', labelKey: 'shell.orders.exportColRoute' },
-  { field: 'routeType', kind: 'text', labelKey: 'shell.orders.exportColRouteType' },
-  { field: 'departureCity', kind: 'text', labelKey: 'shell.orders.exportColDepartureCity' },
+  {
+    field: 'routeType',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColRouteType',
+  },
+  {
+    field: 'departureCity',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColDepartureCity',
+  },
   { field: 'days', kind: 'number', labelKey: 'shell.orders.exportColDays' },
-  { field: 'departureDate', kind: 'text', labelKey: 'shell.orders.exportColDepartureDate' },
-  { field: 'adultCount', kind: 'number', labelKey: 'shell.orders.exportColAdultCount' },
-  { field: 'childCount', kind: 'number', labelKey: 'shell.orders.exportColChildCount' },
-  { field: 'personCount', kind: 'number', labelKey: 'shell.orders.exportColPersonCount' },
-  { field: 'productDetails', kind: 'text', labelKey: 'shell.orders.exportColProductDetails' },
-  { field: 'receivableTotal', kind: 'money', labelKey: 'shell.orders.exportColReceivableTotal' },
-  { field: 'confirmedIn', kind: 'money', labelKey: 'shell.orders.exportColConfirmedIn' },
-  { field: 'uncollectedAmount', kind: 'money', labelKey: 'shell.orders.exportColUncollected' },
-  { field: 'supplierPayable', kind: 'money', labelKey: 'shell.orders.exportColSupplierPayable' },
-  { field: 'supplierPaid', kind: 'money', labelKey: 'shell.orders.exportColSupplierPaid' },
-  { field: 'supplierUnpaid', kind: 'money', labelKey: 'shell.orders.exportColSupplierUnpaid' },
-  { field: 'receiptCount', kind: 'number', labelKey: 'shell.orders.exportColReceiptCount' },
-  { field: 'paymentCount', kind: 'number', labelKey: 'shell.orders.exportColPaymentCount' },
-  { field: 'payableTotal', kind: 'money', labelKey: 'shell.orders.exportColPayableTotal' },
+  {
+    field: 'departureDate',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColDepartureDate',
+  },
+  {
+    field: 'adultCount',
+    kind: 'number',
+    labelKey: 'shell.orders.exportColAdultCount',
+  },
+  {
+    field: 'childCount',
+    kind: 'number',
+    labelKey: 'shell.orders.exportColChildCount',
+  },
+  {
+    field: 'personCount',
+    kind: 'number',
+    labelKey: 'shell.orders.exportColPersonCount',
+  },
+  {
+    field: 'productDetails',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColProductDetails',
+  },
+  {
+    field: 'receivableTotal',
+    kind: 'money',
+    labelKey: 'shell.orders.exportColReceivableTotal',
+  },
+  {
+    field: 'confirmedIn',
+    kind: 'money',
+    labelKey: 'shell.orders.exportColConfirmedIn',
+  },
+  {
+    field: 'uncollectedAmount',
+    kind: 'money',
+    labelKey: 'shell.orders.exportColUncollected',
+  },
+  {
+    field: 'supplierPayable',
+    kind: 'money',
+    labelKey: 'shell.orders.exportColSupplierPayable',
+  },
+  {
+    field: 'supplierPaid',
+    kind: 'money',
+    labelKey: 'shell.orders.exportColSupplierPaid',
+  },
+  {
+    field: 'supplierUnpaid',
+    kind: 'money',
+    labelKey: 'shell.orders.exportColSupplierUnpaid',
+  },
+  {
+    field: 'receiptCount',
+    kind: 'number',
+    labelKey: 'shell.orders.exportColReceiptCount',
+  },
+  {
+    field: 'paymentCount',
+    kind: 'number',
+    labelKey: 'shell.orders.exportColPaymentCount',
+  },
+  {
+    field: 'payableTotal',
+    kind: 'money',
+    labelKey: 'shell.orders.exportColPayableTotal',
+  },
   { field: 'profit', kind: 'money', labelKey: 'shell.orders.exportColProfit' },
-  { field: 'creatorName', kind: 'text', labelKey: 'shell.orders.exportColCreator' },
-  { field: 'createdAt', kind: 'datetime', labelKey: 'shell.orders.exportColCreatedAt' },
-  { field: 'updatedAt', kind: 'datetime', labelKey: 'shell.orders.exportColUpdatedAt' },
+  {
+    field: 'creatorName',
+    kind: 'text',
+    labelKey: 'shell.orders.exportColCreator',
+  },
+  {
+    field: 'createdAt',
+    kind: 'datetime',
+    labelKey: 'shell.orders.exportColCreatedAt',
+  },
+  {
+    field: 'updatedAt',
+    kind: 'datetime',
+    labelKey: 'shell.orders.exportColUpdatedAt',
+  },
   { field: 'remark', kind: 'text', labelKey: 'shell.orders.exportColRemark' },
 ];
 
@@ -171,7 +286,9 @@ export function csvCell(value: unknown): string {
  * 导入工具当成一条空记录。
  */
 export function toCsv(rows: readonly (readonly unknown[])[]): string {
-  return rows.map((row) => row.map((cell) => csvCell(cell)).join(',')).join('\r\n');
+  return rows
+    .map((row) => row.map((cell) => csvCell(cell)).join(','))
+    .join('\r\n');
 }
 
 /** 可直接落盘的完整文档：BOM + 表体。 */
@@ -209,10 +326,14 @@ export function orderExportCell(
       const pad = (value: number) => String(value).padStart(2, '0');
       return (
         parsed.getFullYear() +
-        '-' + pad(parsed.getMonth() + 1) +
-        '-' + pad(parsed.getDate()) +
-        ' ' + pad(parsed.getHours()) +
-        ':' + pad(parsed.getMinutes())
+        '-' +
+        pad(parsed.getMonth() + 1) +
+        '-' +
+        pad(parsed.getDate()) +
+        ' ' +
+        pad(parsed.getHours()) +
+        ':' +
+        pad(parsed.getMinutes())
       );
     }
     case 'enum': {
@@ -220,7 +341,9 @@ export function orderExportCell(
       return labelKey ? translate(labelKey) : String(raw);
     }
     case 'money': {
-      return typeof raw === 'number' && Number.isFinite(raw) ? raw.toFixed(2) : '';
+      return typeof raw === 'number' && Number.isFinite(raw)
+        ? raw.toFixed(2)
+        : '';
     }
     case 'number': {
       return typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : '';
@@ -229,4 +352,43 @@ export function orderExportCell(
       return String(raw);
     }
   }
+}
+
+/**
+ * 订单操作日志的 action → 文案 key。
+ *
+ * 这张表要同时认两种来源：新写的 order.create / order.update / order.transition，
+ * 以及库侧触发器历史上写下的 order.status_changed / order.amount_changed
+ * （20261119000001_audit_event_enrichment.sql）。少认一个，抽屉里就多出现一行
+ * 「order.transition」这种机器值——不报错，但等于没翻译。
+ */
+export const ORDER_LOG_ACTION_LABEL_KEYS: Record<string, string> = {
+  'order.amount_changed': 'business-orders.detail.logActionAmountChanged',
+  'order.create': 'business-orders.detail.logActionCreated',
+  'order.created': 'business-orders.detail.logActionCreated',
+  'order.delete': 'business-orders.detail.logActionDeleted',
+  'order.deleted': 'business-orders.detail.logActionDeleted',
+  'order.restore': 'business-orders.detail.logActionRestored',
+  'order.restored': 'business-orders.detail.logActionRestored',
+  'order.status_changed': 'business-orders.detail.logActionStatus',
+  'order.transition': 'business-orders.detail.logActionStatus',
+  'order.update': 'business-orders.detail.logActionUpdated',
+  'order.updated': 'business-orders.detail.logActionUpdated',
+};
+
+/** 空态文案。抽屉与单测共用同一个 key，避免两边各写一份字符串。 */
+export const ORDER_LOG_EMPTY_KEY = 'business-orders.detail.logsEmpty';
+
+/**
+ * 机器 action 翻成当前语言。
+ *
+ * 翻不了就原样返回：将来后端加了新动作，用户会看到 order.xxx 这个生值（可以贴给我们），
+ * 而不是一行空白——空白会被读成「这一刻没有任何操作」。
+ */
+export function orderLogActionLabel(
+  action: string,
+  translate: (key: string) => string,
+): string {
+  const key = ORDER_LOG_ACTION_LABEL_KEYS[action];
+  return key ? translate(key) : action;
 }

@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { listQuerySchema } from './pagination';
+import {
+  DEFAULT_PAGE_SIZE,
+  listQuerySchema,
+  pagedResponseSchema,
+  pageNumberSchema,
+  pageSizeSchema,
+} from './pagination';
 
 /**
  * 供应商契约（R-SUPPLIER-01）。
@@ -90,4 +96,33 @@ export const supplierParamsSchema = z.object({
  */
 export const supplierDeletedResponseSchema = z.object({
   deletedSupplierId: z.string().min(1),
+});
+
+/**
+ * 回收站行（A6）。
+ *
+ * 只带列表要显示与恢复要用的字段：已删除供应商的名字可能已经空出来了，
+ * 所以把删除时间放在最显眼的位置 —— 回收站里最有用的信息是「什么时候删的」。
+ */
+export const supplierRecycleBinItemSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  type: supplierTypeSchema,
+  settlement: supplierSettlementSchema,
+  deletedAt: z.string(),
+});
+export type SupplierRecycleBinItem = z.infer<typeof supplierRecycleBinItemSchema>;
+
+export const supplierRecycleBinQuerySchema = z.object({
+  page: pageNumberSchema.default(1),
+  pageSize: pageSizeSchema.default(DEFAULT_PAGE_SIZE),
+  keyword: z.string().trim().max(100).optional(),
+});
+export type SupplierRecycleBinQuery = z.infer<typeof supplierRecycleBinQuerySchema>;
+
+export const supplierRecycleBinResponseSchema = pagedResponseSchema(supplierRecycleBinItemSchema);
+
+/** 恢复回执，与删除回执对称。 */
+export const supplierRestoredResponseSchema = z.object({
+  restoredSupplierId: z.string().min(1),
 });

@@ -12,6 +12,9 @@ import { RestConflictError, createRestClient } from '../../lib/rest-client';
 
 const COLUMNS = 'id,name,type,contact_name,phone,settlement,is_active,remark,created_at,updated_at';
 
+/** 回收站列：只带列表要展示的字段，不带联系人手机号——已删记录不需要展示联系方式。 */
+const RECYCLE_BIN_COLUMNS = 'id,name,type,settlement,deleted_at';
+
 const SORT_COLUMNS: Record<string, string> = {
   createdAt: 'created_at',
   name: 'name',
@@ -54,6 +57,30 @@ export interface SupplierListFilter {
   order: SortOrder;
 }
 
+/** 回收站列表过滤：不排序、不带 settlement——已删记录只按删除时间倒序看。 */
+export interface SupplierRecycleBinFilter {
+  organizationId: string;
+  keyword?: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface SupplierRecycleBinItem {
+  id: string;
+  name: string;
+  type: SupplierType;
+  settlement: SupplierSettlement;
+  deletedAt: string;
+}
+
+type SupplierRecycleBinRow = {
+  id: string;
+  name: string;
+  type: SupplierType;
+  settlement: SupplierSettlement;
+  deleted_at: string;
+};
+
 export interface SupplierCreateInput {
   name: string;
   type: SupplierType;
@@ -82,8 +109,15 @@ export interface SupplierRepository {
     supplierId: string,
     input: SupplierUpdateInput,
   ): Promise<SupplierRecord | 'not_found'>;
-  /** `in_use` 表示被应付行引用，外键挡住了删除。 */
+  /** `in_use` 表示被应付行引用，不能删（软删，行还留着供恢复）。 */
   delete(organizationId: string, supplierId: string): Promise<'deleted' | 'not_found' | 'in_use'>;
+  /** 回收站：只列 deleted_at 不为空的供应商，按删除时间倒序。 */
+  listDeleted(filter: SupplierRecycleBinFilter): Promise<{
+    items: SupplierRecycleBinItem[];
+    total: number;
+  }>;
+  /** `false` 表示该供应商不在回收站（不存在、已恢复、或不属于当前组织）。 */
+  restore(organizationId: string, supplierId: string): Promise<boolean>;
 }
 
 /**
@@ -134,6 +168,11 @@ export function createSupabaseSupplierRepository(
     async list(filter) {
       const query = new URLSearchParams();
       query.set('organization_id', `eq.${filter.organizationId}`);
+      /**
+       * 软删除后必须显式过滤：RLS 的 suppliers_select_reader 已经带 deleted_at IS NULL，
+       * 但这里再写一次，语义就不依赖策略里那一行的存在（回收站策略是另加的一条 SELECT）。
+       */
+      query.set('deleted_at', 'is.null');
       query.set('select', COLUMNS);
       query.set('order', `${SORT_COLUMNS[filter.sort] ?? 'name'}.${filter.order}`);
       query.set('limit', String(filter.pageSize));
@@ -212,20 +251,61 @@ export function createSupabaseSupplierRepository(
 
     async delete(organizationId, supplierId) {
       try {
-        const rows = await client.rest<Array<{ id: string }>>(
-          `suppliers?organization_id=eq.${encodeURIComponent(organizationId)}&id=eq.${encodeURIComponent(supplierId)}`,
-          {
-            method: 'DELETE',
-            organizationId,
-            headers: { Prefer: 'return=representation' },
-          },
-        );
-        return rows.length > 0 ? 'deleted' : 'not_found';
+        /**
+         * 软删除走 SECURITY DEFINER 的 soft_delete_supplier：
+         * 引用检查（order_payables / settlement_batches）与 deleted_by = auth.uid()
+         * 都在函数里做，路由层拿不到也不需要拿当前用户 id。
+         * 返回值是文本：deleted / not_found / in_use。
+         */
+        const result = await client.rest<string>('rpc/soft_delete_supplier', {
+          method: 'POST',
+          organizationId,
+          body: { requested_supplier_id: supplierId },
+        });
+        if (result === 'in_use') return 'in_use';
+        return result === 'deleted' ? 'deleted' : 'not_found';
       } catch (cause) {
-        // 外键是 RESTRICT：被应付行引用会以 23503 冲突回来。
+        // 函数内的引用检查之外，外键仍是 RESTRICT：万一漏判也按占用处理。
         if (cause instanceof RestConflictError) return 'in_use';
         throw cause;
       }
+    },
+
+    async listDeleted(filter) {
+      const query = new URLSearchParams();
+      query.set('organization_id', `eq.${filter.organizationId}`);
+      query.set('deleted_at', 'not.is.null');
+      query.set('select', RECYCLE_BIN_COLUMNS);
+      query.set('order', 'deleted_at.desc');
+      query.set('limit', String(filter.pageSize));
+      query.set('offset', String((filter.page - 1) * filter.pageSize));
+      if (filter.keyword) {
+        const cleaned = sanitizeSupplierKeyword(filter.keyword);
+        if (cleaned) query.set('name', `ilike.*${cleaned}*`);
+      }
+
+      const page = await client.restPage<SupplierRecycleBinRow>(`suppliers?${query.toString()}`, {
+        organizationId: filter.organizationId,
+      });
+      return {
+        items: page.rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          type: row.type,
+          settlement: row.settlement,
+          deletedAt: row.deleted_at,
+        })),
+        total: page.total,
+      };
+    },
+
+    async restore(organizationId, supplierId) {
+      const restoredId = await client.rest<string | null>('rpc/restore_supplier', {
+        method: 'POST',
+        organizationId,
+        body: { requested_supplier_id: supplierId },
+      });
+      return Boolean(restoredId);
     },
   };
 }

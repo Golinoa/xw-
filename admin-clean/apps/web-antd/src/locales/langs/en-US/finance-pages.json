@@ -142,7 +142,9 @@
     "refundOk": "Confirm refund",
     "refundDateRequired": "Choose a refund date",
     "refundAmountInvalid": "Refund amount must be greater than 0",
-    "refundGap": "The contracts expose no refund endpoint (no refund route in routes.ts), so this refund cannot be submitted; the gap is recorded in the parity document.",
+    "refundMethodInvalid": "Choose a supported refund method",
+    "refundSubmitted": "Refund request submitted for approval",
+    "refundSubmitFailed": "Could not submit the refund, please retry",
     "filterKeyword": "Order / customer / amount"
   },
   "settlements": {
@@ -418,6 +420,7 @@
     "kindAll": "Any type",
     "kindReceipt": "Receipt",
     "kindPayment": "Payment",
+    "kindRefund": "Refund",
     "kindGeneric": "Finance",
     "statusAll": "Any status",
     "statusPending": "Pending",

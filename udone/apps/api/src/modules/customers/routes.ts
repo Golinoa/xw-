@@ -8,8 +8,10 @@ import {
   createCustomerRequestSchema,
   createCustomerSourceRequestSchema,
   createCustomerTagRequestSchema,
+  customerExportQuerySchema,
   customerListQuerySchema,
   customerParamsSchema,
+  customerPurgeRequestSchema,
   customerRecycleBinQuerySchema,
   customerSourceParamsSchema,
   customerTagParamsSchema,
@@ -17,7 +19,7 @@ import {
   updateCustomerSourceRequestSchema,
   updateCustomerTagRequestSchema,
 } from '@erp/contracts';
-import type { CustomerDetail, CustomerListItem } from '@erp/contracts';
+import type { CustomerDetail, CustomerExportRow, CustomerListItem } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { requireAuth, requirePermission } from '../../middleware/auth';
@@ -78,6 +80,25 @@ function toListItem(record: CustomerRecord): CustomerListItem {
     ...(record.email ? { emailMasked: maskEmail(record.email) } : {}),
     ...(record.sourceName ? { sourceName: record.sourceName } : {}),
     tags: record.tags,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+/**
+ * 导出行：只带掩码，不带任何原值。
+ *
+ * 导出是一次把几百上千条写到用户磁盘上的动作，泄露面比单个详情页大得多，
+ * 所以这里不走 `canReadSensitive` 分支——即使操作者能读原值，文件里也只落掩码。
+ */
+function toExportRow(record: CustomerRecord): CustomerExportRow {
+  return {
+    id: record.id,
+    name: record.name,
+    ...(record.phone ? { phoneMasked: maskPhone(record.phone) } : {}),
+    ...(record.email ? { emailMasked: maskEmail(record.email) } : {}),
+    ...(record.sourceName ? { sourceName: record.sourceName } : {}),
+    tagNames: record.tags.map((tag) => tag.name),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -226,6 +247,76 @@ customerRoutes.get(
       page: query.page,
       pageSize: query.pageSize,
     });
+  },
+);
+
+/**
+ * 客户导出：把「当前筛选下的全部客户」交给前端拼 CSV。
+ *
+ * 响应不是 text/csv，而是结构化行——`respond()` 只做契约校验，列顺序、BOM、
+ * 文件名属于前端职责（与 orders 导出一致）。`truncated` 必须由服务端判定：
+ * 前端只有 items 与 total，无法区分「刚好导出完」和「撞到上限被截断」。
+ *
+ * 与回收站列表同理，这条静态路径必须在 `/api/customers/:customerId` 之前注册。
+ */
+customerRoutes.get(
+  ROUTES.exportCustomers.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.CUSTOMER_READ),
+  async (context) => {
+    const query = parseQuery(context, customerExportQuerySchema);
+    const auth = context.get('auth');
+    // 导出同样受数据范围约束：能看到的才能导出，否则「导出全部」会绕开 own 范围。
+    const result = await repository(context).exportRows({
+      organizationId: auth.organizationId,
+      keyword: query.keyword,
+      sourceId: query.sourceId,
+      tagId: query.tagId,
+      customerIds: query.customerIds,
+      sort: query.sort,
+      order: query.order,
+      ownerUserId: auth.dataScope === 'own' ? auth.userId : undefined,
+    });
+    return respond(context, 'exportCustomers', {
+      items: result.items.map(toExportRow),
+      total: result.total,
+      truncated: result.truncated,
+    });
+  },
+);
+
+/**
+ * 彻底删除（物理删除）回收站里的客户。
+ *
+ * 与恢复分开的原因：恢复只改一行标的，而彻底删除是不可逆动作——被订单引用的客户整批拒绝，
+ * 所以额外要求 `settings.manage`（与财务单据的彻底删除同一门槛），
+ * 只有 `customer.restore` 的人能清空回收站但不一定能抹掉历史。
+ * 判定与审计都在 `purge_customers` 里完成，路由只负责把拒绝原因翻译成契约错误。
+ */
+customerRoutes.post(
+  ROUTES.purgeCustomers.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.CUSTOMER_RESTORE),
+  requirePermission(PERMISSIONS.SETTINGS_MANAGE),
+  async (context) => {
+    const body = await parseJson(context, customerPurgeRequestSchema);
+    const auth = context.get('auth');
+    const result = await repository(context).purge(auth.organizationId, body.customerIds);
+
+    if (result.blocked.length > 0) {
+      // 整批拒绝：一条都不删。半成功会让用户分不清哪些真的删掉了。
+      throw new ApiHttpError(
+        409,
+        ERROR_CODES.OBJECT_REFERENCED,
+        'Customer is referenced by orders',
+        { blockedCustomers: result.blocked },
+      );
+    }
+    if (result.purged.length === 0) {
+      // 与恢复同一口径：不在回收站（没删过 / 已彻底删除 / 不在本租户）一律 404。
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Customer is not in the recycle bin');
+    }
+    return respond(context, 'purgeCustomers', { purgedCustomerIds: result.purged });
   },
 );
 

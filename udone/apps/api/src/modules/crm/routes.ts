@@ -10,12 +10,14 @@ import {
   leadFunnelQuerySchema,
   leadActionRequestSchema,
   leadListQuerySchema,
+  updateLeadSettingsRequestSchema,
 } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
 import { leadRepository } from './lead-service';
+import { leadSettingsRepository } from './lead-settings-service';
 
 /** CRM 线索与公海（R-CRM-01/02）。读要 order.read，写要 order.write。 */
 export const leadRoutes = new Hono<ApiEnvironment>();
@@ -24,6 +26,13 @@ type ApiContext = Context<ApiEnvironment>;
 
 function repository(context: ApiContext) {
   return context.env.LEAD_REPOSITORY ?? leadRepository(context.env, context.get('authToken'));
+}
+
+function settingsRepository(context: ApiContext) {
+  return (
+    context.env.LEAD_SETTINGS_REPOSITORY ??
+    leadSettingsRepository(context.env, context.get('authToken'))
+  );
 }
 
 function fail(error: string | null | undefined): never {
@@ -68,6 +77,31 @@ leadRoutes.get(
     const query = parseQuery(context, leadFunnelQuerySchema);
     const summary = await repository(context).funnel(query, context.get('auth').organizationId);
     return respond(context, 'getLeadFunnel', summary);
+  },
+);
+
+// settings 必须在 `/api/leads/:leadId` 之前注册，否则会被当成 leadId='settings'。
+leadRoutes.get(
+  ROUTES.getLeadSettings.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_READ),
+  async (context) => {
+    const settings = await settingsRepository(context).get(context.get('auth').organizationId);
+    return respond(context, 'getLeadSettings', settings);
+  },
+);
+
+leadRoutes.put(
+  ROUTES.updateLeadSettings.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.SETTINGS_MANAGE),
+  async (context) => {
+    const body = await parseJson(context, updateLeadSettingsRequestSchema);
+    const settings = await settingsRepository(context).update(
+      body,
+      context.get('auth').organizationId,
+    );
+    return respond(context, 'updateLeadSettings', settings);
   },
 );
 

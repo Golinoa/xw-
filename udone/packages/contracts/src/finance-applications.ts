@@ -26,6 +26,18 @@ export const FINANCE_APPLICATION_KINDS = ['receipt', 'payment'] as const;
 export const financeApplicationKindSchema = z.enum(FINANCE_APPLICATION_KINDS);
 export type FinanceApplicationKind = z.infer<typeof financeApplicationKindSchema>;
 
+/**
+ * 记录里可能出现的 kind。
+ *
+ * `refund` 只能由退款端点产生：创建申请的端点仍然只收 `receipt` / `payment`——
+ * 退款必须挂在一条已确认的收款上，只给 kind 不够（还得说清退的是哪一笔）。
+ * 读侧（列表、详情、回收站）必须认得这一类，所以单开一个读取用的枚举；
+ * 两者的差集就是「客户端不能自己创建的类型」。
+ */
+export const FINANCE_APPLICATION_RECORD_KINDS = [...FINANCE_APPLICATION_KINDS, 'refund'] as const;
+export const financeApplicationRecordKindSchema = z.enum(FINANCE_APPLICATION_RECORD_KINDS);
+export type FinanceApplicationRecordKind = z.infer<typeof financeApplicationRecordKindSchema>;
+
 export const FINANCE_APPLICATION_STATUSES = [
   'pending',
   'approved',
@@ -99,6 +111,28 @@ export const createFinanceApplicationRequestSchema = z.object({
 export type CreateFinanceApplicationRequest = z.infer<typeof createFinanceApplicationRequestSchema>;
 
 /**
+ * 客户退款。挂在原收款申请上，不是独立的一笔收款。
+ *
+ * 没有 `orderId` / `lineId`：订单与明细行都由原收款决定，客户端再传一遍只会
+ * 制造「两个来源不一致时听谁」的问题。也没有 `kind`——这个端点的语义就是退款。
+ *
+ * 金额上限（原收款 − 已退，含在途）依赖别的行，边界只校验 `> 0`；真正的上限
+ * 由库函数在锁住原收款之后判断，客户端提前算一遍只是多一次往返。
+ */
+export const createFinanceRefundRequestSchema = z.object({
+  /** 原收款申请的 id，不是订单号。 */
+  receiptApplicationId: z.string().trim().min(1).max(64),
+  amount: moneySchema.refine((value) => value > 0, {
+    message: 'amount must be greater than zero',
+  }),
+  method: paymentMethodSchema,
+  occurredOn: isoDateSchema,
+  remark: z.string().trim().max(500).optional(),
+  voucherUrl: optionalText(500),
+});
+export type CreateFinanceRefundRequest = z.infer<typeof createFinanceRefundRequestSchema>;
+
+/**
  * 审批（通过或驳回）。
  *
  * 驳回必须带意见：`reject` 不给理由，创建人只能看到状态变成「已驳回」，
@@ -135,7 +169,14 @@ export type FinanceApplicationReasonRequest = z.infer<typeof financeApplicationR
  */
 export const financeApplicationItemSchema = z.object({
   id: z.string().min(1),
-  kind: financeApplicationKindSchema,
+  kind: financeApplicationRecordKindSchema,
+  /**
+   * 退款指向的原收款申请 id；收款与付款一律 null。
+   *
+   * 可选是为了让「还没升级的库」返回的条目仍然解析得动：字段缺失与 null
+   * 在语义上是同一件事——这笔钱不是退款。
+   */
+  refundOf: z.string().min(1).nullable().optional(),
   status: financeApplicationStatusSchema,
   /** 1 = 待财务审批，2 = 待管理员终审。 */
   currentStep: z.number().int().min(1).max(FINANCE_APPLICATION_FINAL_STEP),
@@ -199,7 +240,8 @@ export type FinanceApplicationActionItem = z.infer<typeof financeApplicationActi
 export const financeApplicationListQuerySchema = listQuerySchema(
   FINANCE_APPLICATION_SORT_FIELDS,
 ).extend({
-  kind: financeApplicationKindSchema.optional(),
+  // 过滤允许 refund：列表上要能把退款单独筛出来对账。
+  kind: financeApplicationRecordKindSchema.optional(),
   status: financeApplicationStatusSchema.optional(),
   orderId: z.string().min(1).max(64).optional(),
   /** 匹配订单号、客户名或明细行名称。 */

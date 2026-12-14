@@ -25,7 +25,9 @@ import { supplierRoutes } from './modules/suppliers/routes';
 import { routeRoutes } from './modules/routes/routes';
 import { settlementRoutes } from './modules/settlements/routes';
 import { touristRoutes } from './modules/tourists/routes';
+import { guideRoutes } from './modules/guides/routes';
 import { groupTourRoutes } from './modules/group-tours/routes';
+import { localTourRoutes } from './modules/local-tours/routes';
 import { tenantAttachmentRoutes } from './modules/tenant-attachments/routes';
 import { orderItineraryRoutes } from './modules/order-itinerary/routes';
 import { financeRoutes } from './modules/finance/routes';
@@ -86,9 +88,16 @@ app.route('/', routeRoutes);
 // 游客接在订单之后：它的路径全部挂在 `/api/orders/:orderId/` 下，
 // 放在订单路由之后读起来才是「订单 → 订单下的名单」。
 app.route('/', touristRoutes);
+// 导游接在名单之后：它既是订单引用的主数据（orders.guide_id），
+// 又是订单的子资源（报账按导游 + 日期区间出流水），两条依赖都指向订单。
+// 内部顺序有硬约束——/api/guides/schedule 与 /api/guides/expenses/:expenseId/decide
+// 必须先于 /api/guides/:guideId，否则会被当成 guideId="schedule".
+app.route('/', guideRoutes);
 // 附件路径独立前缀 /api/attachments，挂在订单之后仅表示它服务订单子资源。
 app.route('/', tenantAttachmentRoutes);
 app.route('/', groupTourRoutes);
+// 地接名单是散拼团的子资源，接在 group-tours 之后：路径依赖关系读起来与挂载顺序一致。
+app.route('/', localTourRoutes);
 app.route('/', orderItineraryRoutes);
 app.route('/', financeRoutes);
 app.route('/', financeApplicationRoutes);

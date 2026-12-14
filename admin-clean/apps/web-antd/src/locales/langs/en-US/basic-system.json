@@ -107,6 +107,7 @@
     "groupSupplier": "Suppliers",
     "groupRoute": "Routes",
     "groupFinance": "Finance and approval",
+    "groupGuide": "Guides",
     "groupOther": "Other",
     "permission": {
       "audit_read": "View audit log",
@@ -116,6 +117,10 @@
       "customer_write": "Edit customers",
       "finance_approve": "Approve receipt/payment requests",
       "finance_write": "Create receipt/payment requests",
+      "guide_read": "View guides and expenses",
+      "guide_write": "Manage guides and expenses",
+      "route_restore": "Restore deleted routes",
+      "supplier_restore": "Restore deleted suppliers",
       "member_manage": "Manage members and invitations",
       "order_read": "View orders",
       "order_restore": "Restore deleted orders",

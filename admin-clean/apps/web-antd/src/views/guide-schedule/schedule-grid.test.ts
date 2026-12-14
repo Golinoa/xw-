@@ -1,250 +1,244 @@
-import { orderListItemSchema } from '@erp/contracts';
+import type { GuideScheduleItem } from '@erp/contracts';
+
 import { describe, expect, it } from 'vitest';
 
 import {
   conflictGroups,
   daysInMonth,
+  EMPTY_DAY,
   entriesForDate,
   firstWeekdayIndex,
+  groupByDate,
   guideLoad,
-  guideOf,
   hasConflict,
-  isSchedulable,
+  isoDate,
   monthFirstDay,
   monthGrid,
   monthLastDay,
   parseMonthKey,
   readScheduleQuery,
   scheduleQueryToRoute,
+  scheduleRange,
   shiftMonth,
+  summarizeMonth,
   toMonthKey,
+  toScheduleEntry,
+  WEEKDAY_LABEL_KEYS,
 } from './schedule-grid';
 
-const NAMES: Record<string, string> = {
-  'guide-li': '李导',
-  'guide-wang': '王导',
-};
-
-function nameOf(userId: string): string | undefined {
-  return NAMES[userId];
-}
-
-function order(overrides: Record<string, unknown> = {}) {
-  return orderListItemSchema.parse({
-    adultCount: 2,
-    childCount: 0,
-    createdAt: '2026-11-01T02:00:00.000Z',
-    customerId: 'cust-1',
-    customerName: '张伟',
-    departureDate: '2026-11-20',
-    id: 'order-1',
-    orderNumber: 'OD-20261101-001',
-    orderType: 'active',
-    payableTotal: 1000,
+function item(overrides: Partial<GuideScheduleItem> = {}): GuideScheduleItem {
+  return {
+    customerName: '张三',
+    departureDate: '2026-12-14',
+    orderId: 'order-1',
+    orderNumber: 'ON-2026-0001',
     personCount: 2,
-    profit: 500,
-    receivableTotal: 1500,
-    routeName: '桂林 4 日',
     status: 'active',
-    uncollectedAmount: 0,
-    unpaidAmount: 0,
-    updatedAt: '2026-11-01T02:00:00.000Z',
     ...overrides,
-  });
+  };
 }
 
-describe('月网格生成', () => {
-  it('2026 年 11 月 1 号是周日，网格前面补 6 个 10 月末的日子', () => {
-    const grid = monthGrid(2026, 11);
-    expect(firstWeekdayIndex(2026, 11)).toBe(6);
-    expect(grid[0]!.date).toBe('2026-10-26');
-    expect(grid[0]!.inMonth).toBe(false);
-    expect(grid[6]!.date).toBe('2026-11-01');
-    expect(grid[6]!.inMonth).toBe(true);
+describe('calendar arithmetic', () => {
+  it('pads month and day', () => {
+    expect(isoDate(2026, 3, 7)).toBe('2026-03-07');
+    expect(isoDate(2026, 12, 31)).toBe('2026-12-31');
   });
 
-  it('格子总数恒为 7 的整数倍，且只可能是 28 / 35 / 42', () => {
-    for (const month of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
-      const grid = monthGrid(2026, month);
-      expect(grid.length % 7).toBe(0);
-      expect([28, 35, 42]).toContain(grid.length);
-    }
-  });
-
-  it('闰年 2 月 29 天进网格，平年 28 天；2028 是闰年', () => {
-    expect(daysInMonth(2028, 2)).toBe(29);
+  it('counts days in month with leap years', () => {
+    expect(daysInMonth(2026, 1)).toBe(31);
+    expect(daysInMonth(2026, 4)).toBe(30);
     expect(daysInMonth(2026, 2)).toBe(28);
-    const leap = monthGrid(2028, 2);
-    expect(leap.some((cell) => cell.date === '2028-02-29' && cell.inMonth)).toBe(true);
-    const common = monthGrid(2026, 2);
-    expect(common.some((cell) => cell.date === '2026-02-29')).toBe(false);
+    expect(daysInMonth(2024, 2)).toBe(29);
   });
 
-  it('跨年 12 月 / 1 月的补位日期不越界', () => {
-    const december = monthGrid(2026, 12);
-    expect(december.at(-1)!.inMonth).toBe(false);
-    expect(december.at(-1)!.date.startsWith('2027-01')).toBe(true);
-    const january = monthGrid(2027, 1);
-    expect(january[0]!.date.startsWith('2026-12')).toBe(true);
+  it('puts Monday first', () => {
+    // 2026-12-14 是周一 → 当月 1 号（2026-12-01）是周二，列序号 1
+    expect(firstWeekdayIndex(2026, 12)).toBe(1);
+    // 2026-11-01 是周日
+    expect(firstWeekdayIndex(2026, 11)).toBe(6);
   });
 
-  it('每个格子的星期序号与日期真实星期一致', () => {
-    const grid = monthGrid(2026, 11);
-    for (const cell of grid) {
-      const weekday = (new Date(`${cell.date}T00:00:00Z`).getUTCDay() + 6) % 7;
-      expect(cell.weekdayIndex).toBe(weekday);
+  it('builds a grid whose length is a multiple of 7', () => {
+    for (let month = 1; month <= 12; month += 1) {
+      const cells = monthGrid(2026, month);
+      expect(cells.length % 7).toBe(0);
+      expect(cells.filter((cell) => cell.inMonth)).toHaveLength(daysInMonth(2026, month));
+      expect(cells[0]?.weekdayIndex).toBe(0);
     }
   });
-});
 
-describe('月份键与切月', () => {
-  it('只认 YYYY-MM，其它形状一律 null', () => {
-    expect(parseMonthKey('2026-11')).toEqual({ month: 11, year: 2026 });
+  it('fills leading and trailing cells from the neighbouring months', () => {
+    // 2026-12-01 是周二 → 前面补 1 格（2026-11-30）
+    const cells = monthGrid(2026, 12);
+    expect(cells[0]).toEqual({
+      date: '2026-11-30',
+      day: 30,
+      inMonth: false,
+      weekdayIndex: 0,
+    });
+    expect(cells[1]?.date).toBe('2026-12-01');
+    expect(cells[1]?.inMonth).toBe(true);
+  });
+
+  it('exposes month bounds', () => {
+    expect(monthFirstDay(2026, 2)).toBe('2026-02-01');
+    expect(monthLastDay(2026, 2)).toBe('2026-02-28');
+    expect(monthLastDay(2024, 2)).toBe('2024-02-29');
+  });
+
+  it('formats and parses month keys', () => {
+    expect(toMonthKey(2026, 12)).toBe('2026-12');
+    expect(parseMonthKey('2026-12')).toEqual({ month: 12, year: 2026 });
     expect(parseMonthKey('2026-13')).toBeNull();
     expect(parseMonthKey('2026-1')).toBeNull();
     expect(parseMonthKey(undefined)).toBeNull();
   });
 
-  it('跨年切月会进位到相邻年份', () => {
+  it('shifts months across year boundaries', () => {
     expect(shiftMonth(2026, 12, 1)).toEqual({ month: 1, year: 2027 });
     expect(shiftMonth(2026, 1, -1)).toEqual({ month: 12, year: 2025 });
-    expect(shiftMonth(2026, 11, -13)).toEqual({ month: 10, year: 2025 });
+    expect(shiftMonth(2026, 12, -12)).toEqual({ month: 12, year: 2025 });
   });
 
-  it('月份键补零，个位数月份仍是两位', () => {
-    expect(toMonthKey(2026, 3)).toBe('2026-03');
-  });
-});
-
-describe('按日取团与导游推导', () => {
-  it('计调负责人优先，没有时退到销售负责人，都没有就是未指派', () => {
-    expect(guideOf(order({ departureOwnerId: 'guide-li', salesOwnerId: 'guide-wang' }))).toEqual({
-      id: 'guide-li',
-      source: 'departure',
-    });
-    expect(guideOf(order({ salesOwnerId: 'guide-wang' }))).toEqual({ id: 'guide-wang', source: 'sales' });
-    expect(guideOf(order())).toEqual({ id: null, source: 'none' });
+  it('derives the whole month as the schedule range', () => {
+    expect(scheduleRange('2026-02')).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+    expect(scheduleRange('2026-13')).toBeNull();
+    expect(scheduleRange('')).toBeNull();
   });
 
-  it('已取消与没有出发日期的团不进排期', () => {
-    expect(isSchedulable(order({ status: 'cancelled' }))).toBe(false);
-    expect(isSchedulable(order({ departureDate: undefined }))).toBe(false);
-    expect(isSchedulable(order({ status: 'completed' }))).toBe(true);
-  });
-
-  it('导游名从成员列表映射，映射不到时退成 id 前 8 位', () => {
-    const entries = entriesForDate(
-      [
-        order({ departureOwnerId: 'guide-li' }),
-        order({ id: 'order-2', orderNumber: 'OD-2', departureOwnerId: 'unknown-user-id' }),
-      ],
-      '2026-11-20',
-      nameOf,
-    );
-    expect(entries[0]!.guideName).toBe('李导');
-    expect(entries[1]!.guideName).toBe('unknown-');
-    expect(entries[0]!.personCount).toBe(2);
-    expect(entries[0]!.routeName).toBe('桂林 4 日');
-    // 订单没存线路名（历史数据）时显示空串，不让表格出现 undefined。
-    expect(entriesForDate([order({ routeName: undefined })], '2026-11-20', nameOf)[0]!.routeName).toBe('');
-  });
-
-  it('别的日期不出现在这一天里，未指派的团照样列出但导游为空', () => {
-    const entries = entriesForDate(
-      [order({ departureDate: '2026-11-21' }), order({ id: 'order-3', orderNumber: 'OD-3' })],
-      '2026-11-20',
-      nameOf,
-    );
-    expect(entries).toHaveLength(1);
-    expect(entries[0]!.guideId).toBeNull();
-    expect(entries[0]!.guideName).toBe('');
-    expect(entries[0]!.guideSource).toBe('none');
+  it('keeps seven weekday label keys', () => {
+    expect(WEEKDAY_LABEL_KEYS).toHaveLength(7);
+    expect(WEEKDAY_LABEL_KEYS[0]).toBe('business-resources.guideSchedule.weekdayMon');
   });
 });
 
-describe('同导游同日冲突', () => {
-  const conflicted = entriesForDate(
-    [
-      order({ departureOwnerId: 'guide-li' }),
-      order({ departureOwnerId: 'guide-li', id: 'order-2', orderNumber: 'OD-2' }),
-      order({ departureOwnerId: 'guide-wang', id: 'order-3', orderNumber: 'OD-3' }),
-    ],
-    '2026-11-20',
-    nameOf,
-  );
-
-  it('同一导游当天接两团即为冲突，并列出全部订单 id', () => {
-    const conflicts = conflictGroups(conflicted);
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]!.guideId).toBe('guide-li');
-    expect(conflicts[0]!.count).toBe(2);
-    expect(conflicts[0]!.orderIds).toEqual(['order-1', 'order-2']);
-    expect(hasConflict(conflicted)).toBe(true);
-  });
-
-  it('每人一团时没有冲突，未指派的团不计入负载', () => {
-    const entries = entriesForDate(
-      [order({ departureOwnerId: 'guide-li' }), order({ id: 'order-4', orderNumber: 'OD-4' })],
-      '2026-11-20',
-      nameOf,
+describe('toScheduleEntry', () => {
+  it('keeps the assigned guide', () => {
+    const entry = toScheduleEntry(
+      item({ guideId: 'guide-1', guideName: '李四', routeName: '西湖一日' }),
     );
-    expect(hasConflict(entries)).toBe(false);
-    const load = guideLoad(entries);
-    expect(load).toEqual([{ count: 1, guideId: 'guide-li', guideName: '李导' }]);
-  });
-
-  it('空日期的团列表既无负载也无冲突', () => {
-    expect(guideLoad([])).toEqual([]);
-    expect(conflictGroups([])).toEqual([]);
-    expect(hasConflict([])).toBe(false);
-  });
-});
-
-describe('排期查询串', () => {
-  it('空地址栏回落到当月且不选任何一天', () => {
-    expect(readScheduleQuery({}, '2026-11')).toEqual({ date: undefined, month: '2026-11' });
-  });
-
-  it('选中日必须落在当前月内，否则丢弃', () => {
-    expect(readScheduleQuery({ date: '2026-11-20', month: '2026-11' }, '2026-11').date).toBe('2026-11-20');
-    expect(readScheduleQuery({ date: '2026-10-20', month: '2026-11' }, '2026-11').date).toBeUndefined();
-    expect(readScheduleQuery({ date: '2026-11-31x', month: '2026-11' }, '2026-11').date).toBeUndefined();
-  });
-
-  it('非法月份回落到调用方给的当月，回写时省略空日期', () => {
-    expect(readScheduleQuery({ month: '2026-99' }, '2026-11').month).toBe('2026-11');
-    expect(scheduleQueryToRoute({ date: undefined, month: '2026-11' })).toEqual({ month: '2026-11' });
-    expect(scheduleQueryToRoute({ date: '2026-11-20', month: '2026-11' })).toEqual({
-      date: '2026-11-20',
-      month: '2026-11',
+    expect(entry).toEqual({
+      customerName: '张三',
+      guideId: 'guide-1',
+      guideName: '李四',
+      orderId: 'order-1',
+      orderNumber: 'ON-2026-0001',
+      personCount: 2,
+      routeName: '西湖一日',
     });
   });
 
-  it('同名参数以数组出现（?month=a&month=b）时只取第一个值', () => {
-    // 地址栏重复参数会被解析成数组；取首个值，否则切月会拿到一整段数组当月份键。
-    const query = readScheduleQuery({ date: ['2026-12-05'], month: ['2026-12', '2026-13'] }, '2026-11');
-    expect(query).toEqual({ date: '2026-12-05', month: '2026-12' });
+  it('marks an unassigned order with a null guide and no name', () => {
+    const entry = toScheduleEntry(item());
+    expect(entry.guideId).toBeNull();
+    expect(entry.guideName).toBe('');
   });
 
-  it('数组首元素不是字符串时按缺失处理，回落到当月且不选日期', () => {
-    const query = readScheduleQuery({ date: [3, '2026-12-05'], month: [202_612, '2026-12'] }, '2026-11');
-    expect(query).toEqual({ date: undefined, month: '2026-11' });
+  it('falls back to the id prefix when the guide name is missing', () => {
+    const entry = toScheduleEntry(item({ guideId: 'abcdef0123456789' }));
+    expect(entry.guideName).toBe('abcdef01');
+  });
+
+  it('normalizes a missing route name to an empty string', () => {
+    expect(toScheduleEntry(item()).routeName).toBe('');
   });
 });
 
-describe('月首末日期', () => {
-  it('1 号补零成两位，即网格里当月第一格', () => {
-    expect(monthFirstDay(2026, 11)).toBe('2026-11-01');
-    expect(monthFirstDay(2026, 3)).toBe('2026-03-01');
+describe('daily grouping and conflicts', () => {
+  const shared = [
+    item({ guideId: 'g1', guideName: '李四', orderId: 'o1', orderNumber: 'A' }),
+    item({ guideId: 'g1', guideName: '李四', orderId: 'o2', orderNumber: 'B' }),
+    item({ guideId: 'g2', guideName: '王五', orderId: 'o3', orderNumber: 'C' }),
+    item({ orderId: 'o4', orderNumber: 'D' }),
+  ];
+
+  it('filters entries of one date', () => {
+    expect(entriesForDate(shared, '2026-12-14')).toHaveLength(4);
+    expect(entriesForDate(shared, '2026-12-15')).toHaveLength(0);
   });
 
-  it('末日取当月天数：2 月按闰年给 29 号，12 月给 31 号', () => {
-    expect(monthLastDay(2028, 2)).toBe('2028-02-29');
-    expect(monthLastDay(2026, 2)).toBe('2026-02-28');
-    expect(monthLastDay(2026, 12)).toBe('2026-12-31');
-    // 末日与网格里最后一个当月格子一致，日期区间不会漏掉月末那天。
-    const grid = monthGrid(2026, 11);
-    const lastInMonth = grid.findLast((cell) => cell.inMonth)!;
-    expect(lastInMonth.date).toBe(monthLastDay(2026, 11));
+  it('counts loads per guide, ignoring unassigned orders', () => {
+    expect(guideLoad(entriesForDate(shared, '2026-12-14'))).toEqual([
+      { count: 2, guideId: 'g1', guideName: '李四' },
+      { count: 1, guideId: 'g2', guideName: '王五' },
+    ]);
+  });
+
+  it('reports only guides with more than one order that day', () => {
+    const conflicts = conflictGroups(entriesForDate(shared, '2026-12-14'));
+    expect(conflicts).toEqual([
+      { count: 2, guideId: 'g1', guideName: '李四', orderIds: ['o1', 'o2'] },
+    ]);
+    expect(hasConflict(entriesForDate(shared, '2026-12-14'))).toBe(true);
+  });
+
+  it('has no conflict when the same guide works on different days', () => {
+    const split = [
+      item({ guideId: 'g1', departureDate: '2026-12-14', orderId: 'o1' }),
+      item({ guideId: 'g1', departureDate: '2026-12-15', orderId: 'o2' }),
+    ];
+    const days = groupByDate(split);
+    expect(hasConflict(days.get('2026-12-14')?.entries ?? [])).toBe(false);
+    expect(hasConflict(days.get('2026-12-15')?.entries ?? [])).toBe(false);
+  });
+
+  it('groups by date with conflicts precomputed', () => {
+    const days = groupByDate(shared);
+    expect([...days.keys()]).toEqual(['2026-12-14']);
+    expect(days.get('2026-12-14')?.conflicts).toHaveLength(1);
+    expect(days.get('2026-12-14')?.entries).toHaveLength(4);
+  });
+
+  it('summarizes the month', () => {
+    const days = groupByDate([
+      ...shared,
+      item({ guideId: 'g3', departureDate: '2026-12-20', orderId: 'o5' }),
+    ]);
+    expect(summarizeMonth(days)).toEqual({ conflictDays: 1, orderCount: 5 });
+  });
+
+  it('keeps an empty day shape', () => {
+    expect(EMPTY_DAY).toEqual({ conflicts: [], entries: [] });
+  });
+});
+
+describe('schedule query string', () => {
+  it('falls back to the given month', () => {
+    expect(readScheduleQuery({}, '2026-12')).toEqual({ date: undefined, month: '2026-12' });
+  });
+
+  it('keeps a valid month and a date inside it', () => {
+    expect(readScheduleQuery({ date: '2026-12-14', month: '2026-12' }, '2026-01')).toEqual({
+      date: '2026-12-14',
+      month: '2026-12',
+    });
+  });
+
+  it('drops a date that belongs to another month', () => {
+    expect(readScheduleQuery({ date: '2026-11-14', month: '2026-12' }, '2026-01')).toEqual({
+      date: undefined,
+      month: '2026-12',
+    });
+  });
+
+  it('drops a malformed date and month', () => {
+    expect(readScheduleQuery({ date: '2026-12-1', month: '2026-1' }, '2026-05')).toEqual({
+      date: undefined,
+      month: '2026-05',
+    });
+  });
+
+  it('takes the first value of a repeated query param', () => {
+    expect(readScheduleQuery({ month: ['2026-03', '2026-04'] }, '2026-01').month).toBe('2026-03');
+  });
+
+  it('serializes month and date back to the route', () => {
+    expect(scheduleQueryToRoute({ date: '2026-12-14', month: '2026-12' })).toEqual({
+      date: '2026-12-14',
+      month: '2026-12',
+    });
+    expect(scheduleQueryToRoute({ date: undefined, month: '2026-12' })).toEqual({
+      month: '2026-12',
+    });
   });
 });

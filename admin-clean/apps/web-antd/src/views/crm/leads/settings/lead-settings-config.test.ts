@@ -1,15 +1,130 @@
+import type { LeadSettings } from '@erp/contracts';
+
 import { describe, expect, it } from 'vitest';
 
-import { LEAD_RECYCLE_DAYS } from '../lead-display';
-import { poolTimeoutView, stageConfigRows } from './lead-settings-config';
+import {
+  LEAD_SETTINGS_DEFAULTS,
+  LEAD_SETTINGS_LIMITS,
+  leadSettingsForm,
+  leadSettingsPayload,
+  recycleRuleRows,
+  sameLeadSettings,
+  stageConfigRows,
+} from './lead-settings-config';
 
-describe('poolTimeoutView', () => {
-  it('超时天数用服务端写死的回收阈值', () => {
-    expect(poolTimeoutView().days).toBe(LEAD_RECYCLE_DAYS);
+/** 服务端 get_lead_settings() 的真实返回形状（jsonb 对象）。 */
+function settings(overrides: Partial<LeadSettings> = {}): LeadSettings {
+  return {
+    allowDuplicatePhone: false,
+    assignLimit: 20,
+    autoRecycleDays: 7,
+    recycleRule: 'auto',
+    updatedAt: null,
+    updatedByName: null,
+    ...overrides,
+  };
+}
+
+describe('leadSettingsForm', () => {
+  it('服务端没有配置行时落到同一组默认值（20 / 7 / auto / false）', () => {
+    expect(leadSettingsForm(null)).toEqual({
+      allowDuplicatePhone: false,
+      assignLimit: 20,
+      autoRecycleDays: 7,
+      recycleRule: 'auto',
+    });
+    expect(leadSettingsForm(null)).toEqual(LEAD_SETTINGS_DEFAULTS);
   });
 
-  it('没有写接口，所以标记为不可编辑', () => {
-    expect(poolTimeoutView().editable).toBe(false);
+  it('服务端已保存的值原样进表单', () => {
+    const form = leadSettingsForm(
+      settings({
+        allowDuplicatePhone: true,
+        assignLimit: 30,
+        autoRecycleDays: 14,
+        recycleRule: 'manual',
+        updatedAt: '2026-12-16T00:00:00.000Z',
+        updatedByName: '马总',
+      }),
+    );
+    expect(form).toEqual({
+      allowDuplicatePhone: true,
+      assignLimit: 30,
+      autoRecycleDays: 14,
+      recycleRule: 'manual',
+    });
+    // updatedAt/updatedByName 是服务端回填的元数据，不进表单
+    expect(form).not.toHaveProperty('updatedByName');
+  });
+
+  it('越界数字夹回 CHECK 区间，未知枚举与非法布尔退回默认', () => {
+    const form = leadSettingsForm(
+      {
+        allowDuplicatePhone: null,
+        assignLimit: 5000,
+        autoRecycleDays: -3,
+        recycleRule: 'weekly',
+      } as never,
+    );
+    expect(form).toEqual({
+      allowDuplicatePhone: false,
+      assignLimit: LEAD_SETTINGS_LIMITS.assignLimit.max,
+      autoRecycleDays: LEAD_SETTINGS_LIMITS.autoRecycleDays.min,
+      recycleRule: 'auto',
+    });
+  });
+});
+
+describe('leadSettingsPayload', () => {
+  it('只提交四个可改字段，且与迁移的 requested_* 语义一致', () => {
+    expect(
+      leadSettingsPayload({
+        allowDuplicatePhone: true,
+        assignLimit: 50,
+        autoRecycleDays: 30,
+        recycleRule: 'manual',
+      }),
+    ).toEqual({
+      allowDuplicatePhone: true,
+      assignLimit: 50,
+      autoRecycleDays: 30,
+      recycleRule: 'manual',
+    });
+  });
+
+  it('输入框里的空值/小数/越界在提交前收敛，不把 400 留到服务端', () => {
+    const payload = leadSettingsPayload({
+      allowDuplicatePhone: false,
+      assignLimit: 12.7,
+      autoRecycleDays: 999,
+      recycleRule: 'manual',
+    });
+    expect(payload.assignLimit).toBe(12);
+    expect(payload.autoRecycleDays).toBe(365);
+  });
+});
+
+describe('sameLeadSettings', () => {
+  const saved = { allowDuplicatePhone: false, assignLimit: 20, autoRecycleDays: 7, recycleRule: 'auto' } as const;
+
+  it('四个字段全等才算一致（保存后回读的判断口径）', () => {
+    expect(sameLeadSettings({ ...saved }, { ...saved })).toBe(true);
+  });
+
+  it('任一字段变化都算不一致', () => {
+    expect(sameLeadSettings({ ...saved, assignLimit: 21 }, { ...saved })).toBe(false);
+    expect(sameLeadSettings({ ...saved, autoRecycleDays: 8 }, { ...saved })).toBe(false);
+    expect(sameLeadSettings({ ...saved, allowDuplicatePhone: true }, { ...saved })).toBe(false);
+    expect(sameLeadSettings({ ...saved, recycleRule: 'manual' }, { ...saved })).toBe(false);
+  });
+});
+
+describe('recycleRuleRows', () => {
+  it('两个选项对应契约枚举，文案走 i18n 键', () => {
+    expect(recycleRuleRows()).toEqual([
+      { labelKey: 'leadSettings.recycleRuleAuto', rule: 'auto' },
+      { labelKey: 'leadSettings.recycleRuleManual', rule: 'manual' },
+    ]);
   });
 });
 

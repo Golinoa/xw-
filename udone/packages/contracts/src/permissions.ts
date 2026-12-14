@@ -33,6 +33,21 @@ export const PERMISSIONS = {
   CUSTOMER_RESTORE: 'customer.restore',
   /** 恢复已删除的订单，语义同 CUSTOMER_RESTORE。 */
   ORDER_RESTORE: 'order.restore',
+  /**
+   * 导游主数据。与线路同属「公司口径」的主数据，读写分开。
+   *
+   * 读权限给到销售是必须的而不是顺手：订单列表与详情要显示带团导游，
+   * 销售拿不到 guide.read 就只会在导游列看到空白。
+   */
+  GUIDE_READ: 'guide.read',
+  GUIDE_WRITE: 'guide.write',
+  /**
+   * 恢复已删除的供应商 / 线路。与 CUSTOMER_RESTORE 同一口径：只给 admin，
+   * 并且同时决定「能否读到已删除行」——两项主数据是应付与行程引用的对象，
+   * 删错一条会让历史行的名字对不上，所以恢复权不能落在只写权限的岗位上。
+   */
+  SUPPLIER_RESTORE: 'supplier.restore',
+  ROUTE_RESTORE: 'route.restore',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -63,6 +78,10 @@ export const ROLE_AUTHORIZATION = {
       PERMISSIONS.FINANCE_APPROVE,
       PERMISSIONS.CUSTOMER_RESTORE,
       PERMISSIONS.ORDER_RESTORE,
+      PERMISSIONS.SUPPLIER_RESTORE,
+      PERMISSIONS.ROUTE_RESTORE,
+      PERMISSIONS.GUIDE_READ,
+      PERMISSIONS.GUIDE_WRITE,
     ],
     dataScope: 'all',
   },
@@ -78,6 +97,8 @@ export const ROLE_AUTHORIZATION = {
       PERMISSIONS.SUPPLIER_WRITE,
       PERMISSIONS.ROUTE_READ,
       PERMISSIONS.ROUTE_WRITE,
+      PERMISSIONS.GUIDE_READ,
+      PERMISSIONS.GUIDE_WRITE,
       PERMISSIONS.FINANCE_WRITE,
     ],
     dataScope: 'own',
@@ -90,6 +111,7 @@ export const ROLE_AUTHORIZATION = {
       PERMISSIONS.ORDER_READ,
       PERMISSIONS.SUPPLIER_READ,
       PERMISSIONS.ROUTE_READ,
+      PERMISSIONS.GUIDE_READ,
       PERMISSIONS.FINANCE_WRITE,
       PERMISSIONS.FINANCE_APPROVE,
     ],
@@ -105,6 +127,7 @@ export const ROLE_AUTHORIZATION = {
       PERMISSIONS.ORDER_READ,
       PERMISSIONS.ORDER_WRITE,
       PERMISSIONS.ROUTE_READ,
+      PERMISSIONS.GUIDE_READ,
       PERMISSIONS.FINANCE_WRITE,
     ],
     dataScope: 'own',
@@ -120,6 +143,8 @@ export const ROLE_AUTHORIZATION = {
       PERMISSIONS.SUPPLIER_WRITE,
       PERMISSIONS.ROUTE_READ,
       PERMISSIONS.ROUTE_WRITE,
+      PERMISSIONS.GUIDE_READ,
+      PERMISSIONS.GUIDE_WRITE,
       PERMISSIONS.FINANCE_WRITE,
     ],
     dataScope: 'own',

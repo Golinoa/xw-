@@ -15,6 +15,8 @@ export * from './customers';
 export * from './errors';
 export * from './finance';
 export * from './group-tours';
+export * from './guides';
+export * from './local-tours';
 export * from './finance-applications';
 export * from './health';
 export * from './http';

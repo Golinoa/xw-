@@ -19,6 +19,9 @@ const SORT_COLUMNS: Record<string, string> = {
   days: 'days',
 };
 
+/** 回收站列：线路卡片只需要名字、类型、天数与删除时间。 */
+const RECYCLE_BIN_COLUMNS = 'id,name,route_type,days,deleted_at';
+
 type TourRouteRow = {
   id: string;
   name: string;
@@ -42,6 +45,29 @@ export interface TourRouteListFilter {
   sort: string;
   order: SortOrder;
 }
+
+export interface TourRouteRecycleBinFilter {
+  organizationId: string;
+  keyword?: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface TourRouteRecycleBinItem {
+  id: string;
+  name: string;
+  routeType?: string;
+  days?: number;
+  deletedAt: string;
+}
+
+type TourRouteRecycleBinRow = {
+  id: string;
+  name: string;
+  route_type: string | null;
+  days: number | null;
+  deleted_at: string;
+};
 
 export interface TourRouteCreateInput {
   name: string;
@@ -73,6 +99,13 @@ export interface TourRouteRepository {
     patch: TourRouteUpdateInput,
   ): Promise<TourRoute | null>;
   remove(organizationId: string, routeId: string): Promise<boolean>;
+  /** 回收站：只列 deleted_at 不为空的线路，按删除时间倒序。 */
+  listDeleted(filter: TourRouteRecycleBinFilter): Promise<{
+    items: TourRouteRecycleBinItem[];
+    total: number;
+  }>;
+  /** `false` 表示该线路不在回收站（不存在、已恢复、或不属于当前组织）。 */
+  restore(organizationId: string, routeId: string): Promise<boolean>;
 }
 
 export class TourRouteNameConflictError extends Error {
@@ -112,6 +145,8 @@ export function createSupabaseTourRouteRepository(
     async list(filter) {
       const query = new URLSearchParams();
       query.set('organization_id', `eq.${filter.organizationId}`);
+      // 软删除后普通列表必须排除已删行（RLS 的 routes_select_reader 里也带了同样条件）。
+      query.set('deleted_at', 'is.null');
       query.set('select', COLUMNS);
       query.set('order', `${SORT_COLUMNS[filter.sort] ?? 'name'}.${filter.order}`);
       query.set('limit', String(filter.pageSize));
@@ -188,15 +223,56 @@ export function createSupabaseTourRouteRepository(
     },
 
     async remove(organizationId, routeId) {
-      const rows = await client.rest<Array<{ id: string }>>(
-        `routes?organization_id=eq.${encodeURIComponent(organizationId)}&id=eq.${encodeURIComponent(routeId)}`,
-        {
-          method: 'DELETE',
-          organizationId,
-          headers: { Prefer: 'return=representation' },
-        },
-      );
-      return rows.length > 0;
+      /**
+       * 软删除走 SECURITY DEFINER 的 soft_delete_route：deleted_by = auth.uid() 在库里落，
+       * 路由层不传用户 id。线路没有外键引用，函数不做引用检查（订单存的是名称快照）。
+       */
+      const result = await client.rest<string>('rpc/soft_delete_route', {
+        method: 'POST',
+        organizationId,
+        body: { requested_route_id: routeId },
+      });
+      return result === 'deleted';
+    },
+
+    async listDeleted(filter) {
+      const query = new URLSearchParams();
+      query.set('organization_id', `eq.${filter.organizationId}`);
+      query.set('deleted_at', 'not.is.null');
+      query.set('select', RECYCLE_BIN_COLUMNS);
+      query.set('order', 'deleted_at.desc');
+      query.set('limit', String(filter.pageSize));
+      query.set('offset', String((filter.page - 1) * filter.pageSize));
+      if (filter.keyword) {
+        const cleaned = filter.keyword
+          .replace(/[,()*%\\]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (cleaned) query.set('name', `ilike.*${cleaned}*`);
+      }
+
+      const page = await client.restPage<TourRouteRecycleBinRow>(`routes?${query.toString()}`, {
+        organizationId: filter.organizationId,
+      });
+      return {
+        items: page.rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          routeType: optional(row.route_type),
+          days: row.days ?? undefined,
+          deletedAt: row.deleted_at,
+        })),
+        total: page.total,
+      };
+    },
+
+    async restore(organizationId, routeId) {
+      const restoredId = await client.rest<string | null>('rpc/restore_route', {
+        method: 'POST',
+        organizationId,
+        body: { requested_route_id: routeId },
+      });
+      return Boolean(restoredId);
     },
   };
 }

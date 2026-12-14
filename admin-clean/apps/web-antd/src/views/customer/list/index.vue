@@ -18,14 +18,20 @@ import {
   PAGE_SIZE_OPTIONS,
   PERMISSIONS,
 } from '@erp/contracts';
-import { InputSearch, message, Modal, Pagination, Popconfirm, Select } from 'ant-design-vue';
+import { InputSearch, message, Pagination, Popconfirm, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import { csvDocument } from '#/views/trade/order/order-display';
 
 import CustomerBatchTagModal from './customer-batch-tag-modal.vue';
 import CustomerDetailDrawer from './customer-detail-drawer.vue';
+import {
+  CUSTOMER_EXPORT_COLUMNS,
+  customerExportCell,
+  customerExportFilename,
+} from './customer-export';
 import CustomerFormModal from './customer-form-modal.vue';
 import { computeAge, rowDetailCell } from './customer-row-display';
 import CustomerTagManagerModal from './customer-tag-manager-modal.vue';
@@ -156,9 +162,7 @@ const loadFailed = ref('');
 const forbidden = ref(false);
 const busy = ref(false);
 const duplicateWarning = ref<null | { count: number; items: CustomerDuplicate[] }>(null);
-const gapOpen = ref(false);
-const gapTitle = ref('');
-const exportScope = ref<'all' | 'selected'>('all');
+const exporting = ref(false);
 let requestSeq = 0;
 
 /**
@@ -360,18 +364,73 @@ function toggleSelectAll() {
   selectedRowKeys.value = allSelected.value ? [] : items.value.map((item) => item.id);
 }
 
-function openGap(titleKey: string) {
-  gapTitle.value = $t(titleKey);
-  gapOpen.value = true;
+/* -------------------------------------------------------------- 导出 */
+
+function downloadCsv(csv: string, filename: string) {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
-function openExport(scope: 'all' | 'selected') {
+/**
+ * 导出走服务端 GET /api/customers/export：筛选条件与列表完全一致（keyword / tagId / 排序），
+ * 「导出所选」额外带上勾选的客户 ID。
+ *
+ * 服务端只回结构化行（`customerExportResponseSchema`），CSV 编码、列顺序、表头文案和
+ * 文件名都在这里定——列顺序属于展示层，放后端会让响应脱离契约校验。
+ */
+async function exportCustomers(scope: 'all' | 'selected') {
+  if (exporting.value) return;
   if (scope === 'selected' && selectedRowKeys.value.length === 0) {
     message.warning($t('business-resources.customers.exportSelectedEmpty'));
     return;
   }
-  exportScope.value = scope;
-  openGap('business-resources.customers.exportGapTitle');
+  exporting.value = true;
+  try {
+    const result = await authStore.api.call('exportCustomers', {
+      body: {
+        ...(state.keyword ? { keyword: state.keyword } : {}),
+        ...(state.tagId ? { tagId: state.tagId } : {}),
+        ...(scope === 'selected' ? { customerIds: selectedRowKeys.value } : {}),
+        order: state.order,
+        sort: state.sort,
+      },
+    });
+    // 没有数据就不下载空文件：给用户一个只有表头的表格，等于让他以为导出坏了。
+    if (result.items.length === 0) {
+      message.info($t('business-resources.customers.exportEmpty'));
+      return;
+    }
+    const header = CUSTOMER_EXPORT_COLUMNS.map((column) => $t(column.labelKey));
+    const rows = result.items.map((row) =>
+      CUSTOMER_EXPORT_COLUMNS.map((column) => customerExportCell(row, column)),
+    );
+    downloadCsv(csvDocument([header, ...rows]), customerExportFilename(new Date()));
+    if (result.truncated) {
+      // 被上限截断时如实说：不提示的话用户会拿半个文件当全量。
+      message.warning(
+        $t('business-resources.customers.exportTruncated', {
+          exported: result.items.length,
+          total: result.total,
+        }),
+        8,
+      );
+    } else {
+      message.success($t('business-resources.customers.exportDone', { count: result.items.length }));
+    }
+  } catch (error) {
+    message.error(
+      error instanceof ApiClientError
+        ? error.message
+        : $t('business-resources.customers.exportFailed'),
+    );
+  } finally {
+    exporting.value = false;
+  }
 }
 
 function openDetail(record: CustomerListItem) {
@@ -493,14 +552,20 @@ async function onBatchApplied() {
         <button v-if="canRestore" class="btn btn-sm btn-ored" type="button" @click="router.push('/customers/recycle')">
           {{ $t('business-resources.customers.recycleBin') }}
         </button>
-        <button class="btn btn-sm btn-muted" type="button" @click="openExport('all')">
+        <button
+          :disabled="exporting"
+          class="btn btn-sm btn-muted"
+          type="button"
+          @click="exportCustomers('all')"
+        >
           <i class="bi bi-download me-1"></i>{{ $t('business-resources.customers.exportAll') }}
         </button>
         <button
           v-if="selectedRowKeys.length > 0"
+          :disabled="exporting"
           class="btn btn-sm btn-muted"
           type="button"
-          @click="openExport('selected')"
+          @click="exportCustomers('selected')"
         >
           {{ $t('business-resources.customers.exportSelected') }}
         </button>
@@ -747,17 +812,5 @@ async function onBatchApplied() {
       :tags="tags"
       @applied="onBatchApplied"
     />
-
-    <Modal :footer="null" :open="gapOpen" :title="gapTitle" @update:open="gapOpen = $event">
-      <p class="mb-0 small">{{ $t('business-resources.customers.exportGapNotice') }}</p>
-      <p class="text-muted small mb-0 mt-2">
-        {{ exportScope === 'all' ? $t('business-resources.customers.exportAll') : $t('business-resources.customers.exportSelected') }}
-      </p>
-      <div class="d-flex justify-content-end mt-3">
-        <button class="btn btn-sm btn-muted" type="button" @click="gapOpen = false">
-          {{ $t('business-resources.customers.cancel') }}
-        </button>
-      </div>
-    </Modal>
-  </div>
+</div>
 </template>

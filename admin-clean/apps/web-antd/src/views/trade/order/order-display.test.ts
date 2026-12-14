@@ -12,11 +12,14 @@ import {
   ORDER_ACTION_EFFECT_KEYS,
   ORDER_ACTION_LABEL_KEYS,
   ORDER_EXPORT_COLUMNS,
+  ORDER_LOG_ACTION_LABEL_KEYS,
+  ORDER_LOG_EMPTY_KEY,
   ORDER_STATUS_LABEL_KEYS,
   ORDER_STATUS_OPTIONS,
   ORDER_STATUS_TAG_COLORS,
   ORDER_TYPE_OPTIONS,
   orderExportCell,
+  orderLogActionLabel,
   requiresReason,
   toCsv,
 } from './order-display';
@@ -39,12 +42,19 @@ describe('订单状态与动作', () => {
   });
 
   it('订单类型只有正式与预付两种，顺序固定', () => {
-    expect(ORDER_TYPE_OPTIONS.map((o) => o.value)).toEqual(['active', 'booking']);
+    expect(ORDER_TYPE_OPTIONS.map((o) => o.value)).toEqual([
+      'active',
+      'booking',
+    ]);
   });
 
   it('状态机只放行契约里的迁移，非法动作拿不到入口', () => {
     expect(availableOrderActions('booking')).toEqual(['confirm']);
-    expect(availableOrderActions('active')).toEqual(['revert', 'lock', 'cancel']);
+    expect(availableOrderActions('active')).toEqual([
+      'revert',
+      'lock',
+      'cancel',
+    ]);
     expect(availableOrderActions('completed')).toEqual(['unlock']);
     expect(availableOrderActions('cancelled')).toEqual(['restore']);
   });
@@ -66,9 +76,18 @@ describe('订单状态与动作', () => {
   });
 
   it('每个动作都有文案键与后果说明', () => {
-    for (const action of ['confirm', 'revert', 'lock', 'unlock', 'cancel', 'restore'] as const) {
+    for (const action of [
+      'confirm',
+      'revert',
+      'lock',
+      'unlock',
+      'cancel',
+      'restore',
+    ] as const) {
       expect(ORDER_ACTION_LABEL_KEYS[action]).toMatch(/^shell\.orders\.action/);
-      expect(ORDER_ACTION_EFFECT_KEYS[action]).toMatch(/^shell\.orders\.effect/);
+      expect(ORDER_ACTION_EFFECT_KEYS[action]).toMatch(
+        /^shell\.orders\.effect/,
+      );
     }
   });
 });
@@ -215,10 +234,14 @@ describe('订单导出 CSV', () => {
       const pad = (value: number) => String(value).padStart(2, '0');
       return (
         date.getFullYear() +
-        '-' + pad(date.getMonth() + 1) +
-        '-' + pad(date.getDate()) +
-        ' ' + pad(date.getHours()) +
-        ':' + pad(date.getMinutes())
+        '-' +
+        pad(date.getMonth() + 1) +
+        '-' +
+        pad(date.getDate()) +
+        ' ' +
+        pad(date.getHours()) +
+        ':' +
+        pad(date.getMinutes())
       );
     };
     expect(cell('createdAt')).toBe(expected('2026-03-05T02:07:09.000Z'));
@@ -229,7 +252,9 @@ describe('订单导出 CSV', () => {
 
   it('时间列遇到无法解析的值原样输出，不写成 Invalid Date', () => {
     const translate = (key: string) => key;
-    const column = ORDER_EXPORT_COLUMNS.find((item) => item.field === 'createdAt')!;
+    const column = ORDER_EXPORT_COLUMNS.find(
+      (item) => item.field === 'createdAt',
+    )!;
     const broken = { ...EXPORT_ROW, createdAt: '不是时间' };
     // 异常值要露在表里让人看见，格式化成一个看着像日期的假值才是最糟的。
     expect(orderExportCell(broken, column, translate)).toBe('不是时间');
@@ -239,7 +264,9 @@ describe('订单导出 CSV', () => {
     const translate = (key: string) => key;
     const rows = [
       ['订单号', '客户'],
-      ORDER_EXPORT_COLUMNS.map((column) => orderExportCell(EXPORT_ROW, column, translate)),
+      ORDER_EXPORT_COLUMNS.map((column) =>
+        orderExportCell(EXPORT_ROW, column, translate),
+      ),
     ];
     const csv = toCsv(rows);
     const lines = csv.split('\r\n');
@@ -257,7 +284,57 @@ describe('订单导出 CSV', () => {
   });
 
   it('文件名按本地时间戳生成，格式固定且到分钟', () => {
-    expect(exportFilename(new Date(2026, 2, 5, 9, 7, 33))).toBe('orders-20260305-0907.csv');
-    expect(exportFilename(new Date(2026, 11, 31, 23, 59))).toBe('orders-20261231-2359.csv');
+    expect(exportFilename(new Date(2026, 2, 5, 9, 7, 33))).toBe(
+      'orders-20260305-0907.csv',
+    );
+    expect(exportFilename(new Date(2026, 11, 31, 23, 59))).toBe(
+      'orders-20261231-2359.csv',
+    );
+  });
+});
+
+describe('订单操作日志', () => {
+  const translate = (key: string) => key;
+
+  it('后端新写的四个动作都翻了中文，不是机器值原样上屏', () => {
+    expect(orderLogActionLabel('order.create', translate)).toBe(
+      'business-orders.detail.logActionCreated',
+    );
+    expect(orderLogActionLabel('order.update', translate)).toBe(
+      'business-orders.detail.logActionUpdated',
+    );
+    expect(orderLogActionLabel('order.transition', translate)).toBe(
+      'business-orders.detail.logActionStatus',
+    );
+    expect(orderLogActionLabel('order.delete', translate)).toBe(
+      'business-orders.detail.logActionDeleted',
+    );
+    expect(orderLogActionLabel('order.restore', translate)).toBe(
+      'business-orders.detail.logActionRestored',
+    );
+  });
+
+  it('库侧触发器写下的历史动作同样认得', () => {
+    expect(orderLogActionLabel('order.status_changed', translate)).toBe(
+      'business-orders.detail.logActionStatus',
+    );
+    expect(orderLogActionLabel('order.amount_changed', translate)).toBe(
+      'business-orders.detail.logActionAmountChanged',
+    );
+    expect(orderLogActionLabel('order.created', translate)).toBe(
+      'business-orders.detail.logActionCreated',
+    );
+    expect(orderLogActionLabel('order.deleted', translate)).toBe(
+      'business-orders.detail.logActionDeleted',
+    );
+  });
+
+  it('没登记的动作原样返回，留给下次补文案，不渲染成空白行', () => {
+    expect(orderLogActionLabel('order.export', translate)).toBe('order.export');
+    expect(ORDER_LOG_ACTION_LABEL_KEYS['order.export']).toBeUndefined();
+  });
+
+  it('空态文案与抽屉共用同一个 key', () => {
+    expect(ORDER_LOG_EMPTY_KEY).toBe('business-orders.detail.logsEmpty');
   });
 });

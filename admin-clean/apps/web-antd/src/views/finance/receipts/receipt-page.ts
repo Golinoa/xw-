@@ -1,4 +1,5 @@
 import {
+  type CreateFinanceRefundRequest,
   DEFAULT_PAGE_SIZE,
   type FinanceApplicationItem,
   type FinanceApplicationListQuery,
@@ -396,6 +397,50 @@ export const PAYMENT_METHOD_OPTIONS: readonly PaymentMethodOption[] = [
 
 export function toPaymentMethod(key: string): PaymentMethod | undefined {
   return PAYMENT_METHOD_OPTIONS.find((option) => option.key === key)?.method;
+}
+
+/* ------------------------------------------------------------ 客户退款提交体 */
+
+export interface RefundFormState {
+  /** 被退的那笔收款申请 id：退款单靠它挂回原收款。 */
+  receiptApplicationId: string;
+  amountText: string;
+  date: string;
+  methodKey: string;
+  remark: string;
+}
+
+export type RefundRequestBuild =
+  | { body: CreateFinanceRefundRequest; ok: true }
+  | { errorKey: string; ok: false };
+
+/**
+ * 退款弹窗 → 请求体。
+ *
+ * 这里只挡「显然发不出去」的三件事：没选日期、金额不是正数、方式不在枚举里。
+ * 「能不能退这么多」故意不在这里判断：已退金额只有库知道（还包括在途的退款单），
+ * 前端拿原收款金额当上限，会把「已经退过一半」的收款算错，反而给出错误提示。
+ * 上限由库函数锁住原收款行之后判断，前端只把服务端的话原样展示。
+ */
+export function buildRefundRequest(form: RefundFormState): RefundRequestBuild {
+  if (!form.date) return { errorKey: 'refundDateRequired', ok: false };
+  const amount = Number(form.amountText);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { errorKey: 'refundAmountInvalid', ok: false };
+  }
+  const method = toPaymentMethod(form.methodKey);
+  if (!method) return { errorKey: 'refundMethodInvalid', ok: false };
+  const remark = form.remark.trim();
+  return {
+    body: {
+      amount: Math.round(amount * 100) / 100,
+      method,
+      occurredOn: form.date,
+      receiptApplicationId: form.receiptApplicationId,
+      ...(remark ? { remark } : {}),
+    },
+    ok: true,
+  };
 }
 
 /* ------------------------------------------------------ 日期区间（前端过滤） */

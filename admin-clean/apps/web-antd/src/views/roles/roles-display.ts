@@ -55,15 +55,23 @@ const PERMISSION_GROUPS: ReadonlyArray<{ group: string; permissions: readonly Pe
   },
   {
     group: 'supplier',
-    permissions: [PERMISSIONS.SUPPLIER_READ, PERMISSIONS.SUPPLIER_WRITE],
+    permissions: [
+      PERMISSIONS.SUPPLIER_READ,
+      PERMISSIONS.SUPPLIER_WRITE,
+      PERMISSIONS.SUPPLIER_RESTORE,
+    ],
   },
   {
     group: 'route',
-    permissions: [PERMISSIONS.ROUTE_READ, PERMISSIONS.ROUTE_WRITE],
+    permissions: [PERMISSIONS.ROUTE_READ, PERMISSIONS.ROUTE_WRITE, PERMISSIONS.ROUTE_RESTORE],
   },
   {
     group: 'finance',
     permissions: [PERMISSIONS.FINANCE_WRITE, PERMISSIONS.FINANCE_APPROVE],
+  },
+  {
+    group: 'guide',
+    permissions: [PERMISSIONS.GUIDE_READ, PERMISSIONS.GUIDE_WRITE],
   },
 ];
 

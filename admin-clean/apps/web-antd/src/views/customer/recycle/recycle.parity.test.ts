@@ -36,9 +36,16 @@ describe("客户回收站与目标站对齐", () => {
     expect(source).toContain("customerRecycle.purge");
   });
 
-  it("彻底删除说明接口缺口，不假装成功", () => {
-    expect(source).toContain("customerRecycle.purgeGapTitle");
-    expect(source).toContain("customerRecycle.noPurgeNotice");
+  it("彻底删除走真实接口：二次确认 + 引用冲突可读提示", () => {
+    expect(source).toContain("api.call('purgeCustomers'");
+    expect(source).toContain("Modal.confirm(");
+    expect(source).toContain("Popconfirm");
+    expect(source).toContain("'OBJECT_REFERENCED'");
+    expect(source).toContain("parseBlockedCustomers(error.details)");
+    expect(source).toContain("customerRecycle.purgeBlockedTitle");
+    // 缺口文案必须消失：按钮不再只是解释「没有接口」。
+    expect(source).not.toContain("customerRecycle.purgeGapTitle");
+    expect(source).not.toContain("customerRecycle.noPurgeNotice");
   });
 
   it("状态齐备：加载 / 空 / 无匹配 / 错误重试 / 分页", () => {

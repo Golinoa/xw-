@@ -5,6 +5,7 @@ import {
   PERMISSIONS,
   ROUTES,
   createFinanceApplicationRequestSchema,
+  createFinanceRefundRequestSchema,
   decideFinanceApplicationRequestSchema,
   financeApplicationBatchRequestSchema,
   financeApplicationListQuerySchema,
@@ -87,6 +88,18 @@ function mutationError(errorCode: FinanceApplicationMutationError) {
         ERROR_CODES.VALIDATION_ERROR,
         'A reason is required for this action',
       );
+    case 'RECEIPT_NOT_FOUND':
+      return new ApiHttpError(
+        404,
+        ERROR_CODES.NOT_FOUND,
+        'The receipt application to refund was not found',
+      );
+    case 'REFUND_STATE_CONFLICT':
+      return new ApiHttpError(
+        409,
+        ERROR_CODES.FINANCE_APPLICATION_STATE_CONFLICT,
+        'Only an approved receipt can be refunded',
+      );
     case 'LINE_NOT_FOUND':
       return new ApiHttpError(
         400,
@@ -96,6 +109,7 @@ function mutationError(errorCode: FinanceApplicationMutationError) {
     case 'AMOUNT_INVALID':
     case 'KIND_INVALID':
     case 'ACTION_INVALID':
+    case 'DATE_INVALID':
       return new ApiHttpError(
         400,
         ERROR_CODES.VALIDATION_ERROR,
@@ -190,6 +204,34 @@ financeApplicationRoutes.post(
     );
     if (!result.ok) throw mutationError(result.errorCode);
     return respond(context, 'createFinanceApplication', { application: result.application }, 201);
+  },
+);
+
+/**
+ * 客户退款。
+ *
+ * 权限是 finance.write：退款是收款岗位的日常动作，和新建收款走同一道门。
+ * "原收款必须已确认"与"不得超过已收未退"两条规则在库函数里判断——接口层
+ * 复制一遍就成了两套口径，而金额一旦有两套口径，早晚会有一笔钱算错。
+ */
+financeApplicationRoutes.post(
+  ROUTES.createFinanceRefund.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.FINANCE_WRITE),
+  async (context) => {
+    const body = await parseJson(context, createFinanceRefundRequestSchema);
+    const result = await run(() =>
+      repository(context).createRefund(context.get('auth').organizationId, {
+        receiptApplicationId: body.receiptApplicationId,
+        amount: body.amount,
+        method: body.method,
+        occurredOn: body.occurredOn,
+        ...(body.remark ? { remark: body.remark } : {}),
+        ...(body.voucherUrl ? { voucherUrl: body.voucherUrl } : {}),
+      }),
+    );
+    if (!result.ok) throw mutationError(result.errorCode);
+    return respond(context, 'createFinanceRefund', { application: result.application }, 201);
   },
 );
 

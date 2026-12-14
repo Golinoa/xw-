@@ -63,8 +63,19 @@ describe("客户管理页与目标站对齐（证据 pages/customers.json）", (
     expect(source).toContain("Pagination");
   });
 
-  it("导出与生日筛选的缺口如实标注", () => {
-    expect(source).toContain("customers.exportGapTitle");
+  it("导出走真实接口：带当前筛选与所选 ID，下载文件名含日期", () => {
+    expect(source).toContain("api.call('exportCustomers'");
+    expect(source).toContain("customerExportFilename(new Date())");
+    expect(source).toContain("downloadCsv(csvDocument(");
+    expect(source).toContain("customerIds: selectedRowKeys.value");
+    expect(source).toContain("customers.exportEmpty");
+    expect(source).toContain("customers.exportTruncated");
+    // 缺口文案必须消失：按钮不再只是解释「没有接口」。
+    expect(source).not.toContain("customers.exportGapTitle");
+    expect(source).not.toContain("customers.exportGapNotice");
+  });
+
+  it("生日筛选的缺口仍如实标注", () => {
     expect(source).toContain("customers.birthdayGapNote");
   });
 

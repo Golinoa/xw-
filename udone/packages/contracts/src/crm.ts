@@ -29,6 +29,12 @@ export const leadSchema = z.object({
   stage: leadStageSchema,
   ownerId: z.string().nullable(),
   ownerName: z.string().nullable(),
+  /**
+   * 转公海前的负责人。自动回收与手动释放都会写它，公海列表的「原负责人」列
+   * 靠这两个字段显示真值；老数据没有记录时为 null（页面显示「—」）。
+   */
+  previousOwnerId: z.string().nullable().optional(),
+  previousOwnerName: z.string().nullable().optional(),
   nextFollowUpAt: z.string().nullable(),
   lastFollowUpAt: z.string().nullable(),
   convertedCustomerId: z.string().nullable(),
@@ -136,3 +142,32 @@ export const leadFunnelResponseSchema = z.object({
   convertedOrders: z.number().int().min(0),
 });
 export type LeadFunnelResponse = z.infer<typeof leadFunnelResponseSchema>;
+
+/**
+ * 线索设置（公海回收规则）。
+ *
+ * 这一页以前只是常量视图：超时 7 天写死在 `recycle_stale_leads` 里，前端禁用控件并要求
+ * 「先补后端接口」。现在值落 `public.lead_settings`，回收函数按这里的值生效，
+ * 所以四个字段的边界必须与服务端 CHECK 一致（0..1000 / 0..365）。
+ */
+export const LEAD_RECYCLE_RULES = ['auto', 'manual'] as const;
+export const leadRecycleRuleSchema = z.enum(LEAD_RECYCLE_RULES);
+export type LeadRecycleRule = z.infer<typeof leadRecycleRuleSchema>;
+
+export const leadSettingsSchema = z.object({
+  assignLimit: z.number().int().min(0).max(1000),
+  autoRecycleDays: z.number().int().min(0).max(365),
+  recycleRule: leadRecycleRuleSchema,
+  allowDuplicatePhone: z.boolean(),
+  updatedAt: z.string().nullable(),
+  updatedByName: z.string().nullable(),
+});
+export type LeadSettings = z.infer<typeof leadSettingsSchema>;
+
+export const updateLeadSettingsRequestSchema = z.object({
+  assignLimit: z.number().int().min(0).max(1000),
+  autoRecycleDays: z.number().int().min(0).max(365),
+  recycleRule: leadRecycleRuleSchema,
+  allowDuplicatePhone: z.boolean(),
+});
+export type UpdateLeadSettingsRequest = z.infer<typeof updateLeadSettingsRequestSchema>;

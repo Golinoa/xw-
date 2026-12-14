@@ -21,6 +21,10 @@ describe('shared permissions', () => {
       FINANCE_APPROVE: 'finance.approve',
       CUSTOMER_RESTORE: 'customer.restore',
       ORDER_RESTORE: 'order.restore',
+      GUIDE_READ: 'guide.read',
+      GUIDE_WRITE: 'guide.write',
+      SUPPLIER_RESTORE: 'supplier.restore',
+      ROUTE_RESTORE: 'route.restore',
     });
     expectTypeOf<Permission>().toEqualTypeOf<
       | 'organization.read'
@@ -40,6 +44,10 @@ describe('shared permissions', () => {
       | 'finance.approve'
       | 'customer.restore'
       | 'order.restore'
+      | 'guide.read'
+      | 'guide.write'
+      | 'supplier.restore'
+      | 'route.restore'
     >();
   });
 
@@ -63,6 +71,10 @@ describe('shared permissions', () => {
         'finance.approve',
         'customer.restore',
         'order.restore',
+        'supplier.restore',
+        'route.restore',
+        'guide.read',
+        'guide.write',
       ],
       dataScope: 'all',
     });
@@ -79,6 +91,8 @@ describe('shared permissions', () => {
         'supplier.write',
         'route.read',
         'route.write',
+        'guide.read',
+        'guide.write',
         'finance.write',
       ],
       dataScope: 'own',
@@ -92,6 +106,7 @@ describe('shared permissions', () => {
         'order.read',
         'supplier.read',
         'route.read',
+        'guide.read',
         'finance.write',
         'finance.approve',
       ],

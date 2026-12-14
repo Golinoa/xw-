@@ -4,6 +4,7 @@ import {
   PERMISSIONS,
   type FinanceApplicationItem,
   type FinanceApplicationKind,
+  type FinanceApplicationRecordKind,
   type FinanceApplicationStatus,
   type PaymentMethod,
   type Permission,
@@ -20,9 +21,11 @@ import {
  * 不是为了安全。
  */
 
-export const APPLICATION_KIND_LABELS: Record<FinanceApplicationKind, string> = {
+/** 记录级 kind 含退款（创建端点仍只收收款/付款），展示层必须一起覆盖，否则退款单会显示空标签。 */
+export const APPLICATION_KIND_LABELS: Record<FinanceApplicationRecordKind, string> = {
   receipt: '收款',
   payment: '付款',
+  refund: '退款',
 };
 
 export const APPLICATION_KIND_OPTIONS = [

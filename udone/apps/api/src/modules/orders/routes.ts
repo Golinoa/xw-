@@ -30,7 +30,11 @@ import { requireAuth, requirePermission } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
 import { maskEmail, maskIdNumber, maskPhone } from '../customers/customer-service';
 import type { OrderMutationError, OrderRecord, OrderRepository } from './order-service';
-import { OrderCustomerInvalidError, orderRepository } from './order-service';
+import {
+  OrderCustomerInvalidError,
+  OrderGuideInvalidError,
+  orderRepository,
+} from './order-service';
 
 export const orderRoutes = new Hono<ApiEnvironment>();
 
@@ -325,6 +329,7 @@ orderRoutes.post(
       .create(auth.organizationId, {
         customerId: input.customerId,
         orderType: input.orderType,
+        guideId: input.guideId,
         routeName: input.routeName,
         departureDate: input.departureDate,
         returnDate: input.returnDate,
@@ -340,6 +345,13 @@ orderRoutes.post(
             400,
             ERROR_CODES.VALIDATION_ERROR,
             'The customer or supplier does not belong to this organization',
+          );
+        }
+        if (cause instanceof OrderGuideInvalidError) {
+          throw new ApiHttpError(
+            409,
+            ERROR_CODES.GUIDE_INVALID,
+            'The guide is inactive or does not belong to this organization',
           );
         }
         throw cause;
@@ -494,6 +506,7 @@ orderRoutes.patch(
       .update(context.get('auth').organizationId, orderId, body.version, {
         customerId: body.customerId,
         orderType: body.orderType,
+        guideId: body.guideId,
         routeName: body.routeName,
         departureDate: body.departureDate,
         returnDate: body.returnDate,
@@ -509,6 +522,13 @@ orderRoutes.patch(
             400,
             ERROR_CODES.VALIDATION_ERROR,
             'The customer or supplier does not belong to this organization',
+          );
+        }
+        if (cause instanceof OrderGuideInvalidError) {
+          throw new ApiHttpError(
+            409,
+            ERROR_CODES.GUIDE_INVALID,
+            'The guide is inactive or does not belong to this organization',
           );
         }
         throw cause;

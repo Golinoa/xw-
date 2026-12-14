@@ -44,6 +44,8 @@ function repositoryStub(overrides: Partial<SupplierRepository> = {}): SupplierRe
     create: vi.fn(),
     update: vi.fn().mockResolvedValue(supplier({ name: '新名字' })),
     delete: vi.fn().mockResolvedValue('not_found'),
+    listDeleted: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    restore: vi.fn().mockResolvedValue(false),
     ...overrides,
   };
 }

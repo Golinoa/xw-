@@ -1,153 +1,125 @@
-import type { FinanceApplicationItem, FinanceApplicationStatus } from '@erp/contracts';
+import type {
+  GuideExpense,
+  GuideExpenseDecideRequest,
+  GuideExpenseKind,
+  GuideExpenseStatus,
+} from '@erp/contracts';
 
-import { FINANCE_APPLICATION_STATUSES } from '@erp/contracts';
+import { GUIDE_EXPENSE_KINDS, GUIDE_EXPENSE_STATUSES } from '@erp/contracts';
 
 /**
  * 「导游报账」页的纯逻辑。
  *
- * 契约缺口（页面 Alert 里同步说明）：
- * 1. 契约里没有「导游」实体，也没有 guide/leader 任何字段（grep 全仓 contracts 命中 0 条）。
- *    导游只能由订单的计调负责人 departureOwnerId 推导，名字再由组织成员列表映射。
- * 2. 没有「垫付 / 报销」这种单据类型。可用的只有 finance-applications 的付款申请
- *    （kind = 'payment'）：一笔「导游垫付后申请打款」在系统里就是一条付款申请，
- *    因此「垫付合计 / 已报销 / 未报销」三个数分别取「本页申请金额合计 / 已通过合计 /
- *    审批中合计」，这是同一批单据的三种口径，不是三种单据。
- * 3. 契约没有按导游、按日期区间查询的能力，所以按导游筛选只能作用于已加载的那一页，
- *    界面必须把这件事说清楚，不能让人以为是全量筛选。
+ * 数据源：GET /api/guides/:guideId/expenses（契约 guideExpense），单据由导游自己垫付/报销后
+ * 录入，审批走 POST /api/guides/expenses/:expenseId/decide。以前这里靠付款申请
+ * （listFinanceApplications kind=payment）反推导游，现在导游是单据上的 guide_id，
+ * 所以「按导游看」是服务端过滤，翻页也不会串到别人账上。
+ *
+ * 服务端已按 guideId + status + kind + from/to 过滤，前端不再重复筛选业务规则，
+ * 只保留 summarize（合计口径）与表单/查询串的换算。
  */
 
-export type FundStatus = FinanceApplicationStatus;
+export type ExpenseStatus = GuideExpenseStatus;
+export type ExpenseKind = GuideExpenseKind;
 /** 「全部」是界面态，不发给服务端。 */
-export type FundStatusFilter = 'all' | FundStatus;
-/** 「未指派」= 订单没有计调负责人，也不能在契约里按它查。 */
-export type FundGuideFilter = 'all' | 'none' | string;
+export type ExpenseStatusFilter = 'all' | ExpenseStatus;
+export type ExpenseKindFilter = 'all' | ExpenseKind;
 
-export const FUND_STATUS_LABEL_KEYS: Record<FundStatus, string> = {
+export const EXPENSE_STATUS_LABEL_KEYS: Record<ExpenseStatus, string> = {
   approved: 'business-resources.guideFundRecords.statusApproved',
   pending: 'business-resources.guideFundRecords.statusPending',
   rejected: 'business-resources.guideFundRecords.statusRejected',
-  withdrawn: 'business-resources.guideFundRecords.statusWithdrawn',
 };
 
-export const FUND_STATUS_TAG_COLORS: Record<FundStatus, string> = {
+export const EXPENSE_STATUS_TAG_COLORS: Record<ExpenseStatus, string> = {
   approved: 'green',
   pending: 'orange',
   rejected: 'red',
-  withdrawn: 'default',
 };
 
-/** 服务端排序字段白名单里的发生日期，报账按日子看才有意义。 */
-export const FUND_SORT_FIELD = 'occurredOn' as const;
+export const EXPENSE_KIND_LABEL_KEYS: Record<ExpenseKind, string> = {
+  advance: 'business-resources.guideFundRecords.kindAdvance',
+  reimburse: 'business-resources.guideFundRecords.kindReimburse',
+};
 
-export interface FundRecordRow {
-  amount: number;
-  /** 报销发生的业务日期（申请上的 occurredOn）。 */
-  date: string;
-  guideId: null | string;
-  /** 已映射的成员名；映射不到由视图层显示 id 前 8 位（与订单归属弹窗同一约定）。 */
-  guideName: string;
-  id: string;
-  orderId: string;
-  orderNumber: string;
-  /** 项目 = 申请挂的明细行名称快照。 */
-  projectName: string;
-  status: FundStatus;
-}
+/** 服务端排序白名单里的发生日期：报账按日子看才有意义。 */
+export const EXPENSE_SORT_FIELD = 'occurredOn' as const;
+export const EXPENSE_PAGE_SIZES: readonly number[] = [15, 10, 20, 30, 50, 100];
 
 function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-export interface OrderGuide {
-  guideId: null | string;
-  guideName: string;
-}
-
-/** 把付款申请与「订单 → 计调负责人」的映射拼成报账行。 */
-export function toFundRows(
-  items: readonly FinanceApplicationItem[],
-  ownerOf: (orderId: string) => OrderGuide | undefined,
-): FundRecordRow[] {
-  return items.map((item) => {
-    const owner = ownerOf(item.orderId);
-    return {
-      amount: item.amount,
-      date: item.occurredOn,
-      guideId: owner?.guideId ?? null,
-      guideName: owner?.guideName ?? '',
-      id: item.id,
-      orderId: item.orderId,
-      orderNumber: item.orderNumber,
-      projectName: item.lineName,
-      status: item.status,
-    };
-  });
-}
-
-export interface FundSummary {
-  /** 垫付合计：本页所有付款申请的金额之和（含被驳回、已撤回，它们是已经发生过的垫付事实）。 */
+export interface ExpenseSummary {
+  /** 垫付合计：kind = advance 的单据金额之和（含已驳回，那是已经发生过的垫付事实）。 */
   advanceTotal: number;
-  /** 已报销：审批通过的那部分。 */
+  /** 已报销：审批通过的那部分，两种单据类型都算。 */
   reimbursed: number;
-  /** 未报销：还在审批中的那部分。 */
+  /** 待审批：还在等审批的那部分。 */
   outstanding: number;
-  /** 被驳回 / 已撤回：不计入未报销，单独给一个口子，免得当成还欠着的钱。 */
-  dropped: number;
-  /** 本页记录数，卡片上要能对上表格行数。 */
+  /** 已驳回：单独给一个口子，免得当成还欠着的钱。 */
+  rejected: number;
+  /** 本次加载的记录数，卡片上要能对上表格行数。 */
   rowCount: number;
 }
 
-export function summarizeFundRows(rows: readonly FundRecordRow[]): FundSummary {
+export function summarizeExpenses(rows: readonly GuideExpense[]): ExpenseSummary {
   let advanceTotal = 0;
   let reimbursed = 0;
   let outstanding = 0;
-  let dropped = 0;
+  let rejected = 0;
   for (const row of rows) {
-    advanceTotal += row.amount;
+    if (row.kind === 'advance') advanceTotal += row.amount;
     if (row.status === 'approved') reimbursed += row.amount;
     else if (row.status === 'pending') outstanding += row.amount;
-    else dropped += row.amount;
+    else rejected += row.amount;
   }
   return {
     advanceTotal: roundMoney(advanceTotal),
-    dropped: roundMoney(dropped),
     outstanding: roundMoney(outstanding),
+    rejected: roundMoney(rejected),
     reimbursed: roundMoney(reimbursed),
     rowCount: rows.length,
   };
 }
 
-export function isFundStatus(value: string): value is FundStatus {
-  return (FINANCE_APPLICATION_STATUSES as readonly string[]).includes(value);
+export function isExpenseStatus(value: string): value is ExpenseStatus {
+  return (GUIDE_EXPENSE_STATUSES as readonly string[]).includes(value);
 }
 
-export function matchesFundStatus(row: FundRecordRow, filter: FundStatusFilter): boolean {
-  return filter === 'all' || row.status === filter;
+export function isExpenseKind(value: string): value is ExpenseKind {
+  return (GUIDE_EXPENSE_KINDS as readonly string[]).includes(value);
 }
 
-export function matchesFundGuide(row: FundRecordRow, filter: FundGuideFilter): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'none') return row.guideId === null;
-  return row.guideId === filter;
+/** 只有待审批的单据能通过/驳回；已决的单据服务端也会拒（guide_expense_state_conflict）。 */
+export function isDecidable(status: ExpenseStatus): boolean {
+  return status === 'pending';
 }
 
-export function filterFundRows(
-  rows: readonly FundRecordRow[],
-  filter: { guide: FundGuideFilter; status: FundStatusFilter },
-): FundRecordRow[] {
+export function filterExpenses(
+  rows: readonly GuideExpense[],
+  filter: { kind: ExpenseKindFilter; status: ExpenseStatusFilter },
+): GuideExpense[] {
   return rows.filter(
-    (row) => matchesFundGuide(row, filter.guide) && matchesFundStatus(row, filter.status),
+    (row) =>
+      (filter.kind === 'all' || row.kind === filter.kind) &&
+      (filter.status === 'all' || row.status === filter.status),
   );
 }
 
-export interface FundQuery {
-  guide: FundGuideFilter;
+export interface ExpenseQuery {
+  /** 必选：本页按导游看账，没选导游就不发请求。 */
+  guideId: string;
+  kind: ExpenseKindFilter;
   page: number;
   pageSize: number;
-  status: FundStatusFilter;
+  status: ExpenseStatusFilter;
+  /** 发生日期区间，YYYY-MM-DD；不选就是 undefined。 */
+  from: string | undefined;
+  to: string | undefined;
 }
 
-export const FUND_PAGE_SIZES: readonly number[] = [15, 10, 20, 30, 50, 100];
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function firstQuery(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
@@ -165,45 +137,125 @@ function toPage(value: string | undefined): number {
 
 function toPageSize(value: string | undefined): number {
   const parsed = Number(value);
-  return FUND_PAGE_SIZES.includes(parsed) ? parsed : 15;
+  return EXPENSE_PAGE_SIZES.includes(parsed) ? parsed : 15;
 }
 
-export function readFundQuery(raw: Record<string, unknown>): FundQuery {
+function toDate(value: string | undefined): string | undefined {
+  return value && ISO_DATE.test(value) ? value : undefined;
+}
+
+export function readExpenseQuery(raw: Record<string, unknown>): ExpenseQuery {
   const statusValue = firstQuery(raw.status);
-  const guideValue = firstQuery(raw.guide);
+  const kindValue = firstQuery(raw.kind);
+  const from = toDate(firstQuery(raw.from));
+  const to = toDate(firstQuery(raw.to));
   return {
-    guide: guideValue === 'none' || (guideValue && guideValue !== 'all') ? guideValue : 'all',
+    from: from && to && from > to ? to : from,
+    guideId: firstQuery(raw.guide)?.trim() ?? '',
+    kind: kindValue && isExpenseKind(kindValue) ? kindValue : 'all',
     page: toPage(firstQuery(raw.page)),
     pageSize: toPageSize(firstQuery(raw.pageSize)),
-    status: statusValue && isFundStatus(statusValue) ? statusValue : 'all',
+    status: statusValue && isExpenseStatus(statusValue) ? statusValue : 'all',
+    to: from && to && from > to ? from : to,
   };
 }
 
-export function fundQueryToRoute(query: FundQuery): Record<string, string> {
+export function expenseQueryToRoute(query: ExpenseQuery): Record<string, string> {
   const result: Record<string, string> = {
     page: String(query.page),
     pageSize: String(query.pageSize),
   };
+  if (query.guideId) result.guide = query.guideId;
   if (query.status !== 'all') result.status = query.status;
-  if (query.guide !== 'all') result.guide = query.guide;
+  if (query.kind !== 'all') result.kind = query.kind;
+  if (query.from) result.from = query.from;
+  if (query.to) result.to = query.to;
   return result;
 }
 
-/** 发给服务端的只有 kind + 状态 + 分页排序；导游筛不了，别把它塞进请求装样子。 */
-export function fundQueryToParams(query: FundQuery): {
-  kind: 'payment';
+/** 发给服务端的只有分页排序 + 状态/类型/区间；导游在路径参数里。 */
+export function expenseQueryToParams(query: ExpenseQuery): {
+  from?: string;
+  kind?: ExpenseKind;
   order: 'desc';
   page: number;
   pageSize: number;
-  sort: typeof FUND_SORT_FIELD;
-  status?: FundStatus;
+  sort: typeof EXPENSE_SORT_FIELD;
+  status?: ExpenseStatus;
+  to?: string;
 } {
   return {
-    kind: 'payment',
     order: 'desc',
     page: query.page,
     pageSize: query.pageSize,
-    sort: FUND_SORT_FIELD,
+    sort: EXPENSE_SORT_FIELD,
+    ...(query.kind === 'all' ? {} : { kind: query.kind }),
     ...(query.status === 'all' ? {} : { status: query.status }),
+    ...(query.from ? { from: query.from } : {}),
+    ...(query.to ? { to: query.to } : {}),
   };
+}
+
+export interface ExpenseFormValues {
+  amount: string;
+  kind: ExpenseKind;
+  occurredOn: string;
+  orderId: string;
+  remark: string;
+}
+
+export const EMPTY_EXPENSE_FORM: ExpenseFormValues = {
+  amount: '',
+  kind: 'advance',
+  occurredOn: '',
+  orderId: '',
+  remark: '',
+};
+
+export interface ExpenseFormErrors {
+  amount?: string;
+  occurredOn?: string;
+}
+
+export const EXPENSE_ERROR_KEYS = {
+  amount: 'business-resources.guideFundRecords.amountRequired',
+  occurredOn: 'business-resources.guideFundRecords.occurredOnRequired',
+} as const;
+
+/** 金额必须是大于 0 的数；契约里 amount 是 numeric(14,2) 且 > 0，前端先挡一次。 */
+export function validateExpenseForm(values: ExpenseFormValues): ExpenseFormErrors {
+  const errors: ExpenseFormErrors = {};
+  const amount = Number(values.amount);
+  if (!Number.isFinite(amount) || amount <= 0) errors.amount = EXPENSE_ERROR_KEYS.amount;
+  if (!ISO_DATE.test(values.occurredOn)) errors.occurredOn = EXPENSE_ERROR_KEYS.occurredOn;
+  return errors;
+}
+
+export function toCreateExpenseBody(values: ExpenseFormValues): {
+  amount: number;
+  kind: ExpenseKind;
+  occurredOn: string;
+  orderId?: string;
+  remark?: string;
+} {
+  const orderId = values.orderId.trim();
+  const remark = values.remark.trim();
+  return {
+    amount: Math.round(Number(values.amount) * 100) / 100,
+    kind: values.kind,
+    occurredOn: values.occurredOn,
+    ...(orderId === '' ? {} : { orderId }),
+    ...(remark === '' ? {} : { remark }),
+  };
+}
+
+/** 驳回原因在契约里最长 200 字，多出的截断，不把服务端的校验错误丢给用户。 */
+export const DECIDE_REASON_MAX = 200;
+
+export function toDecideBody(
+  decision: GuideExpenseDecideRequest['decision'],
+  reason: string,
+): GuideExpenseDecideRequest {
+  const trimmed = reason.trim().slice(0, DECIDE_REASON_MAX);
+  return { decision, ...(trimmed === '' ? {} : { reason: trimmed }) };
 }

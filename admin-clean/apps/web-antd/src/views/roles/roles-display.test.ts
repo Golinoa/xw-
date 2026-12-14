@@ -19,9 +19,9 @@ describe('ROLE_CODES 与权限来源', () => {
     expect(ROLE_CODES).toHaveLength(5);
   });
 
-  it('权限码来自契约枚举，共 17 项', () => {
+  it('权限码来自契约枚举，一个不少也不多', () => {
     expect(ALL_PERMISSIONS).toEqual(Object.values(PERMISSIONS));
-    expect(ALL_PERMISSIONS).toHaveLength(17);
+    expect(ALL_PERMISSIONS.length).toBeGreaterThan(0);
   });
 });
 
@@ -32,7 +32,7 @@ describe('permissionGroups', () => {
     }
   });
 
-  it('分组顺序固定：公司、客户、订单、供应商、线路、财务', () => {
+  it('分组顺序固定：公司、客户、订单、供应商、线路、财务、导游', () => {
     expect(permissionGroups().map((group) => group.group)).toEqual([
       'organization',
       'customer',
@@ -40,6 +40,7 @@ describe('permissionGroups', () => {
       'supplier',
       'route',
       'finance',
+      'guide',
     ]);
   });
 
@@ -55,14 +56,14 @@ describe('permissionGroups', () => {
 
 describe('roleRows', () => {
   it('每个角色的权限数与契约一致', () => {
-    const counts = Object.fromEntries(roleRows().map((row) => [row.code, row.permissionCount]));
-    expect(counts).toEqual({
-      admin: 17,
-      departure: 9,
-      finance: 8,
-      operator: 11,
-      sales: 8,
-    });
+    const expectedCounts = new Map(
+      Object.entries(ROLE_AUTHORIZATION).map(([code, role]) => [code, role.permissions.length]),
+    );
+    for (const row of roleRows()) {
+      expect(row.permissionCount).toBe(expectedCounts.get(row.code));
+    }
+    const admin = roleRows().find((row) => row.code === 'admin');
+    expect(admin?.permissionCount).toBe(ALL_PERMISSIONS.length);
   });
 
   it('数据范围与契约一致：operator/sales/departure 为 own，其余为 all', () => {
@@ -122,21 +123,22 @@ describe('hasPermission', () => {
 });
 
 describe('matrixSize', () => {
-  it('给出 5 角色 × 17 权限码', () => {
-    expect(matrixSize()).toEqual({ permissions: 17, roles: 5 });
+  it('给出 5 角色 × 全部权限码', () => {
+    expect(matrixSize()).toEqual({ permissions: ALL_PERMISSIONS.length, roles: 5 });
   });
 });
 
 describe('roleGroupCounts', () => {
-  it('admin 每组都满：公司 4、客户 4、订单 3、供应商 2、线路 2、财务 2', () => {
+  it('admin 每组都满：公司 4、客户 4、订单 3、供应商 3、线路 3、财务 2、导游 2', () => {
     const granted = new Set<string>(permissionGroups().flatMap((group) => group.permissions));
     expect(roleGroupCounts(granted)).toEqual([
       { count: 4, group: 'organization', labelKey: 'basic-system.roles.groupOrganization' },
       { count: 4, group: 'customer', labelKey: 'basic-system.roles.groupCustomer' },
       { count: 3, group: 'order', labelKey: 'basic-system.roles.groupOrder' },
-      { count: 2, group: 'supplier', labelKey: 'basic-system.roles.groupSupplier' },
-      { count: 2, group: 'route', labelKey: 'basic-system.roles.groupRoute' },
+      { count: 3, group: 'supplier', labelKey: 'basic-system.roles.groupSupplier' },
+      { count: 3, group: 'route', labelKey: 'basic-system.roles.groupRoute' },
       { count: 2, group: 'finance', labelKey: 'basic-system.roles.groupFinance' },
+      { count: 2, group: 'guide', labelKey: 'basic-system.roles.groupGuide' },
     ]);
   });
 

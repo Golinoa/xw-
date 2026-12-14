@@ -1,4 +1,4 @@
-import type { OrderListItem } from '@erp/contracts';
+import type { GuideScheduleItem } from '@erp/contracts';
 
 /**
  * 「导游排期」月历的纯逻辑：月网格怎么排、某天有哪些团、哪个导游当天撞团。
@@ -6,6 +6,10 @@ import type { OrderListItem } from '@erp/contracts';
  * 为什么自己算网格而不是用组件库日历：目标站是「7 列 × 多少行由月份决定」的固定格子，
  * 每格要同时承载多条出团信息与冲突标红，用原生网格拼 Table/Card 比改造日历组件的
  * cellRender 更好控。日期算术一律走 UTC 毫秒，避免本地时区把「某月 1 号」算成上月最后一天。
+ *
+ * 数据来源：GET /api/guides/schedule（契约 guideScheduleItem）。导游是订单上的 guide_id
+ * 指向的导游主数据，不再由计调/销售负责人推导；未派导游的团 guideId 为空，排期里照常显示，
+ * 只是不参与导游负载与撞团计算。
  */
 
 /** 周一为第一列（中文习惯），值即列序号 0..6。 */
@@ -100,52 +104,50 @@ export function shiftMonth(
   return { month: (base % 12 + 12) % 12 + 1, year: Math.floor(base / 12) };
 }
 
-/** 导游从哪来：计调负责人优先，没指派时退到销售负责人，两者都没有就是未指派。 */
-export type GuideSource = 'departure' | 'none' | 'sales';
+/** 排期请求的日期区间：整月。month 不合法时返回 null，由视图回落到本月。 */
+export function scheduleRange(monthKey: string): null | { from: string; to: string } {
+  const parsed = parseMonthKey(monthKey);
+  if (!parsed) return null;
+  return {
+    from: monthFirstDay(parsed.year, parsed.month),
+    to: monthLastDay(parsed.year, parsed.month),
+  };
+}
 
+/** 一个出团条目。guideId 为空 = 这个团还没派导游。 */
 export interface ScheduleEntry {
+  customerName: string;
   guideId: null | string;
+  /** 已派导游时的导游姓名；未派时为空串，界面自己渲染「未指派导游」。 */
   guideName: string;
-  guideSource: GuideSource;
   orderId: string;
   orderNumber: string;
   personCount: number;
   routeName: string;
 }
 
-export function guideOf(order: OrderListItem): { id: null | string; source: GuideSource } {
-  if (order.departureOwnerId) return { id: order.departureOwnerId, source: 'departure' };
-  if (order.salesOwnerId) return { id: order.salesOwnerId, source: 'sales' };
-  return { id: null, source: 'none' };
+export function toScheduleEntry(item: GuideScheduleItem): ScheduleEntry {
+  const guideId = item.guideId ?? null;
+  const rawName = item.guideName?.trim() ?? '';
+  return {
+    customerName: item.customerName,
+    guideId,
+    // 导游主数据被停用或删除后，接口仍可能只给 id：用 id 前 8 位兜底，和订单归属弹窗同一约定。
+    guideName: guideId === null ? '' : (rawName === '' ? guideId.slice(0, 8) : rawName),
+    orderId: item.orderId,
+    orderNumber: item.orderNumber,
+    personCount: item.personCount,
+    routeName: item.routeName ?? '',
+  };
 }
-
-/** 已取消的团不参与排期：导游不需要为不存在的团让路。 */
-export function isSchedulable(order: OrderListItem): boolean {
-  return order.status !== 'cancelled' && Boolean(order.departureDate);
-}
-
-export type GuideNameLookup = (userId: string) => string | undefined;
 
 export function entriesForDate(
-  orders: readonly OrderListItem[],
+  items: readonly GuideScheduleItem[],
   date: string,
-  nameOf: GuideNameLookup,
 ): ScheduleEntry[] {
-  return orders
-    .filter((order) => isSchedulable(order) && order.departureDate === date)
-    .map((order) => {
-      const guide = guideOf(order);
-      return {
-        // 成员列表可能还没回来或没这个 id：用 id 前 8 位兜底，和订单归属弹窗同一约定。
-        guideId: guide.id,
-        guideName: guide.id ? nameOf(guide.id) ?? guide.id.slice(0, 8) : '',
-        guideSource: guide.source,
-        orderId: order.id,
-        orderNumber: order.orderNumber,
-        personCount: order.personCount,
-        routeName: order.routeName ?? '',
-      };
-    });
+  return items
+    .filter((item) => item.departureDate === date)
+    .map((item) => toScheduleEntry(item));
 }
 
 export interface GuideLoad {
@@ -158,7 +160,7 @@ export interface GuideLoad {
 export function guideLoad(entries: readonly ScheduleEntry[]): GuideLoad[] {
   const byGuide = new Map<string, GuideLoad>();
   for (const entry of entries) {
-    if (!entry.guideId) continue;
+    if (entry.guideId === null) continue;
     const existing = byGuide.get(entry.guideId);
     if (existing) {
       existing.count += 1;
@@ -198,6 +200,45 @@ export function hasConflict(entries: readonly ScheduleEntry[]): boolean {
   return conflictGroups(entries).length > 0;
 }
 
+export interface DayEntries {
+  conflicts: GuideConflict[];
+  entries: ScheduleEntry[];
+}
+
+/** 按出发日分组，并把「当天撞团」一起算好，网格与右侧面板共用这一份结果。 */
+export function groupByDate(items: readonly GuideScheduleItem[]): Map<string, DayEntries> {
+  const byDate = new Map<string, ScheduleEntry[]>();
+  for (const item of items) {
+    const list = byDate.get(item.departureDate);
+    if (list) list.push(toScheduleEntry(item));
+    else byDate.set(item.departureDate, [toScheduleEntry(item)]);
+  }
+  const result = new Map<string, DayEntries>();
+  for (const [date, entries] of byDate) {
+    result.set(date, { conflicts: conflictGroups(entries), entries });
+  }
+  return result;
+}
+
+export const EMPTY_DAY: DayEntries = { conflicts: [], entries: [] };
+
+export interface ScheduleSummary {
+  /** 撞团的天数：一天里只要有一个导游撞团就记一天。 */
+  conflictDays: number;
+  /** 当月在团（也就是接口返回的排期条目数）。 */
+  orderCount: number;
+}
+
+export function summarizeMonth(days: ReadonlyMap<string, DayEntries>): ScheduleSummary {
+  let conflictDays = 0;
+  let orderCount = 0;
+  for (const day of days.values()) {
+    orderCount += day.entries.length;
+    if (day.conflicts.length > 0) conflictDays += 1;
+  }
+  return { conflictDays, orderCount };
+}
+
 export interface ScheduleQuery {
   /** 选中日；为空表示还没选，右侧面板显示提示而不是空白。 */
   date: string | undefined;
@@ -220,7 +261,8 @@ export function readScheduleQuery(
   raw: Record<string, unknown>,
   fallbackMonth: string,
 ): ScheduleQuery {
-  const month = parseMonthKey(firstQuery(raw.month)) ? (firstQuery(raw.month) as string) : fallbackMonth;
+  const monthValue = firstQuery(raw.month);
+  const month = parseMonthKey(monthValue) && monthValue ? monthValue : fallbackMonth;
   const dateValue = firstQuery(raw.date);
   return {
     // 选中日必须落在当前显示的月份里，否则切月后右侧还留着上个月的团。

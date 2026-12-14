@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applyRecordFilters,
+  buildRefundRequest,
   creatorOptionsOf,
   defaultReceiptQueryState,
   groupRecordsByOrder,
@@ -411,3 +412,63 @@ describe('状态文案按页面模式分开', () => {
     );
   });
 });
+
+describe('客户退款提交体', () => {
+  const form = {
+    amountText: '1200',
+    date: '2026-12-16',
+    methodKey: 'ccb',
+    receiptApplicationId: 'app-1',
+    remark: '客户退团',
+  };
+
+  it('把渠道 key 收敛成契约的五个枚举值并发给退款端点', () => {
+    const built = buildRefundRequest(form);
+    expect(built).toEqual({
+      body: {
+        amount: 1200,
+        method: 'bank',
+        occurredOn: '2026-12-16',
+        receiptApplicationId: 'app-1',
+        remark: '客户退团',
+      },
+      ok: true,
+    });
+  });
+
+  it('备注为空时不带这个键，而不是发一个空字符串', () => {
+    const built = buildRefundRequest({ ...form, remark: '   ' });
+    expect(built.ok).toBe(true);
+    if (built.ok) expect(built.body).not.toHaveProperty('remark');
+  });
+
+  it('金额保留两位小数，超过两位的输入四舍五入', () => {
+    const built = buildRefundRequest({ ...form, amountText: '99.126' });
+    expect(built.ok).toBe(true);
+    if (built.ok) expect(built.body.amount).toBe(99.13);
+  });
+
+  it('没选日期就不发请求', () => {
+    expect(buildRefundRequest({ ...form, date: '' })).toEqual({
+      errorKey: 'refundDateRequired',
+      ok: false,
+    });
+  });
+
+  it('金额不是正数就不发请求', () => {
+    for (const amountText of ['', '0', '-5', 'abc']) {
+      expect(buildRefundRequest({ ...form, amountText })).toEqual({
+        errorKey: 'refundAmountInvalid',
+        ok: false,
+      });
+    }
+  });
+
+  it('方式不在枚举里就不发请求，不静默退化成别的渠道', () => {
+    expect(buildRefundRequest({ ...form, methodKey: 'unknown-channel' })).toEqual({
+      errorKey: 'refundMethodInvalid',
+      ok: false,
+    });
+  });
+});
+

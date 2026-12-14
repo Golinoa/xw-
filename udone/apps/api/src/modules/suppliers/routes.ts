@@ -6,6 +6,7 @@ import {
   createSupplierRequestSchema,
   supplierListQuerySchema,
   supplierParamsSchema,
+  supplierRecycleBinQuerySchema,
   updateSupplierRequestSchema,
 } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
@@ -38,6 +39,49 @@ supplierRoutes.get(
       page: query.page,
       pageSize: query.pageSize,
     });
+  },
+);
+
+/**
+ * 回收站列表。挂在 /api/suppliers/:supplierId 之前注册：
+ * 否则 recycle-bin 会被当成一个 supplierId，PATCH/DELETE 也永远不会匹配到这里。
+ * 权限用 supplier.restore 而不是 supplier.read：能读已删除 = 能恢复。
+ */
+supplierRoutes.get(
+  ROUTES.listSupplierRecycleBin.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.SUPPLIER_RESTORE),
+  async (context) => {
+    const query = parseQuery(context, supplierRecycleBinQuerySchema);
+    const page = await supplierRepository(context.env, context.get('authToken')).listDeleted({
+      organizationId: context.get('auth').organizationId,
+      keyword: query.keyword,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+    return respond(context, 'listSupplierRecycleBin', {
+      items: page.items,
+      total: page.total,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+  },
+);
+
+supplierRoutes.post(
+  ROUTES.restoreSupplier.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.SUPPLIER_RESTORE),
+  async (context) => {
+    const { supplierId } = parseParams(context, supplierParamsSchema);
+    const restored = await supplierRepository(context.env, context.get('authToken')).restore(
+      context.get('auth').organizationId,
+      supplierId,
+    );
+    if (!restored) {
+      throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Supplier is not in the recycle bin');
+    }
+    return respond(context, 'restoreSupplier', { restoredSupplierId: supplierId });
   },
 );
 

@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import type {
   CreateOrderRequest,
+  Guide,
   OrderDetail,
   OrderType,
   TourRoute,
@@ -78,6 +79,29 @@ const {
 
 const routeOptions = ref<{ label: string; value: string }[]>([]);
 const supplierOptions = ref<{ label: string; value: string }[]>([]);
+const guideOptions = ref<{ label: string; value: string }[]>([]);
+const guidesLoading = ref(false);
+
+/**
+ * 派团导游只列在岗的：停用的导游不能再接新团，历史订单若挂在停用导游上，
+ * 由 watch 里单独钉一条选项，免得下拉空白把原来的导游洗掉。
+ */
+async function loadGuides() {
+  guidesLoading.value = true;
+  try {
+    const result = await authStore.api.call('listGuides', {
+      body: { order: 'asc', page: 1, pageSize: 100, sort: 'name', status: 'active' },
+    });
+    guideOptions.value = result.items.map((guide: Guide) => ({
+      label: guide.name,
+      value: guide.id,
+    }));
+  } catch {
+    guideOptions.value = [];
+  } finally {
+    guidesLoading.value = false;
+  }
+}
 const routesLoading = ref(false);
 const suppliersLoading = ref(false);
 
@@ -114,6 +138,7 @@ const form = reactive({
   childCount: 0 as number | undefined,
   customerId: undefined as string | undefined,
   departureDate: undefined as string | undefined,
+  guideId: undefined as string | undefined,
   orderType: 'booking' as OrderType,
   remark: '',
   returnDate: undefined as string | undefined,
@@ -169,6 +194,7 @@ watch(
     form.adultCount = order?.adultCount ?? 1;
     form.childCount = order?.childCount ?? 0;
     form.routeName = order?.routeName;
+    form.guideId = order?.guideId;
     form.departureDate = order?.departureDate;
     form.returnDate = order?.returnDate;
     form.remark = order?.remark ?? '';
@@ -206,6 +232,14 @@ watch(
       ];
     }
     void loadRoutes();
+    void loadGuides();
+    // 历史订单挂在已停用/已删的导游上：钉子选项，否则下拉显示空白、一保存就把导游清掉。
+    if (order?.guideId && !guideOptions.value.some((item) => item.value === order.guideId)) {
+      guideOptions.value = [
+        { label: order.guideName ?? order.guideId.slice(0, 8), value: order.guideId },
+        ...guideOptions.value,
+      ];
+    }
   },
   { immediate: true },
 );
@@ -308,6 +342,7 @@ async function submit() {
     adultCount: Math.max(0, Math.trunc(form.adultCount ?? 0)),
     childCount: Math.max(0, Math.trunc(form.childCount ?? 0)),
     customerId: form.customerId,
+    guideId: form.guideId ?? null,
     orderType: form.orderType,
     payables,
     receivables,
@@ -431,6 +466,22 @@ function onSupplierSaved(supplier: { id: string; name: string }) {
         </FormItem>
         <FormItem html-for="order-return" :label="$t('shell.orders.colReturnDate')">
           <DatePicker id="order-return" v-model:value="form.returnDate" class="w-full" value-format="YYYY-MM-DD" />
+        </FormItem>
+        <FormItem class="col-span-2" html-for="order-guide" :label="$t('business-resources.guideFundRecords.formGuide')">
+          <div class="flex items-center gap-2">
+            <Select
+              id="order-guide"
+              v-model:value="form.guideId"
+              allow-clear
+              class="flex-1"
+              :filter-option="false"
+              :loading="guidesLoading"
+              :options="guideOptions"
+              :placeholder="$t('business-resources.guides.searchPlaceholder')"
+              show-search
+            />
+          </div>
+          <span class="text-xs text-muted-foreground">{{ $t('business-resources.guideSchedule.manageHint') }}</span>
         </FormItem>
       </div>
 

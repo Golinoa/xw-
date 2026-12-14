@@ -76,16 +76,50 @@ function baseRoutes(overrides: RestRoute[] = []): RestRoute[] {
     { match: 'suppliers?', rows: [] },
     { match: 'customer_sources?', rows: [] },
     { match: 'rpc/list_member_display_names', rows: [] },
+    // 审计写入是旁路：任何一次订单写操作都会打一次 rpc/write_audit，
+    // 缺这条路由会让本来在测筛选的用例以 unexpected request 失败。
+    { match: 'rpc/write_audit', rows: null },
   ];
 }
 
-function stubRest(routes: RestRoute[]): string[] {
+/** 只挑出审计写入，断言动作、对象与元数据。 */
+function auditWrites(captured: CapturedRequest[]) {
+  return captured.filter((request) => request.url.includes('rpc/write_audit'));
+}
+
+function snapshotRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'order-1',
+    order_number: 'SO-20261029-000001',
+    status: 'active',
+    departure_date: '2026-11-10',
+    return_date: null,
+    adult_count: 2,
+    child_count: 1,
+    receivable_total: 12000,
+    payable_total: 9000,
+    ...overrides,
+  };
+}
+
+/** 快照查询的列集与详情查询不同，用它当路由的区分标记。 */
+const SNAPSHOT_MATCH = 'select=id,order_number,status,departure_date';
+
+/** 一次发出去的请求：URL、方法、请求体。审计用例断言的是这三样。 */
+type CapturedRequest = { body: unknown; method: string; url: string };
+
+function stubRest(routes: RestRoute[], captured: CapturedRequest[] = []): string[] {
   const urls: string[] = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: unknown) => {
+    vi.fn(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
       urls.push(url);
+      captured.push({
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+        method: String(init?.method ?? 'GET'),
+        url,
+      });
       const hit = routes.find((route) => url.includes(route.match));
       if (!hit) throw new Error(`unexpected request: ${url}`);
       const rows = Array.isArray(hit.rows) ? hit.rows : [hit.rows];
@@ -342,5 +376,254 @@ describe('order create fee categories', () => {
     await expect(
       createSupabaseOrderRepository(environment, 'token').itineraryReady('order-1'),
     ).resolves.toBe(true);
+  });
+});
+
+/**
+ * 订单写审计（R-AUDIT-01 的写入侧）。
+ *
+ * 详情抽屉的「操作日志」能显示什么，完全取决于这里发出的四次/五次 RPC 带了什么。
+ * 断言的是**请求体**而不是日志行：library 层的 write_audit 由数据库负责 actor、
+ * request_id、组织，这一层唯一会弄错的就是「动作名 / entity_id / metadata」。
+ */
+describe('order audit trail', () => {
+  function auditBody(request: CapturedRequest) {
+    return request.body as {
+      requested_action: string;
+      requested_entity_id: string;
+      requested_entity_type: string;
+      requested_metadata: Record<string, unknown>;
+    };
+  }
+
+  const writeInput = {
+    customerId: 'cust-1',
+    orderType: 'active' as const,
+    adultCount: 2,
+    childCount: 1,
+    receivables: [],
+    payables: [],
+  };
+
+  it('records order.create with the id and number of the order it just created', async () => {
+    const captured: CapturedRequest[] = [];
+    stubRest(baseRoutes([{ match: 'rpc/create_order_with_items', rows: 'order-1' }]), captured);
+
+    await createSupabaseOrderRepository(environment, 'token').create(ORGANIZATION_ID, {
+      customerId: 'cust-1',
+      orderType: 'booking',
+      adultCount: 2,
+      childCount: 0,
+      receivables: [{ name: '团费', amount: 12000 }],
+      payables: [],
+    });
+
+    const writes = auditWrites(captured);
+    expect(writes).toHaveLength(1);
+    expect(auditBody(writes[0] as CapturedRequest)).toEqual({
+      requested_action: 'order.create',
+      requested_entity_type: 'order',
+      requested_entity_id: 'order-1',
+      requested_metadata: { orderNumber: 'SO-20261029-000001', status: 'active' },
+    });
+  });
+
+  it('records order.update with only the fields that really changed', async () => {
+    const captured: CapturedRequest[] = [];
+    stubRest(
+      baseRoutes([
+        { match: SNAPSHOT_MATCH, rows: [snapshotRow()] },
+        {
+          match: 'id=eq.order-1&deleted_at=is.null',
+          rows: [orderRow({ receivable_total: 13000, departure_date: '2026-11-12' })],
+        },
+        {
+          match: 'rpc/update_order_with_items',
+          rows: [{ result_order_id: 'order-1', error_code: null }],
+        },
+      ]),
+      captured,
+    );
+
+    const result = await createSupabaseOrderRepository(environment, 'token').update(
+      ORGANIZATION_ID,
+      'order-1',
+      1,
+      { ...writeInput, departureDate: '2026-11-12' },
+    );
+
+    expect(result.ok).toBe(true);
+    const writes = auditWrites(captured);
+    expect(writes).toHaveLength(1);
+    expect(auditBody(writes[0] as CapturedRequest).requested_action).toBe('order.update');
+    expect(auditBody(writes[0] as CapturedRequest).requested_entity_id).toBe('order-1');
+    expect(auditBody(writes[0] as CapturedRequest).requested_metadata).toEqual({
+      orderNumber: 'SO-20261029-000001',
+      changes: ['receivableTotal 12000 → 13000', 'departureDate 2026-11-10 → 2026-11-12'],
+    });
+  });
+
+  it('records both sides of a status transition', async () => {
+    const captured: CapturedRequest[] = [];
+    stubRest(
+      baseRoutes([
+        { match: SNAPSHOT_MATCH, rows: [snapshotRow({ status: 'draft' })] },
+        {
+          match: 'rpc/transition_order_status',
+          rows: [{ result_order_id: 'order-1', new_status: 'active', error_code: null }],
+        },
+        { match: 'id=eq.order-1&deleted_at=is.null', rows: [orderRow({ status: 'active' })] },
+      ]),
+      captured,
+    );
+
+    await createSupabaseOrderRepository(environment, 'token').transition(
+      ORGANIZATION_ID,
+      'order-1',
+      1,
+      'confirm',
+      '客人已付定金',
+    );
+
+    const writes = auditWrites(captured);
+    expect(writes).toHaveLength(1);
+    expect(auditBody(writes[0] as CapturedRequest)).toEqual({
+      requested_action: 'order.transition',
+      requested_entity_type: 'order',
+      requested_entity_id: 'order-1',
+      requested_metadata: {
+        from: 'draft',
+        to: 'active',
+        action: 'confirm',
+        reason: '客人已付定金',
+      },
+    });
+  });
+
+  it('records one order.delete per order the RPC actually deleted', async () => {
+    const captured: CapturedRequest[] = [];
+    stubRest(
+      baseRoutes([
+        {
+          match: SNAPSHOT_MATCH,
+          rows: [snapshotRow(), snapshotRow({ id: 'order-2', order_number: 'SO-2' })],
+        },
+        { match: 'rpc/soft_delete_orders', rows: ['order-2'] },
+      ]),
+      captured,
+    );
+
+    const deleted = await createSupabaseOrderRepository(environment, 'token').softDeleteMany(
+      ORGANIZATION_ID,
+      ['order-1', 'order-2'],
+    );
+
+    expect(deleted).toEqual(['order-2']);
+    const writes = auditWrites(captured);
+    // 只删成了 order-2：没被动到的 order-1 不该出现第二条日志。
+    expect(writes.map((write) => auditBody(write).requested_entity_id)).toEqual(['order-2']);
+    expect(auditBody(writes[0] as CapturedRequest).requested_metadata).toEqual({
+      orderNumber: 'SO-2',
+    });
+  });
+
+  it('records order.restore with the number of the order that came back', async () => {
+    const captured: CapturedRequest[] = [];
+    stubRest(
+      baseRoutes([
+        { match: 'rpc/restore_order', rows: 'order-1' },
+        { match: SNAPSHOT_MATCH, rows: [snapshotRow()] },
+      ]),
+      captured,
+    );
+
+    const restored = await createSupabaseOrderRepository(environment, 'token').restore(
+      ORGANIZATION_ID,
+      'order-1',
+    );
+
+    expect(restored).toBe('order-1');
+    const writes = auditWrites(captured);
+    expect(writes).toHaveLength(1);
+    expect(auditBody(writes[0] as CapturedRequest)).toEqual({
+      requested_action: 'order.restore',
+      requested_entity_type: 'order',
+      requested_entity_id: 'order-1',
+      requested_metadata: { orderNumber: 'SO-20261029-000001' },
+    });
+  });
+
+  it('records a lock transition only for the orders the batch really locked', async () => {
+    const captured: CapturedRequest[] = [];
+    stubRest(
+      baseRoutes([
+        { match: SNAPSHOT_MATCH, rows: [snapshotRow({ status: 'active' })] },
+        { match: 'rpc/batch_lock_orders', rows: ['order-1'] },
+      ]),
+      captured,
+    );
+
+    await createSupabaseOrderRepository(environment, 'token').batchLock(
+      ORGANIZATION_ID,
+      ['order-1', 'order-2'],
+      '已出票',
+    );
+
+    const writes = auditWrites(captured);
+    expect(writes.map((write) => auditBody(write).requested_entity_id)).toEqual(['order-1']);
+    expect(auditBody(writes[0] as CapturedRequest).requested_metadata).toEqual({
+      from: 'active',
+      to: 'completed',
+      action: 'lock',
+      reason: '已出票',
+    });
+  });
+
+  it('keeps the business write successful when the audit call fails', async () => {
+    const captured: CapturedRequest[] = [];
+    // 让 write_audit 真的失败（500）：审计是旁路，创建结果不能因此翻转。
+    const failing = vi.fn(async (input: unknown) => {
+      if (String(input).includes('rpc/write_audit')) {
+        return new Response('{"message":"audit down"}', { status: 500 });
+      }
+      return new Response(JSON.stringify('order-1'), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    const base = baseRoutes([{ match: 'rpc/create_order_with_items', rows: 'order-1' }]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        captured.push({
+          body: init?.body ? JSON.parse(String(init.body)) : null,
+          method: String(init?.method ?? 'GET'),
+          url,
+        });
+        if (url.includes('rpc/write_audit')) return failing(input);
+        const hit = base.find((route) => url.includes(route.match));
+        if (!hit) throw new Error('unexpected request: ' + url);
+        return new Response(JSON.stringify(hit.rows), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Content-Range': '0-0/1' },
+        });
+      }),
+    );
+
+    const created = await createSupabaseOrderRepository(environment, 'token').create(
+      ORGANIZATION_ID,
+      {
+        customerId: 'cust-1',
+        orderType: 'booking',
+        adultCount: 1,
+        childCount: 0,
+        receivables: [],
+        payables: [],
+      },
+    );
+
+    expect(created.id).toBe('order-1');
+    expect(captured.some((request) => request.url.includes('rpc/write_audit'))).toBe(true);
   });
 });

@@ -72,6 +72,8 @@ function repositoryStub(overrides: Partial<CustomerRepository> = {}): CustomerRe
     createSource: vi.fn(),
     updateSource: vi.fn().mockResolvedValue(null),
     deleteSource: vi.fn().mockResolvedValue('not_found'),
+    purge: vi.fn().mockResolvedValue({ purged: [], blocked: [] }),
+    exportRows: vi.fn().mockResolvedValue({ items: [], total: 0, truncated: false }),
     ...overrides,
   };
 }
@@ -826,6 +828,249 @@ describe('customer routes', () => {
 
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({ deletedSourceId: 'src-1' });
+    });
+  });
+
+  describe('customer purge', () => {
+    /**
+     * 彻底删除要两道门：customer.restore（能看见回收站）+ settings.manage（能抹掉历史）。
+     * adminIdentity 只列了前一半，所以「能删成功」的用例都显式补上后一半；
+     * 两个 403 用例则分别只给一半，证明缺哪一半都会被挡住。
+     */
+    const purgeIdentity = {
+      ...adminIdentity,
+      permissions: [...adminIdentity.permissions, 'settings.manage' as const],
+    };
+
+    it('hard deletes recycle-bin customers and reports the purged identifiers', async () => {
+      const purge = vi.fn().mockResolvedValue({ purged: ['cust-9'], blocked: [] });
+      const { testApp, env } = setup(repositoryStub({ purge }), purgeIdentity);
+
+      const response = await testApp.request(
+        '/api/customers/purge',
+        {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerIds: ['cust-9'] }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ purgedCustomerIds: ['cust-9'] });
+      expect(purge).toHaveBeenCalledWith('org-alpha', ['cust-9']);
+    });
+
+    it('rejects the whole purge and names the customers an order still references', async () => {
+      const purge = vi.fn().mockResolvedValue({
+        purged: [],
+        blocked: [{ id: 'cust-9', name: '李四', orderCount: 2 }],
+      });
+      const { testApp, env } = setup(repositoryStub({ purge }), purgeIdentity);
+
+      const response = await testApp.request(
+        '/api/customers/purge',
+        {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerIds: ['cust-9', 'cust-10'] }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(409);
+      const body = (await response.json()) as {
+        code: string;
+        details?: { blockedCustomers: unknown };
+      };
+      expect(body.code).toBe('OBJECT_REFERENCED');
+      expect(body.details?.blockedCustomers).toEqual([
+        { id: 'cust-9', name: '李四', orderCount: 2 },
+      ]);
+    });
+
+    it('answers 404 when none of the selected customers is in the recycle bin', async () => {
+      const purge = vi.fn().mockResolvedValue({ purged: [], blocked: [] });
+      const { testApp, env } = setup(repositoryStub({ purge }), purgeIdentity);
+
+      const response = await testApp.request(
+        '/api/customers/purge',
+        {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerIds: ['cust-x'] }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(404);
+      const body = (await response.json()) as { code: string };
+      expect(body.code).toBe('NOT_FOUND');
+    });
+
+    it('requires customer.restore, not just customer.write', async () => {
+      const purge = vi.fn();
+      const { testApp, env } = setup(repositoryStub({ purge }), {
+        ...adminIdentity,
+        permissions: ['customer.read', 'customer.write', 'settings.manage'] as const,
+      });
+
+      const response = await testApp.request(
+        '/api/customers/purge',
+        {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerIds: ['cust-9'] }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(403);
+      expect(purge).not.toHaveBeenCalled();
+    });
+
+    it('requires settings.manage on top of customer.restore', async () => {
+      const purge = vi.fn();
+      const { testApp, env } = setup(repositoryStub({ purge }), {
+        ...adminIdentity,
+        permissions: ['customer.read', 'customer.restore'] as const,
+      });
+
+      const response = await testApp.request(
+        '/api/customers/purge',
+        {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerIds: ['cust-9'] }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(403);
+      expect(purge).not.toHaveBeenCalled();
+    });
+
+    it('rejects an empty selection instead of purging everything', async () => {
+      const purge = vi.fn();
+      const { testApp, env } = setup(repositoryStub({ purge }), purgeIdentity);
+
+      const response = await testApp.request(
+        '/api/customers/purge',
+        {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ customerIds: [] }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(400);
+      expect(purge).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('customer export', () => {
+    it('exports every row matching the current filters with masked contact data', async () => {
+      const exportRows = vi
+        .fn()
+        .mockResolvedValue({ items: [record()], total: 1, truncated: false });
+      const { testApp, env } = setup(repositoryStub({ exportRows }));
+
+      const response = await testApp.request(
+        '/api/customers/export?keyword=%E5%BC%A0&tagId=tag-1&sort=name&order=asc',
+        { headers: authHeaders },
+        env,
+      );
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({
+        items: [
+          {
+            id: 'cust-1',
+            name: '张三',
+            phoneMasked: '138****8000',
+            emailMasked: 'zh***@example.com',
+            tagNames: ['VIP'],
+            createdAt: '2026-10-29T00:00:00Z',
+            updatedAt: '2026-10-29T00:00:00Z',
+          },
+        ],
+        total: 1,
+        truncated: false,
+      });
+      expect(exportRows).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: 'org-alpha',
+          keyword: '张',
+          tagId: 'tag-1',
+          sort: 'name',
+          order: 'asc',
+          ownerUserId: undefined,
+        }),
+      );
+    });
+
+    it('keeps the export inside the own data scope', async () => {
+      const exportRows = vi.fn().mockResolvedValue({ items: [], total: 0, truncated: false });
+      const { testApp, env } = setup(repositoryStub({ exportRows }), operatorIdentity);
+
+      await testApp.request('/api/customers/export', { headers: authHeaders }, env);
+
+      expect(exportRows).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerUserId: 'user-owner' }),
+      );
+    });
+
+    it('passes the selected identifiers as a list', async () => {
+      const exportRows = vi.fn().mockResolvedValue({ items: [], total: 0, truncated: false });
+      const { testApp, env } = setup(repositoryStub({ exportRows }));
+
+      await testApp.request(
+        '/api/customers/export?customerIds=cust-1,cust-2',
+        {
+          headers: authHeaders,
+        },
+        env,
+      );
+
+      expect(exportRows).toHaveBeenCalledWith(
+        expect.objectContaining({ customerIds: ['cust-1', 'cust-2'] }),
+      );
+    });
+
+    it('flags a capped export instead of pretending the file is complete', async () => {
+      const exportRows = vi
+        .fn()
+        .mockResolvedValue({ items: [record()], total: 9000, truncated: true });
+      const { testApp, env } = setup(repositoryStub({ exportRows }));
+
+      const response = await testApp.request(
+        '/api/customers/export',
+        { headers: authHeaders },
+        env,
+      );
+
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { total: number; truncated: boolean };
+      expect(body.total).toBe(9000);
+      expect(body.truncated).toBe(true);
+    });
+
+    it('denies the export to a caller without customer.read', async () => {
+      const exportRows = vi.fn();
+      const { testApp, env } = setup(repositoryStub({ exportRows }), {
+        ...financeIdentity,
+        permissions: [],
+      });
+
+      const response = await testApp.request(
+        '/api/customers/export',
+        { headers: authHeaders },
+        env,
+      );
+
+      expect(response.status).toBe(403);
+      expect(exportRows).not.toHaveBeenCalled();
     });
   });
 });

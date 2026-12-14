@@ -27,6 +27,16 @@ const SORT_COLUMNS: Record<string, string> = {
   name: 'name',
 };
 
+/**
+ * 单次导出的行数上限。
+ *
+ * 导出是把「当前筛选下的全部」一次性交给浏览器拼 CSV，所以必须有上限：
+ * 没有上限的导出迟早会把一个租户的全量客户塞进一次响应。
+ * 超过上限时响应里的 truncated 为 true，前端据此提示「到上限被截断」，
+ * 而不是假装文件是完整的（与 orders/order-service 的 EXPORT_MAX_ROWS 同理）。
+ */
+const EXPORT_MAX_ROWS = 5000;
+
 type CustomerRow = {
   id: string;
   name: string;
@@ -125,6 +135,43 @@ export interface DeletedCustomerRecord {
   deletedAt: string;
 }
 
+/** 导出用的筛选：与列表同一套条件，但没有分页——导出要的是筛选下的全部。 */
+export interface CustomerExportFilter {
+  organizationId: string;
+  keyword?: string;
+  sourceId?: string;
+  tagId?: string;
+  /** 勾选导出时的客户集合；与 tagId 同时存在时取交集。 */
+  customerIds?: string[];
+  ownerUserId?: string;
+  sort: string;
+  order: SortOrder;
+}
+
+export interface CustomerExportResult {
+  items: CustomerRecord[];
+  total: number;
+  truncated: boolean;
+}
+
+/** 被业务单据挡住、因此没被彻底删除的客户。 */
+export interface CustomerPurgeBlocked {
+  id: string;
+  name: string;
+  orderCount: number;
+}
+
+export interface CustomerPurgeResult {
+  purged: string[];
+  blocked: CustomerPurgeBlocked[];
+}
+
+/** public.purge_customers 的返回体（snake_case 只出现在这一层）。 */
+type PurgeCustomersPayload = {
+  purged?: string[];
+  blocked?: Array<{ id: string; name: string; order_count: number }>;
+};
+
 /** 创建时空值统一落库为 NULL，`null` 与缺失等价（契约层两种情况都允许）。 */
 export interface CustomerCreateInput {
   organizationId: string;
@@ -171,6 +218,13 @@ export interface CustomerSourceUpdateInput {
 export interface CustomerRepository {
   list(filter: CustomerListFilter): Promise<{ items: CustomerRecord[]; total: number }>;
   /**
+   * 导出「当前筛选下的全部客户」（不分页，但有上限）。
+   *
+   * 与 `list` 共用同一份筛选参数，差别只有分页与 truncated 的判定：
+   * 两处各写一份筛选，早晚会出现「列表 12 条、导出 40 条」这种最难解释的偏差。
+   */
+  exportRows(filter: CustomerExportFilter): Promise<CustomerExportResult>;
+  /**
    * 回收站列表（只看已软删除的）。
    *
    * 与 `list` 分开而不是加一个 `includeDeleted` 开关：两个查询的可见性由**不同 RLS 策略**
@@ -192,6 +246,14 @@ export interface CustomerRepository {
   softDelete(organizationId: string, customerId: string, actorId: string): Promise<boolean>;
   /** 从回收站恢复；返回 false 表示该 ID 不在回收站里（没删过或不存在）。 */
   restore(organizationId: string, customerId: string): Promise<boolean>;
+  /**
+   * 彻底删除回收站里的客户。
+   *
+   * 只有已软删除的客户能被物理删除；被订单引用时**整批拒绝**并返回被挡住的客户，
+   * 一条都不删（半成功会让用户分不清哪些真的删掉了）。
+   * 两者都为空表示这批 ID 一个都不在回收站里。
+   */
+  purge(organizationId: string, customerIds: string[]): Promise<CustomerPurgeResult>;
   assertTagsBelongToOrganization(organizationId: string, tagIds: string[]): Promise<void>;
   listTags(organizationId: string): Promise<CustomerTag[]>;
   /** 来源主数据：扁平列表（前端按 parentId 分组）。默认只返回启用的，管理场景要全量。 */
@@ -464,16 +526,24 @@ export function createSupabaseCustomerRepository(
     return decorated ?? null;
   }
 
-  async function list(
-    filter: CustomerListFilter,
-  ): Promise<{ items: CustomerRecord[]; total: number }> {
+  /**
+   * 列表与导出共用的筛选参数。
+   *
+   * 抽出来是因为「导出必须和列表同一套筛选」不能靠两处手写保持一致。
+   * 返回的 empty 表示筛选条件互斥（标签下没有客户、勾选与标签没有交集），
+   * 调用方直接回空结果，不必再去问数据库。
+   */
+  async function buildFilterParameters(filter: {
+    organizationId: string;
+    keyword?: string;
+    sourceId?: string;
+    tagId?: string;
+    customerIds?: string[];
+    ownerUserId?: string;
+  }): Promise<{ query: URLSearchParams; empty: boolean }> {
     const query = new URLSearchParams();
     query.set('organization_id', `eq.${filter.organizationId}`);
     query.set('deleted_at', 'is.null');
-    query.set('select', LIST_COLUMNS);
-    query.set('order', `${SORT_COLUMNS[filter.sort] ?? 'created_at'}.${filter.order}`);
-    query.set('limit', String(filter.pageSize));
-    query.set('offset', String((filter.page - 1) * filter.pageSize));
     if (filter.ownerUserId) query.set('created_by', `eq.${filter.ownerUserId}`);
     if (filter.sourceId) query.set('source_id', `eq.${filter.sourceId}`);
 
@@ -483,22 +553,63 @@ export function createSupabaseCustomerRepository(
       query.set('or', `(name.ilike.${pattern},phone.ilike.${pattern},remark.ilike.${pattern})`);
     }
 
+    // PostgREST 的 `id=in.(...)` 只能表达一次「属于这个集合」，所以标签筛选与勾选导出的
+    // 交集必须先在应用层算好：同时写两遍 id 条件只会让后者覆盖前者。
+    let scopedIds: string[] | null = null;
     if (filter.tagId) {
       const links = await client.rest<Array<{ customer_id: string }>>(
         `customer_tag_links?organization_id=eq.${encodeURIComponent(filter.organizationId)}&tag_id=eq.${encodeURIComponent(filter.tagId)}&select=customer_id`,
         { organizationId: filter.organizationId },
       );
-      const customerIds = links.map((link) => link.customer_id);
-      if (customerIds.length === 0) {
-        return { items: [], total: 0 };
-      }
-      query.set('id', inList(customerIds));
+      scopedIds = links.map((link) => link.customer_id);
+      if (scopedIds.length === 0) return { query, empty: true };
     }
+    if (filter.customerIds && filter.customerIds.length > 0) {
+      const requested = new Set(filter.customerIds);
+      scopedIds = scopedIds === null ? [...requested] : scopedIds.filter((id) => requested.has(id));
+      if (scopedIds.length === 0) return { query, empty: true };
+    }
+    if (scopedIds) query.set('id', inList(scopedIds));
+
+    return { query, empty: false };
+  }
+
+  async function list(
+    filter: CustomerListFilter,
+  ): Promise<{ items: CustomerRecord[]; total: number }> {
+    const { query, empty } = await buildFilterParameters(filter);
+    if (empty) return { items: [], total: 0 };
+    query.set('select', LIST_COLUMNS);
+    query.set('order', `${SORT_COLUMNS[filter.sort] ?? 'created_at'}.${filter.order}`);
+    query.set('limit', String(filter.pageSize));
+    query.set('offset', String((filter.page - 1) * filter.pageSize));
 
     const page = await client.restPage<CustomerRow>(`customers?${query.toString()}`, {
       organizationId: filter.organizationId,
     });
     return { items: await decorate(filter.organizationId, page.rows), total: page.total };
+  }
+
+  /**
+   * 导出：筛选与列表完全一致，只是不分页、改用上限。
+   *
+   * truncated 在这里算而不是交给前端：前端只有 items 与 total 两个数字，
+   * 而「到上限被截断」与「刚好导出完」在 total 大于 items.length 时看起来一样。
+   */
+  async function exportRows(filter: CustomerExportFilter): Promise<CustomerExportResult> {
+    const { query, empty } = await buildFilterParameters(filter);
+    if (empty) return { items: [], total: 0, truncated: false };
+    query.set('select', LIST_COLUMNS);
+    query.set('order', `${SORT_COLUMNS[filter.sort] ?? 'created_at'}.${filter.order}`);
+    query.set('limit', String(EXPORT_MAX_ROWS));
+    // 导出永远从第一行开始：带上分页偏移会导出一份「从第 3 页开始」的文件。
+    query.set('offset', '0');
+
+    const page = await client.restPage<CustomerRow>(`customers?${query.toString()}`, {
+      organizationId: filter.organizationId,
+    });
+    const items = await decorate(filter.organizationId, page.rows);
+    return { items, total: page.total, truncated: page.total > items.length };
   }
 
   /**
@@ -661,6 +772,34 @@ export function createSupabaseCustomerRepository(
       body: { requested_customer_id: customerId },
     });
     return Boolean(restoredId);
+  }
+
+  /**
+   * 彻底删除回收站里的客户。
+   *
+   * 走 RPC 而不是在仓储层拼 SELECT + DELETE：已删除的行被 SELECT 策略隐藏
+   * （与 restore 同一个死结），而「只有回收站里的客户能删」「被订单引用就整批拒绝」
+   * 这两条判定必须和 DELETE 在同一事务里做，否则中间插入的订单会让删除直接撞外键。
+   * 权限（customer.restore + settings.manage）在 SECURITY DEFINER 函数内部再判一次。
+   */
+  async function purge(
+    organizationId: string,
+    customerIds: string[],
+  ): Promise<CustomerPurgeResult> {
+    const unique = [...new Set(customerIds)];
+    const payload = await client.rest<PurgeCustomersPayload | null>('rpc/purge_customers', {
+      method: 'POST',
+      organizationId,
+      body: { requested_customer_ids: unique },
+    });
+    return {
+      purged: payload?.purged ?? [],
+      blocked: (payload?.blocked ?? []).map((row) => ({
+        id: row.id,
+        name: row.name,
+        orderCount: row.order_count,
+      })),
+    };
   }
 
   async function assertTagsBelongToOrganization(
@@ -898,6 +1037,7 @@ export function createSupabaseCustomerRepository(
 
   return {
     list,
+    exportRows,
     listDeleted,
     findById,
     findDuplicatesByPhone: async (organizationId, phone) => {
@@ -913,6 +1053,7 @@ export function createSupabaseCustomerRepository(
     update,
     softDelete,
     restore,
+    purge,
     assertTagsBelongToOrganization,
     listTags,
     createTag,

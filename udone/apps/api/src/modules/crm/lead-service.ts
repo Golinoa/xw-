@@ -9,7 +9,7 @@ import type { ApiEnvironment } from '../../middleware/auth';
 import { createRestClient } from '../../lib/rest-client';
 
 const LEAD_COLUMNS =
-  'id,name,phone,wechat,email,source,destination,departure_city,trip_type,intent_level,expected_date,budget_min,budget_max,adult_count,child_count,remark,stage,owner_id,next_follow_up_at,last_follow_up_at,converted_customer_id,converted_order_id,version,created_at';
+  'id,name,phone,wechat,email,source,destination,departure_city,trip_type,intent_level,expected_date,budget_min,budget_max,adult_count,child_count,remark,stage,owner_id,previous_owner_id,next_follow_up_at,last_follow_up_at,converted_customer_id,converted_order_id,version,created_at';
 
 type LeadRow = {
   id: string;
@@ -30,6 +30,8 @@ type LeadRow = {
   remark: string | null;
   stage: Lead['stage'];
   owner_id: string | null;
+  /** 转公海前的负责人：公海列表「原负责人」列用它，可选是因为事件行也复用这个类型。 */
+  previous_owner_id?: string | null;
   next_follow_up_at: string | null;
   last_follow_up_at: string | null;
   converted_customer_id: string | null;
@@ -69,6 +71,10 @@ function toLead(row: LeadRow, ownerNames: Map<string, string>): Lead {
     stage: row.stage,
     ownerId: row.owner_id,
     ownerName: row.owner_id ? (ownerNames.get(row.owner_id) ?? null) : null,
+    previousOwnerId: row.previous_owner_id ?? null,
+    previousOwnerName: row.previous_owner_id
+      ? (ownerNames.get(row.previous_owner_id) ?? null)
+      : null,
     nextFollowUpAt: row.next_follow_up_at,
     lastFollowUpAt: row.last_follow_up_at,
     convertedCustomerId: row.converted_customer_id,
@@ -109,7 +115,10 @@ export function leadRepository(
   // `profiles?organization_id=...` 恒报 42703 又被 catch 吞掉，负责人名永远显示 id。
   // 改走只读 RPC：按当前组织返回成员名，不放宽 profiles 表本身。
   async function ownerNames(rows: LeadRow[], organizationId: string): Promise<Map<string, string>> {
-    const ids = new Set(rows.map((row) => row.owner_id).filter(Boolean));
+    // 原负责人也要解析名字，否则公海列表拿到的只是一个 uuid。
+    const ids = new Set(
+      rows.flatMap((row) => [row.owner_id, row.previous_owner_id]).filter(Boolean),
+    );
     if (ids.size === 0) return new Map();
     const members = await client
       .rest<Array<{ user_id: string; display_name: string | null }>>(

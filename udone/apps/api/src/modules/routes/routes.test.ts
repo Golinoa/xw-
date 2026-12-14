@@ -44,6 +44,8 @@ function repositoryStub(overrides: Partial<TourRouteRepository> = {}): TourRoute
     create: vi.fn(),
     update: vi.fn().mockResolvedValue(null),
     remove: vi.fn().mockResolvedValue(false),
+    listDeleted: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    restore: vi.fn().mockResolvedValue(false),
     ...overrides,
   };
 }

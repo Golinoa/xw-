@@ -5,10 +5,8 @@ import { canTransition, isLeadStage, maskPhone } from '../lead-display';
 /**
  * 线索「回收站」页的纯逻辑层（无 Vue、无 IO）。
  *
- * 事实：leads 表没有 deleted_at 列，@erp/contracts 也没有任何线索删除/恢复端点。
- * 服务端 migration 20261119000007_crm_lead_pool.sql 里只有 recycle_stale_leads
- * （把闲置 7 天的线索 owner_id 清空回公海）与 follow_up（改阶段）。这条业务里
- * 「放弃」就是 stage = lost，没有第二种删除语义。本页如实按 lost 展示，不伪造恢复调用。
+ * 「放弃」= stage = lost，恢复 = 把阶段改回 contacting（follow_up 链路），
+ * 服务端记一条 stage_changed。本页每一行都是真线索，恢复按钮是一次真调用。
  */
 
 export interface TrashRow {

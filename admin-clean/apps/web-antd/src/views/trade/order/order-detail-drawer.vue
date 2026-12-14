@@ -1,11 +1,25 @@
 <script lang="ts" setup>
-import type { OrderAction, OrderDetail, OrderFinanceSummary, OrderPayable, OrderReceivable } from '@erp/contracts';
+import type {
+  OrderAction,
+  OrderDetail,
+  OrderFinanceSummary,
+  OrderPayable,
+  OrderReceivable,
+} from '@erp/contracts';
 
 import type { ApplicationTarget } from '../../finance/finance-application-form-modal.vue';
 
 import { computed, ref, watch } from 'vue';
 
-import { Button, Drawer, Form, FormItem, Modal, Space, Textarea } from 'ant-design-vue';
+import {
+  Button,
+  Drawer,
+  Form,
+  FormItem,
+  Modal,
+  Space,
+  Textarea,
+} from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney, formatRatio } from '#/lib/format';
@@ -19,8 +33,10 @@ import {
   isEditable,
   ORDER_ACTION_EFFECT_KEYS,
   ORDER_ACTION_LABEL_KEYS,
+  ORDER_LOG_EMPTY_KEY,
   ORDER_STATUS_LABEL_KEYS,
   ORDER_TYPE_LABEL_KEYS,
+  orderLogActionLabel,
   requiresReason,
 } from './order-display';
 import OrderItinerarySection from './order-itinerary-section.vue';
@@ -66,25 +82,35 @@ const settlementById = ref<Record<string, 'monthly' | 'per_trip'>>({});
 /**
  * 订单操作日志：目标站四表之一。
  *
- * 数据源现状（契约层事实）：`listAuditEvents` 支持 `entityType`/`action`/`actorId`/`from`/`to`，
- * 但**没有 entityId 参数**，且 `apps/api/src/modules/orders` 目前不写 audit_events。
- * 所以这里按 entityType='order' 拉一页再按 entityId 过滤：有数据就真显示，没数据就明说缺口，
- * 不造假行、不用 updatedAt 之类的近似值冒充操作历史。
+ * 数据来自 `audit_events`，由后端在创建 / 改单 / 状态迁移 / 删除 / 恢复时写入
+ * （`apps/api/src/modules/orders/order-audit.ts`）。查询按 `entityType='order'` +
+ * `entityId` 在服务端收窄；客户端过滤会在组织日志超过一页时静默漏行。
+ * 仍然不造假行：没有记录就显示空态，不用 updatedAt 之类的近似值冒充操作历史。
  */
 const logs = ref<
-  { action: string; actorName: string; createdAt: string; detail: string; id: string }[]
+  {
+    action: string;
+    actorName: string;
+    createdAt: string;
+    detail: string;
+    id: string;
+  }[]
 >([]);
 const logsLoading = ref(false);
 const logsError = ref('');
 
 const applyPickerKind = ref<'' | 'payment' | 'receipt'>('');
-const applyPickerLines = ref<{ availableAmount: number; id: string; name: string }[]>([]);
+const applyPickerLines = ref<
+  { availableAmount: number; id: string; name: string }[]
+>([]);
 
 let requestSeq = 0;
 
 async function loadFinance(orderId: string, seq: number) {
   try {
-    const result = await authStore.api.call('getOrderFinance', { params: { orderId } });
+    const result = await authStore.api.call('getOrderFinance', {
+      params: { orderId },
+    });
     if (seq !== requestSeq) return;
     finance.value = result.finance;
   } catch {
@@ -119,23 +145,32 @@ async function loadLogs(orderId: string, seq: number) {
   logsError.value = '';
   try {
     const result = await authStore.api.call('listAuditEvents', {
-      body: { entityType: 'order', order: 'desc', page: 1, pageSize: 100, sort: 'createdAt' },
+      body: {
+        entityType: 'order',
+        entityId: orderId,
+        order: 'desc',
+        page: 1,
+        pageSize: 100,
+        sort: 'createdAt',
+      },
     });
     if (seq !== requestSeq) return;
-    logs.value = result.items
-      .filter((event) => event.entityId === orderId)
-      .map((event) => ({
-        action: event.action,
-        actorName: event.actorName,
-        createdAt: event.createdAt,
-        detail: event.summary,
-        id: event.id,
-      }));
+    // 服务端已按 entityId 收窄，这里不再二次过滤：客户端 filter 只会把
+    // 「后端漏写一条」变成「抽屉里少一行但看起来一切正常」。
+    logs.value = result.items.map((event) => ({
+      action: event.action,
+      actorName: event.actorName,
+      createdAt: event.createdAt,
+      detail: event.summary,
+      id: event.id,
+    }));
   } catch (error_) {
     if (seq !== requestSeq) return;
     logs.value = [];
     logsError.value =
-      error_ instanceof ApiClientError ? error_.message : $t('business-orders.detail.logsFailed');
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('business-orders.detail.logsFailed');
   } finally {
     if (seq === requestSeq) logsLoading.value = false;
   }
@@ -146,7 +181,9 @@ async function load(orderId: string) {
   loading.value = detail.value === null;
   error.value = '';
   try {
-    const result = await authStore.api.call('getOrder', { params: { orderId } });
+    const result = await authStore.api.call('getOrder', {
+      params: { orderId },
+    });
     if (seq !== requestSeq) return;
     detail.value = result.order;
     finance.value = null;
@@ -156,7 +193,9 @@ async function load(orderId: string) {
   } catch (error_) {
     if (seq !== requestSeq) return;
     const text =
-      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.detailLoadFailed');
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('shell.orders.detailLoadFailed');
     if (detail.value) {
       // 已有内容时只是刷新失败，不把整页变成错误态。
       return;
@@ -194,10 +233,14 @@ watch(
 const actions = computed<readonly OrderAction[]>(() =>
   detail.value ? availableOrderActions(detail.value.status) : [],
 );
-const editable = computed(() => (detail.value ? isEditable(detail.value.status) : false));
+const editable = computed(() =>
+  detail.value ? isEditable(detail.value.status) : false,
+);
 
 /** 已取消不再产生资金流动；已锁团仍可收款（尾款出团后结是常态），锁团约束的是改价。 */
-const canApplyHere = computed(() => props.canApply && detail.value?.status !== 'cancelled');
+const canApplyHere = computed(
+  () => props.canApply && detail.value?.status !== 'cancelled',
+);
 
 const applicationTarget = ref<ApplicationTarget | null>(null);
 const applicationOpen = ref(false);
@@ -255,7 +298,11 @@ function applyPickerTitle(): string {
     : $t('business-orders.detail.pickPayable');
 }
 
-function pickApplyLine(line: { availableAmount: number; id: string; name: string }) {
+function pickApplyLine(line: {
+  availableAmount: number;
+  id: string;
+  name: string;
+}) {
   const kind = applyPickerKind.value;
   if (kind !== 'receipt' && kind !== 'payment') return;
   applyPickerKind.value = '';
@@ -305,7 +352,11 @@ async function confirmAction() {
   transitionError.value = '';
   try {
     const result = await authStore.api.call('transitionOrder', {
-      body: { action, version: order.version, ...(trimmed ? { reason: trimmed } : {}) },
+      body: {
+        action,
+        version: order.version,
+        ...(trimmed ? { reason: trimmed } : {}),
+      },
       params: { orderId: order.id },
     });
     detail.value = result.order;
@@ -322,7 +373,9 @@ async function confirmAction() {
       return;
     }
     transitionError.value =
-      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.actionFailed');
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('shell.orders.actionFailed');
   } finally {
     transitioning.value = false;
   }
@@ -348,10 +401,14 @@ const payableTotal = computed(() =>
 
 /** 目标站「应收项目（¥7,500.00）」——标题里带合计，不另起一列。 */
 const receivableTitle = computed(() =>
-  $t('business-orders.detail.receivableTitle', { amount: formatMoney(receivableTotal.value) }),
+  $t('business-orders.detail.receivableTitle', {
+    amount: formatMoney(receivableTotal.value),
+  }),
 );
 const payableTitle = computed(() =>
-  $t('business-orders.detail.payableTitle', { amount: formatMoney(payableTotal.value) }),
+  $t('business-orders.detail.payableTitle', {
+    amount: formatMoney(payableTotal.value),
+  }),
 );
 
 /** 费用类型只用于备注列；历史行可能为 null，明确显示「未分类」而不是猜一个类型。 */
@@ -378,19 +435,6 @@ function payableRemark(line: OrderPayable): string {
         ? $t('business-orders.detail.settlementPerTrip')
         : '');
   return `${line.supplierName}(${feeCategoryText(line)})${settlementText}`;
-}
-
-/** 操作日志的 action 是机器值（如 order.status_changed），能翻就翻，翻不了原样显示。 */
-const LOG_ACTION_KEYS: Record<string, string> = {
-  'order.created': 'business-orders.detail.logActionCreated',
-  'order.deleted': 'business-orders.detail.logActionDeleted',
-  'order.status_changed': 'business-orders.detail.logActionStatus',
-  'order.updated': 'business-orders.detail.logActionUpdated',
-};
-
-function logActionText(action: string): string {
-  const key = LOG_ACTION_KEYS[action];
-  return key ? $t(key) : action;
 }
 
 /**
@@ -435,7 +479,10 @@ const financeRows = computed(() => {
       label: $t('shell.orders.finCollectionProgress'),
       value: formatRatio(value.collectionProgress),
     },
-    { label: $t('shell.orders.finPaymentProgress'), value: formatRatio(value.paymentProgress) },
+    {
+      label: $t('shell.orders.finPaymentProgress'),
+      value: formatRatio(value.paymentProgress),
+    },
     {
       label: $t('shell.orders.finApplicableReceivable'),
       value: formatMoney(value.applicableReceivable),
@@ -444,8 +491,14 @@ const financeRows = computed(() => {
       label: $t('shell.orders.finApplicablePayable'),
       value: formatMoney(value.applicablePayable),
     },
-    { label: $t('shell.orders.finGrossMargin'), value: formatRatio(value.grossMargin) },
-    { label: $t('shell.orders.finNetCashflow'), value: formatMoney(value.netCashflow) },
+    {
+      label: $t('shell.orders.finGrossMargin'),
+      value: formatRatio(value.grossMargin),
+    },
+    {
+      label: $t('shell.orders.finNetCashflow'),
+      value: formatMoney(value.netCashflow),
+    },
   ];
 });
 </script>
@@ -495,10 +548,17 @@ const financeRows = computed(() => {
         <Button v-if="canWrite" @click="ownershipOpen = true">
           {{ $t('shell.orders.assignTitle') }}
         </Button>
-        <Button data-testid="detail-download-template" @click="downloadTemplate">
+        <Button
+          data-testid="detail-download-template"
+          @click="downloadTemplate"
+        >
           {{ $t('business-orders.detail.downloadTemplate') }}
         </Button>
-        <Button type="link" @click="close">{{ $t('business-orders.detail.backToList') }}</Button>
+        <Button type="link" @click="close">
+{{
+          $t('business-orders.detail.backToList')
+        }}
+</Button>
       </Space>
     </template>
 
@@ -508,7 +568,11 @@ const financeRows = computed(() => {
     <div v-else-if="error" class="alert alert-danger" role="alert">
       <div class="fw-semibold">{{ error }}</div>
       <div class="small">{{ $t('shell.orders.detailErrorHint') }}</div>
-      <button class="btn btn-sm btn-outline-secondary mt-2" type="button" @click="retry">
+      <button
+        class="btn btn-sm btn-outline-secondary mt-2"
+        type="button"
+        @click="retry"
+      >
         {{ $t('shell.common.retry') }}
       </button>
     </div>
@@ -525,14 +589,20 @@ const financeRows = computed(() => {
       </div>
 
       <section data-testid="detail-basic-info">
-        <h4 class="oms-section-title">{{ $t('business-orders.detail.basicTitle') }}</h4>
+        <h4 class="oms-section-title">
+          {{ $t('business-orders.detail.basicTitle') }}
+        </h4>
         <div class="oms-table-scroll">
           <table class="table table-sm table-bordered oms-detail-table mb-0">
             <tbody>
               <tr>
-                <th class="oms-detail-label">{{ $t('shell.orders.colOrderNumber') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colOrderNumber') }}
+                </th>
                 <td>{{ detail.orderNumber }}</td>
-                <th class="oms-detail-label">{{ $t('shell.orders.colStatus') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colStatus') }}
+                </th>
                 <td>
                   <span :class="statusBadgeClass(detail.status)">
                     {{ $t(ORDER_STATUS_LABEL_KEYS[detail.status]) }}
@@ -540,46 +610,93 @@ const financeRows = computed(() => {
                 </td>
               </tr>
               <tr>
-                <th class="oms-detail-label">{{ $t('shell.orders.colType') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colType') }}
+                </th>
                 <td>{{ $t(ORDER_TYPE_LABEL_KEYS[detail.orderType]) }}</td>
-                <th class="oms-detail-label">{{ $t('shell.orders.colCustomer') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colCustomer') }}
+                </th>
                 <td>{{ detail.customerName }}</td>
               </tr>
               <tr>
-                <th class="oms-detail-label">{{ $t('shell.orders.colRoute') }}</th>
-                <td>{{ detail.routeName ?? '—' }}</td>
-                <th class="oms-detail-label">{{ $t('shell.orders.colDates') }}</th>
-                <td>{{ detail.departureDate ?? '—' }} → {{ detail.returnDate ?? '—' }}</td>
+                <th class="oms-detail-label">
+                  {{ $t('business-resources.guideFundRecords.formGuide') }}
+                </th>
+                <td colspan="3">
+                  <span v-if="detail.guideName">{{ detail.guideName }}</span>
+                  <span v-else class="text-muted">
+                    {{ $t('business-resources.guideSchedule.guideUnassigned') }}
+                  </span>
+                </td>
               </tr>
               <tr>
-                <th class="oms-detail-label">{{ $t('shell.orders.colPeople') }}</th>
-                <td>{{ detail.adultCount }} / {{ detail.childCount }} / {{ detail.personCount }}</td>
-                <th class="oms-detail-label">{{ $t('shell.orders.colReceivableTotal') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colRoute') }}
+                </th>
+                <td>{{ detail.routeName ?? '—' }}</td>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colDates') }}
+                </th>
+                <td>
+                  {{ detail.departureDate ?? '—' }} →
+                  {{ detail.returnDate ?? '—' }}
+                </td>
+              </tr>
+              <tr>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colPeople') }}
+                </th>
+                <td>
+                  {{ detail.adultCount }} / {{ detail.childCount }} /
+                  {{ detail.personCount }}
+                </td>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colReceivableTotal') }}
+                </th>
                 <td>{{ formatMoney(detail.receivableTotal) }}</td>
               </tr>
               <tr>
-                <th class="oms-detail-label">{{ $t('shell.orders.colPayableTotal') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colPayableTotal') }}
+                </th>
                 <td>{{ formatMoney(detail.payableTotal) }}</td>
-                <th class="oms-detail-label">{{ $t('shell.orders.colProfit') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colProfit') }}
+                </th>
                 <td :class="detail.profit < 0 ? 'text-danger' : 'text-success'">
                   {{ formatMoney(detail.profit) }}
                 </td>
               </tr>
               <tr>
-                <th class="oms-detail-label">{{ $t('shell.orders.colCreatedAt') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colCreatedAt') }}
+                </th>
                 <td>{{ formatDateTime(detail.createdAt) }}</td>
-                <th class="oms-detail-label">{{ $t('shell.orders.colUpdatedAt') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colUpdatedAt') }}
+                </th>
                 <td>{{ formatDateTime(detail.updatedAt) }}</td>
               </tr>
               <tr>
-                <th class="oms-detail-label">{{ $t('shell.orders.colStatusReason') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colStatusReason') }}
+                </th>
                 <td>{{ detail.statusReason ?? '—' }}</td>
-                <th class="oms-detail-label">{{ $t('shell.orders.colVersion') }}</th>
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colVersion') }}
+                </th>
                 <td>{{ detail.version }}</td>
               </tr>
               <tr>
-                <th class="oms-detail-label">{{ $t('shell.orders.colRemark') }}</th>
-                <td colspan="3" class="text-break" style="white-space: pre-wrap">
+                <th class="oms-detail-label">
+                  {{ $t('shell.orders.colRemark') }}
+                </th>
+                <td
+                  colspan="3"
+                  class="text-break"
+                  style="white-space: pre-wrap"
+                >
                   {{ detail.remark ?? '—' }}
                 </td>
               </tr>
@@ -589,9 +706,15 @@ const financeRows = computed(() => {
       </section>
 
       <section v-if="financeRows.length > 0" data-testid="detail-finance-strip">
-        <h4 class="oms-section-title">{{ $t('shell.orders.financeSection') }}</h4>
+        <h4 class="oms-section-title">
+          {{ $t('shell.orders.financeSection') }}
+        </h4>
         <dl class="oms-finance-strip">
-          <div v-for="row in financeRows" :key="row.label" class="oms-finance-item">
+          <div
+            v-for="row in financeRows"
+            :key="row.label"
+            class="oms-finance-item"
+          >
             <dt>{{ row.label }}</dt>
             <dd>{{ row.value }}</dd>
           </div>
@@ -604,9 +727,13 @@ const financeRows = computed(() => {
           <table class="table table-hover oms-data-table mb-0">
             <thead>
               <tr>
-                <th style="width: 52px">{{ $t('business-orders.detail.colIndex') }}</th>
+                <th style="width: 52px">
+                  {{ $t('business-orders.detail.colIndex') }}
+                </th>
                 <th>{{ $t('business-orders.detail.colReceivableItem') }}</th>
-                <th class="text-end" style="width: 140px">{{ $t('shell.orders.colAmount') }}</th>
+                <th class="text-end" style="width: 140px">
+                  {{ $t('shell.orders.colAmount') }}
+                </th>
                 <th>{{ $t('shell.orders.colRemark') }}</th>
               </tr>
             </thead>
@@ -633,9 +760,13 @@ const financeRows = computed(() => {
           <table class="table table-hover oms-data-table mb-0">
             <thead>
               <tr>
-                <th style="width: 52px">{{ $t('business-orders.detail.colIndex') }}</th>
+                <th style="width: 52px">
+                  {{ $t('business-orders.detail.colIndex') }}
+                </th>
                 <th>{{ $t('business-orders.detail.colPayableItem') }}</th>
-                <th class="text-end" style="width: 140px">{{ $t('shell.orders.colAmount') }}</th>
+                <th class="text-end" style="width: 140px">
+                  {{ $t('shell.orders.colAmount') }}
+                </th>
                 <th>{{ $t('shell.orders.colRemark') }}</th>
               </tr>
             </thead>
@@ -669,18 +800,28 @@ const financeRows = computed(() => {
             </tbody>
           </table>
         </div>
-        <p class="mt-2 small text-muted">{{ $t('shell.orders.availableNote') }}</p>
+        <p class="mt-2 small text-muted">
+          {{ $t('shell.orders.availableNote') }}
+        </p>
       </section>
 
       <section data-testid="detail-logs">
-        <h4 class="oms-section-title">{{ $t('business-orders.detail.logTitle') }}</h4>
+        <h4 class="oms-section-title">
+          {{ $t('business-orders.detail.logTitle') }}
+        </h4>
         <div class="oms-table-scroll">
           <table class="table table-hover oms-data-table mb-0">
             <thead>
               <tr>
-                <th style="width: 170px">{{ $t('business-orders.detail.colLogTime') }}</th>
-                <th style="width: 140px">{{ $t('business-orders.detail.colLogActor') }}</th>
-                <th style="width: 160px">{{ $t('business-orders.detail.colLogAction') }}</th>
+                <th style="width: 170px">
+                  {{ $t('business-orders.detail.colLogTime') }}
+                </th>
+                <th style="width: 140px">
+                  {{ $t('business-orders.detail.colLogActor') }}
+                </th>
+                <th style="width: 160px">
+                  {{ $t('business-orders.detail.colLogAction') }}
+                </th>
                 <th>{{ $t('business-orders.detail.colLogDetail') }}</th>
               </tr>
             </thead>
@@ -688,15 +829,14 @@ const financeRows = computed(() => {
               <tr v-for="row in logs" :key="row.id">
                 <td>{{ formatDateTime(row.createdAt) }}</td>
                 <td>{{ row.actorName }}</td>
-                <td>{{ logActionText(row.action) }}</td>
+                <td>{{ orderLogActionLabel(row.action, $t) }}</td>
                 <td class="text-muted">{{ row.detail }}</td>
               </tr>
               <tr v-if="logs.length === 0">
                 <td class="py-3 text-center text-muted" colspan="4">
                   <div v-if="logsLoading">{{ $t('shell.common.loading') }}</div>
                   <template v-else>
-                    <div>{{ logsError || $t('business-orders.detail.logsEmpty') }}</div>
-                    <div class="small mt-1">{{ $t('business-orders.detail.logsGap') }}</div>
+                    <div>{{ logsError || $t(ORDER_LOG_EMPTY_KEY) }}</div>
                   </template>
                 </td>
               </tr>
@@ -722,8 +862,14 @@ const financeRows = computed(() => {
       </div>
 
       <div class="mt-4">
-        <h4 class="oms-section-title">{{ $t('shell.orders.invoicesSection') }}</h4>
-        <AttachmentPanel :can-write="canApply" :entity-id="detail.id" entity-type="order_invoice" />
+        <h4 class="oms-section-title">
+          {{ $t('shell.orders.invoicesSection') }}
+        </h4>
+        <AttachmentPanel
+          :can-write="canApply"
+          :entity-id="detail.id"
+          entity-type="order_invoice"
+        />
       </div>
     </template>
   </Drawer>
@@ -751,10 +897,16 @@ const financeRows = computed(() => {
   >
     <ul class="oms-pick-list">
       <li v-for="line in applyPickerLines" :key="line.id">
-        <button class="btn btn-link p-0 text-decoration-none" type="button" @click="pickApplyLine(line)">
+        <button
+          class="btn btn-link p-0 text-decoration-none"
+          type="button"
+          @click="pickApplyLine(line)"
+        >
           {{ line.name }}
         </button>
-        <span class="small text-muted ms-2">{{ formatMoney(line.availableAmount) }}</span>
+        <span class="small text-muted ms-2">{{
+          formatMoney(line.availableAmount)
+        }}</span>
       </li>
     </ul>
   </Modal>
@@ -765,7 +917,9 @@ const financeRows = computed(() => {
     :confirm-loading="transitioning"
     :mask-closable="!transitioning"
     :ok-button-props="{ danger: pendingAction === 'cancel' }"
-    :ok-text="pendingAction ? actionLabel(pendingAction) : $t('shell.common.confirm')"
+    :ok-text="
+      pendingAction ? actionLabel(pendingAction) : $t('shell.common.confirm')
+    "
     :open="pendingAction !== null"
     :title="pendingAction ? actionLabel(pendingAction) : ''"
     @cancel="closeAction"

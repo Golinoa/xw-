@@ -3,6 +3,7 @@ import {
   FINANCE_APPLICATION_STATUSES,
   type FinanceApplicationItem,
   type FinanceApplicationKind,
+  type FinanceApplicationRecordKind,
   type FinanceApplicationStatus,
   PAYMENT_METHODS,
   type PaymentMethod,
@@ -18,11 +19,12 @@ import { sumMoney } from './finance-totals';
  */
 
 export const APPLICATION_KIND_LABEL_KEYS: Record<
-  FinanceApplicationKind,
+  FinanceApplicationRecordKind,
   string
 > = {
   receipt: 'finance-pages.applications.kindReceipt',
   payment: 'finance-pages.applications.kindPayment',
+  refund: 'finance-pages.applications.kindRefund',
 };
 
 export const APPLICATION_KINDS: readonly FinanceApplicationKind[] = [
@@ -360,6 +362,10 @@ export function orderGroupsOf(
     if (item.kind === 'receipt') {
       group.receiptCount += 1;
       group.receiptAmount = sumMoney([group.receiptAmount, item.amount]);
+    } else if (item.kind === 'refund') {
+      // 退款是「已收的钱退出去」，冲抵收款而不是增加付款：混进 paymentAmount
+      // 会让这单看起来付给了供应商一笔钱。计数也只算在收款口径里。
+      group.receiptAmount = sumMoney([group.receiptAmount, -item.amount]);
     } else {
       group.paymentCount += 1;
       group.paymentAmount = sumMoney([group.paymentAmount, item.amount]);
@@ -387,11 +393,11 @@ export function orderStatusOf(group: OrderGroup): OrderStatusTone {
 }
 
 /** 收款绿、付款红：与目标站 rv-type-bdg-green / rv-type-bdg-red 同名，样式直接复用。 */
-export function typeBadgeClass(kind: FinanceApplicationKind): string {
+export function typeBadgeClass(kind: FinanceApplicationRecordKind): string {
   return kind === 'receipt' ? 'rv-type-bdg-green' : 'rv-type-bdg-red';
 }
 
-export function amountClassOf(kind: FinanceApplicationKind): string {
+export function amountClassOf(kind: FinanceApplicationRecordKind): string {
   return kind === 'receipt' ? 'text-success' : 'text-danger';
 }
 
