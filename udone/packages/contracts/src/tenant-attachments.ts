@@ -8,6 +8,7 @@ import { z } from 'zod';
  */
 export const TENANT_ATTACHMENT_ENTITY_TYPES = [
   'finance_voucher',
+  'order_contract',
   'order_invoice',
   'order_itinerary',
   'supplier_image',
@@ -17,11 +18,33 @@ export const tenantAttachmentEntityTypeSchema = z.enum(TENANT_ATTACHMENT_ENTITY_
 
 export const TENANT_ATTACHMENT_MAX_BYTES = 26_214_400;
 
+/**
+ * 合同附件不吃公司配置里的「附件策略」。
+ *
+ * 那套策略是给行程图片/凭证用的（默认 10MB、只收图片与 PDF），合同是客户签回来的
+ * Word 和扫描件，套上去会把正常合同挡在门外。目标站口径就是 20MB + 图片/PDF/Word，
+ * 所以合同走独立常量，改公司附件策略不会影响合同上传。
+ */
+export const ORDER_CONTRACT_ATTACHMENT_POLICY = {
+  allowedTypes: [
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'application/pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ],
+  maxBytes: 20 * 1024 * 1024,
+  maxPerEntity: 20,
+} as const;
+
 export const TENANT_ATTACHMENT_CONTENT_TYPES = [
   'image/png',
   'image/jpeg',
   'image/webp',
   'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ] as const;
 
 export const tenantAttachmentStatusSchema = z.enum(['pending', 'stored']);

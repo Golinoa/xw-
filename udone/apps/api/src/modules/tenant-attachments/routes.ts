@@ -9,6 +9,7 @@ import {
   createTenantAttachmentRequestSchema,
   deleteTenantAttachmentRequestSchema,
   listTenantAttachmentsQuerySchema,
+  ORDER_CONTRACT_ATTACHMENT_POLICY,
 } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
 import type { ApiEnvironment } from '../../middleware/auth';
@@ -30,6 +31,7 @@ const permissionByEntityType = {
     write: PERMISSIONS.FINANCE_WRITE,
   },
   order_invoice: { read: PERMISSIONS.FINANCE_WRITE, write: PERMISSIONS.FINANCE_WRITE },
+  order_contract: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
   order_itinerary: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
   // 车辆实拍由计调上传，销售只看：计调有 order.write，销售有 order.read。
   supplier_image: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
@@ -157,7 +159,10 @@ tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), a
     context.env.COMPANY_SETTINGS_REPOSITORY ??
     companySettingsRepository(context.env, context.get('authToken'))
   ).get(organizationId);
-  const policy = attachmentPolicyOf(settings.data);
+  const policy: { allowedTypes: readonly string[]; maxBytes: number; maxPerEntity: number } =
+    body.entityType === 'order_contract'
+      ? ORDER_CONTRACT_ATTACHMENT_POLICY
+      : attachmentPolicyOf(settings.data);
   if (body.byteSize > policy.maxBytes) {
     throw new ApiHttpError(
       400,

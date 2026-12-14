@@ -37,10 +37,12 @@ import {
   Popconfirm,
   Select,
   Textarea,
+  Upload,
 } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney, formatRatio } from '#/lib/format';
+import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import { useCustomerOptions } from '#/views/trade/order/customer-options';
@@ -67,6 +69,12 @@ import {
   recognizedFieldCount,
   routeMatchOptions,
 } from './ai-suggest';
+import {
+  CONTRACT_ACCEPT,
+  contractContentType,
+  contractFileRejection,
+  formatFileSize,
+} from './contract-files';
 import {
   buildQuickCustomerRequest,
   describeQuickCustomerError,
@@ -899,6 +907,60 @@ function describeError(error: unknown): string {
   return $t('business-orders.createOrder.createFailed');
 }
 
+/* ── 合同附件：选文件先存在内存，订单建好拿到 id 再走三步上传 ────────
+ * 附件实体必须有 entityId，而下单前订单还不存在，所以上传只能排在 createOrder 之后。 */
+const contractFiles = ref<File[]>([]);
+
+/** antd Upload 的 beforeUpload：返回 false 拦下组件自己的上传，文件留在本地等下单。 */
+function onContractPick(file: File): boolean {
+  const rejection = contractFileRejection(file);
+  if (rejection === 'too_large') {
+    message.warning($t('business-orders.createOrder.contractTooLarge'));
+    return false;
+  }
+  if (rejection === 'unsupported') {
+    message.warning($t('business-orders.createOrder.contractTypeRejected'));
+    return false;
+  }
+  contractFiles.value = [...contractFiles.value, file];
+  return false;
+}
+
+function removeContractFile(index: number) {
+  contractFiles.value = contractFiles.value.filter((_, position) => position !== index);
+}
+
+/** 逐张上传并返回成功数量；单张失败不影响订单本身，也不会中断后面的文件。 */
+async function uploadContractFiles(orderId: string): Promise<number> {
+  let uploaded = 0;
+  for (const file of contractFiles.value) {
+    const contentType = contractContentType(file);
+    if (contentType === null) continue;
+    try {
+      const created = await authStore.api.call('createTenantAttachment', {
+        body: {
+          entityType: 'order_contract',
+          entityId: orderId,
+          fileName: file.name,
+          contentType,
+          byteSize: file.size,
+        },
+      });
+      const response = await uploadToSignedUrl(created, file);
+      if (!response.ok) throw new Error('contract upload rejected');
+      await authStore.api.call('completeTenantAttachment', {
+        params: { attachmentId: created.attachmentId },
+        body: { attachmentId: created.attachmentId },
+      });
+      uploaded += 1;
+    } catch {
+      // 记在 console 里便于排障；界面上只报「几张成功几张失败」，不把技术错误抛给用户。
+      console.warn('[order-contract] upload failed', file.name);
+    }
+  }
+  return uploaded;
+}
+
 async function submit() {
   if (!canWrite.value || submitting.value) {
     return;
@@ -917,9 +979,24 @@ async function submit() {
   }
   submitting.value = true;
   try {
-    await authStore.api.call('createOrder', { body });
+    const created = await authStore.api.call('createOrder', { body });
+    const orderId = created.order.id;
+    const requested = contractFiles.value.length;
+    const uploaded = requested > 0 ? await uploadContractFiles(orderId) : 0;
     message.success($t('business-orders.createOrder.created'));
-    await router.push('/orders');
+    if (requested > 0) {
+      if (uploaded === requested) {
+        message.success($t('business-orders.createOrder.contractUploaded', { count: uploaded }));
+      } else {
+        message.warning(
+          $t('business-orders.createOrder.contractUploadPartial', {
+            failed: requested - uploaded,
+            total: requested,
+          }),
+        );
+      }
+    }
+    await router.push(uploaded > 0 ? `/orders?open=${orderId}` : '/orders');
   } catch (error) {
     submitFailed.value = describeError(error);
   } finally {
@@ -1403,20 +1480,56 @@ onMounted(() => {
 
         <div class="card oms-card oms-filter-card mb-3" data-testid="contract-attachment-card">
           <div class="card-header bg-white py-2 px-3">
-            <span class="tx-md c-text"><i class="bi bi-paperclip me-1 c-blue"></i>合同附件</span>
+            <span class="tx-md c-text"
+              ><i class="bi bi-paperclip me-1 c-blue"></i
+              >{{ $t('business-orders.createOrder.contractTitle') }}</span
+            >
             <p class="text-muted small mb-0 mt-1">
-              目标站支持图片 / PDF / Word，单个文件不超过 20MB；保存订单后可在详情里上传
+              {{ $t('business-orders.createOrder.contractHint') }}
             </p>
           </div>
           <div class="card-body py-3 px-3">
-            <ul class="small text-muted mb-0 ps-3">
-              <li>
-                租户附件实体类型 TENANT_ATTACHMENT_ENTITY_TYPES 只有 finance_voucher /
-                order_invoice / order_itinerary / supplier_image，没有订单合同类型
+            <Upload
+              :accept="CONTRACT_ACCEPT"
+              :before-upload="onContractPick"
+              :disabled="!canWrite || submitting"
+              :multiple="true"
+              :show-upload-list="false"
+            >
+              <Button data-testid="contract-pick">
+                <i class="bi bi-upload me-1"></i
+                >{{ $t('business-orders.createOrder.contractPick') }}
+              </Button>
+            </Upload>
+            <ul
+              v-if="contractFiles.length > 0"
+              class="list-unstyled mt-2 mb-0"
+              data-testid="contract-file-list"
+            >
+              <li
+                v-for="(file, index) in contractFiles"
+                :key="`${file.name}-${index}`"
+                class="contract-file-row"
+              >
+                <i class="bi bi-file-earmark-text"></i>
+                <span class="contract-file-name">{{ file.name }}</span>
+                <span class="contract-file-size">{{ formatFileSize(file.size) }}</span>
+                <button
+                  class="btn btn-link btn-sm p-0"
+                  type="button"
+                  :aria-label="$t('business-orders.createOrder.contractRemove')"
+                  @click="removeContractFile(index)"
+                >
+                  <i class="bi bi-x-lg"></i>
+                </button>
               </li>
-              <li>createTenantAttachment 要求 entityId 为订单 uuid，本页提交前还没有订单 id</li>
-              <li>缺口：需要 order_contract 实体类型 + 下单后回填，才能在这里真上传</li>
             </ul>
+            <p v-else class="text-muted small mb-0 mt-2" data-testid="contract-file-empty">
+              {{ $t('business-orders.createOrder.contractEmpty') }}
+            </p>
+            <p class="text-muted small mb-0 mt-1">
+              {{ $t('business-orders.createOrder.contractPendingNote') }}
+            </p>
           </div>
         </div>
 
@@ -2054,6 +2167,28 @@ onMounted(() => {
 }
 .oms-amount-input {
   width: 150px;
+}
+.contract-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.contract-file-row > i {
+  color: #64748b;
+}
+.contract-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #334155;
+}
+.contract-file-size {
+  color: #94a3b8;
+  font-size: 12px;
 }
 .ai-card .ai-header {
   background: linear-gradient(90deg, #7c3aed, #6d28d9);

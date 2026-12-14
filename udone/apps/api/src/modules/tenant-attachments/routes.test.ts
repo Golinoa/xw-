@@ -119,6 +119,37 @@ describe('tenant attachment routes', () => {
     });
   });
 
+  // 合同附件是新建订单页的下单后上传入口：实体类型必须被契约接受，Word 也要过白名单。
+  it('accepts an order contract Word upload under order.write', async () => {
+    const repository = repositoryStub({
+      create: vi.fn().mockResolvedValue({
+        status: 'created',
+        attachment_id: ATTACHMENT,
+        storage_path: `org/${ORG}/order_contract/${ORDER}/x-contract.docx`,
+      }),
+    });
+    const { testApp, env } = setup(repository);
+    const response = await testApp.request(
+      '/api/attachments',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          entityType: 'order_contract',
+          entityId: ORDER,
+          fileName: '合同.docx',
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          byteSize: 5,
+        }),
+      },
+      env,
+    );
+    expect(response.status).toBe(201);
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ entityType: 'order_contract' }),
+    );
+  });
+
   it('refuses complete before the object exists', async () => {
     const adapter = adapterStub();
     adapter.headObject.mockResolvedValue(null);
