@@ -183,8 +183,16 @@ export const financeApplicationItemSchema = z.object({
   orderId: z.string().min(1),
   orderNumber: z.string(),
   customerName: z.string(),
-  lineId: z.string().min(1),
-  /** 明细行名称的快照，不随订单编辑而漂移。 */
+  /**
+   * 这笔钱挂的明细行 id。
+   *
+   * 退款不挂自己的明细行（库上 receivable_id / payable_id 都是 NULL）：它退的是
+   * 原收款那一笔，库函数确认金额时也是回到原收款的明细行上扣。服务端能顺着
+   * refundOf 找回原收款的明细行时就填它，连原收款的行也被删掉了才给 null——
+   * 那是一个真实存在的状态（历史数据），不该让整个详情接口 500。
+   */
+  lineId: z.string().min(1).nullable(),
+  /** 明细行名称的快照，不随订单编辑而漂移。行已无法追溯时是占位文案。 */
   lineName: z.string(),
   /**
    * 应付明细的供应商名。收款申请挂的是应收明细，没有供应商，写 null；

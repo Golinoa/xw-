@@ -427,4 +427,107 @@ describe('refund a receipt through the database function', () => {
       expect(result.application.status).toBe('pending');
     }
   });
+
+  /**
+   * 退款自己不挂明细行（库上两列都是 NULL）。回读时若不顺着 refund_of 回到原收款，
+   * lineId 就是空串——契约要求至少一个字符，于是「退款创建成功、接口却 500」。
+   * 线上真出过这条：钱退出来了，页面报「服务暂时不可用」。
+   */
+  it('reads the refund line back from the receipt it reverses', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        urls.push(url);
+        const rows = url.includes('rpc/create_finance_refund')
+          ? [{ result_application_id: 'app-refund', error_code: null }]
+          : url.includes('id=in.(app-1)')
+            ? [{ id: 'app-1', receivable_id: 'rec-1', payable_id: null, line_name: '团费' }]
+            : url.includes('/rest/v1/finance_applications?')
+              ? [
+                  applicationRow({
+                    id: 'app-refund',
+                    kind: 'refund',
+                    refund_of: 'app-1',
+                    receivable_id: null,
+                    payable_id: null,
+                    line_name: null,
+                  }),
+                ]
+              : url.includes('order_receivables?')
+                ? [{ id: 'rec-1', name: '团费' }]
+                : [];
+        return new Response(JSON.stringify(rows), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}`,
+          },
+        });
+      }),
+    );
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+    const result = await repository.createRefund('org-alpha', {
+      receiptApplicationId: 'app-1',
+      amount: 1200,
+      method: 'bank',
+      occurredOn: '2026-12-16',
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.application.lineId).toBe('rec-1');
+      expect(result.application.lineName).toBe('团费');
+    }
+    expect(urls.some((url) => url.includes('id=in.(app-1)'))).toBe(true);
+  });
+
+  it('leaves the refund line empty when the reversed receipt has no line either', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        const rows = url.includes('rpc/create_finance_refund')
+          ? [{ result_application_id: 'app-refund', error_code: null }]
+          : url.includes('id=in.(app-1)')
+            ? [{ id: 'app-1', receivable_id: null, payable_id: null, line_name: null }]
+            : url.includes('/rest/v1/finance_applications?')
+              ? [
+                  applicationRow({
+                    id: 'app-refund',
+                    kind: 'refund',
+                    refund_of: 'app-1',
+                    receivable_id: null,
+                    payable_id: null,
+                    line_name: null,
+                  }),
+                ]
+              : [];
+        return new Response(JSON.stringify(rows), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}`,
+          },
+        });
+      }),
+    );
+    const repository = createSupabaseFinanceApplicationRepository(environment, 'token');
+
+    const result = await repository.createRefund('org-alpha', {
+      receiptApplicationId: 'app-1',
+      amount: 1200,
+      method: 'bank',
+      occurredOn: '2023-12-16',
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      // null 而不是空串：契约这一列允许 null（历史数据里明细行可能真的没了）。
+      expect(result.application.lineId).toBeNull();
+      expect(result.application.lineName).toBe('（明细已删除）');
+    }
+  });
 });

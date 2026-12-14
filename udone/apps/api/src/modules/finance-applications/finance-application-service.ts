@@ -54,6 +54,14 @@ const SORT_COLUMNS: Record<string, string> = {
   occurredOn: 'occurred_on',
 };
 
+/** 退款要回填的原收款信息：只有它知道这笔钱原本挂在哪条明细行上。 */
+type RefundParentRow = {
+  id: string;
+  receivable_id: string | null;
+  payable_id: string | null;
+  line_name: string | null;
+};
+
 type ApplicationRow = {
   id: string;
   /** 读侧认得 refund；创建端点仍然只收 receipt / payment。 */
@@ -301,6 +309,11 @@ export function createSupabaseFinanceApplicationRepository(
     orders: Map<string, OrderBriefRow>;
     customers: Map<string, string>;
     lines: Map<string, string>;
+    /**
+     * 原收款申请 id → 它的明细行信息。退款自己不挂明细行，界面上的「项目」列
+     * 与「供应商」列只能顺着 refund_of 回到原收款去取，否则退款的这一列永远是空的。
+     */
+    refundParents: Map<string, RefundParentRow>;
     /** 应付明细 id → 供应商名。键是明细而不是供应商：申请这一行只知道自己挂在哪条明细上。 */
     lineSuppliers: Map<string, string>;
     /** 提交人 id → 显示名。目标站的「提交人」列写的是人名，不是「你 / 其他成员」。 */
@@ -313,8 +326,31 @@ export function createSupabaseFinanceApplicationRepository(
     const payableIds = rows
       .map((row) => row.payable_id)
       .filter((id): id is string => typeof id === 'string');
+    const refundParentIds = [
+      ...new Set(
+        rows.map((row) => row.refund_of).filter((id): id is string => typeof id === 'string'),
+      ),
+    ];
 
     return (async () => {
+      const refundParents = new Map<string, RefundParentRow>();
+      // 退款先找回原收款：它的 receivable_id / payable_id 才是这笔钱真正挂的明细行。
+      // 这一步必须在那几个按 id 批量取名称的查询之前，否则退款的明细行永远查不到名字。
+      if (refundParentIds.length > 0) {
+        const parentRows = await client.rest<RefundParentRow[]>(
+          `finance_applications?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList(refundParentIds)}&select=id,receivable_id,payable_id,line_name`,
+          { organizationId },
+        );
+        for (const row of parentRows) {
+          refundParents.set(row.id, row);
+          if (row.receivable_id && !receivableIds.includes(row.receivable_id)) {
+            receivableIds.push(row.receivable_id);
+          }
+          if (row.payable_id && !payableIds.includes(row.payable_id)) {
+            payableIds.push(row.payable_id);
+          }
+        }
+      }
       const orders = new Map<string, OrderBriefRow>();
       const customers = new Map<string, string>();
       const lines = new Map<string, string>();
@@ -406,7 +442,7 @@ export function createSupabaseFinanceApplicationRepository(
         }
       }
 
-      return { orders, customers, lines, lineSuppliers, submitters };
+      return { orders, customers, lines, lineSuppliers, refundParents, submitters };
     })();
   }
 
@@ -417,11 +453,19 @@ export function createSupabaseFinanceApplicationRepository(
       customers: Map<string, string>;
       lines: Map<string, string>;
       lineSuppliers: Map<string, string>;
+      refundParents: Map<string, RefundParentRow>;
       submitters: Map<string, string>;
     },
   ): FinanceApplicationItem {
     const order = decoration.orders.get(row.order_id);
-    const lineId = row.receivable_id ?? row.payable_id ?? '';
+    // 退款自己没有明细行，顺着 refund_of 回到原收款取；原收款那行也被删了才是 null。
+    const refundParent = row.refund_of ? decoration.refundParents.get(row.refund_of) : undefined;
+    const lineId =
+      row.receivable_id ??
+      row.payable_id ??
+      refundParent?.receivable_id ??
+      refundParent?.payable_id ??
+      null;
     return {
       id: row.id,
       kind: row.kind,
@@ -435,10 +479,18 @@ export function createSupabaseFinanceApplicationRepository(
       lineId,
       // 优先用申请自己快照的名称：明细被删（脱钩）之后，行表里查不到原名，
       // 而财务事后核账必须看得出这笔是什么费用。
-      lineName: row.line_name ?? decoration.lines.get(lineId) ?? '（明细已删除）',
+      lineName:
+        row.line_name ??
+        (lineId ? decoration.lines.get(lineId) : undefined) ??
+        refundParent?.line_name ??
+        '（明细已删除）',
       // 收款申请挂的是应收明细，本来就没有供应商，这里必须是 null 而不是空串：
       // 空串会在界面上显示成一列空白，看起来像「供应商没查到」。
-      supplierName: row.payable_id ? (decoration.lineSuppliers.get(row.payable_id) ?? null) : null,
+      supplierName: row.payable_id
+        ? (decoration.lineSuppliers.get(row.payable_id) ?? null)
+        : refundParent?.payable_id
+          ? (decoration.lineSuppliers.get(refundParent.payable_id) ?? null)
+          : null,
       // 订单读不到（权限边界外）时同样给 null：`—` 是展示层的事，契约层只说「不知道」。
       orderStatus: order?.status ?? null,
       amount: row.amount,
