@@ -7,6 +7,7 @@ import type {
   SortOrder,
 } from '@erp/contracts';
 import { ERROR_CODES } from '@erp/contracts';
+import { firstRpcRow } from '../../lib/rpc-result';
 import type { RestClient } from '../../lib/rest-client';
 import { createRestClient } from '../../lib/rest-client';
 import type { ApiEnvironment } from '../../middleware/auth';
@@ -245,19 +246,20 @@ export function createSupabaseLocalTourRosterRepository(
     },
 
     async updateStatus({ organizationId, registrationId, status, tourId }) {
-      const rows = await client.rest<Array<{ status?: string | null }>>(
-        'rpc/update_local_tour_registration_status',
-        {
-          method: 'POST',
-          organizationId,
-          body: {
-            requested_departure_id: tourId,
-            requested_registration_id: registrationId,
-            requested_status: status,
-          },
+      const result = await client.rest<
+        { status?: string | null } | Array<{ status?: string | null }>
+      >('rpc/update_local_tour_registration_status', {
+        method: 'POST',
+        organizationId,
+        body: {
+          requested_departure_id: tourId,
+          requested_registration_id: registrationId,
+          requested_status: status,
         },
-      );
-      const row = rows[0];
+      });
+      // 这个函数是 RETURNS jsonb，PostgREST 给的是对象；按数组取下标会永远拿到 undefined，
+      // 表现成「状态已改但接口回 404」。
+      const row = firstRpcRow(result);
       if (!row || row.status === 'registration_not_found') return null;
       if (row.status !== 'updated') {
         throw new ApiHttpError(
