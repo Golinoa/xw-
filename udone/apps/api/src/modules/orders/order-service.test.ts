@@ -288,3 +288,59 @@ describe('order list two-hop filters', () => {
     expect(query).not.toContain('route_type');
   });
 });
+
+describe('order create fee categories', () => {
+  /**
+   * 线上事故回归（2026-12-14，0.1.50 生产）：PostgREST 对「单行单列」的 RPC 直接回
+   * 标量 `true`，不是 `[true]`。旧实现用 `accepted[0] !== true` 判定，于是费用分类
+   * 已经写进库、下单接口却在插入之后抛错 → 前端看到 500「服务暂时不可用」，订单却真的建了。
+   * 单测桩过去只回 `[true]`，本地永远绿，所以这里必须钉住标量这一支。
+   */
+  it('treats a scalar true from the fee-category RPC as success', async () => {
+    const urls = stubRest(
+      baseRoutes([
+        { match: 'rpc/create_order_with_items', rows: 'order-1' },
+        {
+          match: 'order_receivables?',
+          rows: [
+            {
+              id: 'rec-1',
+              order_id: 'order-1',
+              name: '团费',
+              fee_category: null,
+              amount: 12000,
+              confirmed_amount: 0,
+              pending_amount: 0,
+              available_amount: 12000,
+            },
+          ],
+        },
+        { match: 'rpc/set_order_receivable_fee_category', rows: true },
+      ]),
+    );
+
+    const created = await createSupabaseOrderRepository(environment, 'token').create(
+      ORGANIZATION_ID,
+      {
+        customerId: 'cust-1',
+        orderType: 'booking',
+        adultCount: 2,
+        childCount: 0,
+        receivables: [{ name: '团费', feeCategory: 'total', amount: 12000 }],
+        payables: [],
+      },
+    );
+
+    expect(created.id).toBe('order-1');
+    expect(urls.some((url) => url.includes('rpc/set_order_receivable_fee_category'))).toBe(true);
+  });
+
+  /** 同一口径：行程就绪判定也不能把标量 `true` 读成 false。 */
+  it('reads a scalar true from the itinerary RPC as ready', async () => {
+    stubRest(baseRoutes([{ match: 'rpc/order_itinerary_ready', rows: true }]));
+
+    await expect(
+      createSupabaseOrderRepository(environment, 'token').itineraryReady('order-1'),
+    ).resolves.toBe(true);
+  });
+});

@@ -549,6 +549,17 @@ export function createSupabaseOrderRepository(
     return names;
   }
 
+  /**
+   * PostgREST 对「单行单列」的 RPC 直接回标量（`true`），只有多行才回数组。
+   *
+   * 线上真实事故：`accepted[0] !== true` 把标量 `true` 判成失败——分类其实已经写进
+   * 库了，下单接口却在插入成功后抛 500，前端看到「服务暂时不可用」，订单却真的建了。
+   * 单测桩一直回 `[true]`，所以本地永远绿。
+   */
+  function rpcBoolean(value: boolean | boolean[] | null): boolean {
+    return Array.isArray(value) ? value[0] === true : value === true;
+  }
+
   /** 订单写入 RPC 不认识 fee_category，回读行 id 后再逐行设置。 */
   async function applyFeeCategories(
     organizationId: string,
@@ -559,12 +570,15 @@ export function createSupabaseOrderRepository(
       const category = input.feeCategory ?? null;
       const line = order.receivables.find((item) => item.name === input.name);
       if (!line || line.feeCategory === category) continue;
-      const accepted = await client.rest<boolean[]>('rpc/set_order_receivable_fee_category', {
-        method: 'POST',
-        organizationId,
-        body: { requested_line_id: line.id, requested_category: category },
-      });
-      if (accepted[0] !== true) {
+      const accepted = await client.rest<boolean | boolean[]>(
+        'rpc/set_order_receivable_fee_category',
+        {
+          method: 'POST',
+          organizationId,
+          body: { requested_line_id: line.id, requested_category: category },
+        },
+      );
+      if (!rpcBoolean(accepted)) {
         throw new Error('Setting the tour fee category was rejected');
       }
     }
@@ -917,11 +931,11 @@ export function createSupabaseOrderRepository(
 
   return {
     async itineraryReady(orderId) {
-      const rows = await client.rest<boolean[]>('rpc/order_itinerary_ready', {
+      const ready = await client.rest<boolean | boolean[]>('rpc/order_itinerary_ready', {
         method: 'POST',
         body: { requested_order_id: orderId },
       });
-      return rows[0] === true;
+      return rpcBoolean(ready);
     },
 
     async list(filter) {
