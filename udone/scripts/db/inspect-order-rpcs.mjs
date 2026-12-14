@@ -12,6 +12,7 @@ const API_BASE = 'https://api.supabase.com/v1';
 
 export const INSPECT_SQL = `
 select
+  n.nspname as schema,
   p.proname as name,
   pg_catalog.pg_get_function_identity_arguments(p.oid) as args,
   pg_catalog.pg_get_userbyid(p.proowner) as owner,
@@ -19,13 +20,14 @@ select
   pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role_execute
 from pg_catalog.pg_proc as p
 join pg_catalog.pg_namespace as n on n.oid = p.pronamespace
-where n.nspname = 'public'
-  and (
-    p.proname like '%order%'
-    or p.proname like '%receivable%'
-    or p.proname like '%payable%'
+where p.proname in (
+    'batch_lock_orders',
+    'reconcile_orders',
+    'soft_delete_orders',
+    'batch_finance_applications',
+    'restore_order'
   )
-order by p.proname
+order by p.proname, p.oid
 `;
 
 export async function inspectOrderRpcs({ token, projectRef, fetchImpl = globalThis.fetch } = {}) {
@@ -65,7 +67,9 @@ if (isCli) {
     });
     for (const row of rows) {
       console.log(
-        String(row.name) +
+        String(row.schema) +
+          '.' +
+          String(row.name) +
           '(' +
           String(row.args) +
           ') owner=' +
