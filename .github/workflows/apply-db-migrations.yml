@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs / reload-pgrst / count-auto-lock"
+        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs / reload-pgrst / count-auto-lock / probe-refund"
         required: true
         default: "dry-run"
         type: choice
@@ -38,6 +38,7 @@ on:
           - inspect-order-rpcs
           - reload-pgrst
           - count-auto-lock
+          - probe-refund
 
 permissions:
   contents: read
@@ -78,6 +79,7 @@ jobs:
             storage-apply) node scripts/db/ensure-storage-buckets.mjs --apply ;;
             inspect-order-rpcs) node scripts/db/inspect-order-rpcs.mjs ;;
             count-auto-lock) node scripts/db/count-auto-lock-candidates.mjs ;;
+            probe-refund) node scripts/db/probe-refund-sql.mjs ;;
             reload-pgrst) node scripts/db/reload-postgrest-schema.mjs ;;
             *) node scripts/db/apply-migrations.mjs --dry-run ;;
           esac
