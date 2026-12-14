@@ -143,7 +143,7 @@ const aiFieldLabelKeys: Record<OrderAiFieldName, string> = {
   adultCount: 'business-orders.createOrder.fieldAdultCount',
   childCount: 'business-orders.createOrder.fieldChildCount',
   customerName: 'business-orders.createOrder.fieldCustomer',
-  customerPhone: 'business-orders.createOrder.customerLabel',
+  customerPhone: 'business-orders.createOrder.aiFieldPhone',
   departureCity: 'business-orders.createOrder.fieldDepartureCity',
   departureDate: 'business-orders.createOrder.fieldDepartureDate',
   returnDate: 'business-orders.createOrder.fieldReturnDate',
@@ -197,6 +197,13 @@ function aiPatchFieldLabel(field: string): string {
 
 function aiFieldStatusLabel(status: OrderAiFieldStatus): string {
   return $t(AI_FIELD_STATUS_LABEL_KEYS[status]);
+}
+
+/** 三态图标：已识别绿勾、必填未识别红叹号、选填未识别灰横线，避免整片色块糊在一起。 */
+function aiFieldIconClass(status: OrderAiFieldStatus): string {
+  if (status === 'ok') return 'bi-check-circle-fill text-success';
+  if (status === 'required') return 'bi-exclamation-circle-fill text-danger';
+  return 'bi-dash-circle text-secondary';
 }
 
 function aiNoticeLabel(notice: OrderAiNotice): string {
@@ -1504,21 +1511,20 @@ onMounted(() => {
               <div class="mt-2 small text-muted">
                 {{ $t('business-orders.createOrder.aiRecognizedCount', { count: aiRecognized }) }}
               </div>
-              <div class="mt-2 d-flex flex-wrap gap-1">
-                <span
+              <ul class="ai-field-grid mt-2 mb-0">
+                <li
                   v-for="field in aiFields"
                   :key="field.key"
-                  class="badge"
-                  :class="
-                    field.status === 'ok'
-                      ? 'bg-success'
-                      : field.status === 'required'
-                        ? 'bg-danger'
-                        : 'bg-secondary'
-                  "
-                  >{{ aiFieldLabel(field.key) }}：{{ aiFieldStatusLabel(field.status) }}</span
+                  class="ai-field-row"
+                  :data-testid="`ai-field-${field.key}`"
                 >
-              </div>
+                  <i class="bi" :class="aiFieldIconClass(field.status)" aria-hidden="true"></i>
+                  <span class="ai-field-name">{{ aiFieldLabel(field.key) }}</span>
+                  <span class="ai-field-state" :class="`is-${field.status}`">{{
+                    aiFieldStatusLabel(field.status)
+                  }}</span>
+                </li>
+              </ul>
               <AlertBox
                 v-for="notice in aiNoticeKeys"
                 :key="notice"
@@ -2055,6 +2061,42 @@ onMounted(() => {
 .ai-card .ai-analyze {
   background: #7c3aed;
   border-color: #7c3aed;
+}
+/* 识别结果按两列对齐，字段名与状态各占一栏，比一排彩色 badge 好扫。 */
+.ai-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 14px;
+  padding: 0;
+  list-style: none;
+}
+.ai-field-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.ai-field-row > i {
+  font-size: 10px;
+  line-height: 1;
+}
+.ai-field-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #475569;
+}
+.ai-field-state {
+  color: #94a3b8;
+}
+.ai-field-state.is-ok {
+  color: #15803d;
+}
+.ai-field-state.is-required {
+  color: #b91c1c;
 }
 .oms-summary-block {
   border-radius: 8px;

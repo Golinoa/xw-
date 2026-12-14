@@ -96,6 +96,7 @@
     "quickCreateSourcePlaceholder": "Optional, select a source",
     "quickCreateSuccess": "Customer \"{name}\" was created and selected.",
     "quickCreateTitle": "Quick-create customer",
+    "aiFieldPhone": "Phone",
     "aiFieldTotalAmount": "Total amount",
     "fieldDepartureCity": "Departure city",
     "addPayable": "Add payable line",

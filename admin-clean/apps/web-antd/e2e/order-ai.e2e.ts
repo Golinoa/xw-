@@ -203,6 +203,23 @@ test('粘贴聊天记录解析后，点「填入表单」才改表单，建单�
   await expect(page.getByTestId('ai-engine')).toContainText('gpt-4o-mini');
   await expect(page.getByTestId('ai-engine-configure')).toHaveCount(0);
 
+  // 字段三态是两列表格：9 个字段名必须唯一，「客户」和「联系电话」不能都叫「客户」。
+  await expect(page.locator('.ai-field-row')).toHaveCount(9);
+  const fieldNames = await page.locator('.ai-field-row .ai-field-name').allInnerTexts();
+  expect(fieldNames).toStrictEqual([
+    '成人人数',
+    '儿童人数',
+    '客户',
+    '联系电话',
+    '出发地',
+    '出发日期',
+    '返回日期',
+    '线路名称',
+    '总价',
+  ]);
+  await expect(page.getByTestId('ai-field-customerPhone')).toContainText('已识别');
+  await expect(page.getByTestId('ai-field-customerName')).toContainText('已识别');
+
   // 候选客户/线路：手机号是掩码，原文只在请求里。
   await expect(page.getByTestId('ai-customer-matches')).toContainText('张伟（138****8000）');
   await expect(page.getByTestId('ai-route-matches')).toContainText('云南六日游 · 6 天');
