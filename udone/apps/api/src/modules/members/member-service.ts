@@ -172,8 +172,13 @@ export async function createInvitation(
     acceptUrl,
   };
   if (!row.invitation_created) {
-    // 该邮箱已有待接受邀请，本次没发信，不能谎报成 email。
-    return { ...base, delivery: 'reused', temporaryPassword: null };
+    // 该邮箱已有待接受邀请，本次没发信，不能谎报成 email；但对方可能从来没收到过，
+    // 所以照样尝试补建账号，好让管理员这一次就能把凭证给出去。
+    return {
+      ...base,
+      delivery: 'reused',
+      temporaryPassword: await provisionAccount(environment, email),
+    };
   }
   if (await sendInvitationEmail(environment, email, row.invitation_id)) {
     return { ...base, delivery: 'email', temporaryPassword: null };

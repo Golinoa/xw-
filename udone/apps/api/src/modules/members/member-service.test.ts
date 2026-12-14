@@ -62,16 +62,19 @@ describe('member service', () => {
   });
 
   it('does not send a duplicate provider invitation when the database reports a replay', async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(
-      json([
-        {
-          invitation_id: 'invite-1',
-          invitation_status: 'pending',
-          invitation_expires_at: '2026-10-12T00:00:00Z',
-          invitation_created: false,
-        },
-      ]),
-    );
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            invitation_id: 'invite-1',
+            invitation_status: 'pending',
+            invitation_expires_at: '2026-10-12T00:00:00Z',
+            invitation_created: false,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(json({ code: 'email_exists' }, 422));
     vi.stubGlobal('fetch', fetcher);
 
     const invitation = await createInvitation(
@@ -83,7 +86,11 @@ describe('member service', () => {
     );
 
     expect(invitation.created).toBe(false);
-    expect(fetcher).toHaveBeenCalledOnce();
+    expect(invitation.delivery).toBe('reused');
+    expect(invitation.temporaryPassword).toBeNull();
+    const urls = fetcher.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes('/auth/v1/invite'))).toBe(false);
+    expect(urls.some((url) => url.includes('/auth/v1/recover'))).toBe(false);
   });
 
   it('sends existing identities a non-enumerating recovery email with the invitation return path', async () => {
@@ -251,17 +258,20 @@ describe('member service', () => {
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
-  it('reports a replayed invitation as reused instead of pretending to mail it', async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce(
-      json([
-        {
-          invitation_id: 'invite-6',
-          invitation_status: 'pending',
-          invitation_expires_at: '2026-10-12T00:00:00Z',
-          invitation_created: false,
-        },
-      ]),
-    );
+  it('reports a replayed invitation as reused and still provisions a missing account', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            invitation_id: 'invite-6',
+            invitation_status: 'pending',
+            invitation_expires_at: '2026-10-12T00:00:00Z',
+            invitation_created: false,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(json({ id: 'auth-user-6' }));
     vi.stubGlobal('fetch', fetcher);
 
     const invitation = await createInvitation(
@@ -273,6 +283,8 @@ describe('member service', () => {
     );
 
     expect(invitation.delivery).toBe('reused');
-    expect(fetcher).toHaveBeenCalledOnce();
+    expect(invitation.temporaryPassword).toMatch(/^Ud[0-9a-f]{18}!9$/);
+    // 复用邀请不发信：第 2 次请求必须是 Auth Admin 建账号，而不是 /auth/v1/invite。
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('/auth/v1/admin/users');
   });
 });
