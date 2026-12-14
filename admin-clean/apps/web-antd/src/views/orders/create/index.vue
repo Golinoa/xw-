@@ -59,6 +59,7 @@ import {
   AI_NOTICE_LABEL_KEYS,
   customerMatchOptions,
   draftToPatch,
+  engineLabelKey,
   isWarningNotice,
   missingRequiredFields,
   overwrittenFields,
@@ -171,6 +172,14 @@ const aiCustomerOptions = computed(() =>
   customerMatchOptions(aiResult.value?.customerMatches ?? []),
 );
 const aiRouteOptions = computed(() => routeMatchOptions(aiResult.value?.routeMatches ?? []));
+
+/** 这次是谁解析的：模型还是本地规则。两者结果看起来一样，必须说出来。 */
+const aiEngineIsLlm = computed(() => aiResult.value?.engine === 'llm');
+const aiEngineLabel = computed(() =>
+  $t(engineLabelKey(aiResult.value?.engine ?? 'heuristic'), {
+    model: aiResult.value?.model ?? '',
+  }),
+);
 
 function aiFieldLabel(field: OrderAiFieldName): string {
   return $t(aiFieldLabelKeys[field]);
@@ -1462,7 +1471,11 @@ onMounted(() => {
               @click="analyze"
             >
               <i class="bi bi-magic me-1"></i
-              >{{ aiAnalyzing ? $t('business-orders.createOrder.aiAnalyzing') : '分析并填入表单' }}
+              >{{
+                aiAnalyzing
+                  ? $t('business-orders.createOrder.aiAnalyzing')
+                  : $t('business-orders.createOrder.aiAnalyze')
+              }}
             </Button>
             <Alert
               v-if="aiFailed"
@@ -1474,7 +1487,21 @@ onMounted(() => {
               :message="aiFailed"
             />
             <template v-if="aiResult">
-              <div class="mt-3 small text-muted">
+              <div class="mt-3 d-flex align-items-center gap-2" data-testid="ai-engine">
+                <span class="badge" :class="aiEngineIsLlm ? 'bg-primary' : 'bg-secondary'">{{
+                  aiEngineLabel
+                }}</span>
+                <button
+                  v-if="!aiEngineIsLlm"
+                  class="btn btn-link btn-sm p-0"
+                  data-testid="ai-engine-configure"
+                  type="button"
+                  @click="router.push('/settings/order')"
+                >
+                  {{ $t('business-orders.createOrder.aiEngineConfigure') }}
+                </button>
+              </div>
+              <div class="mt-2 small text-muted">
                 {{ $t('business-orders.createOrder.aiRecognizedCount', { count: aiRecognized }) }}
               </div>
               <div class="mt-2 d-flex flex-wrap gap-1">

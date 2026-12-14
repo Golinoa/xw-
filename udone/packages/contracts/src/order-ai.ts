@@ -57,6 +57,8 @@ export const ORDER_AI_NOTICES = [
   'customer_matched',
   /** 原文超过备注上限，建议里只保留前 2000 字。 */
   'raw_text_truncated',
+  /** 租户没配模型（或模型没开），本次由本地规则解析。 */
+  'ai_rule_fallback',
 ] as const;
 export type OrderAiNotice = (typeof ORDER_AI_NOTICES)[number];
 
@@ -99,11 +101,69 @@ export const orderAiRouteMatchSchema = z.object({
 });
 export type OrderAiRouteMatch = z.infer<typeof orderAiRouteMatchSchema>;
 
+/**
+ * 解析引擎。`llm` 走租户配置的大模型；`heuristic` 是本地正则兜底。
+ *
+ * 回给前端是为了让用户知道「这次是谁解析的」——模型没配好却看起来在跑，
+ * 比直接提示「未配置模型」更糟。
+ */
+export const ORDER_AI_ENGINES = ['llm', 'heuristic'] as const;
+export type OrderAiEngine = (typeof ORDER_AI_ENGINES)[number];
+export const orderAiEngineSchema = z.enum(ORDER_AI_ENGINES);
+
 export const orderAiSuggestResponseSchema = z.object({
   draft: orderAiDraftSchema,
   fields: z.record(orderAiFieldNameSchema, orderAiFieldStatusSchema),
   customerMatches: z.array(orderAiCustomerMatchSchema),
   routeMatches: z.array(orderAiRouteMatchSchema),
   notices: z.array(z.enum(ORDER_AI_NOTICES)),
+  /** 本次实际使用的解析引擎与模型名（heuristic 时为 null）。 */
+  engine: orderAiEngineSchema,
+  model: z.string().nullable(),
 });
 export type OrderAiSuggestResponse = z.infer<typeof orderAiSuggestResponseSchema>;
+
+/** 租户级模型接入配置（回给前端时不含密钥，只有末四位提示）。 */
+export const orderAiProviderSchema = z.object({
+  enabled: z.boolean(),
+  baseUrl: z.string(),
+  model: z.string(),
+  hasKey: z.boolean(),
+  apiKeyHint: z.string().nullable(),
+  updatedAt: z.string().nullable(),
+});
+export type OrderAiProvider = z.infer<typeof orderAiProviderSchema>;
+
+/**
+ * 保存配置。
+ *
+ * `apiKey` 缺省表示「不改动已存的密钥」；`clearKey: true` 才是清空。
+ * 用一个可选字段而不是「传空串 = 清空」：前端每次保存都会回填表单，
+ * 空串语义会让「不小心清掉密钥」变成一次普通的保存。
+ */
+export const updateOrderAiProviderRequestSchema = z
+  .object({
+    enabled: z.boolean(),
+    baseUrl: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .regex(/^https?:\/\/[^\s]+$/, 'baseUrl must be an http(s) URL'),
+    model: z.string().trim().min(1).max(120),
+    apiKey: z.string().trim().min(8).max(400).optional(),
+    clearKey: z.boolean().optional(),
+  })
+  .refine((value) => !(value.apiKey && value.clearKey), {
+    message: 'apiKey and clearKey are mutually exclusive',
+  });
+export type UpdateOrderAiProviderRequest = z.infer<typeof updateOrderAiProviderRequestSchema>;
+
+/** 连接测试结果。失败也走 200：这是一次探测的结论，不是服务端错误。 */
+export const orderAiProviderTestResponseSchema = z.object({
+  ok: z.boolean(),
+  model: z.string(),
+  latencyMs: z.number().int().min(0),
+  message: z.string(),
+});
+export type OrderAiProviderTestResponse = z.infer<typeof orderAiProviderTestResponseSchema>;

@@ -4,6 +4,7 @@ import {
   approvalFlowSchema,
   type CompanySettings,
   companySettingsSchema,
+  orderAiProviderSchema,
   PERMISSIONS,
   updateCompanySettingsRequestSchema,
 } from '@erp/contracts';
@@ -67,6 +68,25 @@ const savedSettingsFixture = companySettingsSchema.parse({
   },
   version: 4,
 });
+/** 模型接入夹具：默认未配置，页面必须显示「未启用」而不是假装接上了。 */
+const aiProviderFixture = orderAiProviderSchema.parse({
+  apiKeyHint: null,
+  baseUrl: 'https://api.openai.com/v1',
+  enabled: false,
+  hasKey: false,
+  model: 'gpt-4o-mini',
+  updatedAt: null,
+});
+const aiProviderSavedFixture = orderAiProviderSchema.parse({
+  apiKeyHint: '••••9kQ2',
+  baseUrl: 'https://api.deepseek.com/v1',
+  enabled: true,
+  hasKey: true,
+  model: 'deepseek-chat',
+  updatedAt: NOW,
+});
+const aiProviderTestFixture = { latencyMs: 320, message: 'deepseek-chat 回应正常', model: 'deepseek-chat', ok: true };
+
 const conflictBody = apiErrorBodySchema.parse({
   code: 'STATE_CONFLICT',
   details: { currentVersion: 7, reason: 'VERSION_MISMATCH' },
@@ -119,6 +139,13 @@ async function enter(page: Page, role: 'admin' | 'operator' | 'sales'): Promise<
   // 审批页 onMounted 会拉组织成员填「指定人」下拉；不桩就打穿 vite proxy 变 502。
   await page.route('**/api/organizations/**/members', (route) => {
     return fulfillJson(route, { members: [] });
+  });
+  // 订单设置页新增了模型接入卡，进页即拉配置；不桩会打穿 vite proxy。
+  await page.route('**/api/orders/ai-provider**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/test')) return fulfillJson(route, aiProviderTestFixture);
+    if (route.request().method() === 'GET') return fulfillJson(route, aiProviderFixture);
+    return fulfillJson(route, aiProviderSavedFixture);
   });
 }
 
@@ -440,3 +467,84 @@ test('F34/F35 角色只读：operator/sales 无 SETTINGS_MANAGE 不发任何写�
   expect(saves).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('F35 AI 智能填写：保存模型接入只写 key 不回显，测连接用表单当前参数', async ({ page }) => {
+  const errors = watchPageErrors(page);
+  const writes: SaveRecord[] = [];
+  const tests: SaveRecord[] = [];
+  captureSave(page, '/api/orders/ai-provider', writes);
+  captureSave(page, '/api/orders/ai-provider/test', tests);
+  await enter(page, 'admin');
+
+  let current = aiProviderFixture;
+  await page.route('**/api/company-settings**', (route) => fulfillJson(route, settingsFixture));
+  await page.route('**/api/orders/ai-provider**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/test')) {
+      return fulfillJson(route, aiProviderTestFixture);
+    }
+    if (route.request().method() === 'GET') return fulfillJson(route, current);
+    current = aiProviderSavedFixture;
+    return fulfillJson(route, current);
+  });
+
+  await page.goto('/settings/order');
+  const card = page.getByTestId('order-ai-provider-card');
+  await expect(card).toBeVisible();
+  // 未配置时必须说「未启用」：否则用户以为模型已经在解析。
+  await expect(card).toContainText('未启用');
+  await expect(page.getByTestId('order-ai-api-key')).toHaveAttribute('placeholder', 'sk-...');
+  await expect(page.getByTestId('order-ai-clear-key')).toHaveCount(0);
+
+  // antdv 的 Input 把透传属性落在真实 input 上，testid 就是输入框本身。
+  await page.getByTestId('order-ai-base-url').fill('https://api.deepseek.com/v1');
+  await page.getByTestId('order-ai-model').fill('deepseek-chat');
+  await page.getByTestId('order-ai-api-key').fill('sk-live-9kQ2');
+  await page.getByTestId('order-ai-enabled').click();
+
+  await page.getByTestId('order-ai-test').click();
+  await expect(page.getByTestId('order-ai-test-result')).toContainText('deepseek-chat');
+  expect(tests).toHaveLength(1);
+  expect(tests[0]?.method).toBe('POST');
+  // 测的是表单里这一组参数，不是库里那份：改了域名还没保存也能先验连通。
+  expect(tests[0]?.body).toMatchObject({
+    baseUrl: 'https://api.deepseek.com/v1',
+    enabled: true,
+    model: 'deepseek-chat',
+    apiKey: 'sk-live-9kQ2',
+  });
+
+  await page.getByTestId('order-ai-save').click();
+  await expect(page.getByText('模型配置已保存')).toBeVisible();
+  // captureSave 按路径前缀匹配，/test 也会落进 writes：只数 PUT。
+  const puts = (): SaveRecord[] => writes.filter((item) => item.method === 'PUT');
+  expect(puts()).toHaveLength(1);
+  expect(puts()[0]?.body).toStrictEqual({
+    apiKey: 'sk-live-9kQ2',
+    baseUrl: 'https://api.deepseek.com/v1',
+    clearKey: false,
+    enabled: true,
+    model: 'deepseek-chat',
+  });
+
+  // 回填后：key 输入框清空、placeholder 变成末四位提示，页面拿不到明文。
+  await expect(page.getByTestId('order-ai-provider-card')).toContainText('已启用');
+  await expect(page.getByTestId('order-ai-api-key')).toHaveAttribute(
+    'placeholder',
+    '已保存 ••••9kQ2，留空表示不修改',
+  );
+  await expect(page.getByTestId('order-ai-api-key')).toHaveValue('');
+
+  // 清除密钥：只带 clearKey，绝不回传旧密文。
+  await page.getByTestId('order-ai-clear-key').click();
+  await page.getByTestId('order-ai-save').click();
+  await expect.poll(() => puts().length).toBe(2);
+  expect(puts()[1]?.body).toStrictEqual({
+    baseUrl: 'https://api.deepseek.com/v1',
+    clearKey: true,
+    enabled: true,
+    model: 'deepseek-chat',
+  });
+  expect(errors).toEqual([]);
+});
+

@@ -341,4 +341,146 @@ describe('POST /api/orders/ai-suggest', () => {
 
     expect(response.status).toBe(401);
   });
+
+  it('reports which engine produced the draft so the UI never pretends a model ran', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/orders/ai-suggest',
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ rawText: SAMPLE }) },
+      env,
+    );
+
+    const body = (await response.json()) as OrderAiSuggestResponse;
+    expect(body.engine).toBe('heuristic');
+    expect(body.model).toBeNull();
+  });
+});
+
+/** 有设置权限的账号：AI 接入配置只对它开放。 */
+const managerIdentity: AuthContext = {
+  ...adminIdentity,
+  permissions: ['order.read', 'order.write', 'settings.manage'],
+};
+
+/** 普通员工（运营）：能下单，但改不了租户设置。admin 角色在权限中间件里是放行的，所以这里必须换 role。 */
+const staffIdentity: AuthContext = {
+  ...adminIdentity,
+  role: 'operator',
+  permissions: ['order.read', 'order.write'],
+};
+
+describe('GET /api/orders/ai-provider', () => {
+  it('requires settings.manage', async () => {
+    const { testApp, env } = setup({ identity: staffIdentity });
+
+    const response = await testApp.request(
+      '/api/orders/ai-provider',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+  });
+
+  it('fails loudly when Supabase is not configured instead of inventing a config', async () => {
+    const { testApp, env } = setup({ identity: managerIdentity });
+
+    const response = await testApp.request(
+      '/api/orders/ai-provider',
+      { headers: authHeaders },
+      env,
+    );
+
+    // 503 而不是 200 + 默认值：默认值会让设置页看起来「已经配好了」。
+    expect(response.status).toBe(503);
+  });
+});
+
+describe('PUT /api/orders/ai-provider', () => {
+  it('requires settings.manage', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/orders/ai-provider',
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          enabled: true,
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-4o-mini',
+          apiKey: 'sk-test-key-1234',
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+  });
+
+  it('rejects a base URL that is not http(s) before touching the database', async () => {
+    const { testApp, env } = setup({ identity: managerIdentity });
+
+    const response = await testApp.request(
+      '/api/orders/ai-provider',
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          enabled: true,
+          baseUrl: 'ftp://api.openai.com/v1',
+          model: 'gpt-4o-mini',
+          apiKey: 'sk-test-key-1234',
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+  });
+
+  it('rejects clearing the key and setting a new one in the same request', async () => {
+    const { testApp, env } = setup({ identity: managerIdentity });
+
+    const response = await testApp.request(
+      '/api/orders/ai-provider',
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          enabled: false,
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-4o-mini',
+          apiKey: 'sk-test-key-1234',
+          clearKey: true,
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+  });
+});
+
+describe('POST /api/orders/ai-provider/test', () => {
+  it('requires settings.manage', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/orders/ai-provider/test',
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          enabled: true,
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-4o-mini',
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+  });
 });

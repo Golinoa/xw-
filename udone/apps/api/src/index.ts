@@ -74,12 +74,12 @@ app.route('/', reportRoutes);
 app.route('/', dashboardRoutes);
 app.route('/', leadRoutes);
 app.route('/', customerRoutes);
-// 日历必须先于订单挂上：Hono 按注册顺序匹配，`/api/orders/calendar` 落在
-// `/api/orders/:orderId` 之后就永远命中不到（会被当成 orderId="calendar"）。
+// AI 与日历都必须先于订单挂上：Hono 按注册顺序匹配，`/api/orders/calendar` 与
+// `/api/orders/ai-provider` 落在 `/api/orders/:orderId` 之后就永远命中不到
+// （会被当成 orderId="calendar"/"ai-provider"，PUT 更是直接被订单更新接走）。
+app.route('/', orderAiRoutes);
 app.route('/', orderCalendarRoutes);
 app.route('/', orderRoutes);
-// AI 辅助下单接在订单之后：它产出的就是新建订单表单的内容，只读不写。
-app.route('/', orderAiRoutes);
 app.route('/', supplierRoutes);
 // 线路接在供应商之后：两者都是订单引用的主数据，读顺序与依赖顺序一致。
 app.route('/', routeRoutes);

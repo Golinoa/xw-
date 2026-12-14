@@ -16,7 +16,13 @@ import {
   leadListQuerySchema,
   leadListResponseSchema,
 } from './crm';
-import { orderAiSuggestRequestSchema, orderAiSuggestResponseSchema } from './order-ai';
+import {
+  orderAiProviderSchema,
+  orderAiProviderTestResponseSchema,
+  orderAiSuggestRequestSchema,
+  orderAiSuggestResponseSchema,
+  updateOrderAiProviderRequestSchema,
+} from './order-ai';
 import {
   rolePermissionsResponseSchema,
   updateRolePermissionsRequestSchema,
@@ -899,6 +905,26 @@ export const ROUTES = {
     path: '/api/orders/ai-suggest',
     request: orderAiSuggestRequestSchema,
     response: orderAiSuggestResponseSchema,
+  }),
+  /** 读取本租户的模型接入配置（不含密钥，只有末四位提示）。 */
+  getOrderAiProvider: defineRoute({
+    method: 'GET',
+    path: '/api/orders/ai-provider',
+    response: orderAiProviderSchema,
+  }),
+  /** 保存模型接入配置。key 只写不读：缺省 apiKey 表示不改已存的值。 */
+  updateOrderAiProvider: defineRoute({
+    method: 'PUT',
+    path: '/api/orders/ai-provider',
+    request: updateOrderAiProviderRequestSchema,
+    response: orderAiProviderSchema,
+  }),
+  /** 用已保存（或本次提交）的配置发一次最小请求，验证 key 与服务连通。 */
+  testOrderAiProvider: defineRoute({
+    method: 'POST',
+    path: '/api/orders/ai-provider/test',
+    request: updateOrderAiProviderRequestSchema,
+    response: orderAiProviderTestResponseSchema,
   }),
   upsertResourceArrangement: defineRoute({
     method: 'POST',

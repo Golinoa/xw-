@@ -1,11 +1,14 @@
 import type { OrderAiDraft, OrderAiFieldName, OrderAiFieldStatus } from '@erp/contracts';
 
+import { ORDER_AI_NOTICES } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
   AI_FORM_FIELDS,
+  AI_NOTICE_LABEL_KEYS,
   customerMatchOptions,
   draftToPatch,
+  engineLabelKey,
   isWarningNotice,
   missingRequiredFields,
   overwrittenFields,
@@ -207,5 +210,22 @@ describe('isWarningNotice', () => {
   it('treats an existing-customer hint and a truncation as informational', () => {
     expect(isWarningNotice('customer_matched')).toBe(false);
     expect(isWarningNotice('raw_text_truncated')).toBe(false);
+  });
+
+  it('treats a model fallback as a warning: it means the model was never used', () => {
+    expect(isWarningNotice('ai_rule_fallback')).toBe(true);
+  });
+});
+
+describe('引擎回执与提示文案', () => {
+  it('llm 走模型文案，heuristic 走本地规则文案', () => {
+    expect(engineLabelKey('llm')).toBe('business-orders.createOrder.aiEngineLlm');
+    expect(engineLabelKey('heuristic')).toBe('business-orders.createOrder.aiEngineHeuristic');
+  });
+
+  it('每一种 notice 都有文案键，不许渲染成裸键', () => {
+    for (const notice of ORDER_AI_NOTICES) {
+      expect(AI_NOTICE_LABEL_KEYS[notice]).toMatch(/^business-orders\.createOrder\.ai/);
+    }
   });
 });

@@ -95,6 +95,8 @@ const suggestion = orderAiSuggestResponseSchema.parse({
   ],
   routeMatches: [{ days: 6, id: 'route-1', name: '云南六日游' }],
   notices: ['customer_matched'],
+  engine: 'llm',
+  model: 'gpt-4o-mini',
 });
 
 const createdOrder = orderDetailSchema.parse({
@@ -196,6 +198,10 @@ test('粘贴聊天记录解析后，点「填入表单」才改表单，建单�
   // 请求体只有 rawText：多带字段会让人以为服务端接受表单内容。
   await expect.poll(() => stubs.suggestions.length).toBe(1);
   expect(stubs.suggestions[0]!.body).toStrictEqual({ rawText: RAW_TEXT });
+
+  // 引擎回执必须露出来：不写的话，「模型解析」和「正则解析」在页面上长得一样。
+  await expect(page.getByTestId('ai-engine')).toContainText('gpt-4o-mini');
+  await expect(page.getByTestId('ai-engine-configure')).toHaveCount(0);
 
   // 候选客户/线路：手机号是掩码，原文只在请求里。
   await expect(page.getByTestId('ai-customer-matches')).toContainText('张伟（138****8000）');

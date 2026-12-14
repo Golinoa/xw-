@@ -1,6 +1,7 @@
 import type {
   OrderAiCustomerMatch,
   OrderAiDraft,
+  OrderAiEngine,
   OrderAiFieldName,
   OrderAiFieldStatus,
   OrderAiNotice,
@@ -35,16 +36,29 @@ export interface AiFormPatch {
 }
 
 export const AI_FIELD_STATUS_LABEL_KEYS: Record<OrderAiFieldStatus, string> = {
-  ok: 'business-orders.createOrder.ai.statusOk',
-  required: 'business-orders.createOrder.ai.statusRequired',
-  suggested: 'business-orders.createOrder.ai.statusSuggested',
+  ok: 'business-orders.createOrder.aiStatusOk',
+  required: 'business-orders.createOrder.aiStatusRequired',
+  suggested: 'business-orders.createOrder.aiStatusSuggested',
 };
 
 export const AI_NOTICE_LABEL_KEYS: Record<OrderAiNotice, string> = {
-  date_order_reversed: 'business-orders.createOrder.ai.noticeDateReversed',
-  customer_matched: 'business-orders.createOrder.ai.noticeCustomerMatched',
-  raw_text_truncated: 'business-orders.createOrder.ai.noticeTextTruncated',
+  date_order_reversed: 'business-orders.createOrder.aiNoticeDateReversed',
+  customer_matched: 'business-orders.createOrder.aiNoticeCustomerMatched',
+  raw_text_truncated: 'business-orders.createOrder.aiNoticeTextTruncated',
+  ai_rule_fallback: 'business-orders.createOrder.aiNoticeRuleFallback',
 };
+
+/**
+ * 引擎回执：这次是谁解析的。
+ *
+ * 模型没配好时，页面看起来和接上模型一模一样，用户会把「正则的识别率」当成
+ * 「模型的识别率」，然后得出「这个 AI 很笨」的结论——而他其实从没接上模型。
+ */
+export function engineLabelKey(engine: OrderAiEngine): string {
+  return engine === 'llm'
+    ? 'business-orders.createOrder.aiEngineLlm'
+    : 'business-orders.createOrder.aiEngineHeuristic';
+}
 
 /**
  * 草稿 → 表单补丁：只带识别到的字段。
@@ -135,7 +149,12 @@ export function receivableFromDraft(
   return { amount: draft.totalAmount, name };
 }
 
-/** 「返程早于出发已被丢弃」这类提示里，哪些需要醒目的红色（用户得自己补一下）。 */
+/**
+ * 哪些提示要显示成警告色。
+ *
+ * 两类：返程早于出发（日期被丢了，用户得自己补），以及模型回落本地规则
+ * （他以为在用模型，其实没有——不标黄就永远发现不了）。
+ */
 export function isWarningNotice(notice: OrderAiNotice): boolean {
-  return notice === 'date_order_reversed';
+  return notice === 'date_order_reversed' || notice === 'ai_rule_fallback';
 }

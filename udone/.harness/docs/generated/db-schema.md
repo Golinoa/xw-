@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 86
-- Tables discovered: 78
-- Functions discovered: 324
+- Migration sources scanned: 87
+- Tables discovered: 79
+- Functions discovered: 327
 - Indexes discovered: 114
 - RLS policies discovered: 95
 - Triggers discovered: 16
@@ -98,3 +98,4 @@
 | `20261212000001_finance_application_trash.sql` | — | `public.batch_finance_applications` | `finance_applications_trash_idx` | `finance_applications_select_reader` | — |
 | `20261213000001_finance_application_resubmit.sql` | — | `public.resubmit_finance_application` | — | — | — |
 | `20261214000001_tenant_daily_report.sql` | — | `public.tenant_daily_report` | — | — | — |
+| `20261215000001_order_ai_provider.sql` | `public.organization_ai_provider` | `public.get_order_ai_provider`, `public.set_order_ai_provider`, `public.resolve_order_ai_provider` | — | — | — |

@@ -19,6 +19,7 @@ import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import OrderAiProviderCard from './ai-provider-card.vue';
 import {
   clearColumns,
   type ColumnDirection,
@@ -416,5 +417,7 @@ onMounted(load);
         </div>
       </div>
     </Spin>
+
+    <OrderAiProviderCard :can-manage="canManage" />
   </div>
 </template>
