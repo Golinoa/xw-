@@ -38,6 +38,26 @@ export function refundProbeSql({ receiptId, actorId, organizationId }) {
   ].join('\n');
 }
 
+export function relatedRowsSql({ receiptId, organizationId }) {
+  return `
+select
+  applications.id,
+  applications.kind,
+  applications.status,
+  applications.amount,
+  applications.refund_of,
+  applications.current_step,
+  applications.version,
+  applications.occurred_on,
+  applications.created_at,
+  applications.remark
+from public.finance_applications as applications
+where applications.organization_id = '${organizationId}'::uuid
+  and (applications.id = '${receiptId}'::uuid or applications.refund_of = '${receiptId}'::uuid)
+order by applications.created_at
+`;
+}
+
 async function runQuery({ token, projectRef, query, fetchImpl = globalThis.fetch }) {
   const response = await fetchImpl(API_BASE + '/projects/' + projectRef + '/database/query', {
     method: 'POST',
@@ -79,6 +99,39 @@ if (isCli) {
           constraints.status +
           ' ' +
           JSON.stringify(constraints.body).slice(0, 500),
+      );
+    }
+    console.log('::endgroup::');
+    const rows = await runQuery({
+      token,
+      projectRef,
+      query: relatedRowsSql({ receiptId, organizationId }),
+    });
+    console.log('::group::原收款与它的退款单');
+    if (rows.ok) {
+      for (const row of rows.body) {
+        console.log(
+          String(row.kind) +
+            ' ' +
+            String(row.id) +
+            ' status=' +
+            String(row.status) +
+            ' amount=' +
+            String(row.amount) +
+            ' refund_of=' +
+            String(row.refund_of) +
+            ' step=' +
+            String(row.current_step) +
+            ' version=' +
+            String(row.version) +
+            ' remark=' +
+            String(row.remark ?? ''),
+        );
+      }
+      console.log('rows = ' + rows.body.length);
+    } else {
+      console.log(
+        '单据查询失败 HTTP ' + rows.status + ' ' + JSON.stringify(rows.body).slice(0, 500),
       );
     }
     console.log('::endgroup::');
