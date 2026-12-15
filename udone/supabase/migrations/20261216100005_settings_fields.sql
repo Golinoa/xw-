@@ -33,9 +33,23 @@ BEGIN
 END;
 $$;
 
+-- 只追加 company_logo，其余历史类型必须原样保留：
+-- 老数据里已经有 finance_voucher / order_contract / settlement / customer 等行，
+-- 漏掉任何一个都会在重建约束时被 23514 顶回来（线上第一次就是这么失败的）。
 ALTER TABLE public.tenant_attachments
   ADD CONSTRAINT tenant_attachments_entity_type_check
-  CHECK (entity_type IN ('company_logo', 'order_itinerary'));
+  CHECK (
+    entity_type IN (
+      'company_logo',
+      'customer',
+      'finance_voucher',
+      'order_contract',
+      'order_invoice',
+      'order_itinerary',
+      'settlement',
+      'supplier_image'
+    )
+  );
 
 -- 2) 字号：老值三档 → 六档里的 13 / 14 / 16。
 UPDATE public.company_settings
