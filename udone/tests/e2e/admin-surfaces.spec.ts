@@ -248,7 +248,7 @@ function handlers(state: SurfaceState): StubExtraHandler[] {
       async ({ route, stub }) =>
         reply(route, stub, 'GET /api/company-settings', companySettingsSchema, {
           organizationId: ORG_ID,
-          data: { companyName: '晨光旅行社', theme: 'light', fontSize: 'medium' },
+          data: { companyName: '晨光旅行社', theme: 'light', fontSize: '14' },
           version: state.settingsVersion,
           updatedAt: AT,
           updatedBy: null,

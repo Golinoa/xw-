@@ -27,7 +27,7 @@ const form = reactive<CompanySettingsData>({
   contactPhone: '',
   address: '',
   theme: 'light',
-  fontSize: 'medium',
+  fontSize: '14',
   businessDictionary: [],
   approvalRules: { selfApproval: false, minApprovalSteps: 2 },
   orderRules: { defaultOrderType: 'active', requireDeposit: false },
@@ -46,7 +46,7 @@ function fill(settings: CompanySettings) {
   form.contactPhone = data.contactPhone ?? '';
   form.address = data.address ?? '';
   form.theme = data.theme ?? 'light';
-  form.fontSize = data.fontSize ?? 'medium';
+  form.fontSize = data.fontSize ?? '14';
   form.businessDictionary = data.businessDictionary ? [...data.businessDictionary] : [];
   form.approvalRules = data.approvalRules
     ? { ...data.approvalRules }
@@ -220,9 +220,12 @@ onMounted(async () => {
         </a-form-item>
         <a-form-item label="字号">
           <a-select v-model:value="form.fontSize" :disabled="!canManage">
-            <a-select-option value="small">小</a-select-option>
-            <a-select-option value="medium">中</a-select-option>
-            <a-select-option value="large">大</a-select-option>
+            <a-select-option value="12">12</a-select-option>
+            <a-select-option value="13">13</a-select-option>
+            <a-select-option value="14">14（默认）</a-select-option>
+            <a-select-option value="15">15</a-select-option>
+            <a-select-option value="16">16</a-select-option>
+            <a-select-option value="18">18</a-select-option>
           </a-select>
         </a-form-item>
 
