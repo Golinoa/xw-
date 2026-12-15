@@ -81,7 +81,8 @@ test('供应商列表渲染，新建时默认非月结且省略空可选字段',
   await modal.locator('input.form-control').nth(2).fill('0571-88880000');
   await modal.getByRole('button', { name: '保存' }).click();
 
-  expect(createdBodies).toHaveLength(1);
+  // CI 的共享机比本机慢，点完立刻断言长度会撞上请求还没发出去，统一用 poll。
+  await expect.poll(() => createdBodies.length).toBe(1);
   expect(createdBodies[0]).toStrictEqual({
     contactName: '王经理',
     name: '千岛湖鱼庄',
@@ -210,7 +211,7 @@ test('新建线路：自组团标记与必填字段一起进请求体', async ({
   await modal.locator('#route-self-group').check();
   await modal.getByRole('button', { name: '保存' }).click();
 
-  expect(createdBodies).toHaveLength(1);
+  await expect.poll(() => createdBodies.length).toBe(1);
   // 天数、类型、地区、出发城市在重写后都是必填，备注为空时显式带 null；
   // 成团相关字段即使没填也要显式带上（空值走 null，不能漏字段）。
   expect(createdBodies[0]).toMatchObject({
@@ -226,6 +227,7 @@ test('新建线路：自组团标记与必填字段一起进请求体', async ({
     routeType: 'domestic_group',
   });
   // 新地名要先落地区主数据，否则线路里的 region 只是个拼错的字符串。
+  await expect.poll(() => regionBodies.length).toBe(1);
   expect(regionBodies).toEqual([{ name: '贵州' }]);
 });
 
@@ -323,7 +325,7 @@ test('客户来源：有子渠道的不能改上级，子渠道可以移动到�
     .click();
   await page.locator('.ant-modal').getByRole('button', { name: /保\s*存/ }).click();
   await expect(page.getByText('渠道已保存')).toBeVisible();
-  expect(updatedBodies).toHaveLength(1);
+  await expect.poll(() => updatedBodies.length).toBe(1);
   expect(updatedBodies[0]).toMatchObject({
     isActive: true,
     name: '老客转介绍',
@@ -337,7 +339,7 @@ test('客户来源：有子渠道的不能改上级，子渠道可以移动到�
   await page.locator('.ant-select-dropdown').getByText('门店到访', { exact: true }).click();
   await page.locator('.ant-modal').getByRole('button', { name: /保\s*存/ }).click();
 
-  expect(createdBodies).toHaveLength(1);
+  await expect.poll(() => createdBodies.length).toBe(1);
   // 新建时 parentId 有值才带上，sortOrder 默认 0。
   expect(createdBodies[0]).toStrictEqual({ name: '小红书', parentId: 'source-root', sortOrder: 0 });
 });

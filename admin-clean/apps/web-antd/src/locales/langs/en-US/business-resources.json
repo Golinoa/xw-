@@ -96,6 +96,7 @@
     "amountRequired": "Enter an amount greater than 0",
     "occurredOnRequired": "Pick the occurred date",
     "saveFailed": "Saving failed. Try again later.",
+    "expenseCreated": "Reimbursement submitted for approval.",
     "approve": "Approve",
     "reject": "Reject",
     "decideTitle": "Decide on {guide} · {amount}",

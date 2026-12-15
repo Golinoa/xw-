@@ -7,7 +7,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
-import { Button, Pagination, Select } from 'ant-design-vue';
+import { Button, message, Pagination, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime, formatMoney } from '#/lib/format';
@@ -207,8 +207,13 @@ function onDecisionSaved() {
   void load();
 }
 
-function onExpenseSaved() {
-  void load();
+/**
+ * 建单成功后必须切到这张单所属的导游：列表以导游为路径参数（未选导游时是空表），
+ * 只 load() 会让用户看到「保存成功」加一张空表，以为没保存上。
+ */
+function onExpenseSaved(expense: GuideExpense) {
+  applyState({ guideId: expense.guideId, page: 1 });
+  void message.success($t('business-resources.guideFundRecords.expenseCreated'));
 }
 
 watch(

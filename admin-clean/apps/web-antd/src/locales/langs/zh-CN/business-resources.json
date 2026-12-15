@@ -96,6 +96,7 @@
     "amountRequired": "请填写大于 0 的金额",
     "occurredOnRequired": "请选择发生日期",
     "saveFailed": "保存失败，请稍后重试。",
+    "expenseCreated": "报账单据已提交，待审批。",
     "approve": "通过",
     "reject": "驳回",
     "decideTitle": "审批报账：{guide} · {amount}",
