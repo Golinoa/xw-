@@ -15,6 +15,7 @@ import {
   readExpenseQuery,
   summarizeExpenses,
   toCreateExpenseBody,
+  todayExpenseDate,
   toDecideBody,
   validateExpenseForm,
 } from './fund-record-display';
@@ -248,6 +249,11 @@ describe('expense form', () => {
     expect(
       validateExpenseForm({ ...EMPTY_EXPENSE_FORM, amount: '12.5', occurredOn: '2026-12-10' }),
     ).toEqual({});
+  });
+
+  it('defaults the occurred date to today in local time', () => {
+    expect(todayExpenseDate(new Date(2026, 11, 5, 23, 30))).toBe('2026-12-05');
+    expect(todayExpenseDate(new Date(2027, 0, 9, 0, 5))).toBe('2027-01-09');
   });
 
   it('rounds the amount and drops empty optional fields', () => {

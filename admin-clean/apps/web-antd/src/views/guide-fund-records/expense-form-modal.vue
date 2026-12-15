@@ -16,6 +16,7 @@ import {
   EMPTY_EXPENSE_FORM,
   EXPENSE_KIND_LABEL_KEYS,
   toCreateExpenseBody,
+  todayExpenseDate,
   validateExpenseForm,
 } from './fund-record-display';
 
@@ -51,6 +52,7 @@ watch(
   (open) => {
     if (!open) return;
     Object.assign(form, EMPTY_EXPENSE_FORM);
+    form.occurredOn = todayExpenseDate();
     guideId.value = '';
     errors.amount = undefined;
     errors.occurredOn = undefined;

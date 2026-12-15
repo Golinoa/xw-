@@ -212,6 +212,13 @@ export const EMPTY_EXPENSE_FORM: ExpenseFormValues = {
   remark: '',
 };
 
+/** 报账默认发生在今天：垫付当天回来就报，默认值能省一次点击，用户也可以改。 */
+export function todayExpenseDate(today: Date = new Date()): string {
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return today.getFullYear() + '-' + month + '-' + day;
+}
+
 export interface ExpenseFormErrors {
   amount?: string;
   occurredOn?: string;
