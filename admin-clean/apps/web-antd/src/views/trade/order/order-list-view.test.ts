@@ -10,6 +10,7 @@ import {
   ORDER_LIST_COLUMNS,
   ORDER_PAGE_SIZES,
   ORDER_TAB_KEYS,
+  orderCalendarQuery,
   orderListQuery,
   orderPageRange,
   orderProgress,
@@ -214,5 +215,27 @@ describe('收付款进度', () => {
     });
     expect(progress.receivePercent).toBe(0);
     expect(progress.payPercent).toBe(0);
+  });
+});
+
+describe('orderCalendarQuery', () => {
+  it('把地址栏的 YYYY-MM 拆成契约要的两个整数（回归：传串过去 z.coerce.number 得 NaN，接口 400）', () => {
+    expect(orderCalendarQuery('2026-12', new Date('2026-07-01T00:00:00Z'))).toEqual({
+      month: 12,
+      year: 2026,
+    });
+  });
+
+  it('monthKey 缺失或月份越界时回落到当月，不发 NaN', () => {
+    const today = new Date('2026-03-09T00:00:00Z');
+    expect(orderCalendarQuery('', today)).toEqual({ month: 3, year: 2026 });
+    expect(orderCalendarQuery('2026-13', today)).toEqual({ month: 3, year: 2026 });
+  });
+
+  it('年份越界也回落（手改地址栏打出 9999 不该让日历 400）', () => {
+    expect(orderCalendarQuery('9999-05', new Date('2026-03-09T00:00:00Z'))).toEqual({
+      month: 5,
+      year: 2026,
+    });
   });
 });

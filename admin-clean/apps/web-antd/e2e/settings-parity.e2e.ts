@@ -400,11 +400,31 @@ test('F35 列配置与业务方式写进保存体，补跑自动锁团走独立�
   expect(sent.data.orderRules?.standardColumns).toStrictEqual([]);
   expect(sent.data.orderRules?.tourColumns).toHaveLength(18);
 
+  // 补跑按钮只在「完成后自动锁团」打开时可点：服务端在开关关闭时回 400
+  // 「Auto lock on completion is disabled for this organization」，按钮可点却点了没反应。
+  await page
+    .getByText('收付款均达 100% 后自动锁团', { exact: true })
+    .locator('xpath=..')
+    .getByRole('switch')
+    .click();
   await page.getByRole('button', { name: '补跑自动锁团' }).click();
   await expect(page.getByText('本次补跑锁定 2 个订单')).toBeVisible();
   expect(autoLocks).toHaveLength(1);
   expect(autoLocks[0]?.method).toBe('POST');
   expect(errors).toEqual([]);
+});
+
+test('F35 自动锁团开关关闭时补跑按钮不可点（服务端会回 400，别让用户点了没反应）', async ({ page }) => {
+  await enter(page, 'admin');
+  await page.route('**/api/company-settings**', (route) =>
+    route.request().method() === 'GET'
+      ? fulfillJson(route, settingsFixture)
+      : fulfillJson(route, savedSettingsFixture),
+  );
+  await page.goto('/settings/order');
+  const runBtn = page.getByTestId('order-settings-auto-lock-run');
+  await expect(runBtn).toBeDisabled();
+  await expect(runBtn).toHaveAttribute('title', '先开启上面的「收付款均达 100% 后自动锁团」，再补跑');
 });
 
 test('F35 版本冲突显示原因，不把旧配置覆盖到新版本', async ({ page }) => {

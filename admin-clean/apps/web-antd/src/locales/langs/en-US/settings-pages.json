@@ -64,6 +64,7 @@
     "autoLockRun": "Run auto lock now",
     "autoLockRunning": "Running",
     "autoLockRunDone": "Locked {count} orders in this run",
+    "autoLockRunDisabled": "Turn on auto lock above before running it",
     "standardColumns": "Standard order columns",
     "tourColumns": "Local tour columns",
     "columnsHint": "Tick the columns to show and use Up/Down to reorder; the order is the column order in the list.",

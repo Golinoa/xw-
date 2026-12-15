@@ -403,8 +403,9 @@ onMounted(load);
             </Button>
             <Button
               data-testid="order-settings-auto-lock-run"
-              :disabled="!canManage"
+              :disabled="!canManage || !form.autoLockOnComplete"
               :loading="autoLockRunning"
+              :title="form.autoLockOnComplete ? undefined : $t('settings-pages.order.autoLockRunDisabled')"
               @click="runAutoLock"
             >
               {{

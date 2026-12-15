@@ -103,6 +103,29 @@ export interface OrderListState {
 }
 
 /**
+ * 月历视图的请求参数。
+ *
+ * 契约里 `month` 是 1..12 的整数（orderCalendarQuerySchema 用 z.coerce.number() 收），
+ * 而地址栏与日历头一直是 `2026-12` 这种 YYYY-MM 串：直接把串当 month 传过去，
+ * z.coerce.number('2026-12') 得到 NaN → 400「The query parameters are invalid」，
+ * 页面表现成「日历格子全空 + 日历数据加载失败」。所以拆成 year / month 两个数字再发。
+ *
+ * monthKey 非法时回落到当月而不是抛错：日历是只读视图，地址栏被人改坏不该白屏。
+ */
+export function orderCalendarQuery(
+  monthKey: string,
+  today = new Date(),
+): { month: number; year: number } {
+  const matched = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  const year = matched ? Number(matched[1]) : today.getFullYear();
+  const month = matched ? Number(matched[2]) : today.getMonth() + 1;
+  return {
+    month: month >= 1 && month <= 12 ? month : today.getMonth() + 1,
+    year: year >= 2000 && year <= 2100 ? year : today.getFullYear(),
+  };
+}
+
+/**
  * 状态 → 列表请求体。空串一律不出现：GET 的查询串由 body 生成，
  * 传 undefined 与传 '' 在服务端是两种语义（后者会被当成「筛空值」）。
  *

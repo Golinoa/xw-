@@ -43,6 +43,7 @@ import {
   ORDER_PAGE_SIZES,
   ORDER_TAB_KEYS,
   ORDER_TAB_LABEL_KEYS,
+  orderCalendarQuery,
   type OrderDateType,
   orderListQuery,
   type OrderListState,
@@ -362,6 +363,9 @@ watch(
     void loadFilterOptions();
     void load();
     void loadCounts();
+    // 深链直接落在 view=calendar 时，onMounted 那一刻权限还没加载完，canRead 为 false
+    // 让 loadCalendar 直接 return；组织就绪后必须补一次，否则日历永远空着且没有任何提示。
+    if (state.view === 'calendar') void loadCalendar();
   },
 );
 
@@ -553,7 +557,8 @@ async function loadCalendar() {
   calendarLoading.value = true;
   try {
     const result = await authStore.api.call('getOrderCalendar', {
-      body: { month: state.month },
+      // 契约要 year + month 两个整数，month 传 '2026-12' 会被 z.coerce.number 转成 NaN 直接 400。
+      body: orderCalendarQuery(state.month),
     });
     calendarDays.value = result.days;
     calendarTruncated.value = result.truncated;

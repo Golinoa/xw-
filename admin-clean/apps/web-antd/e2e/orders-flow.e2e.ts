@@ -5,6 +5,7 @@ import {
   customerListResponseSchema,
   listOrderItineraryResponseSchema,
   listTenantAttachmentsResponseSchema,
+  orderCalendarResponseSchema,
   orderDetailSchema,
   orderFinanceResponseSchema,
   orderListResponseSchema,
@@ -584,4 +585,62 @@ test('列表筛选写进请求，详情财务区沿用服务端口径（40% 收�
   const strip = drawer.getByTestId('detail-finance-strip');
   await expect(strip).toContainText('40.0%');
   await expect(strip).toContainText('36.0%');
+});
+
+test('订单列表的日历视图按 year + month 两个整数取数，格子渲染出团（回归：把 2026-12 当 month 传过去是 400）', async ({
+  page,
+}) => {
+  await installAuthStub(page);
+  const stubs = await installOrderStubs(page, orderWith({}));
+  const calendarQueries: string[] = [];
+
+  // 桩放在 installOrderStubs 之后注册：Playwright 后注册的路由优先匹配，
+  // 否则 **/api/orders** 会把日历请求当列表请求回一个 {items:[...]}，契约对不上。
+  await page.route('**/api/orders/calendar**', async (route) => {
+    const url = new URL(route.request().url());
+    calendarQueries.push(url.search);
+    const month = Number(url.searchParams.get('month'));
+    const year = Number(url.searchParams.get('year'));
+    // 契约 orderCalendarQuerySchema 里 month 是 1..12 的整数：
+    // 页面若把地址栏的 2026-12 直接当 month 传，z.coerce.number 得到 NaN，接口回 400。
+    expect(month).toBeGreaterThanOrEqual(1);
+    expect(month).toBeLessThanOrEqual(12);
+    expect(Number.isInteger(year)).toBe(true);
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+    return fulfillJson(
+      route,
+      orderCalendarResponseSchema.parse({
+        days: [
+          {
+            date: `${monthKey}-20`,
+            departures: [
+              {
+                customerName: '张伟',
+                orderId: ORDER_ID,
+                orderNumber: ORDER_NUMBER,
+                orderType: stubs.state.order.orderType,
+                personCount: 3,
+                receivableTotal: 7500,
+                routeName: '千岛湖两日游',
+                status: stubs.state.order.status,
+              },
+            ],
+            returns: [],
+          },
+        ],
+        from: `${monthKey}-01`,
+        orderCount: 1,
+        to: `${monthKey}-28`,
+        truncated: false,
+      }),
+    );
+  });
+
+  await signInAndOpen(page, '/orders');
+  await page.getByRole('button', { name: '日历' }).click();
+
+  await expect.poll(() => calendarQueries.length).toBeGreaterThan(0);
+  // 格子里出现「出团 1」才算真的渲染了：只断言请求 200 的话，
+  // 响应体 days 判空也能过，用户看到的仍是一整月空格子。
+  await expect(page.getByText('出团 1', { exact: true })).toBeVisible();
 });

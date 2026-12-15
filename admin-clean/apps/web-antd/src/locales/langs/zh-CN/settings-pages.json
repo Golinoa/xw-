@@ -64,6 +64,7 @@
     "autoLockRun": "补跑自动锁团",
     "autoLockRunning": "补跑中",
     "autoLockRunDone": "本次补跑锁定 {count} 个订单",
+    "autoLockRunDisabled": "先开启上面的「收付款均达 100% 后自动锁团」，再补跑",
     "standardColumns": "散拼列表列",
     "tourColumns": "地接团期列",
     "columnsHint": "勾选要显示的列，用上移/下移调整顺序；顺序即列表里的列顺序。",
