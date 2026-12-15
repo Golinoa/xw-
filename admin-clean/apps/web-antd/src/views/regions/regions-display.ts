@@ -260,3 +260,210 @@ export function regionDisplayName(node: RegionNode, translate: (key: string) => 
   if (node.key === UNCLASSIFIED_ROW_KEY) return translate(UNCLASSIFIED_LABEL_KEY);
   return node.name;
 }
+
+/**
+ * ------- /api/regions 主数据（2026-12 起地区是真实表，不再是线路上的自由文本推导）-------
+ *
+ * 两套数据同时在页面里活着：RegionRecordRow（服务端返回的扁平行，带 parentId 与 path）
+ * 与 RegionDisplayRow（按树序排好、带 level 的渲染行）。分界点就在这里——页面不自己
+ * 排序、不自己找父级，只负责画。
+ */
+export interface RegionRecordRow {
+  childCount: number;
+  id: string;
+  name: string;
+  parentId?: string;
+  /** 服务端算好的路径，例如 亚洲/日本；重命名父级后子级路径会跟着变。 */
+  path: string;
+  routeCount: number;
+  sortOrder: number;
+}
+
+export interface RegionDisplayRow {
+  childCount: number;
+  key: string;
+  level: number;
+  name: string;
+  parentKey: null | string;
+  routeCount: number;
+  sortOrder: number;
+}
+
+/**
+ * 扁平记录 → 树序渲染行。
+ *
+ * 三条必须显式处理的脏数据：父级不在结果里（例如被 keyword 过滤掉了）、父级指向自己、
+ * 以及父子互相引用。任一情况若不兜底，flatten 会变成死循环，整个页面白屏。
+ */
+export function flattenRegionRecords(
+  records: readonly RegionRecordRow[],
+  collapsed: ReadonlySet<string> = new Set(),
+): RegionDisplayRow[] {
+  const byId = new Map<string, RegionRecordRow>();
+  for (const record of records) byId.set(record.id, record);
+
+  const childrenOf = new Map<null | string, RegionRecordRow[]>();
+  for (const record of records) {
+    // 父级不在本次结果里 → 当根，不然这条记录在页面上完全消失。
+    const parent =
+      record.parentId && byId.has(record.parentId) && record.parentId !== record.id
+        ? record.parentId
+        : null;
+    const bucket = childrenOf.get(parent) ?? [];
+    bucket.push(record);
+    childrenOf.set(parent, bucket);
+  }
+  for (const bucket of childrenOf.values()) {
+    bucket.sort(
+      (left, right) =>
+        left.sortOrder - right.sortOrder || left.name.localeCompare(right.name, "zh-Hans-CN"),
+    );
+  }
+
+  const rows: RegionDisplayRow[] = [];
+  const visited = new Set<string>();
+
+  // 折叠某节点时它的子树是「故意不画」，不是「走不到」；标记掉它们，
+  // 否则末尾的补漏循环会把子级当成孤立节点重新铺成一级行。
+  const markHidden = (parentId: string) => {
+    for (const record of childrenOf.get(parentId) ?? []) {
+      if (visited.has(record.id)) continue;
+      visited.add(record.id);
+      markHidden(record.id);
+    }
+  };
+
+  const walk = (parent: null | string, level: number) => {
+    for (const record of childrenOf.get(parent) ?? []) {
+      // 成环保护：数据库有 CHECK 挡 parent_id = id，但两个节点互指只能在这里断。
+      if (visited.has(record.id)) continue;
+      visited.add(record.id);
+      rows.push({
+        childCount: record.childCount,
+        key: record.id,
+        level,
+        name: record.name,
+        parentKey: parent,
+        routeCount: record.routeCount,
+        sortOrder: record.sortOrder,
+      });
+      if (collapsed.has(record.id)) markHidden(record.id);
+      else walk(record.id, level + 1);
+    }
+  };
+
+  walk(null, 0);
+
+  // 环里的节点（A→B→A）既不是根、也走不到；补在末尾，至少能被看见并手工修掉。
+  for (const record of records) {
+    if (visited.has(record.id)) continue;
+    visited.add(record.id);
+    rows.push({
+      childCount: record.childCount,
+      key: record.id,
+      level: 0,
+      name: record.name,
+      parentKey: null,
+      routeCount: record.routeCount,
+      sortOrder: record.sortOrder,
+    });
+  }
+
+  return rows;
+}
+
+/** parentId 的全部后代 id（含隔代），用于把「自己的子树」从上级候选里摘掉。 */
+export function descendantRegionIds(
+  records: readonly RegionRecordRow[],
+  parentId: string,
+): Set<string> {
+  const result = new Set<string>();
+  let frontier = [parentId];
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    for (const record of records) {
+      if (!record.parentId || !frontier.includes(record.parentId) || result.has(record.id)) continue;
+      result.add(record.id);
+      next.push(record.id);
+    }
+    frontier = next;
+  }
+  return result;
+}
+
+/**
+ * 上级地区下拉的候选：树序 + level（页面用它缩进）+ 排除自己与自己全部后代。
+ *
+ * 不排除后代的话，服务端会回 400（成环），用户只能看到一条错误提示却不知道哪一步错了。
+ */
+export function regionParentChoices(
+  records: readonly RegionRecordRow[],
+  excludeId?: string,
+): { label: string; level: number; value: string }[] {
+  const excluded = new Set<string>();
+  if (excludeId) {
+    excluded.add(excludeId);
+    for (const id of descendantRegionIds(records, excludeId)) excluded.add(id);
+  }
+  return flattenRegionRecords(records.filter((record) => !excluded.has(record.id))).map((row) => ({
+    label: row.name,
+    level: row.level,
+    value: row.key,
+  }));
+}
+
+/** 名称按「同级唯一」判重（数据库是两条部分唯一索引，前端先挡一次省一个 409）。 */
+export function regionNameTaken(
+  records: readonly RegionRecordRow[],
+  name: string,
+  parentId: null | string | undefined,
+  excludeId?: string,
+): boolean {
+  const needle = normalizeRegion(name);
+  if (!needle) return false;
+  return records.some(
+    (record) =>
+      record.id !== excludeId &&
+      (record.parentId ?? null) === (parentId ?? null) &&
+      normalizeRegion(record.name) === needle,
+  );
+}
+
+/** 同级里上移/下移：返回需要交换 sortOrder 的两个 id，已在两端时返回 null。 */
+export function regionSwapTarget(
+  records: readonly RegionRecordRow[],
+  regionId: string,
+  direction: "down" | "up",
+): null | { regionId: string; siblingId: string } {
+  const current = records.find((record) => record.id === regionId);
+  if (!current) return null;
+  const siblings = records
+    .filter((record) => (record.parentId ?? null) === (current.parentId ?? null))
+    .toSorted(
+      (left, right) =>
+        left.sortOrder - right.sortOrder || left.name.localeCompare(right.name, "zh-Hans-CN"),
+    );
+  const index = siblings.findIndex((record) => record.id === regionId);
+  if (index === -1) return null;
+  const target = siblings[direction === "up" ? index - 1 : index + 1];
+  if (!target) return null;
+  return { regionId: current.id, siblingId: target.id };
+}
+
+/**
+ * 线路表单「所属地区」的候选：树序的地区名（不是 id）。
+ *
+ * 线路表的 region 是自由文本列（20261115000006_route_master.sql），没有外键；
+ * 所以下拉只是「从主数据里选」，仍允许手输新名字——保存时先建地区再存线路。
+ */
+export function regionNameChoices(records: readonly RegionRecordRow[]): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const row of flattenRegionRecords(records)) {
+    if (seen.has(row.name)) continue;
+    seen.add(row.name);
+    names.push(row.name);
+  }
+  return names;
+}
+

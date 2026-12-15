@@ -9,15 +9,32 @@ import { z } from 'zod';
 export const companySettingsDataSchema = z
   .object({
     companyName: z.string().trim().min(1).max(80).optional(),
+    /** 公司简称（目标站与全称并列展示；侧边栏与打印抬头用简称）。 */
+    shortName: z.string().trim().max(40).optional(),
     contactPhone: z.string().trim().max(20).optional(),
     address: z.string().trim().max(200).optional(),
     theme: z.enum(['light', 'dark', 'system']).optional(),
-    fontSize: z.enum(['small', 'medium', 'large']).optional(),
+    /**
+     * 全局字体大小：目标站是 12–18px 六档，存像素值的字符串。
+     * 早期存的是 small/medium/large，迁移 20261216100005 已把存量值映射成 13/14/16。
+     */
+    fontSize: z.enum(['12', '13', '14', '15', '16', '18']).optional(),
+    /**
+     * 公司 Logo 的图片地址。
+     *
+     * 走附件链路：前端先把图片传到 tenant-files，拿到 URL 再存这里；
+     * 只存 URL 不存二进制，配置表不随图片变大。
+     */
+    logoUrl: z.string().trim().max(500).optional(),
+    /** 存储配额（字节）。用量由附件表汇总现算，不落库，见 companySettingsSchema.storageUsedBytes。 */
+    storageQuotaBytes: z.number().int().min(0).max(1_099_511_627_776).optional(),
     businessDictionary: z
       .array(
         z.object({
           key: z.string().trim().min(1).max(40),
           label: z.string().trim().min(1).max(80),
+          /** 启用状态：停用的字典项仍保留在数据里，但不进下拉框。缺省视为启用。 */
+          enabled: z.boolean().optional(),
         }),
       )
       .max(200)
@@ -102,6 +119,52 @@ export const companySettingsDataSchema = z
       )
       .max(50)
       .optional(),
+    /**
+     * 结算类型（供应商结算口径）。原来是 businessDictionary 里的 settlementType: 前缀，
+     * 没有启用状态；这里升成正式字段，迁移时旧前缀行一次性搬进来。
+     */
+    settlementTypes: z
+      .array(
+        z.object({
+          enabled: z.boolean().optional(),
+          key: z.string().trim().min(1).max(40),
+          label: z.string().trim().min(1).max(40),
+        }),
+      )
+      .max(50)
+      .optional(),
+    /** 地接设置选项，口径同结算类型：正式字段 + 启用状态。 */
+    tourOptions: z
+      .array(
+        z.object({
+          enabled: z.boolean().optional(),
+          key: z.string().trim().min(1).max(40),
+          label: z.string().trim().min(1).max(60),
+        }),
+      )
+      .max(200)
+      .optional(),
+    /**
+     * 操作校验规则：敏感操作前要输入的密码与需要校验的节点。
+     *
+     * 只存密码摘要（前端算 SHA-256），后端在写敏感配置时校验；
+     * 节点开关是行为开关——打开后对应的操作入口要求先验密码。
+     */
+    operationRules: z
+      .object({
+        /** 操作密码总开关。关闭时下面三个节点开关一律不生效。 */
+        operationPasswordRequired: z.boolean().optional(),
+        /** 密码摘要（SHA-256 hex）。空串表示还没设置过密码。 */
+        passwordDigest: z.string().trim().max(128).optional(),
+        /** 签单需要操作密码。 */
+        requirePasswordOnConfirm: z.boolean().optional(),
+        /** 审批节点（收付款审批）需要操作密码。 */
+        requirePasswordOnApprove: z.boolean().optional(),
+        /** 取消/退款需要操作密码。 */
+        requirePasswordOnCancel: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -113,6 +176,15 @@ export const companySettingsSchema = z.object({
   version: z.number().int().min(0),
   updatedAt: z.string().nullable(),
   updatedBy: z.string().uuid().nullable(),
+  /**
+   * 只读派生字段：按 organization_id 汇总 tenant_attachments.byte_size。
+   *
+   * 不进 data：data 是整份覆盖写的配置，算出来的值写回去只会在下一次保存时
+   * 把真实用量冻成旧数字。它由 get_company_settings() 现算，写在响应顶层。
+   */
+  storageUsedBytes: z.number().int().min(0).optional(),
+  /** 只读派生字段：按 routes.route_type 分组统计线路数，口径同存储用量。 */
+  routeTypeCounts: z.record(z.string(), z.number().int().min(0)).optional(),
 });
 
 export type CompanySettings = z.infer<typeof companySettingsSchema>;
@@ -141,9 +213,25 @@ export const updateCompanySettingsRequestSchema = z.object({
   data: companySettingsDataSchema,
   expectedVersion: z.number().int().min(0),
   confirmed: z.boolean().optional().default(false),
+  /**
+   * 当前操作密码原文，仅在「组织已开启操作密码 且 本次改的是敏感配置」时必需。
+   *
+   * 后端拿它和 operationRules.passwordDigest 比对；不匹配 → 400 details.field='operationPassword'。
+   * 不放进 data：它是这一次操作的口令，不是配置项。
+   */
+  operationPassword: z.string().max(64).optional(),
 });
 
 export type UpdateCompanySettingsRequest = z.infer<typeof updateCompanySettingsRequestSchema>;
+
+/** 字体六档的默认值：目标站默认中号 14px。 */
+export const DEFAULT_FONT_SIZE = '14' as const;
+
+/** 字体六档的全部取值，服务端与前端共用一份，避免两边各写一遍。 */
+export const FONT_SIZE_VALUES = ['12', '13', '14', '15', '16', '18'] as const;
+
+/** 存储配额默认 1GB；租户可在公司设置里改。 */
+export const DEFAULT_STORAGE_QUOTA_BYTES = 1024 * 1024 * 1024;
 
 /** 未配置时的口径：10MB、四种常见格式、每单 10 张。可在公司配置里改。 */
 export const DEFAULT_ATTACHMENT_POLICY = {

@@ -21,6 +21,7 @@ import {
 import { InputSearch, message, Pagination, Popconfirm, Select } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
+import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import { csvDocument } from '#/views/trade/order/order-display';
@@ -33,7 +34,7 @@ import {
   customerExportFilename,
 } from './customer-export';
 import CustomerFormModal from './customer-form-modal.vue';
-import { computeAge, rowDetailCell } from './customer-row-display';
+import { computeAge, customerGenderLabel, rowDetailCell } from './customer-row-display';
 import CustomerTagManagerModal from './customer-tag-manager-modal.vue';
 
 defineOptions({ name: 'CustomerList' });
@@ -58,9 +59,15 @@ interface ListState {
   pageSize: number;
   sort: CustomerSortField;
   tagId: string | undefined;
+  birthday: CustomerBirthdayWindow | undefined;
 }
 
-const BIRTHDAY_FILTER_VALUES = ['', 'month', '30days'] as const;
+type CustomerBirthdayWindow = '30days' | 'month';
+const BIRTHDAY_FILTER_VALUES: readonly ('' | CustomerBirthdayWindow)[] = ['', 'month', '30days'];
+
+function isBirthdayWindow(value: string | undefined): value is CustomerBirthdayWindow {
+  return value === 'month' || value === '30days';
+}
 
 const route = useRoute();
 const router = useRouter();
@@ -110,6 +117,9 @@ function readState(): ListState {
     pageSize: toPageSize(firstQueryValue(route.query.pageSize)),
     sort: sortValue && isSortField(sortValue) ? sortValue : 'createdAt',
     tagId: tagId || undefined,
+    birthday: isBirthdayWindow(firstQueryValue(route.query.birthday))
+      ? (firstQueryValue(route.query.birthday) as CustomerBirthdayWindow)
+      : undefined,
   };
 }
 
@@ -122,6 +132,7 @@ function stateQuery(current: ListState): Record<string, string> {
   };
   if (current.keyword) query.keyword = current.keyword;
   if (current.tagId) query.tagId = current.tagId;
+  if (current.birthday) query.birthday = current.birthday;
   return query;
 }
 
@@ -132,7 +143,8 @@ function isSameState(current: ListState, next: ListState): boolean {
     current.page === next.page &&
     current.pageSize === next.pageSize &&
     current.sort === next.sort &&
-    current.tagId === next.tagId
+    current.tagId === next.tagId &&
+    current.birthday === next.birthday
   );
 }
 
@@ -140,7 +152,6 @@ const state = reactive<ListState>(readState());
 const keywordInput = ref(state.keyword);
 const tagFilter = ref<string | undefined>(state.tagId);
 const birthdayFilter = ref<string>('');
-const birthdayGapShown = ref(false);
 
 watch(
   () => state.keyword,
@@ -152,6 +163,12 @@ watch(
   () => state.tagId,
   (tagId) => {
     tagFilter.value = tagId;
+  },
+);
+watch(
+  () => state.birthday,
+  (birthday) => {
+    birthdayFilter.value = birthday ?? '';
   },
 );
 
@@ -225,6 +242,7 @@ async function load() {
         sort: state.sort,
         ...(state.keyword ? { keyword: state.keyword } : {}),
         ...(state.tagId ? { tagId: state.tagId } : {}),
+        ...(state.birthday ? { birthday: state.birthday } : {}),
       },
     });
     // 快速翻页时丢弃过期响应，避免旧页数据覆盖新页。
@@ -325,17 +343,17 @@ function onTagChange(value: unknown) {
   void applyState({ page: 1, tagId: typeof value === 'string' && value ? value : undefined });
 }
 
-/** 契约没有 birthday 参数：下拉保持可选（与目标站一致），并如实说明结果不会变。 */
+/** 生日窗口走服务端筛（birthday_month_day 生成列），选中即重新查第一页。 */
 function onBirthdayChange() {
-  birthdayGapShown.value = Boolean(birthdayFilter.value);
+  const value = birthdayFilter.value;
+  void applyState({ birthday: isBirthdayWindow(value) ? value : undefined, page: 1 });
 }
 
 function resetFilters() {
   keywordInput.value = '';
   tagFilter.value = undefined;
   birthdayFilter.value = '';
-  birthdayGapShown.value = false;
-  void applyState({ keyword: '', page: 1, tagId: undefined });
+  void applyState({ birthday: undefined, keyword: '', page: 1, tagId: undefined });
 }
 
 function onPageChange(nextPage: number, nextPageSize: number) {
@@ -651,9 +669,6 @@ async function onBatchApplied() {
               {{ $t('business-resources.customers.total', { total }) }}
             </span>
           </div>
-          <p v-if="birthdayGapShown" class="text-muted small mb-0 mt-2">
-            {{ $t('business-resources.customers.birthdayGapNote') }}
-          </p>
           <p v-if="tagsError" class="text-danger small mb-0 mt-2" role="alert">
             {{ tagsError }}
             <button class="btn btn-sm btn-link p-0 ms-1" type="button" @click="loadTags">
@@ -720,7 +735,7 @@ async function onBatchApplied() {
                 </td>
                 <td>{{ record.phoneMasked ?? '-' }}</td>
                 <td>{{ rowDetailCell(rowDetail(record.id).idNumberMasked) }}</td>
-                <td>-</td>
+                <td>{{ customerGenderLabel(record.gender, $t) }}</td>
                 <td>{{ computeAge(rowDetail(record.id).birthday) }}</td>
                 <td>{{ rowDetailCell(rowDetail(record.id).birthday) }}</td>
                 <td>{{ record.sourceName ?? '-' }}</td>
@@ -738,10 +753,14 @@ async function onBatchApplied() {
                   </span>
                   <span v-if="record.tags.length === 0">-</span>
                 </td>
-                <td>-</td>
-                <td>-</td>
-                <td>-</td>
-                <td>-</td>
+                <td>
+                  <button class="btn btn-link p-0" type="button" @click="openDetail(record)">
+                    {{ $t('business-resources.customers.attachmentsManage') }}
+                  </button>
+                </td>
+                <td>{{ rowDetailCell(record.createdByName) }}</td>
+                <td>{{ record.orderCount }}</td>
+                <td>{{ formatMoney(record.totalSpent) }}</td>
                 <td>
                   <div v-if="canWrite" class="d-flex flex-wrap gap-1">
                     <button class="btn btn-sm btn-light" type="button" @click="openDetail(record)">
@@ -788,9 +807,7 @@ async function onBatchApplied() {
           />
         </div>
       </div>
-
-      <p class="text-muted small mt-2 mb-0">{{ $t('business-resources.customers.gapFields') }}</p>
-    </template>
+</template>
 
     <CustomerDetailDrawer
       v-model:open="detailOpen"

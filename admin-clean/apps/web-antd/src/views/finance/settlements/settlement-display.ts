@@ -244,6 +244,65 @@ export function readSettlementQuery(query: Record<string, unknown>): SettlementQ
   };
 }
 
+/* ---------------- 候选查询：三项筛选与全量汇总 ---------------- */
+
+/** 结算类型取供应商档案口径（月结 / 单团结算），页面下拉与后端同源。 */
+export const SETTLEMENT_TYPE_LABEL_KEYS = {
+  monthly: 'finance-pages.settlements.settlementTypeMonthly',
+  per_trip: 'finance-pages.settlements.settlementTypePerTrip',
+} as const;
+
+export type SettlementTypeValue = keyof typeof SETTLEMENT_TYPE_LABEL_KEYS;
+
+export interface SettlementCandidateFilters {
+  supplierId: string;
+  planOwnerName: string;
+  settlementType: '' | SettlementTypeValue;
+  departureFrom: string;
+  departureTo: string;
+}
+
+export interface SettlementCandidateQuery {
+  supplierId: string;
+  planOwnerName?: string;
+  settlementType?: SettlementTypeValue;
+  departureFrom?: string;
+  departureTo?: string;
+}
+
+/**
+ * 空白项不进 query：服务端的 optional 字段收到空串会被 trim 成 '' 再判非法，
+ * 表现为「什么都没填却 400」。这里只带真正填了的值。
+ */
+export function buildSettlementCandidateQuery(
+  filters: SettlementCandidateFilters,
+): SettlementCandidateQuery {
+  const query: SettlementCandidateQuery = { supplierId: filters.supplierId };
+  const owner = filters.planOwnerName.trim();
+  if (owner) query.planOwnerName = owner;
+  if (filters.settlementType) query.settlementType = filters.settlementType;
+  if (filters.departureFrom) query.departureFrom = filters.departureFrom;
+  if (filters.departureTo) query.departureTo = filters.departureTo;
+  return query;
+}
+
+export interface CandidateSummary {
+  count: number;
+  totalAmount: number;
+}
+
+/** 全量汇总由服务端算；老响应没有这段时回 0，页面宁可显示 0 也不显示 NaN。 */
+export function readCandidateSummary(raw: unknown): CandidateSummary {
+  const record = (raw ?? {}) as { count?: unknown; totalAmount?: unknown };
+  const count =
+    typeof record.count === 'number' && Number.isFinite(record.count) ? record.count : 0;
+  const totalAmount =
+    typeof record.totalAmount === 'number' && Number.isFinite(record.totalAmount)
+      ? record.totalAmount
+      : 0;
+  return { count, totalAmount };
+}
+
 export function toSettlementQuery(state: SettlementQueryState): Record<string, string> {
   const query: Record<string, string> = {
     order: state.order,

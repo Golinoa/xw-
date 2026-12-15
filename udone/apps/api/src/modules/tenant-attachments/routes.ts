@@ -9,7 +9,9 @@ import {
   createTenantAttachmentRequestSchema,
   deleteTenantAttachmentRequestSchema,
   listTenantAttachmentsQuerySchema,
+  CUSTOMER_ATTACHMENT_POLICY,
   ORDER_CONTRACT_ATTACHMENT_POLICY,
+  SETTLEMENT_VOUCHER_ATTACHMENT_POLICY,
 } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
 import type { ApiEnvironment } from '../../middleware/auth';
@@ -33,8 +35,12 @@ const permissionByEntityType = {
   order_invoice: { read: PERMISSIONS.FINANCE_WRITE, write: PERMISSIONS.FINANCE_WRITE },
   order_contract: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
   order_itinerary: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
+  // 结算凭证就是资金凭证：谁能在结算页结账，谁就能传/看这批的凭证。
+  settlement: { read: PERMISSIONS.FINANCE_WRITE, write: PERMISSIONS.FINANCE_WRITE },
   // 车辆实拍由计调上传，销售只看：计调有 order.write，销售有 order.read。
   supplier_image: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
+  // 客户附件：能看客户的人能看附件，能改客户的人才能传/删。
+  customer: { read: PERMISSIONS.CUSTOMER_READ, write: PERMISSIONS.CUSTOMER_WRITE },
 } as const;
 
 type ApiContext = Context<ApiEnvironment>;
@@ -159,10 +165,15 @@ tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), a
     context.env.COMPANY_SETTINGS_REPOSITORY ??
     companySettingsRepository(context.env, context.get('authToken'))
   ).get(organizationId);
+  // 合同与结算凭证各有自己的口径（20MB、明确白名单），不吃租户附件策略。
   const policy: { allowedTypes: readonly string[]; maxBytes: number; maxPerEntity: number } =
     body.entityType === 'order_contract'
       ? ORDER_CONTRACT_ATTACHMENT_POLICY
-      : attachmentPolicyOf(settings.data);
+      : body.entityType === 'settlement'
+        ? SETTLEMENT_VOUCHER_ATTACHMENT_POLICY
+        : body.entityType === 'customer'
+          ? CUSTOMER_ATTACHMENT_POLICY
+          : attachmentPolicyOf(settings.data);
   if (body.byteSize > policy.maxBytes) {
     throw new ApiHttpError(
       400,

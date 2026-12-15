@@ -46,9 +46,9 @@ describe('flattenDictionaryGroups', () => {
     rows[2] = updateDictionaryGroup(rows[2]!, { label: '杭州' });
     rows[3] = updateDictionaryGroup(rows[3]!, { label: '历史项' });
     expect(flattenDictionaryGroups(rows)).toEqual([
-      { key: 'routeType:group', label: '跟团' },
-      { key: 'departureCity:hangzhou', label: '杭州' },
-      { key: 'legacy-key', label: '历史项' },
+      { enabled: true, key: 'routeType:group', label: '跟团' },
+      { enabled: true, key: 'departureCity:hangzhou', label: '杭州' },
+      { enabled: true, key: 'legacy-key', label: '历史项' },
     ]);
   });
 
@@ -56,13 +56,25 @@ describe('flattenDictionaryGroups', () => {
     const first = updateDictionaryGroup(createDictionaryGroup('routeType', 'fit'), { label: '自由行' });
     const second = updateDictionaryGroup(createDictionaryGroup('routeType', 'fit'), { label: '副本' });
     expect(flattenDictionaryGroups([first, second])).toEqual([
-      { key: 'routeType:fit', label: '自由行' },
+      { enabled: true, key: 'routeType:fit', label: '自由行' },
     ]);
   });
 
   it('other 组的值原样保留，包括原有前缀样式', () => {
     const row = updateDictionaryGroup(createDictionaryGroup('other', 'custom:value'), { label: '自定义' });
-    expect(flattenDictionaryGroups([row])).toEqual([{ key: 'custom:value', label: '自定义' }]);
+    expect(flattenDictionaryGroups([row])).toEqual([
+      { enabled: true, key: 'custom:value', label: '自定义' },
+    ]);
+  });
+
+  it('停用状态随字典条目落库：enabled 为 false 时原样带出', () => {
+    const row = updateDictionaryGroup(createDictionaryGroup('routeType', 'group'), {
+      enabled: false,
+      label: '跟团',
+    });
+    expect(flattenDictionaryGroups([row])).toEqual([
+      { enabled: false, key: 'routeType:group', label: '跟团' },
+    ]);
   });
 
   it('前缀常量不随分组顺序变化', () => {

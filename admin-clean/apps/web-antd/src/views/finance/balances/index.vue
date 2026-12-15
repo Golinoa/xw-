@@ -2,6 +2,8 @@
 import { computed, onMounted, ref } from 'vue';
 
 import {
+  ACCOUNT_NUMBER_MAX_LENGTH,
+  ACCOUNT_TEXT_MAX_LENGTH,
   type AccountBalance,
   authorizationForRole,
   PERMISSIONS,
@@ -14,10 +16,11 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import {
-  ACCOUNT_NUMBER_PLACEHOLDER,
   type AccountCatalogRow,
+  accountNumberText,
+  type AccountSaveField,
   mergeAccountCatalog,
-  planOpeningSave,
+  planAccountSave,
   sumCatalogRows,
 } from './account-catalog';
 
@@ -109,14 +112,26 @@ async function load(): Promise<void> {
 const settingsOpen = ref(false);
 const settingsRow = ref<AccountCatalogRow | null>(null);
 const settingsOpening = ref<number | undefined>(0);
-const settingsAccountNumber = ref(ACCOUNT_NUMBER_PLACEHOLDER);
+/* 三项账户身份：初值取行上已有的真数据，空就是空（不再是占位常量）。 */
+const settingsAccountNumber = ref('');
+const settingsBankName = ref('');
+const settingsAccountHolder = ref('');
 const settingsError = ref('');
 const saving = ref(false);
+
+const INVALID_TEXT: Record<AccountSaveField, string> = {
+  accountHolder: 'finance-pages.balances.accountHolderInvalid',
+  accountNumber: 'finance-pages.balances.accountNumberInvalid',
+  bankName: 'finance-pages.balances.bankNameInvalid',
+  opening: 'finance-pages.balances.openingInvalid',
+};
 
 function openSettings(row: AccountCatalogRow): void {
   settingsRow.value = row;
   settingsOpening.value = row.openingBalance;
-  settingsAccountNumber.value = ACCOUNT_NUMBER_PLACEHOLDER;
+  settingsAccountNumber.value = row.accountNumber ?? '';
+  settingsBankName.value = row.bankName ?? '';
+  settingsAccountHolder.value = row.accountHolder ?? '';
   settingsError.value = '';
   settingsOpen.value = true;
 }
@@ -124,41 +139,40 @@ function openSettings(row: AccountCatalogRow): void {
 async function submitSettings(): Promise<void> {
   const row = settingsRow.value;
   if (!row || saving.value) return;
-  const plan = planOpeningSave(
-    { openingBalance: settingsOpening.value, row },
+  const plan = planAccountSave(
+    {
+      accountHolder: row.accountHolder,
+      accountId: row.accountId,
+      accountNumber: row.accountNumber,
+      bankName: row.bankName,
+      method: row.method,
+      name: row.name,
+      openingBalance: settingsOpening.value,
+      rowOpeningBalance: row.openingBalance,
+    },
+    {
+      accountHolder: settingsAccountHolder.value,
+      accountNumber: settingsAccountNumber.value,
+      bankName: settingsBankName.value,
+    },
     $t('finance-pages.balances.openingAdjustReason'),
   );
+  if (plan.action === 'invalid') {
+    settingsError.value = $t(INVALID_TEXT[plan.field]);
+    return;
+  }
   if (plan.action === 'none') {
-    if (
-      typeof settingsOpening.value !== 'number' ||
-      settingsOpening.value < 0
-    ) {
-      settingsError.value = $t('finance-pages.balances.openingInvalid');
-      return;
-    }
+    // 一个字段都没改：直接关窗，不发请求（避免写出一条空调整）。
     settingsOpen.value = false;
     return;
   }
   saving.value = true;
   settingsError.value = '';
   try {
-    await (plan.action === 'create'
-      ? authStore.api.call('createFundAccount', {
-          body: {
-            method: plan.method,
-            name: plan.name,
-            openingBalance: plan.openingBalance,
-          },
-        })
-      : authStore.api.call('adjustAccountBalance', {
-          body: {
-            accountId: plan.accountId,
-            amount: plan.amount,
-            reason: plan.reason,
-          },
-        }));
+    await (plan.action === 'create' ? authStore.api.call('createFundAccount', { body: plan.body }) : authStore.api.call('adjustAccountBalance', { body: plan.body }));
     message.success($t('finance-pages.balances.saved'));
     settingsOpen.value = false;
+    // 保存后立刻回读：账号列显示的是数据库里的值，不是本地副本。
     await load();
   } catch (error_) {
     settingsError.value =
@@ -281,8 +295,13 @@ onMounted(() => {
                   :key="row.key"
                   data-testid="balances-row"
                 >
-                  <td>{{ row.name }}</td>
-                  <td class="c-muted">{{ ACCOUNT_NUMBER_PLACEHOLDER }}</td>
+                  <td :title="row.accountHolder ?? undefined">{{ row.name }}</td>
+                  <td
+                    :class="{ 'c-muted': !row.accountNumber }"
+                    data-testid="balances-account-number-cell"
+                  >
+                    {{ accountNumberText(row.accountNumber) }}
+                  </td>
                   <td>
                     <span class="badge bg-light text-dark border">
                       {{ $t('finance-pages.balances.colTypeGeneral') }}
@@ -344,13 +363,37 @@ onMounted(() => {
         <Input
           id="bal-account-number"
           v-model:value="settingsAccountNumber"
-          :disabled="true"
+          :maxlength="ACCOUNT_NUMBER_MAX_LENGTH"
           :placeholder="$t('finance-pages.balances.accountNumberPlaceholder')"
           data-testid="balances-account-number"
         />
         <p class="tx-xs c-muted mt-1 mb-0">
-          {{ $t('finance-pages.balances.accountNumberGap') }}
+          {{ $t('finance-pages.balances.accountNumberHint') }}
         </p>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="bal-bank-name">
+          {{ $t('finance-pages.balances.bankNameLabel') }}
+        </label>
+        <Input
+          id="bal-bank-name"
+          v-model:value="settingsBankName"
+          :maxlength="ACCOUNT_TEXT_MAX_LENGTH"
+          :placeholder="$t('finance-pages.balances.bankNamePlaceholder')"
+          data-testid="balances-bank-name"
+        />
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="bal-account-holder">
+          {{ $t('finance-pages.balances.accountHolderLabel') }}
+        </label>
+        <Input
+          id="bal-account-holder"
+          v-model:value="settingsAccountHolder"
+          :maxlength="ACCOUNT_TEXT_MAX_LENGTH"
+          :placeholder="$t('finance-pages.balances.accountHolderPlaceholder')"
+          data-testid="balances-account-holder"
+        />
       </div>
       <div class="mb-1">
         <label class="form-label" for="bal-opening">

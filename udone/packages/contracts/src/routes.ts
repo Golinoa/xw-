@@ -32,6 +32,15 @@ import {
 import { reportQuerySchema, reportResponseSchema, supplierReportResponseSchema } from './reports';
 import { dashboardOverviewQuerySchema, dashboardOverviewResponseSchema } from './dashboard';
 import {
+  createRegionRequestSchema,
+  regionDeletedResponseSchema,
+  regionListQuerySchema,
+  regionListResponseSchema,
+  regionParamsSchema,
+  regionResponseSchema,
+  updateRegionRequestSchema,
+} from './regions';
+import {
   accountBalanceListResponseSchema,
   adjustBalanceRequestSchema,
   adjustBalanceResponseSchema,
@@ -1218,6 +1227,38 @@ export const ROUTES = {
     path: '/api/routes/:routeId/restore',
     request: tourRouteParamsSchema,
     response: tourRouteRestoredResponseSchema,
+  }),
+  /**
+   * 地区主数据（R-REGION-01）。四条端点合起来就是 /regions 页的整棵树：
+   * 列表给扁平行（前端拼树，理由见 ./regions.ts 的注释），增删改各一条。
+   *
+   * 列表写在增删改之前只是可读性——它们的路径不同（`/api/regions` vs
+   * `/api/regions/:regionId`），不像 `/api/routes/recycle-bin` 那样存在被 `:routeId`
+   * 吃掉的顺序依赖，所以注册顺序不承载正确性。
+   */
+  listRegions: defineRoute({
+    method: 'GET',
+    path: '/api/regions',
+    request: regionListQuerySchema,
+    response: regionListResponseSchema,
+  }),
+  createRegion: defineRoute({
+    method: 'POST',
+    path: '/api/regions',
+    request: createRegionRequestSchema,
+    response: regionResponseSchema,
+  }),
+  updateRegion: defineRoute({
+    method: 'PATCH',
+    path: '/api/regions/:regionId',
+    request: updateRegionRequestSchema,
+    response: regionResponseSchema,
+  }),
+  deleteRegion: defineRoute({
+    method: 'DELETE',
+    path: '/api/regions/:regionId',
+    request: regionParamsSchema,
+    response: regionDeletedResponseSchema,
   }),
   /**
    * 批量结算（R-SETTLE-01）。

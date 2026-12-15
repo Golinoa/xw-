@@ -2,13 +2,37 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildRegionTree,
+  descendantRegionIds,
+  flattenRegionRecords,
   normalizeRegion,
   regionChildCountText,
   regionDisplayName,
+  regionNameChoices,
+  regionNameTaken,
+  regionParentChoices,
+  type RegionRecordRow,
+  regionSwapTarget,
   splitRegionPath,
   UNCLASSIFIED_ROW_KEY,
   visibleRegionNodes,
 } from './regions-display';
+
+const makeRegion = (
+  id: string,
+  name: string,
+  parentId: string | undefined,
+  sortOrder: number,
+  extra: Partial<RegionRecordRow> = {},
+): RegionRecordRow => ({
+  childCount: 0,
+  id,
+  name,
+  parentId,
+  path: name,
+  routeCount: 0,
+  sortOrder,
+  ...extra,
+});
 
 const makeRoute = (id: string, name: string, region?: string) => ({ id, name, region });
 
@@ -143,5 +167,88 @@ describe('展示辅助', () => {
     const tree = buildRegionTree([makeRoute('1', 'A')]);
     const node = tree.nodes[0]!;
     expect(regionDisplayName(node, (key) => `t:${key}`)).toBe('t:business-resources.regions.unclassified');
+  });
+});
+
+const REGION_ROWS: RegionRecordRow[] = [
+  makeRegion('asia', '亚洲', undefined, 1, { childCount: 1 }),
+  makeRegion('jp', '日本', 'asia', 0),
+  makeRegion('cn', '国内', undefined, 3),
+  makeRegion('gd', '广东省内', undefined, 0),
+  makeRegion('zj', '湛江', 'gd', 0),
+];
+
+describe('flattenRegionRecords', () => {
+  it('按 sortOrder 兄弟排序，再深度优先铺平并标注层级', () => {
+    const rows = flattenRegionRecords(REGION_ROWS);
+    expect(rows.map((row) => row.name)).toEqual(['广东省内', '湛江', '亚洲', '日本', '国内']);
+    expect(rows.map((row) => row.level)).toEqual([0, 1, 0, 1, 0]);
+    expect(rows[1]!.parentKey).toBe('gd');
+  });
+
+  it('折叠某个父级后，它的子级不再出现但父级仍在', () => {
+    const rows = flattenRegionRecords(REGION_ROWS, new Set(['gd']));
+    expect(rows.map((row) => row.name)).toEqual(['广东省内', '亚洲', '日本', '国内']);
+  });
+
+  it('父级不在结果里就当根，子级不会丢', () => {
+    const rows = flattenRegionRecords([makeRegion('zj', '湛江', 'gd', 0)]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ level: 0, name: '湛江', parentKey: null });
+  });
+
+  it('父子互指不死循环，两个节点都还能渲染出来', () => {
+    const rows = flattenRegionRecords([
+      makeRegion('a', 'A', 'b', 0),
+      makeRegion('b', 'B', 'a', 0),
+    ]);
+    expect(rows.map((row) => row.name).toSorted()).toEqual(['A', 'B']);
+  });
+});
+
+describe('descendantRegionIds / regionParentChoices', () => {
+  it('隔代后代也收进集合', () => {
+    const rows = [...REGION_ROWS, makeRegion('zj-xy', '霞山', 'zj', 0)];
+    expect([...descendantRegionIds(rows, 'gd')].toSorted()).toEqual(['zj', 'zj-xy']);
+  });
+
+  it('上级候选排除自己与全部后代', () => {
+    const choices = regionParentChoices(REGION_ROWS, 'gd');
+    expect(choices.map((choice) => choice.value)).toEqual(['asia', 'jp', 'cn']);
+  });
+});
+
+describe('regionNameTaken', () => {
+  it('同级重名算占用，别级同名不算', () => {
+    expect(regionNameTaken(REGION_ROWS, '湛江', 'gd')).toBe(true);
+    expect(regionNameTaken(REGION_ROWS, '湛江', 'asia')).toBe(false);
+    expect(regionNameTaken(REGION_ROWS, ' 湛江 ', 'gd')).toBe(true);
+  });
+
+  it('编辑自己时不算和自己重名', () => {
+    expect(regionNameTaken(REGION_ROWS, '湛江', 'gd', 'zj')).toBe(false);
+  });
+
+  it('空名字交给必填校验，不在这里判重', () => {
+    expect(regionNameTaken(REGION_ROWS, '   ', 'gd')).toBe(false);
+  });
+});
+
+describe('regionSwapTarget', () => {
+  it('上移取前一个兄弟，下移取后一个兄弟', () => {
+    expect(regionSwapTarget(REGION_ROWS, 'asia', 'up')).toEqual({ regionId: 'asia', siblingId: 'gd' });
+    expect(regionSwapTarget(REGION_ROWS, 'gd', 'down')).toEqual({ regionId: 'gd', siblingId: 'asia' });
+  });
+
+  it('已在一端返回 null，只在同级里找', () => {
+    expect(regionSwapTarget(REGION_ROWS, 'gd', 'up')).toBeNull();
+    expect(regionSwapTarget(REGION_ROWS, 'cn', 'down')).toBeNull();
+    expect(regionSwapTarget(REGION_ROWS, 'jp', 'up')).toBeNull();
+  });
+});
+
+describe('regionNameChoices', () => {
+  it('树序去重给出地区名，线路表单用的就是它', () => {
+    expect(regionNameChoices(REGION_ROWS)).toEqual(['广东省内', '湛江', '亚洲', '日本', '国内']);
   });
 });

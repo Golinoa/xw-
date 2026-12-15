@@ -5,6 +5,7 @@ import { computed, reactive, ref, watch } from 'vue';
 
 import {
   Alert,
+  AutoComplete,
   Checkbox,
   Form,
   FormItem,
@@ -17,6 +18,8 @@ import {
 import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+
+import { regionNameChoices } from '../../regions/regions-display';
 
 /**
  * `route` 有值就是编辑，没值就是新建。
@@ -36,6 +39,36 @@ const saving = ref(false);
 const formError = ref('');
 
 const isEdit = computed(() => Boolean(props.route));
+
+/**
+ * 「所属地区」是下拉 + 自由文本二选一：候选来自地区主数据（GET /api/regions），
+ * 但线路表 region 是可空自由文本列，所以手输新名字仍然允许 —— 保存时先建地区（见 ensureRegion）。
+ */
+const regionNames = ref<string[]>([]);
+const regionOptions = computed(() =>
+  regionNames.value.map((name) => ({ label: name, value: name })),
+);
+
+async function loadRegions() {
+  try {
+    const result = await authStore.api.call('listRegions', { body: {} });
+    regionNames.value = regionNameChoices(result.items);
+  } catch {
+    // 主数据取不到 → 下拉空，Input 仍能手输，不阻塞保存。
+    regionNames.value = [];
+  }
+}
+
+/** 手输的新地区名先落库，让这条线路的地区在地区树里可见；重名等失败不拦线路保存。 */
+async function ensureRegion(name: string) {
+  if (!name || regionNames.value.includes(name)) return;
+  try {
+    await authStore.api.call('createRegion', { body: { name } });
+    regionNames.value = [...regionNames.value, name];
+  } catch {
+    // 409 重名或权限不足：地区名本来就是自由文本列，线路照存。
+  }
+}
 
 const form = reactive({
   days: undefined as number | undefined,
@@ -60,8 +93,14 @@ watch(
     form.days = current?.days;
     form.isSelfGroup = current?.isSelfGroup ?? false;
     form.remark = current?.remark ?? '';
+    void loadRegions();
   },
 );
+
+/** 手输时按包含匹配过滤（大小写不敏感），保证「新名字」不会被下拉吃掉。 */
+function filterRegionOption(input: string, option: { label: string; value: string }): boolean {
+  return option.value.toLowerCase().includes(input.trim().toLowerCase());
+}
 
 function describeError(cause: unknown): string {
   if (cause instanceof ApiClientError) {
@@ -82,6 +121,8 @@ async function submit() {
 
   saving.value = true;
   try {
+    const region = form.region.trim();
+    await ensureRegion(region);
     if (props.route) {
       const result = await authStore.api.call('updateRoute', {
         body: {
@@ -89,7 +130,7 @@ async function submit() {
           departureCity: form.departureCity.trim() || null,
           isSelfGroup: form.isSelfGroup,
           name,
-          region: form.region.trim() || null,
+          region: region || null,
           remark: form.remark.trim() || null,
           routeType: form.routeType.trim() || null,
         },
@@ -104,7 +145,7 @@ async function submit() {
       isSelfGroup: form.isSelfGroup,
       name,
       ...(form.routeType.trim() ? { routeType: form.routeType.trim() } : {}),
-      ...(form.region.trim() ? { region: form.region.trim() } : {}),
+      ...(region ? { region } : {}),
       ...(form.departureCity.trim() ? { departureCity: form.departureCity.trim() } : {}),
       ...(form.days ? { days: form.days } : {}),
       ...(form.remark.trim() ? { remark: form.remark.trim() } : {}),
@@ -148,7 +189,14 @@ function close() {
           <span class="text-xs text-muted-foreground">{{ $t('shell.tourRoutes.freeTextHint') }}</span>
         </FormItem>
         <FormItem html-for="route-region" :label="$t('shell.tourRoutes.formRegion')">
-          <Input id="route-region" v-model:value="form.region" :maxlength="50" />
+          <AutoComplete
+            id="route-region"
+            v-model:value="form.region"
+            :filter-option="filterRegionOption"
+            :options="regionOptions"
+            :placeholder="$t('shell.tourRoutes.formRegionPlaceholder')"
+          />
+          <span class="text-xs text-muted-foreground">{{ $t('shell.tourRoutes.regionFromMaster') }}</span>
         </FormItem>
         <FormItem html-for="route-departure" :label="$t('shell.tourRoutes.formDepartureCity')">
           <Input id="route-departure" v-model:value="form.departureCity" :maxlength="50" />

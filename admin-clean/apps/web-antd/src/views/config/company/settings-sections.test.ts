@@ -59,19 +59,26 @@ describe('settings sections 注册表', () => {
     expect(resolveSettingsSection('/settings/operation').dictionaryGroup).toBeNull();
   });
 
-  it('目标站每屏的字段与契约缺口都写在注册表里，界面据此渲染降级提示', () => {
+  it('已打通的字段从缺口清单里消失，未打通的仍保留', () => {
     const company = resolveSettingsSection('/settings/company');
-    expect(company.missing).toContain('companyShort');
-    expect(company.missing).toContain('companyLogo');
-    expect(company.missing).toContain('storageUsage');
+    expect(company.missing).not.toContain('companyShort');
+    expect(company.missing).not.toContain('companyLogo');
+    expect(company.missing).not.toContain('storageUsage');
+    expect(company.missing).toContain('contactEmail');
+
     const operation = resolveSettingsSection('/settings/operation');
-    expect(operation.missing).toContain('operationPassword');
-    expect(operation.missing).toContain('operationCheckpoints');
+    expect(operation.missing).not.toContain('operationPassword');
+    expect(operation.missing).not.toContain('operationCheckpoints');
+    expect(operation.missing).toContain('operationLogRetention');
+
     const routeTypes = resolveSettingsSection('/settings/route-types');
-    expect(routeTypes.missing).toContain('sortOrder');
-    expect(routeTypes.missing).toContain('routeCount');
+    expect(routeTypes.missing).not.toContain('routeCount');
+    expect(routeTypes.missing).toContain('routeIcon');
+
     const supplierTypes = resolveSettingsSection('/settings/supplier-types');
-    expect(supplierTypes.missing).toContain('settlementTypes');
+    expect(supplierTypes.missing).not.toContain('settlementTypes');
+    expect(supplierTypes.missing).toContain('supplierCount');
+
     const paymentMethods = resolveSettingsSection('/settings/payment-methods');
     expect(paymentMethods.missing).toContain('bankIcon');
     expect(paymentMethods.missing).toContain('methodType');

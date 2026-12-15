@@ -9,8 +9,10 @@ import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import AttachmentPanel from '#/views/finance/attachment-panel.vue';
 
 import { CUSTOMER_ID_TYPE_LABEL_KEYS } from '../display';
+import { customerGenderLabel } from './customer-row-display';
 
 /**
  * 详情抽屉。原值只由服务端按权限决定是否下发，前端不按角色自行拼接或推断。
@@ -104,6 +106,8 @@ const idTypeText = computed(() => {
   return value ? $t(CUSTOMER_ID_TYPE_LABEL_KEYS[value]) : '—';
 });
 
+const genderText = computed(() => customerGenderLabel(detail.value?.gender, $t));
+
 const tags = computed<readonly CustomerTag[]>(() => detail.value?.tags ?? []);
 
 function close() {
@@ -182,6 +186,10 @@ async function confirmDelete() {
               <td>{{ displayText(detail.birthday) }}</td>
             </tr>
             <tr>
+              <th class="oms-detail-label">{{ $t('business-resources.customers.colGender') }}</th>
+              <td>{{ genderText }}</td>
+            </tr>
+            <tr>
               <th class="oms-detail-label">{{ $t('shell.customers.labelSource') }}</th>
               <td>{{ displayText(detail.sourceName) }}</td>
             </tr>
@@ -224,6 +232,16 @@ async function confirmDelete() {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- 客户附件：复用订单侧的附件面板，宿主类型换成本域。 -->
+      <div class="mt-4">
+        <h6 class="mb-2">{{ $t('business-resources.customers.attachmentsTitle') }}</h6>
+        <AttachmentPanel
+          :can-write="canWrite"
+          :entity-id="customerId"
+          entity-type="customer"
+        />
       </div>
 
       <div v-if="canWrite && deleteError" class="alert alert-danger mt-3" role="alert">

@@ -89,7 +89,27 @@ type OrderBriefRow = {
   id: string;
   order_number: string;
   status: SettlementCandidate['orderStatus'];
+  departure_date: string | null;
+  created_by: string;
 };
+
+type SupplierSettlementRow = { id: string; settlement: SettlementCandidate['settlementType'] };
+
+type MemberNameRow = { user_id: string; display_name: string | null };
+
+/** 候选查询的筛选条件。三项筛选下推到 SQL，翻页与全量汇总才能和列表一致。 */
+export interface SettlementCandidateFilter {
+  supplierId: string;
+  planOwnerName?: string;
+  settlementType?: SettlementCandidate['settlementType'];
+  departureFrom?: string;
+  departureTo?: string;
+}
+
+export interface SettlementCandidateResult {
+  items: SettlementCandidate[];
+  summary: { count: number; totalAmount: number };
+}
 
 type SettledRow = { payable_id: string; amount: number };
 
@@ -161,7 +181,10 @@ export interface SettlementRepository {
     batchId: string,
     reason: string | undefined,
   ): Promise<{ status: SettlementStatus } | { error: SettlementMutationError }>;
-  candidates(organizationId: string, supplierId: string): Promise<SettlementCandidate[]>;
+  candidates(
+    organizationId: string,
+    filter: SettlementCandidateFilter,
+  ): Promise<SettlementCandidateResult>;
 }
 
 function toBatch(row: BatchRow, supplierName: string, itemCount: number): SettlementBatch {
@@ -335,17 +358,34 @@ export function createSupabaseSettlementRepository(
       return { status: (row?.new_status ?? 'cancelled') as SettlementStatus };
     },
 
-    async candidates(organizationId, supplierId) {
-      const payables = await client.rest<PayableRow[]>(
-        `order_payables?organization_id=eq.${encodeURIComponent(organizationId)}&supplier_id=eq.${encodeURIComponent(supplierId)}&select=id,order_id,name,amount&order=created_at.desc&limit=500`,
+    async candidates(organizationId, filter) {
+      const orgParam = encodeURIComponent(organizationId);
+      const empty: SettlementCandidateResult = {
+        items: [],
+        summary: { count: 0, totalAmount: 0 },
+      };
+
+      // 结算类型不是页面上自由选的：它来自供应商档案（月结 / 单团结算）。
+      // 先读一次供应商，同时把「供应商不存在」挡在这里——后面三个查询就不必再谈组织隔离。
+      const supplierRows = await client.rest<SupplierSettlementRow[]>(
+        `suppliers?organization_id=eq.${orgParam}&id=eq.${encodeURIComponent(filter.supplierId)}&select=id,settlement`,
         { organizationId },
       );
-      if (payables.length === 0) return [];
+      const supplier = supplierRows[0];
+      if (!supplier) return empty;
+      const settlementType = supplier.settlement;
+      if (filter.settlementType && filter.settlementType !== settlementType) return empty;
+
+      const payables = await client.rest<PayableRow[]>(
+        `order_payables?organization_id=eq.${orgParam}&supplier_id=eq.${encodeURIComponent(filter.supplierId)}&select=id,order_id,name,amount&order=created_at.desc&limit=500`,
+        { organizationId },
+      );
+      if (payables.length === 0) return empty;
 
       const payableIds = payables.map((row) => row.id);
       // 已确认批次锁掉的金额。作废批次的 confirmed_at 已清空，因此不会算进来。
       const settled = await client.rest<SettledRow[]>(
-        `settlement_items?organization_id=eq.${encodeURIComponent(organizationId)}&payable_id=${inList(payableIds)}&confirmed_at=not.is.null&select=payable_id,amount`,
+        `settlement_items?organization_id=eq.${orgParam}&payable_id=${inList(payableIds)}&confirmed_at=not.is.null&select=payable_id,amount`,
         { organizationId },
       );
       const settledByPayable = new Map<string, number>();
@@ -356,15 +396,42 @@ export function createSupabaseSettlementRepository(
         );
       }
 
-      const orders = await client.rest<OrderBriefRow[]>(
-        `orders?organization_id=eq.${encodeURIComponent(organizationId)}&id=${inList([
-          ...new Set(payables.map((row) => row.order_id)),
-        ])}&select=id,order_number,status`,
-        { organizationId },
-      );
+      // 出发日期区间下推到订单查询：先按日期筛掉订单，再由下面的 filter 把对应应付明细一起丢掉，
+      // 否则「筛选后仍显示区间外的勾选项」会让合计与列表对不上。
+      const orderQuery = [
+        `organization_id=eq.${orgParam}`,
+        `id=${inList([...new Set(payables.map((row) => row.order_id))])}`,
+        `select=id,order_number,status,departure_date,created_by`,
+        ...(filter.departureFrom
+          ? [`departure_date=gte.${encodeURIComponent(filter.departureFrom)}`]
+          : []),
+        ...(filter.departureTo
+          ? [`departure_date=lte.${encodeURIComponent(filter.departureTo)}`]
+          : []),
+      ];
+      const orders = await client.rest<OrderBriefRow[]>(`orders?${orderQuery.join('&')}`, {
+        organizationId,
+      });
       const orderById = new Map(orders.map((row) => [row.id, row]));
 
-      return payables
+      // 计调 = 订单创建人。profiles 只有自读策略，只能走库函数换姓名。
+      const ownerNames = await client
+        .rest<MemberNameRow[]>('rpc/list_member_display_names', { method: 'POST', organizationId })
+        .then((rows) => {
+          const map = new Map<string, string>();
+          for (const row of rows) {
+            const name = row.display_name?.trim();
+            if (name) map.set(row.user_id, name);
+          }
+          return map;
+        })
+        // 姓名是展示信息，读不到不该让整页 500：留空由页面显示占位。
+        .catch(() => new Map<string, string>());
+
+      const hasDepartureFilter = Boolean(filter.departureFrom || filter.departureTo);
+      const wantedOwner = filter.planOwnerName?.trim().toLowerCase() ?? '';
+
+      const items = payables
         .map((row) => {
           const settledAmount = settledByPayable.get(row.id) ?? 0;
           const order = orderById.get(row.order_id);
@@ -374,13 +441,25 @@ export function createSupabaseSettlementRepository(
             orderNumber: order?.order_number ?? '',
             orderStatus: (order?.status ?? 'booking') as SettlementCandidate['orderStatus'],
             payableName: row.name,
-            supplierId,
+            supplierId: filter.supplierId,
+            planOwnerName: (order ? ownerNames.get(order.created_by) : undefined) ?? '',
+            settlementType,
+            departureDate: order?.departure_date ?? null,
             payableAmount: row.amount,
             settledAmount,
             remainingAmount: Math.round((row.amount - settledAmount) * 100) / 100,
           };
         })
-        .filter((row) => row.remainingAmount > 0);
+        .filter((row) => row.remainingAmount > 0)
+        // 出发日期筛选后，落在区间外的订单不会出现在 orders 结果里；对应明细必须一起消失。
+        .filter((row) => !hasDepartureFilter || orderById.has(row.orderId))
+        .filter((row) => !wantedOwner || row.planOwnerName.toLowerCase().includes(wantedOwner));
+
+      const total = items.reduce((sum, row) => sum + row.remainingAmount, 0);
+      return {
+        items,
+        summary: { count: items.length, totalAmount: Math.round(total * 100) / 100 },
+      };
     },
   };
 }

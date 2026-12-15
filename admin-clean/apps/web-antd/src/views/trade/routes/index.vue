@@ -16,15 +16,18 @@ import {
 import { InputSearch, message, Modal, Popconfirm } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
-import { formatDateTime } from '#/lib/format';
+import { formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import { regionNameChoices } from '../../regions/regions-display';
 import {
   distinctValues,
   filterRoutes,
+  ROUTE_GROUP_STATUS_VALUES,
   ROUTE_TYPE_VALUES,
   routeCellText,
+  routeGroupStatusLabel,
   routeTypeLabel,
   selfGroupStats,
 } from './route-display';
@@ -36,7 +39,9 @@ defineOptions({ name: 'TradeRoutes' });
  * 表头 = 线路名称 / 类型 / 所属地区 / 出发城市 / 天数 / 描述 / 添加人 / 关联订单 / 订单金额 / 状态 / 操作；
  * 筛选 = 关键词 / 地区（全部地区）/ 类型（全部类型）；工具条 = 自组团统计 / 回收站 / 添加线路。
  *
- * 添加人 / 关联订单 / 订单金额 契约没有，按目标站列位显示「-」；
+ * 添加人 / 关联订单 / 订单金额 取契约里的 createdByName / orderCount / orderAmount
+ * （由 list_route_metrics 按 route_name 快照聚合，口径见迁移 20261216100004）；
+ * 自组团另有成团人数下限 / 成团截止 / 成团状态三个真字段（表单可填、列表可见）；
  * 地区与类型筛选服务端不认（listRoutes 只有 keyword / activeOnly），开启时拉全部分页再过滤。
  */
 const authStore = useAuthStore();
@@ -61,7 +66,10 @@ const formError = ref('');
 const form = reactive({
   days: 1,
   departureCity: '',
+  groupDeadline: '',
+  groupStatus: 'forming',
   isSelfGroup: false,
+  minParticipants: null as null | number | string,
   name: '',
   region: '',
   remark: '',
@@ -119,10 +127,44 @@ const allSelected = computed(
     items.value.every((item) => selected.value.has(item.id)),
 );
 
-/** 地区下拉的来源：当前这一页里实际出现过的地区值。 */
-const regionOptions = computed(() =>
-  distinctValues(items.value.map((item) => item.region)),
-);
+/** 地区主数据的名字（GET /api/regions），树序。取不到只影响下拉，不影响线路列表。 */
+const regionNames = ref<string[]>([]);
+
+/** 地区下拉 = 主数据名字 ∪ 历史线路里出现过的自由文本值：老数据不能因为没建地区就选不出来。 */
+const regionOptions = computed(() => {
+  const values = new Set<string>(regionNames.value);
+  for (const value of distinctValues(items.value.map((item) => item.region))) {
+    values.add(value);
+  }
+  return [...values].toSorted((left, right) => left.localeCompare(right, 'zh-Hans-CN'));
+});
+
+async function loadRegions() {
+  if (!canRead.value) return;
+  try {
+    const result = await authStore.api.call('listRegions', { body: {} });
+    regionNames.value = regionNameChoices(result.items);
+  } catch {
+    // 地区主数据取不到不阻塞线路列表：下拉退化成历史值，输入框仍可手输。
+    regionNames.value = [];
+  }
+}
+
+/**
+ * 手输的新地区名先落库，再存线路 —— 否则这条线路的地区永远只在自由文本里，
+ * 地区树（按主数据建）看不到它。已是主数据则跳过；重名等失败不拦线路保存。
+ */
+async function ensureRegion(name: string) {
+  if (!name || regionNames.value.includes(name)) return;
+  try {
+    await authStore.api.call('createRegion', { body: { name } });
+    regionNames.value = [...regionNames.value, name].toSorted((left, right) =>
+      left.localeCompare(right, 'zh-Hans-CN'),
+    );
+  } catch {
+    // 409 重名或权限不足都照存线路：地区名本来就是自由文本列。
+  }
+}
 
 async function fetchAllPages(): Promise<TourRoute[]> {
   const collected: TourRoute[] = [];
@@ -310,7 +352,10 @@ function openCreate() {
   Object.assign(form, {
     days: 1,
     departureCity: '',
+    groupDeadline: '',
+    groupStatus: 'forming',
     isSelfGroup: false,
+    minParticipants: null,
     name: '',
     region: '',
     remark: '',
@@ -325,7 +370,10 @@ function openEdit(route: TourRoute) {
   Object.assign(form, {
     days: route.days ?? 1,
     departureCity: route.departureCity ?? '',
+    groupDeadline: route.groupDeadline ?? '',
+    groupStatus: route.groupStatus ?? 'forming',
     isSelfGroup: route.isSelfGroup,
+    minParticipants: route.minParticipants ?? null,
     name: route.name,
     region: route.region ?? '',
     remark: route.remark ?? '',
@@ -363,12 +411,21 @@ async function submitForm() {
 
   busy.value = true;
   try {
+    const region = form.region.trim();
+    await ensureRegion(region);
     const payload = {
       days: form.days,
       departureCity: form.departureCity.trim(),
+      groupDeadline: form.groupDeadline.trim() || null,
+      groupStatus: form.groupStatus,
       isSelfGroup: form.isSelfGroup,
+      // 空输入框的 v-model.number 会给空字符串，契约只接受 number 或 null。
+      minParticipants:
+        form.minParticipants === null || form.minParticipants === ''
+          ? null
+          : Number(form.minParticipants),
       name,
-      region: form.region.trim(),
+      region,
       remark: form.remark.trim() || null,
       routeType: form.routeType,
     };
@@ -487,7 +544,10 @@ async function openStats() {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  void loadRegions();
+});
 </script>
 
 <template>
@@ -710,6 +770,17 @@ onMounted(load);
                   >
                     {{ $t('business-resources.routes.selfGroupBadge') }}
                   </span>
+                  <span
+                    v-if="route.groupStatus && route.groupStatus !== 'forming'"
+                    class="badge ms-1"
+                    :class="
+                      route.groupStatus === 'confirmed'
+                        ? 'bg-success-subtle text-success-emphasis'
+                        : 'bg-danger-subtle text-danger-emphasis'
+                    "
+                  >
+                    {{ routeGroupStatusLabel(route.groupStatus, $t) }}
+                  </span>
                 </td>
                 <td>{{ routeTypeLabel(route.routeType, $t) }}</td>
                 <td>{{ routeCellText(route.region) }}</td>
@@ -718,9 +789,9 @@ onMounted(load);
                 <td class="text-truncate" style="max-width: 220px">
                   {{ routeCellText(route.remark) }}
                 </td>
-                <td>-</td>
-                <td>-</td>
-                <td>-</td>
+                <td>{{ routeCellText(route.createdByName) }}</td>
+                <td>{{ route.orderCount }}</td>
+                <td>{{ formatMoney(route.orderAmount) }}</td>
                 <td>
                   <span
                     :class="
@@ -823,11 +894,7 @@ onMounted(load);
           </button>
         </div>
       </div>
-
-      <p class="text-muted small mt-2">
-        {{ $t('business-resources.routes.gapFields') }}
-      </p>
-    </template>
+</template>
 
     <Modal
       :footer="null"
@@ -857,7 +924,7 @@ onMounted(load);
           >{{ $t('business-resources.routes.formType') }}
           <span class="text-danger">*</span></label
         >
-        <select v-model="form.routeType" class="form-select">
+        <select id="route-type" v-model="form.routeType" class="form-select">
           <option value="">
             {{ $t('business-resources.routes.formRequiredSelect') }}
           </option>
@@ -874,10 +941,14 @@ onMounted(load);
         <input
           v-model="form.region"
           class="form-control"
+          list="routes-region-options"
           maxlength="50"
           :placeholder="$t('business-resources.routes.formRegionPlaceholder')"
           type="text"
         />
+        <datalist id="routes-region-options">
+          <option v-for="region in regionOptions" :key="region" :value="region"></option>
+        </datalist>
       </div>
       <div class="mb-3">
         <label class="form-label"
@@ -927,9 +998,51 @@ onMounted(load);
           $t('business-resources.routes.formSelfGroupHint')
         }}</label>
       </div>
-      <p class="text-muted small">
-        {{ $t('business-resources.routes.gapFields') }}
-      </p>
+      <div class="row g-2 mb-2">
+        <div class="col-6">
+          <label class="form-label" for="route-min-participants">{{
+            $t('business-resources.routes.formMinParticipants')
+          }}</label>
+          <input
+            id="route-min-participants"
+            v-model.number="form.minParticipants"
+            class="form-control"
+            max="1000"
+            min="1"
+            :placeholder="$t('business-resources.routes.formOptional')"
+            type="number"
+          />
+        </div>
+        <div class="col-6">
+          <label class="form-label" for="route-group-deadline">{{
+            $t('business-resources.routes.formGroupDeadline')
+          }}</label>
+          <input
+            id="route-group-deadline"
+            v-model="form.groupDeadline"
+            class="form-control"
+            type="date"
+          />
+        </div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="route-group-status">{{
+          $t('business-resources.routes.formGroupStatus')
+        }}</label>
+        <select
+          id="route-group-status"
+          v-model="form.groupStatus"
+          class="form-select"
+        >
+          <option
+            v-for="status in ROUTE_GROUP_STATUS_VALUES"
+            :key="status"
+            :value="status"
+          >
+            {{ routeGroupStatusLabel(status, $t) }}
+          </option>
+        </select>
+      </div>
       <p v-if="formError" class="text-danger small mb-0" role="alert">
         {{ formError }}
       </p>

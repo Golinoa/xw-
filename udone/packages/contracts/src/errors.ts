@@ -77,6 +77,20 @@ export const ERROR_CODES = {
   GUIDE_NAME_CONFLICT: 'GUIDE_NAME_CONFLICT',
   /** 报账单据已经审批/驳回，不能再改结论；或请求的结论与当前状态一致。 */
   GUIDE_EXPENSE_STATE_CONFLICT: 'GUIDE_EXPENSE_STATE_CONFLICT',
+  /**
+   * 同一组织、同一父级下已有同名地区。
+   *
+   * 不复用通用 `CONFLICT`：地区的唯一键是「父级 + 名称」，前端要据此把用户引到
+   * 那个已存在的兄弟地区（或改父级），而不是只显示一句「数据冲突」。
+   */
+  REGION_NAME_CONFLICT: 'REGION_NAME_CONFLICT',
+  /**
+   * 地区仍被引用，不能删除。details 固定带 `childCount` 与 `routeCount`。
+   *
+   * 不复用 `OBJECT_REFERENCED`：地区有两类引用（子地区 / 线路的 region 名称），
+   * 两类的处理动作不同（先删子级 vs 先改线路），前端必须能分开显示。
+   */
+  REGION_REFERENCED: 'REGION_REFERENCED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

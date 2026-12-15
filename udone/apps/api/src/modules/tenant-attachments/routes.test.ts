@@ -255,4 +255,167 @@ describe('tenant attachment routes', () => {
     expect(response.status).toBe(400);
     expect(repository.create).not.toHaveBeenCalled();
   });
+
+  // 结算凭证（R-SETTLE-02）：批次建完后要挂银行回单，走 settlement 实体类型。
+  const SETTLEMENT_BATCH = 'c4000000-0000-4000-8000-000000000001';
+  const financeIdentity: AuthContext = {
+    ...identity,
+    role: 'finance',
+    permissions: ['order.read', 'finance.write'],
+  };
+
+  function settlementUpload(overrides: Record<string, unknown> = {}) {
+    return JSON.stringify({
+      entityType: 'settlement',
+      entityId: SETTLEMENT_BATCH,
+      fileName: '回单.pdf',
+      contentType: 'application/pdf',
+      byteSize: 5,
+      ...overrides,
+    });
+  }
+
+  it('creates a settlement voucher under the voucher policy, not the tenant attachment policy', async () => {
+    const repository = repositoryStub();
+    // 公司策略设成只收 png 且 2 字节：若结算凭证误用了它，这个用例会 400。
+    const { testApp, env } = setup(repository, adapterStub(), financeIdentity, {
+      attachmentPolicy: { maxBytes: 2, allowedTypes: ['image/png'], maxPerEntity: 10 },
+    });
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: settlementUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ entityType: 'settlement', entityId: SETTLEMENT_BATCH }),
+    );
+  });
+
+  it('rejects a settlement voucher type outside the voucher whitelist', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), financeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: settlementUpload({
+          fileName: '回单.docx',
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a settlement voucher larger than 20MB', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), financeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: settlementUpload({ byteSize: 20 * 1024 * 1024 + 1 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a settlement voucher without finance.write', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), identity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: settlementUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  // 客户附件（迁移 20261216100004）：证件扫描件走 customer 实体类型 + 20MB 客户策略。
+  const CUSTOMER_ATTACHMENT_HOST = 'c5000000-0000-4000-8000-000000000001';
+  const customerIdentity: AuthContext = {
+    ...identity,
+    permissions: ['customer.read', 'customer.write'],
+  };
+
+  function customerUpload(overrides: Record<string, unknown> = {}) {
+    return JSON.stringify({
+      entityType: 'customer',
+      entityId: CUSTOMER_ATTACHMENT_HOST,
+      fileName: '身份证.jpg',
+      contentType: 'image/jpeg',
+      byteSize: 5,
+      ...overrides,
+    });
+  }
+
+  it('creates a customer attachment under customer.write', async () => {
+    const repository = repositoryStub();
+    // 公司策略设成只收 png 且 2 字节：若客户附件误用了它，这里会 400。
+    const { testApp, env } = setup(repository, adapterStub(), customerIdentity, {
+      attachmentPolicy: { maxBytes: 2, allowedTypes: ['image/png'], maxPerEntity: 10 },
+    });
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: customerUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityType: 'customer',
+        entityId: CUSTOMER_ATTACHMENT_HOST,
+      }),
+    );
+  });
+
+  it('refuses a customer attachment larger than 20MB', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), customerIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: customerUpload({ byteSize: 20 * 1024 * 1024 + 1 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a customer attachment without customer.write', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), identity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: customerUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
 });

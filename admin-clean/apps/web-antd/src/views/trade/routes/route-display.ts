@@ -89,3 +89,28 @@ export function routeCellText(value: null | string | undefined): string {
   const text = (value ?? '').trim();
   return text === '' ? '-' : text;
 }
+
+/**
+ * 自组团成团状态。保存值用英文枚举（契约 tourRouteGroupStatusSchema），
+ * 显示走 i18n；未知值原样露出，避免历史数据变成「-」。
+ */
+export const ROUTE_GROUP_STATUS_VALUES: readonly string[] = [
+  'forming',
+  'confirmed',
+  'cancelled',
+];
+
+export const ROUTE_GROUP_STATUS_LABEL_KEYS: Record<string, string> = {
+  forming: 'business-resources.routes.groupStatusForming',
+  confirmed: 'business-resources.routes.groupStatusConfirmed',
+  cancelled: 'business-resources.routes.groupStatusCancelled',
+};
+
+export function routeGroupStatusLabel(
+  status: null | string | undefined,
+  translate: Translate,
+): string {
+  if (!status) return '-';
+  const key = ROUTE_GROUP_STATUS_LABEL_KEYS[status];
+  return key ? translate(key) : status;
+}

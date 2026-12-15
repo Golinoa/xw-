@@ -8,7 +8,12 @@ import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
-type EntityType = 'finance_voucher' | 'order_invoice' | 'order_itinerary' | 'supplier_image';
+type EntityType =
+  | 'customer'
+  | 'finance_voucher'
+  | 'order_invoice'
+  | 'order_itinerary'
+  | 'supplier_image';
 
 interface AttachmentItem {
   attachmentId: string;

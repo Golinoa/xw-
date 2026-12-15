@@ -8,6 +8,7 @@ import type { SupplierRepository } from '../modules/suppliers/supplier-service';
 import type { TourRouteRepository } from '../modules/routes/route-service';
 import type { TouristRepository } from '../modules/tourists/tourist-service';
 import type { GuideRepository } from '../modules/guides/guides-service';
+import type { RegionRepository } from '../modules/regions/region-service';
 import type { FinanceRepository } from '../modules/finance/finance-service';
 import type { FinanceApplicationRepository } from '../modules/finance-applications/finance-application-service';
 import type { SettlementRepository } from '../modules/settlements/settlement-service';
@@ -50,6 +51,8 @@ export interface ApiEnvironment {
     ROUTE_REPOSITORY?: TourRouteRepository;
     TOURIST_REPOSITORY?: TouristRepository;
     GUIDE_REPOSITORY?: GuideRepository;
+    /** 地区主数据的注入点，只在测试里出现（与 GUIDE_REPOSITORY 同一口径）。 */
+    REGION_REPOSITORY?: RegionRepository;
     FINANCE_REPOSITORY?: FinanceRepository;
     FINANCE_APPLICATION_REPOSITORY?: FinanceApplicationRepository;
     SETTLEMENT_REPOSITORY?: SettlementRepository;

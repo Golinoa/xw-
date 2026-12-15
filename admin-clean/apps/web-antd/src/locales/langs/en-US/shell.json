@@ -361,6 +361,8 @@
     "formRouteType": "Route type",
     "freeTextHint": "Free text until the company dictionary lands",
     "formRegion": "Region",
+    "formRegionPlaceholder": "Pick a region or type a new one",
+    "regionFromMaster": "Options come from Regions (/regions); typing a new name creates it on save.",
     "formDepartureCity": "Departure city",
     "formDays": "Days",
     "formSelfGroup": "Self group",

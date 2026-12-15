@@ -34,6 +34,15 @@ export const supplierSchema = z.object({
   settlement: supplierSettlementSchema,
   isActive: z.boolean(),
   remark: z.string().optional(),
+  /**
+   * 添加人显示名。历史供应商没有 created_by（本切片才加列并回填），
+   * 取不到名字时为空串而不是 null，前端统一显示「-」。
+   */
+  createdByName: z.string().optional(),
+  /** 关联订单数：未删除订单里带这家供应商应付行的去重订单数。没有关联时为 0。 */
+  orderCount: z.number().int().min(0).default(0),
+  /** 累计成本：该供应商应付行的已确认合计（口径见 list_supplier_metrics）。 */
+  costTotal: z.number().min(0).default(0),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

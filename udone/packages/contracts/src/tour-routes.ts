@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateSchema } from './orders';
 import {
   DEFAULT_PAGE_SIZE,
   listQuerySchema,
@@ -20,6 +21,10 @@ import {
 
 export const ROUTE_SORT_FIELDS = ['createdAt', 'name', 'days'] as const;
 
+/** 自组团成团状态。用枚举而不是自由文本：它直接决定列表上的状态色与能否继续报名。 */
+export const tourRouteGroupStatusSchema = z.enum(['forming', 'confirmed', 'cancelled']);
+export type TourRouteGroupStatus = z.infer<typeof tourRouteGroupStatusSchema>;
+
 export const tourRouteSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -31,6 +36,18 @@ export const tourRouteSchema = z.object({
   isSelfGroup: z.boolean(),
   isActive: z.boolean(),
   remark: z.string().optional(),
+  /** 自组团成团人数下限。NULL 表示不设下限。 */
+  minParticipants: z.number().int().min(1).max(1000).optional(),
+  /** 自组团成团截止日（YYYY-MM-DD）。NULL 表示不限期。 */
+  groupDeadline: z.string().optional(),
+  /** 成团状态：招募中 / 已成团 / 已取消。老数据默认 forming。 */
+  groupStatus: tourRouteGroupStatusSchema.default('forming'),
+  /** 添加人显示名；账号已删或无资料时为空。 */
+  createdByName: z.string().optional(),
+  /** 关联订单数：按 route_name 快照聚合出的未删除订单数。 */
+  orderCount: z.number().int().min(0).default(0),
+  /** 订单金额合计：这些订单的应收总额之和。 */
+  orderAmount: z.number().min(0).default(0),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -44,6 +61,9 @@ export const createTourRouteRequestSchema = z.object({
   days: z.number().int().min(1).max(365).nullable().optional(),
   isSelfGroup: z.boolean().optional(),
   remark: z.string().max(2000).nullable().optional(),
+  minParticipants: z.number().int().min(1).max(1000).nullable().optional(),
+  groupDeadline: isoDateSchema.nullable().optional(),
+  groupStatus: tourRouteGroupStatusSchema.optional(),
 });
 export type CreateTourRouteRequest = z.infer<typeof createTourRouteRequestSchema>;
 
@@ -63,6 +83,9 @@ export const updateTourRouteRequestSchema = z
     isSelfGroup: z.boolean().optional(),
     isActive: z.boolean().optional(),
     remark: z.string().max(2000).nullable().optional(),
+    minParticipants: z.number().int().min(1).max(1000).nullable().optional(),
+    groupDeadline: isoDateSchema.nullable().optional(),
+    groupStatus: tourRouteGroupStatusSchema.optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
     message: 'at least one field is required',

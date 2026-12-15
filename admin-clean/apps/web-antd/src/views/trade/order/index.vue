@@ -21,6 +21,7 @@ import { formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import { flattenRegionRecords } from '../../regions/regions-display';
 import { useCustomerOptions } from './customer-options';
 import OrderDetailDrawer from './order-detail-drawer.vue';
 import {
@@ -456,13 +457,15 @@ interface LookupOption {
 const supplierOptions = ref<LookupOption[]>([]);
 const creatorOptions = ref<LookupOption[]>([]);
 const sourceOptions = ref<LookupOption[]>([]);
-const regionOptions = ref<string[]>([]);
+const regionOptions = ref<LookupOption[]>([]);
 const routeTypeOptions = ref<string[]>([]);
 
 /**
- * 供应商 / 创建人 / 客户来源走各自的真接口；
- * 地区与线路类型没有字典端点（后端只接收不筛），选项从线路主数据的
- * 现有取值里去重生成——不硬编码枚举，也不假装它们是字典。
+ * 供应商 / 创建人 / 客户来源 / 地区走各自的真接口：
+ * - 地区来自 /api/regions（树序，值取 region id；服务端按「含子地区」反查线路名再筛订单）；
+ * - 线路类型没有字典端点，选项仍从线路主数据的现有取值去重生成；
+ * - 历史订单的 route_name 可能挂着还没建进地区树的自由文本名，这些名字也保留在下拉里
+ *   （值为名字本身，服务端会把它当名字兜底），否则老链接打开就选不中。
  */
 async function loadFilterOptions() {
   const organizationId = authStore.currentOrganization?.organizationId;
@@ -505,19 +508,34 @@ async function loadFilterOptions() {
     })(),
     (async () => {
       try {
+        const result = await authStore.api.call('listRegions', { body: {} });
+        regionOptions.value = flattenRegionRecords(result.items).map((row) => ({
+          label: `${'\u3000'.repeat(row.level)}${row.name}`,
+          value: row.key,
+        }));
+      } catch {
+        regionOptions.value = [];
+      }
+    })(),
+    (async () => {
+      try {
         const result = await authStore.api.call('listRoutes', {
           body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
         });
-        const regions = new Set<string>();
         const types = new Set<string>();
+        const legacyRegions = new Set<string>();
         for (const item of result.items) {
-          if (item.region) regions.add(item.region);
           if (item.routeType) types.add(item.routeType);
+          if (item.region) legacyRegions.add(item.region);
         }
-        regionOptions.value = [...regions].toSorted((a, b) => a.localeCompare(b));
         routeTypeOptions.value = [...types].toSorted((a, b) => a.localeCompare(b));
+        const known = new Set(regionOptions.value.map((option) => option.label.trim()));
+        const extra = [...legacyRegions]
+          .filter((name) => !known.has(name))
+          .toSorted((a, b) => a.localeCompare(b))
+          .map((name) => ({ label: name, value: name }));
+        regionOptions.value = [...regionOptions.value, ...extra];
       } catch {
-        regionOptions.value = [];
         routeTypeOptions.value = [];
       }
     })(),
@@ -1088,8 +1106,8 @@ function rowProgress(row: OrderListItem) {
               @change="onRegionChange"
             >
               <option value="">{{ $t('business-orders.list.regionAll') }}</option>
-              <option v-for="region in regionOptions" :key="region" :value="region">
-                {{ region }}
+              <option v-for="region in regionOptions" :key="region.value" :value="region.value">
+                {{ region.label }}
               </option>
             </select>
             <select
@@ -1122,7 +1140,6 @@ function rowProgress(row: OrderListItem) {
                 {{ option.label }}
               </option>
             </select>
-            <span class="text-muted tx-sm">{{ $t('business-orders.list.regionGap') }}</span>
           </div>
         </div>
       </div>

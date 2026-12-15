@@ -1,7 +1,16 @@
-import type { CustomerIdType, CustomerSource, CustomerTag, SortOrder } from '@erp/contracts';
+import type {
+  CustomerBirthdayWindow,
+  CustomerGender,
+  CustomerIdType,
+  CustomerSource,
+  CustomerTag,
+  SortOrder,
+} from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { RestConflictError, createRestClient } from '../../lib/rest-client';
 import { sanitizeKeyword } from '../../lib/postgrest';
+import { customerBirthdayRanges } from './birthday-filter';
+import { loadMemberDisplayNames, toNumber } from '../../lib/member-names';
 
 /**
  * 客户域服务与仓储（R-CUSTOMER-01）。
@@ -16,8 +25,9 @@ import { sanitizeKeyword } from '../../lib/postgrest';
  * 关系推断不稳定；显式的 `in.(...)` 批量查询结果可预期，也不会产生 N+1。
  */
 
-const LIST_COLUMNS = 'id,name,phone,email,source_id,created_at,updated_at';
-const RECYCLE_BIN_COLUMNS = 'id,name,phone,email,source_id,created_at,deleted_at';
+const LIST_COLUMNS = 'id,name,phone,email,source_id,gender,created_by,created_at,updated_at';
+// 回收站要显示证件号（截断后），因此比原来多取 id_type / id_number 两列。
+const RECYCLE_BIN_COLUMNS = 'id,name,phone,email,source_id,id_type,id_number,created_at,deleted_at';
 const DETAIL_COLUMNS =
   'id,name,phone,email,id_type,id_number,birthday,source_id,remark,version,created_by,created_at,updated_at';
 
@@ -46,6 +56,7 @@ type CustomerRow = {
   id_number: string | null;
   birthday: string | null;
   source_id: string | null;
+  gender: CustomerGender | null;
   remark: string | null;
   version: number;
   created_by: string;
@@ -56,13 +67,20 @@ type CustomerRow = {
 type TagRow = { id: string; name: string; color: string | null };
 type SourceRow = { id: string; name: string };
 
-/** 回收站只取这几列：详情字段（证件号、生日）已删的数据没必要再读。 */
+/**
+ * 回收站只取列表要用的列。
+ *
+ * 证件号取来只为显示截断值（核对「删的是谁」），原值仍然只有详情接口给；
+ * 生日、备注这类纯详情字段不取。
+ */
 type DeletedCustomerRow = {
   id: string;
   name: string;
   phone: string | null;
   email: string | null;
   source_id: string | null;
+  id_type: CustomerIdType | null;
+  id_number: string | null;
   created_at: string;
   deleted_at: string;
 };
@@ -78,6 +96,12 @@ type CustomerSourceRow = {
 
 const SOURCE_COLUMNS = 'id,parent_id,name,sort_order,is_active';
 
+/** 列表聚合：订单数与已确认收款合计，由 list_customer_metrics 一次批量给出。 */
+export interface CustomerMetrics {
+  orderCount: number;
+  totalSpent: number;
+}
+
 export interface CustomerRecord {
   id: string;
   name: string;
@@ -90,6 +114,13 @@ export interface CustomerRecord {
   sourceName?: string;
   tags: CustomerTag[];
   remark?: string;
+  gender?: CustomerGender;
+  /** 添加人显示名（取不到时为空，前端显示 -）。 */
+  createdByName?: string;
+  /** 订单数（未删除订单）。 */
+  orderCount: number;
+  /** 累计消费：已确认收款合计。 */
+  totalSpent: number;
   version: number;
   createdBy: string;
   createdAt: string;
@@ -107,6 +138,8 @@ export interface CustomerListFilter {
   order: SortOrder;
   /** 数据范围为 own 的角色（计调员）只能看到自己创建的客户。 */
   ownerUserId?: string;
+  /** 生日窗口（本月 / 30 天内），按 `birthday_month_day` 生成列筛。 */
+  birthday?: CustomerBirthdayWindow;
 }
 
 /**
@@ -130,6 +163,8 @@ export interface DeletedCustomerRecord {
   email?: string;
   sourceId?: string;
   sourceName?: string;
+  /** 证件号原值（只在这里给截断值，原值走详情）。 */
+  idNumberMasked?: string;
   tags: CustomerTag[];
   createdAt: string;
   deletedAt: string;
@@ -139,6 +174,8 @@ export interface DeletedCustomerRecord {
 export interface CustomerExportFilter {
   organizationId: string;
   keyword?: string;
+  /** 生日筛选口径与列表一致：按「月-日」落窗口，服务端算区间。 */
+  birthday?: CustomerBirthdayWindow;
   sourceId?: string;
   tagId?: string;
   /** 勾选导出时的客户集合；与 tagId 同时存在时取交集。 */
@@ -184,6 +221,7 @@ export interface CustomerCreateInput {
   sourceId?: string | null;
   tagIds?: string[];
   remark?: string | null;
+  gender?: CustomerGender | null;
 }
 
 /**
@@ -199,6 +237,26 @@ export interface CustomerCreateInput {
   sourceId?: string | null;
   tagIds?: string[];
   remark?: string | null;
+  gender?: CustomerGender | null;
+}
+
+/**
+ * 层级非法：目标父级不存在、父级本身不是根（来源只有两级），
+ * 或者这一条自己还带着子来源 —— 三种都会把页面上的树画成看不懂的样子。
+ */
+export class CustomerSourceParentInvalidError extends Error {
+  constructor(readonly reason: 'parent_not_found' | 'parent_not_root' | 'has_children') {
+    super(`Customer source cannot be moved: ${reason}`);
+    this.name = 'CustomerSourceParentInvalidError';
+  }
+}
+
+/** 移动层级会形成环（把自己挂到自己或自己的后代下面）。 */
+export class CustomerSourceCycleError extends Error {
+  constructor() {
+    super('Customer source hierarchy would form a cycle');
+    this.name = 'CustomerSourceCycleError';
+  }
 }
 
 export interface CustomerSourceCreateInput {
@@ -208,9 +266,15 @@ export interface CustomerSourceCreateInput {
   sortOrder?: number;
 }
 
-/** 与客户更新同一套语义：`undefined` 不改。`parentId` 不在其中——改层级会造环。 */
+/**
+ * 与客户更新同一套语义：`undefined` 不改，`null` 表示移到根层级。
+ *
+ * `parentId` 允许修改（页面上的「移动层级」），但必须先过 `assertSourceMove`：
+ * 自引用、父级不是根、自己带着子来源、以及链上回到自己，都按 400 拒绝。
+ */
 export interface CustomerSourceUpdateInput {
   name?: string;
+  parentId?: string | null;
   sortOrder?: number;
   isActive?: boolean;
 }
@@ -385,7 +449,13 @@ function optional(value: string | null): string | undefined {
   return value === null || value === '' ? undefined : value;
 }
 
-function toRecord(row: CustomerRow, tags: CustomerTag[], sourceName?: string): CustomerRecord {
+function toRecord(
+  row: CustomerRow,
+  tags: CustomerTag[],
+  sourceName?: string,
+  metrics?: CustomerMetrics,
+  createdByName?: string,
+): CustomerRecord {
   return {
     id: row.id,
     name: row.name,
@@ -398,6 +468,10 @@ function toRecord(row: CustomerRow, tags: CustomerTag[], sourceName?: string): C
     sourceName,
     tags,
     remark: optional(row.remark),
+    gender: row.gender ?? undefined,
+    createdByName,
+    orderCount: metrics?.orderCount ?? 0,
+    totalSpent: metrics?.totalSpent ?? 0,
     version: row.version,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -424,6 +498,75 @@ function inList(values: string[]): string {
 }
 
 /* --------------------------------------------------------------- 仓储 */
+
+/**
+ * 移动层级的前置校验（纯函数，便于单测覆盖四条规则）。
+ *
+ * 规则（来源只有两级，父级必须是根）：
+ * 1. 父级不能是自己 —— 自引用；
+ * 2. 父级必须存在且是根 —— 否则会出现三级；
+ * 3. 自己不能带着子来源搬走 —— 子来源会随之变成三级；
+ * 4. 沿 parent 链上溯不能回到自己 —— 环。
+ * 第 4 条在当前数据结构下已被第 2 条挡住，但它写在这里是为了将来放开多级时仍然成立。
+ */
+export function validateSourceMove(
+  links: Array<{ id: string; parent_id: string | null }>,
+  sourceId: string,
+  parentId: string,
+): void {
+  if (parentId === sourceId) throw new CustomerSourceCycleError();
+  const parent = links.find((link) => link.id === parentId);
+  if (!parent) throw new CustomerSourceParentInvalidError('parent_not_found');
+
+  // 先判环，再判层级：数据一旦已经被写成环，「父级不是根」也会成立，
+  // 但那是环的后果而不是原因，报环更能说明问题。
+  const seen = new Set<string>();
+  let cursor: string | null = parentId;
+  while (cursor) {
+    if (cursor === sourceId || seen.has(cursor)) throw new CustomerSourceCycleError();
+    seen.add(cursor);
+    cursor = links.find((link) => link.id === cursor)?.parent_id ?? null;
+  }
+
+  if (parent.parent_id !== null) throw new CustomerSourceParentInvalidError('parent_not_root');
+  if (links.some((link) => link.parent_id === sourceId)) {
+    throw new CustomerSourceParentInvalidError('has_children');
+  }
+}
+
+/**
+ * 客户列表聚合（订单数 / 已确认收款合计）。
+ *
+ * 抽成模块级函数是为了能单测「RPC 返回 → 数值字段」的映射：
+ * numeric 经 JSON 过来可能是字符串，漏了 toNumber 就会在页面上显示成 "12.00"。
+ */
+export async function loadCustomerMetricsFor(
+  client: Pick<ReturnType<typeof createRestClient>, 'rest'>,
+  organizationId: string,
+  customerIds: string[],
+): Promise<Map<string, CustomerMetrics>> {
+  const metrics = new Map<string, CustomerMetrics>();
+  if (customerIds.length === 0) return metrics;
+  const rows = await client.rest<unknown>('rpc/list_customer_metrics', {
+    method: 'POST',
+    organizationId,
+    body: { p_customer_ids: customerIds },
+  });
+  // PostgREST 对 setof 的返回可能是数组，单行时也可能是对象。
+  const list = Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : [];
+  for (const row of list) {
+    const id = typeof row.customer_id === 'string' ? row.customer_id : null;
+    if (!id) continue;
+    metrics.set(id, {
+      orderCount: toNumber(row.order_count),
+      totalSpent: toNumber(row.total_spent),
+    });
+  }
+  return metrics;
+}
+
+/** 单测入口：row → 契约类型 的纯映射（新增列都在这里，见 *_metrics.test.ts）。 */
+export { toRecord as mapCustomerRow };
 
 export function createSupabaseCustomerRepository(
   environment: ApiEnvironment['Bindings'],
@@ -476,17 +619,40 @@ export function createSupabaseCustomerRepository(
     return new Map(sources.map((source) => [source.id, source.name]));
   }
 
+  /**
+   * 列表的聚合字段（订单数 / 累计消费）。
+   *
+   * 单独一次 RPC 批量取，而不是给每个客户发一次查询：一页 20 行就是 40 次往返。
+   * RPC 走 search_path='' 的 SECURITY DEFINER 函数，组织边界在函数里判。
+   */
+  function loadCustomerMetrics(
+    organizationId: string,
+    customerIds: string[],
+  ): Promise<Map<string, CustomerMetrics>> {
+    return loadCustomerMetricsFor(client, organizationId, customerIds);
+  }
+
   async function decorate(organizationId: string, rows: CustomerRow[]): Promise<CustomerRecord[]> {
     if (rows.length === 0) return [];
-    const [tags, sources] = await Promise.all([
-      loadTags(
-        organizationId,
-        rows.map((row) => row.id),
-      ),
+    const customerIds = rows.map((row) => row.id);
+    const [tags, sources, metrics, names] = await Promise.all([
+      loadTags(organizationId, customerIds),
       loadSourceNames(organizationId, rows),
+      loadCustomerMetrics(organizationId, customerIds),
+      loadMemberDisplayNames(
+        client,
+        organizationId,
+        rows.map((row) => row.created_by),
+      ),
     ]);
     return rows.map((row) =>
-      toRecord(row, tags.get(row.id) ?? [], row.source_id ? sources.get(row.source_id) : undefined),
+      toRecord(
+        row,
+        tags.get(row.id) ?? [],
+        row.source_id ? sources.get(row.source_id) : undefined,
+        metrics.get(row.id),
+        names.get(row.created_by),
+      ),
     );
   }
 
@@ -540,6 +706,7 @@ export function createSupabaseCustomerRepository(
     tagId?: string;
     customerIds?: string[];
     ownerUserId?: string;
+    birthday?: CustomerBirthdayWindow;
   }): Promise<{ query: URLSearchParams; empty: boolean }> {
     const query = new URLSearchParams();
     query.set('organization_id', `eq.${filter.organizationId}`);
@@ -547,11 +714,28 @@ export function createSupabaseCustomerRepository(
     if (filter.ownerUserId) query.set('created_by', `eq.${filter.ownerUserId}`);
     if (filter.sourceId) query.set('source_id', `eq.${filter.sourceId}`);
 
+    // 关键词与生日窗口都是「或组」：PostgREST 的一个 `or=` 只能表达一组并列条件，
+    // 两组同时存在时必须收进 `and=(or(...),or(...))`，否则后者会覆盖前者（静默丢筛选）。
+    const orGroups: string[] = [];
     const keyword = filter.keyword ? sanitizeKeyword(filter.keyword) : '';
     if (keyword) {
       const pattern = `*${keyword}*`;
-      query.set('or', `(name.ilike.${pattern},phone.ilike.${pattern},remark.ilike.${pattern})`);
+      orGroups.push(`(name.ilike.${pattern},phone.ilike.${pattern},remark.ilike.${pattern})`);
     }
+    if (filter.birthday) {
+      const ranges = customerBirthdayRanges(filter.birthday, new Date());
+      // 单个区间内部是「与」，区间之间是「或」：跨年的窗口有两段，写成扁平列表会变成永远为真。
+      orGroups.push(
+        `(${ranges
+          .map(
+            (range) =>
+              `and(birthday_month_day.gte.${range.from},birthday_month_day.lte.${range.to})`,
+          )
+          .join(',')})`,
+      );
+    }
+    if (orGroups.length === 1) query.set('or', orGroups[0]!);
+    if (orGroups.length > 1) query.set('and', `(${orGroups.join(',')})`);
 
     // PostgREST 的 `id=in.(...)` 只能表达一次「属于这个集合」，所以标签筛选与勾选导出的
     // 交集必须先在应用层算好：同时写两遍 id 条件只会让后者覆盖前者。
@@ -655,6 +839,8 @@ export function createSupabaseCustomerRepository(
       email: optional(row.email),
       sourceId: row.source_id ?? undefined,
       sourceName: row.source_id ? sources.get(row.source_id) : undefined,
+      // 回收站只回截断值：原值需要 customer.sensitive.read，而这条路由要的是 customer.restore。
+      idNumberMasked: row.id_number ? maskIdNumber(row.id_number) : undefined,
       tags: tags.get(row.id) ?? [],
       createdAt: row.created_at,
       deletedAt: row.deleted_at,
@@ -685,6 +871,19 @@ export function createSupabaseCustomerRepository(
       throw cause;
     }
     if (!newId) throw new Error('Customer creation returned no identifier');
+    // create_customer_with_tags 的参数里没有 gender（它还要管标签事务，不动它）；
+    // 性别用一次定向 PATCH 补上，只有真的填了性别时才多发这一次请求。
+    if (input.gender !== undefined && input.gender !== null) {
+      await client.rest<void>(
+        `customers?organization_id=eq.${encodeURIComponent(input.organizationId)}&id=eq.${encodeURIComponent(newId)}`,
+        {
+          method: 'PATCH',
+          organizationId: input.organizationId,
+          headers: { Prefer: 'return=minimal' },
+          body: { gender: input.gender },
+        },
+      );
+    }
     const created = await findById(input.organizationId, newId);
     if (!created) throw new Error('Created customer could not be read back');
     return created;
@@ -708,6 +907,7 @@ export function createSupabaseCustomerRepository(
     if (patch.birthday !== undefined) body.birthday = patch.birthday;
     if (patch.sourceId !== undefined) body.source_id = patch.sourceId;
     if (patch.remark !== undefined) body.remark = patch.remark;
+    if (patch.gender !== undefined) body.gender = patch.gender;
 
     // 乐观锁靠筛选条件实现：版本不符时 PostgREST 匹配不到行并返回空数组，
     // 因此不需要额外的事务或行锁。
@@ -886,6 +1086,34 @@ export function createSupabaseCustomerRepository(
     }
   }
 
+  /** 只取 id / parent_id 的全量层级，用来做移动校验（数据量是「几十条」，一次读完最省事）。 */
+  async function loadSourceLinks(
+    organizationId: string,
+  ): Promise<Array<{ id: string; parent_id: string | null }>> {
+    return client.rest<Array<{ id: string; parent_id: string | null }>>(
+      `customer_sources?organization_id=eq.${encodeURIComponent(organizationId)}&select=id,parent_id`,
+      { organizationId },
+    );
+  }
+
+  /**
+   * 移动层级的前置校验。
+   *
+   * 规则（来源只有两级，父级必须是根）：
+   * 1. 父级不能是自己 —— 自引用；
+   * 2. 父级必须存在且是根 —— 否则会出现三级；
+   * 3. 自己不能带着子来源搬走 —— 子来源会随之变成三级；
+   * 4. 沿 parent 链上溯不能回到自己 —— 环。
+   * 第 4 条在当前数据结构下已被第 2 条挡住，但它写在这里是为了将来放开多级时仍然成立。
+   */
+  async function assertSourceMove(
+    organizationId: string,
+    sourceId: string,
+    parentId: string,
+  ): Promise<void> {
+    validateSourceMove(await loadSourceLinks(organizationId), sourceId, parentId);
+  }
+
   async function updateSource(
     organizationId: string,
     sourceId: string,
@@ -895,6 +1123,10 @@ export function createSupabaseCustomerRepository(
     if (patch.name !== undefined) body.name = patch.name;
     if (patch.sortOrder !== undefined) body.sort_order = patch.sortOrder;
     if (patch.isActive !== undefined) body.is_active = patch.isActive;
+    if (patch.parentId !== undefined) {
+      if (patch.parentId !== null) await assertSourceMove(organizationId, sourceId, patch.parentId);
+      body.parent_id = patch.parentId;
+    }
 
     try {
       const rows = await client.rest<CustomerSourceRow[]>(

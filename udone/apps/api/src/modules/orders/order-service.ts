@@ -911,6 +911,91 @@ export function createSupabaseOrderRepository(
    * 调用方各自补 select / order / limit / offset 与 deleted_at：这三处差异是
    * 真实存在的（回收站看已删除、导出不翻页），不藏在同一个函数里。
    */
+  /**
+   * 地区 / 线路类型 → 线路名集合。
+   *
+   * 订单表没有 region 列，只有下单时写下的 route_name 快照；所以筛选必须先反查线路：
+   * 1) regionId 既可能是 public.regions.id（新前端从 /api/regions 取），也可能是地区名
+   *    （旧前端把自由文本原样带上来）。两种都归约成「名字集合」，后者再取子树内的名字，
+   *    选「亚洲」应当包含「日本 / 韩国」——这是用户对树形地区的预期；
+   * 2) 再用 routes.region / routes.route_type 命中线路，得到 route_name 的取值集合。
+   *
+   * regions 读取受 RLS 限制（route.read）：取不到时退化成「把入参当名字」，而不是
+   * 让整个列表报错——地区过滤失效比 500 更接近用户预期，但空集绝不能省略条件。
+   */
+  /**
+   * PostgREST 的 in 列表里放中文名字必须加双引号：裸值遇到逗号 / 空格会被当成分隔符，
+   * 而且 inList() 会先做一次 encodeURIComponent、URLSearchParams 再编码一次，
+   * 中文会变成 %25E4… 落到服务端 —— 查的是字面量 %E4，永远命中不了。
+   */
+  function quotedInList(values: readonly string[]): string {
+    // 不用嵌套模板字符串、也不用正则：迁移守卫脚本按字符扫描模板与注释，
+    // 嵌套反引号会让它的状态机错位，把本文件后面的 rpc 调用点全吃掉。
+    const quoted = values.map((value) => '"' + value.split('"').join('\\"') + '"');
+    return 'in.(' + quoted.join(',') + ')';
+  }
+
+  async function routeNamesForFilter(
+    organizationId: string,
+    filter: { regionId?: string; routeTypeId?: string },
+  ): Promise<string[]> {
+    const regionNames = new Set<string>();
+    if (filter.regionId) {
+      let names: string[] = [filter.regionId];
+      try {
+        const regions = await client.rest<
+          Array<{ id: string; name: string; parent_id: string | null }>
+        >(
+          `regions?organization_id=eq.${encodeURIComponent(organizationId)}&select=id,name,parent_id&limit=1000`,
+          { organizationId },
+        );
+        const root = regions.find((row) => row.id === filter.regionId);
+        if (root) {
+          // 树很小（几十到几百行），在内存里做 BFS 比递归 RPC 稳：不会因为迁移未应用而 404。
+          const childrenOf = new Map<string, Array<{ id: string; name: string }>>();
+          for (const row of regions) {
+            if (!row.parent_id) continue;
+            const bucket = childrenOf.get(row.parent_id) ?? [];
+            bucket.push(row);
+            childrenOf.set(row.parent_id, bucket);
+          }
+          names = [];
+          const seen = new Set<string>();
+          let frontier = [root.id];
+          while (frontier.length > 0) {
+            const next: string[] = [];
+            for (const id of frontier) {
+              if (seen.has(id)) continue;
+              seen.add(id);
+              const node = regions.find((row) => row.id === id);
+              if (node) names.push(node.name);
+              for (const child of childrenOf.get(id) ?? []) next.push(child.id);
+            }
+            frontier = next;
+          }
+        }
+      } catch {
+        names = [filter.regionId];
+      }
+      for (const name of names) regionNames.add(name.trim());
+    }
+
+    const routes = await client.rest<
+      Array<{ name: string; region: string | null; route_type: string | null }>
+    >(
+      `routes?organization_id=eq.${encodeURIComponent(organizationId)}&select=name,region,route_type&limit=2000`,
+      { organizationId },
+    );
+
+    const matched = routes.filter((route) => {
+      const regionOk =
+        !filter.regionId || (route.region ? regionNames.has(route.region.trim()) : false);
+      const typeOk = !filter.routeTypeId || (route.route_type ?? '').trim() === filter.routeTypeId;
+      return regionOk && typeOk;
+    });
+    return [...new Set(matched.map((route) => route.name))];
+  }
+
   async function buildFilter(filter: {
     organizationId: string;
     keyword?: string;
@@ -981,14 +1066,21 @@ export function createSupabaseOrderRepository(
       }
     }
 
+    // 地区 / 线路类型：订单表只有 route_name 快照，先反查线路名集合，再用 in 收窄。
+    // 查不到线路（或地区下一张单都没有）时必须是空集——省略条件等于放出全表，
+    // 这是「筛选看起来生效了」的最坏形态。
+    if (filter.regionId || filter.routeTypeId) {
+      const routeNames = await routeNamesForFilter(filter.organizationId, {
+        regionId: filter.regionId,
+        routeTypeId: filter.routeTypeId,
+      });
+      query.set('route_name', quotedInList(routeNames.length > 0 ? routeNames : [NO_MATCH_ID]));
+    }
+
     // 对账状态：列可能存在也可能为空，两个方向都必须显式写，不能靠「省略 = 全部」。
     if (filter.reconciled) {
       query.set('reconciled_at', filter.reconciled === 'true' ? 'not.is.null' : 'is.null');
     }
-
-    // regionId / routeTypeId：契约接受（复刻前端按目标站原样带上），这里明确不筛。
-    // orders 上没有这两列；routes 表只有 region / route_type 两段自由文本，
-    // 既没有 id 也没有字典表，任何反查都只能靠名称猜——宁可先不动，也不发明列名。
 
     const keyword = filter.keyword ? sanitizeKeyword(filter.keyword) : '';
     if (keyword) {
@@ -1054,6 +1146,8 @@ export function createSupabaseOrderRepository(
         ...(filter.supplierId ? { supplierId: filter.supplierId } : {}),
         ...(filter.creatorId ? { creatorId: filter.creatorId } : {}),
         ...(filter.customerSourceId ? { customerSourceId: filter.customerSourceId } : {}),
+        ...(filter.regionId ? { regionId: filter.regionId } : {}),
+        ...(filter.routeTypeId ? { routeTypeId: filter.routeTypeId } : {}),
         ...(filter.reconciled ? { reconciled: filter.reconciled } : {}),
         ...(filter.ownerUserId ? { ownerUserId: filter.ownerUserId } : {}),
       });

@@ -3,21 +3,28 @@ import type { SettingsForm } from './settings-form';
 
 import { computed } from 'vue';
 
-import { Input } from 'ant-design-vue';
+import { Input, Switch } from 'ant-design-vue';
 
 import { $t } from '#/locales';
 
 import {
   addNamespaceRow,
   moveNamespaceRow,
-  namespaceCountable,
   namespaceRows,
-  namespaceStatusDerived,
   removeNamespaceRow,
   renameNamespaceRow,
+  routeCountOf,
+  toggleNamespaceRow,
 } from './dictionary-namespaces';
 
-/** 线路类型：契约只有 businessDictionary[{key,label}]，排序由数组顺序承载。 */
+/**
+ * 线路类型。
+ *
+ * 契约事实：类型本身是 businessDictionary 里 routeType: 前缀的行，启用状态落在
+ * 条目的 enabled 上（真落库，停用后不进下拉）；「线路数」不是配置项，
+ * 由 get_company_settings() 按 routes.route_type 统计后放 settings.routeTypeCounts，
+ * 页面只读展示。
+ */
 defineOptions({ name: 'SettingsRouteTypesSection' });
 
 defineProps<{ readOnly: boolean; saving: boolean }>();
@@ -27,8 +34,6 @@ const emit = defineEmits<{ save: [] }>();
 const form = defineModel<SettingsForm>('form', { required: true });
 
 const rows = computed(() => namespaceRows(form.value.businessDictionary, 'routeType'));
-const statusDerived = namespaceStatusDerived();
-const countable = namespaceCountable();
 
 function rename(key: string, event: Event): void {
   form.value.businessDictionary = renameNamespaceRow(
@@ -36,6 +41,10 @@ function rename(key: string, event: Event): void {
     key,
     (event.target as HTMLInputElement).value,
   );
+}
+
+function setEnabled(key: string, checked: boolean): void {
+  form.value.businessDictionary = toggleNamespaceRow(form.value.businessDictionary, key, checked);
 }
 
 function move(key: string, direction: -1 | 1): void {
@@ -53,6 +62,10 @@ function remove(key: string): void {
 
 function add(): void {
   form.value.businessDictionary = addNamespaceRow(form.value.businessDictionary, 'routeType');
+}
+
+function countOf(value: string): number {
+  return routeCountOf(form.value.routeTypeCounts, value);
 }
 </script>
 
@@ -76,7 +89,7 @@ function add(): void {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in rows" :key="row.key">
+          <tr v-for="row in rows" :key="row.key" :data-testid="`settings-route-type-${row.key}`">
             <td>
               <Input
                 :value="row.label"
@@ -87,9 +100,21 @@ function add(): void {
             </td>
             <td class="text-muted">{{ row.sort }}</td>
             <td>
-              <span v-if="statusDerived" class="badge bg-success">{{ $t('settings-pages.routeTypes.statusEnabled') }}</span>
+              <div class="d-flex align-items-center gap-2">
+                <Switch
+                  :checked="row.enabled"
+                  :disabled="readOnly"
+                  size="small"
+                  @change="(checked) => setEnabled(row.key, checked === true)"
+                />
+                <span class="small" :class="row.enabled ? 'text-success' : 'text-muted'">
+                  {{ row.enabled ? $t('settings-pages.common.statusEnabled') : $t('settings-pages.common.statusDisabled') }}
+                </span>
+              </div>
             </td>
-            <td class="text-muted">{{ countable ? row.sort : '—' }}</td>
+            <td class="text-muted" :data-testid="`settings-route-type-count-${row.key}`">
+              {{ countOf(row.row.value) }}
+            </td>
             <td class="text-end">
               <div class="btn-group btn-group-sm">
                 <button type="button" class="btn btn-outline-secondary" :disabled="readOnly || row.sort === 1" @click="move(row.key, -1)">
@@ -111,9 +136,7 @@ function add(): void {
       </table>
     </div>
     <div class="card-footer d-flex flex-wrap align-items-center gap-2">
-      <span class="small text-muted">
-        {{ $t('settings-pages.routeTypes.gapNote') }}
-      </span>
+      <span class="small text-muted">{{ $t('settings-pages.routeTypes.statusHint') }}</span>
       <button
         type="button"
         class="btn btn-primary ms-auto"

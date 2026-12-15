@@ -3,7 +3,7 @@ import type { SettingsForm } from './settings-form';
 
 import { computed } from 'vue';
 
-import { Input } from 'ant-design-vue';
+import { Input, Switch } from 'ant-design-vue';
 
 import { $t } from '#/locales';
 
@@ -11,12 +11,17 @@ import {
   addNamespaceRow,
   moveNamespaceRow,
   namespaceRows,
-  namespaceStatusDerived,
   removeNamespaceRow,
   renameNamespaceRow,
+  toggleNamespaceRow,
 } from './dictionary-namespaces';
 
-/** 出发城市：businessDictionary 的 departureCity: 前缀分组。 */
+/**
+ * 出发城市。
+ *
+ * 契约事实：城市是 businessDictionary 里 departureCity: 前缀的行，启用状态落在
+ * 条目的 enabled 上（真落库，停用后不进下拉），顺序即下拉顺序。
+ */
 defineOptions({ name: 'SettingsDepartureCitiesSection' });
 
 defineProps<{ readOnly: boolean; saving: boolean }>();
@@ -26,7 +31,6 @@ const emit = defineEmits<{ save: [] }>();
 const form = defineModel<SettingsForm>('form', { required: true });
 
 const rows = computed(() => namespaceRows(form.value.businessDictionary, 'departureCity'));
-const statusDerived = namespaceStatusDerived();
 
 function rename(key: string, event: Event): void {
   form.value.businessDictionary = renameNamespaceRow(
@@ -34,6 +38,10 @@ function rename(key: string, event: Event): void {
     key,
     (event.target as HTMLInputElement).value,
   );
+}
+
+function setEnabled(key: string, checked: boolean): void {
+  form.value.businessDictionary = toggleNamespaceRow(form.value.businessDictionary, key, checked);
 }
 
 function move(key: string, direction: -1 | 1): void {
@@ -69,11 +77,11 @@ function add(): void {
             <th scope="col">{{ $t('settings-pages.departureCities.name') }}</th>
             <th scope="col" style="width: 80px">{{ $t('settings-pages.departureCities.sort') }}</th>
             <th scope="col" style="width: 96px">{{ $t('settings-pages.departureCities.status') }}</th>
-            <th scope="col" style="width: 200px" class="text-end">{{ $t('settings-pages.departureCities.actions') }}</th>
+            <th scope="col" style="width: 160px" class="text-end">{{ $t('settings-pages.departureCities.actions') }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in rows" :key="row.key">
+          <tr v-for="row in rows" :key="row.key" :data-testid="`settings-departure-city-${row.key}`">
             <td>
               <Input
                 :value="row.label"
@@ -84,9 +92,17 @@ function add(): void {
             </td>
             <td class="text-muted">{{ row.sort }}</td>
             <td>
-              <span v-if="statusDerived" class="badge bg-success">
-                {{ $t('settings-pages.departureCities.statusEnabled') }}
-              </span>
+              <div class="d-flex align-items-center gap-2">
+                <Switch
+                  :checked="row.enabled"
+                  :disabled="readOnly"
+                  size="small"
+                  @change="(checked) => setEnabled(row.key, checked === true)"
+                />
+                <span class="small" :class="row.enabled ? 'text-success' : 'text-muted'">
+                  {{ row.enabled ? $t('settings-pages.common.statusEnabled') : $t('settings-pages.common.statusDisabled') }}
+                </span>
+              </div>
             </td>
             <td class="text-end">
               <div class="btn-group btn-group-sm">
@@ -109,7 +125,7 @@ function add(): void {
       </table>
     </div>
     <div class="card-footer d-flex flex-wrap align-items-center gap-2">
-      <span class="small text-muted">{{ $t('settings-pages.departureCities.gapNote') }}</span>
+      <span class="small text-muted">{{ $t('settings-pages.departureCities.statusHint') }}</span>
       <button
         type="button"
         class="btn btn-primary ms-auto"

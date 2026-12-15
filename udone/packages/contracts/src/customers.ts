@@ -25,6 +25,15 @@ export const CUSTOMER_SORT_FIELDS = ['createdAt', 'updatedAt', 'name'] as const;
 export const customerIdTypeSchema = z.enum(['id_card', 'passport', 'other']);
 export type CustomerIdType = z.infer<typeof customerIdTypeSchema>;
 
+/**
+ * 性别。
+ *
+ * 用 `unknown` 而不是允许空字符串：空串在筛选、统计、导出里都是噪声，
+ * 「没填」用字段缺失（undefined / NULL）表达。
+ */
+export const customerGenderSchema = z.enum(['male', 'female', 'unknown']);
+export type CustomerGender = z.infer<typeof customerGenderSchema>;
+
 export const customerTagSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -38,6 +47,14 @@ export const customerListItemSchema = z.object({
   phoneMasked: z.string().optional(),
   emailMasked: z.string().optional(),
   sourceName: z.string().optional(),
+  /** 性别。老数据没有这一列，所以是可选。 */
+  gender: customerGenderSchema.optional(),
+  /** 添加人显示名；账号已删或无资料时为空。 */
+  createdByName: z.string().optional(),
+  /** 订单数（未删除订单）。 */
+  orderCount: z.number().int().min(0).default(0),
+  /** 累计消费：已确认收款合计。 */
+  totalSpent: z.number().min(0).default(0),
   tags: z.array(customerTagSchema),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -59,6 +76,10 @@ export const customerDetailSchema = z.object({
   sourceName: z.string().optional(),
   tags: z.array(customerTagSchema),
   remark: z.string().optional(),
+  gender: customerGenderSchema.optional(),
+  createdByName: z.string().optional(),
+  orderCount: z.number().int().min(0).default(0),
+  totalSpent: z.number().min(0).default(0),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -88,6 +109,7 @@ const customerFieldsShape = {
   sourceId: z.string().min(1).max(64).nullable().optional(),
   tagIds: z.array(z.string().min(1).max(64)).max(20).optional(),
   remark: z.string().max(2000).nullable().optional(),
+  gender: customerGenderSchema.nullable().optional(),
 };
 
 /** 证件类型与证件号必须成对出现；`null` 与缺失同义，都算「没有」。 */
@@ -121,10 +143,22 @@ export const updateCustomerRequestSchema = z
   .extend({ version: z.number().int().min(1) })
   .refine(idNumberPairedWithType, idPairIssue);
 
+/**
+ * 生日窗口。
+ *
+ * 只给「窗口」而不是日期区间：客户生日是每年重复的（库里只有一份 birthday），
+ * 前端选「本月生日 / 30 天内生日」表达的是「生日落在未来这一段里的客户」，
+ * 具体换算成跨年的月日区间由服务端做，避免每个调用方各算一遍还各算错一次。
+ */
+export const CUSTOMER_BIRTHDAY_WINDOWS = ['month', '30days'] as const;
+export const customerBirthdayWindowSchema = z.enum(CUSTOMER_BIRTHDAY_WINDOWS);
+export type CustomerBirthdayWindow = (typeof CUSTOMER_BIRTHDAY_WINDOWS)[number];
+
 export const customerListQuerySchema = listQuerySchema(CUSTOMER_SORT_FIELDS).extend({
   keyword: z.string().trim().max(100).optional(),
   sourceId: z.string().min(1).max(64).optional(),
   tagId: z.string().min(1).max(64).optional(),
+  birthday: customerBirthdayWindowSchema.optional(),
 });
 export type CustomerListQuery = z.infer<typeof customerListQuerySchema>;
 
@@ -181,15 +215,23 @@ export const createCustomerSourceRequestSchema = z.object({
 export type CreateCustomerSourceRequest = z.infer<typeof createCustomerSourceRequestSchema>;
 
 /**
- * 改名 / 调序 / 停用。**刻意不允许改 parentId**：
- * 改父级要额外校验「目标不是自己的后代」，否则会造出环；
- * 而来源层级是低频结构，删掉重建比在线改层级更安全。
+ * 改名 / 调序 / 停用 / 移动层级。
+ *
+ * `parentId` 现在允许修改（页面上的「移动层级」），环检测由服务端做：
+ * 目标父级不能是自己，也不能是自己的后代；同层级改名撞名仍是 409。
+ * 空 PATCH 依然 400 —— 它只会变成一次改 `updated_at` 的空写。
  */
-export const updateCustomerSourceRequestSchema = z.object({
-  name: z.string().trim().min(1).max(30).optional(),
-  sortOrder: z.number().int().min(0).max(9999).optional(),
-  isActive: z.boolean().optional(),
-});
+export const updateCustomerSourceRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(30).optional(),
+    /** 传 null 表示移到根层级；不传表示不改层级。 */
+    parentId: z.string().min(1).max(64).nullable().optional(),
+    sortOrder: z.number().int().min(0).max(9999).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((value) => Object.values(value).some((field) => field !== undefined), {
+    message: 'at least one field is required',
+  });
 export type UpdateCustomerSourceRequest = z.infer<typeof updateCustomerSourceRequestSchema>;
 
 export const customerSourceResponseSchema = z.object({
@@ -315,6 +357,9 @@ export const customerRecycleBinItemSchema = z.object({
   phoneMasked: z.string().optional(),
   emailMasked: z.string().optional(),
   sourceName: z.string().optional(),
+  /** 证件号（仅在有 customer.sensitive.read 时给原值）。回收站也要能核对删的是谁。 */
+  idNumber: z.string().optional(),
+  idNumberMasked: z.string().optional(),
   tags: z.array(customerTagSchema),
   createdAt: z.string(),
   deletedAt: z.string(),
@@ -388,6 +433,7 @@ export const customerExportQuerySchema = listQuerySchema(CUSTOMER_SORT_FIELDS).e
   keyword: z.string().trim().max(100).optional(),
   sourceId: z.string().min(1).max(64).optional(),
   tagId: z.string().min(1).max(64).optional(),
+  birthday: customerBirthdayWindowSchema.optional(),
   customerIds: z.preprocess(
     (value) =>
       typeof value === 'string'

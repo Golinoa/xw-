@@ -37,6 +37,16 @@ export function isSensitiveChange(error: unknown): boolean {
   return error.status === 400 && details?.field === 'confirmed';
 }
 
+/**
+ * 操作密码不对/没带：后端在「操作密码已启用」时校验敏感写入，返回
+ * 400 + details.field=operationPassword。要单独给文案，否则用户只看到一句泛化的保存失败。
+ */
+export function isOperationPasswordRejected(error: unknown): boolean {
+  if (!(error instanceof ApiClientError)) return false;
+  const details = error.details as null | undefined | { field?: string };
+  return error.status === 400 && details?.field === 'operationPassword';
+}
+
 export function isVersionConflict(error: unknown): boolean {
   if (!(error instanceof ApiClientError)) return false;
   const details = error.details as null | undefined | { reason?: string };
@@ -103,6 +113,9 @@ export function useCompanySettings(): CompanySettingsApi {
       return { kind: 'saved' };
     } catch (error_) {
       if (isSensitiveChange(error_)) return { kind: 'sensitive' };
+      if (isOperationPasswordRejected(error_)) {
+        return { kind: 'error', message: $t('settings-pages.operation.passwordRequired') };
+      }
       if (isVersionConflict(error_)) {
         return { kind: 'conflict', message: $t('settings-pages.common.versionConflict') };
       }
@@ -118,14 +131,18 @@ export function useCompanySettings(): CompanySettingsApi {
 
   async function saveSettings(options: { confirmed?: boolean } = {}): Promise<SettingsSaveOutcome> {
     return run(async () => {
+      const operationPassword = form.operationPassword.trim();
       const saved = await authStore.api.call('updateCompanySettings', {
         body: {
           confirmed: options.confirmed ?? false,
           data: settingsPayloadOf(form),
           expectedVersion: version.value,
+          // 只在本次请求里出现一次：后端用它校验敏感写入，不落库。
+          ...(operationPassword ? { operationPassword } : {}),
         },
       });
       fill(saved);
+      form.operationPassword = '';
     });
   }
 

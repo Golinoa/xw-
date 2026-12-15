@@ -353,7 +353,7 @@ async function confirmPurge(customerIds: string[]) {
                 </td>
                 <td>{{ item.name }}</td>
                 <td>{{ item.phoneMasked ?? '-' }}</td>
-                <td>-</td>
+                <td>{{ item.idNumberMasked ?? '-' }}</td>
                 <td>{{ item.sourceName ?? '-' }}</td>
                 <td>
                   <span
@@ -422,8 +422,6 @@ async function confirmPurge(customerIds: string[]) {
           </button>
         </div>
       </div>
-
-      <p class="text-muted small mt-2 mb-0">{{ $t('business-resources.customerRecycle.gapFields') }}</p>
-    </template>
+</template>
 </div>
 </template>

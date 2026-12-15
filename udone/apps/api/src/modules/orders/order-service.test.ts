@@ -303,23 +303,60 @@ describe('order list two-hop filters', () => {
   });
 
   /**
-   * regionId / routeTypeId 没有落地的列：orders 上两者都不存在，routes 表只有
-   * region / route_type 两段自由文本，没有 id 也没有字典表。契约先接受这两个参数
-   * （否则前端按 1:1 复刻的调用会 400），仓储明确忽略——这里把「忽略」钉成断言，
-   * 免得将来有人以为它已经生效。
+   * regionId / routeTypeId 现在真的生效（2026-12 地区主数据上线后）：
+   * orders 上没有这两列，只有 route_name 快照，所以先 regions 解析子树地区名
+   * → routes 命中线路名 → route_name in (...)。选父级要包含子级，这是树形地区的预期。
    */
-  it('accepts region and route type filters without inventing columns', async () => {
-    const urls = stubRest(baseRoutes());
+  it('filters orders by the region subtree through route names', async () => {
+    const urls = stubRest(
+      baseRoutes([
+        {
+          match: 'regions?',
+          rows: [
+            { id: 'r-asia', name: '亚洲', parent_id: null },
+            { id: 'r-japan', name: '日本', parent_id: 'r-asia' },
+            { id: 'r-domestic', name: '国内', parent_id: null },
+          ],
+        },
+        {
+          match: 'routes?',
+          rows: [
+            { name: '东京五日', region: '日本', route_type: '出境包团' },
+            { name: '三亚五日', region: '海南', route_type: '国内包团' },
+          ],
+        },
+      ]),
+    );
 
     await createSupabaseOrderRepository(environment, 'token').list({
       ...baseFilter,
-      regionId: 'region-1',
-      routeTypeId: 'type-1',
+      regionId: 'r-asia',
     });
 
     const query = listQuery(urls);
-    expect(query).not.toContain('region');
-    expect(query).not.toContain('route_type');
+    expect(query).toContain('route_name=in.("东京五日")');
+    expect(query).not.toContain('三亚五日');
+  });
+
+  /**
+   * 空集必须是 in.(全零 uuid)，不能省略 route_name 条件：
+   * 省略等于「没有筛选」，用户看到的是全部订单却以为筛过了。
+   */
+  it('narrows to an empty set when no route matches the region', async () => {
+    const urls = stubRest(
+      baseRoutes([
+        { match: 'regions?', rows: [] },
+        { match: 'routes?', rows: [] },
+      ]),
+    );
+
+    await createSupabaseOrderRepository(environment, 'token').list({
+      ...baseFilter,
+      regionId: 'nope',
+    });
+
+    const query = listQuery(urls);
+    expect(query).toContain(`route_name=in.("${EMPTY_ID}")`);
   });
 });
 

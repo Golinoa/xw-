@@ -19,10 +19,12 @@ import {
   Pagination,
   Select,
   Textarea,
+  Upload,
 } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
+import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
@@ -32,23 +34,36 @@ import {
   toPaymentMethod,
 } from '../receipts/receipt-page';
 import {
+  buildSettlementCandidateQuery,
   canCancelSettlement,
   cancelNeedsReason,
   canConfirmSettlement,
+  type CandidateSummary,
   formatPeriodMonth,
+  readCandidateSummary,
   readSettlementQuery,
   SETTLEMENT_STATUS_COLORS,
   SETTLEMENT_STATUS_LABEL_KEYS,
+  SETTLEMENT_TYPE_LABEL_KEYS,
+  type SettlementTypeValue,
   sumSelectedSettlement,
   toSettlementDraftItems,
 } from './settlement-display';
+import {
+  formatVoucherSize,
+  SETTLEMENT_VOUCHER_ACCEPT,
+  type SettlementVoucherContentType,
+  settlementVoucherContentType,
+  settlementVoucherRejection,
+} from './settlement-voucher-options';
 
 defineOptions({ name: 'FinanceSettlements' });
 
 /**
  * 批量结算对齐目标站：左边勾选未付清应付明细、右边填付款日期/方式/备注，一次生成并确认一个批次。
  * 候选必须带 supplierId（契约 settlementCandidateListQuerySchema 只接受供应商），
- * 所以没选供应商时列表给的是提示，不是全量订单——页面不假装自己拿得到全量。
+ * 计调/结算类型/出发日期由服务端过滤并随候选返回，全量汇总也由服务端算——
+ * 前端只做展示与分页，不自己求全量金额。
  */
 const route = useRoute();
 const authStore = useAuthStore();
@@ -72,6 +87,20 @@ const viewState = ref<'forbidden' | 'loading' | 'ready'>('loading');
 const supplierOptions = ref<{ label: string; value: string }[]>([]);
 const supplierId = ref<string>(query.supplierId ?? '');
 const keyword = ref<string>('');
+
+/* ---------------- 候选三项筛选（与服务端契约同口径） ---------------- */
+const planOwnerName = ref<string>('');
+const settlementType = ref<'' | SettlementTypeValue>('');
+const departureRange = ref<[string, string] | undefined>(undefined);
+
+const settlementTypeOptions = computed(() =>
+  (Object.keys(SETTLEMENT_TYPE_LABEL_KEYS) as SettlementTypeValue[]).map(
+    (value) => ({
+      label: $t(SETTLEMENT_TYPE_LABEL_KEYS[value]),
+      value,
+    }),
+  ),
+);
 
 async function loadSuppliers(): Promise<void> {
   try {
@@ -97,6 +126,8 @@ const itemAmounts = reactive<Record<string, number | undefined>>({});
 const page = ref(1);
 const pageSize = ref(DEFAULT_PAGE_SIZE);
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
+/** 服务端按筛选条件算的全量汇总（跨越分页，不是当前页相加）。 */
+const candidateSummary = ref<CandidateSummary>({ count: 0, totalAmount: 0 });
 
 const filteredCandidates = computed(() => {
   const text = keyword.value.trim().toLowerCase();
@@ -161,20 +192,29 @@ function selectAllOnPage(): void {
 async function loadCandidates(): Promise<void> {
   if (!supplierId.value) {
     candidates.value = [];
+    candidateSummary.value = { count: 0, totalAmount: 0 };
     return;
   }
   candidatesLoading.value = true;
   candidatesError.value = '';
   try {
     const result = await authStore.api.call('listSettlementCandidates', {
-      body: { supplierId: supplierId.value },
+      body: buildSettlementCandidateQuery({
+        departureFrom: departureRange.value?.[0] ?? '',
+        departureTo: departureRange.value?.[1] ?? '',
+        planOwnerName: planOwnerName.value,
+        settlementType: settlementType.value,
+        supplierId: supplierId.value,
+      }),
     });
     candidates.value = result.items;
+    candidateSummary.value = readCandidateSummary(result.summary);
     selectedIds.value = [];
     clearAmounts();
     page.value = 1;
   } catch (error_) {
     candidates.value = [];
+    candidateSummary.value = { count: 0, totalAmount: 0 };
     candidatesError.value =
       error_ instanceof ApiClientError
         ? error_.message
@@ -192,10 +232,76 @@ function applyFilters(): void {
 function resetFilters(): void {
   supplierId.value = '';
   keyword.value = '';
+  planOwnerName.value = '';
+  settlementType.value = '';
+  departureRange.value = undefined;
   candidates.value = [];
+  candidateSummary.value = { count: 0, totalAmount: 0 };
   selectedIds.value = [];
   clearAmounts();
   page.value = 1;
+}
+
+/* ---------------- 凭证（批次附件） ---------------- */
+/** antd Upload 自带列表不参与，这里只留选中的 File[]，批次建成后再逐个上传。 */
+const voucherFiles = ref<File[]>([]);
+const voucherError = ref('');
+const voucherUploading = ref(false);
+
+function onVoucherPick(file: File): boolean {
+  voucherError.value = '';
+  const rejection = settlementVoucherRejection(file);
+  if (rejection === 'too_large') {
+    voucherError.value = $t('finance-pages.settlements.voucherTooLarge');
+    return false;
+  }
+  if (rejection === 'unsupported') {
+    voucherError.value = $t('finance-pages.settlements.voucherTypeRejected');
+    return false;
+  }
+  if (voucherFiles.value.length >= 20) {
+    voucherError.value = $t('finance-pages.settlements.voucherLimit');
+    return false;
+  }
+  voucherFiles.value = [...voucherFiles.value, file];
+  return false;
+}
+
+function removeVoucher(index: number): void {
+  voucherFiles.value = voucherFiles.value.filter((_, i) => i !== index);
+}
+
+/**
+ * 四步上传照订单合同附件的口径：create 拿签名 URL → PUT 上传 → complete 落库。
+ * 单张失败只记账不抛，批次已经建成，不能因为一张回单把整次结算判成失败。
+ */
+async function uploadVouchers(batchId: string): Promise<number> {
+  let uploaded = 0;
+  for (const file of voucherFiles.value) {
+    try {
+      const created = await authStore.api.call('createTenantAttachment', {
+        body: {
+          byteSize: file.size,
+          contentType: settlementVoucherContentType(
+            file,
+          ) as SettlementVoucherContentType,
+          entityId: batchId,
+          entityType: 'settlement',
+          fileName: file.name,
+        },
+      });
+      const response = await uploadToSignedUrl(created, file);
+      if (!response.ok) throw new Error('upload rejected');
+      await authStore.api.call('completeTenantAttachment', {
+        body: { attachmentId: created.attachmentId },
+        params: { attachmentId: created.attachmentId },
+      });
+      uploaded += 1;
+    } catch {
+      // 失败计数由调用方汇总提示，这里不打断后续文件
+    }
+  }
+  return uploaded;
 }
 
 /* ---------------- 右侧结算表单 ---------------- */
@@ -221,6 +327,7 @@ const supplierName = computed(
 async function submitSettle(): Promise<void> {
   if (submitting.value) return;
   submitError.value = '';
+  voucherError.value = '';
   if (!supplierId.value) {
     submitError.value = $t('finance-pages.settlements.supplierRequired');
     return;
@@ -256,6 +363,7 @@ async function submitSettle(): Promise<void> {
   }
   const periodMonth = paymentDate.value.slice(0, 7);
   submitting.value = true;
+  const pendingVouchers = voucherFiles.value;
   try {
     const created = await authStore.api.call('createSettlement', {
       body: {
@@ -275,6 +383,22 @@ async function submitSettle(): Promise<void> {
         total: formatMoney(selectedTotal.value.total),
       }),
     );
+    if (pendingVouchers.length > 0) {
+      voucherUploading.value = true;
+      const uploaded = await uploadVouchers(batchId);
+      voucherUploading.value = false;
+      const failed = pendingVouchers.length - uploaded;
+      if (failed > 0) {
+        message.error(
+          $t('finance-pages.settlements.voucherUploadFailed', { count: failed }),
+        );
+      } else {
+        message.success(
+          $t('finance-pages.settlements.voucherUploaded', { count: uploaded }),
+        );
+      }
+    }
+    voucherFiles.value = [];
     selectedIds.value = [];
     clearAmounts();
     note.value = '';
@@ -285,7 +409,56 @@ async function submitSettle(): Promise<void> {
         ? error_.message
         : $t('finance-pages.settlements.createFailed');
   } finally {
+    voucherUploading.value = false;
     submitting.value = false;
+  }
+}
+
+/* ---------------- 批次凭证查看 ---------------- */
+interface VoucherItem {
+  attachmentId: string;
+  fileName: string;
+  status: string;
+}
+
+const vouchersOpen = ref(false);
+const vouchersState = ref<'error' | 'loading' | 'ready'>('loading');
+const vouchers = ref<VoucherItem[]>([]);
+const vouchersBatch = ref<null | SettlementBatch>(null);
+const vouchersError = ref('');
+
+async function openVouchers(row: SettlementBatch): Promise<void> {
+  vouchersBatch.value = row;
+  vouchersOpen.value = true;
+  vouchersState.value = 'loading';
+  vouchersError.value = '';
+  try {
+    const result = await authStore.api.call('listTenantAttachments', {
+      body: { entityId: row.id, entityType: 'settlement' },
+    });
+    vouchers.value = result.items as VoucherItem[];
+    vouchersState.value = 'ready';
+  } catch (error_) {
+    vouchers.value = [];
+    vouchersState.value = 'error';
+    vouchersError.value =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('shell.attachments.failed');
+  }
+}
+
+async function openVoucher(attachmentId: string): Promise<void> {
+  try {
+    const access = await authStore.api.call('accessTenantAttachment', {
+      params: { attachmentId },
+    });
+    window.open(access.url, '_blank', 'noopener');
+  } catch (error_) {
+    vouchersError.value =
+      error_ instanceof ApiClientError
+        ? error_.message
+        : $t('shell.attachments.failed');
   }
 }
 
@@ -430,7 +603,11 @@ onMounted(async () => {
         <div class="card-body">
           <div class="d-flex flex-wrap align-items-end gap-2">
             <div class="flex-grow-1" style="min-width: 220px">
+              <label class="form-label tx-xs c-muted" for="settle-keyword">
+                {{ $t('finance-pages.settlements.keywordHeader') }}
+              </label>
               <Input
+                id="settle-keyword"
                 v-model:value="keyword"
                 :placeholder="
                   $t('finance-pages.settlements.keywordPlaceholderAll')
@@ -441,7 +618,11 @@ onMounted(async () => {
               />
             </div>
             <div style="min-width: 200px">
+              <label class="form-label tx-xs c-muted" for="settle-supplier">
+                {{ $t('finance-pages.settlements.colSupplier') }}
+              </label>
               <Select
+                id="settle-supplier"
                 v-model:value="supplierId"
                 :filter-option="true"
                 :options="supplierOptions"
@@ -450,6 +631,55 @@ onMounted(async () => {
                 data-testid="settle-supplier"
                 show-search
                 style="width: 100%"
+                @change="applyFilters"
+              />
+            </div>
+            <div style="min-width: 160px">
+              <label class="form-label tx-xs c-muted" for="settle-plan-owner">
+                {{ $t('finance-pages.settlements.planOwner') }}
+              </label>
+              <Input
+                id="settle-plan-owner"
+                v-model:value="planOwnerName"
+                :placeholder="
+                  $t('finance-pages.settlements.planOwnerPlaceholder')
+                "
+                allow-clear
+                data-testid="settle-plan-owner"
+                @press-enter="applyFilters"
+              />
+            </div>
+            <div style="min-width: 160px">
+              <label class="form-label tx-xs c-muted" for="settle-type">
+                {{ $t('finance-pages.settlements.settlementType') }}
+              </label>
+              <Select
+                id="settle-type"
+                v-model:value="settlementType"
+                :options="settlementTypeOptions"
+                :placeholder="
+                  $t('finance-pages.settlements.settlementTypePlaceholder')
+                "
+                allow-clear
+                data-testid="settle-type"
+                style="width: 100%"
+                @change="applyFilters"
+              />
+            </div>
+            <div style="min-width: 240px">
+              <label class="form-label tx-xs c-muted" for="settle-departure">
+                {{ $t('finance-pages.settlements.departureDate') }}
+              </label>
+              <DatePicker.RangePicker
+                id="settle-departure"
+                v-model:value="departureRange"
+                :placeholder="[
+                  $t('finance-pages.settlements.departureRangePlaceholder'),
+                  $t('finance-pages.settlements.departureDate'),
+                ]"
+                class="w-full"
+                data-testid="settle-departure"
+                value-format="YYYY-MM-DD"
                 @change="applyFilters"
               />
             </div>
@@ -470,8 +700,17 @@ onMounted(async () => {
               {{ $t('finance-pages.receipts.actionReset') }}
             </button>
           </div>
-          <p class="tx-xs c-muted mt-2 mb-0">
-            {{ $t('finance-pages.settlements.filterGap') }}
+          <p
+            class="tx-xs c-muted mt-2 mb-0"
+            data-testid="settle-summary"
+            :title="$t('finance-pages.settlements.candidateSummaryHint')"
+          >
+            {{
+              $t('finance-pages.settlements.candidateSummary', {
+                count: candidateSummary.count,
+                total: formatMoney(candidateSummary.totalAmount),
+              })
+            }}
           </p>
         </div>
       </div>
@@ -522,6 +761,11 @@ onMounted(async () => {
                       <th class="rv-row-check"></th>
                       <th>{{ $t('finance-pages.settlements.itemOrder') }}</th>
                       <th>{{ $t('finance-pages.settlements.colSupplier') }}</th>
+                      <th>{{ $t('finance-pages.settlements.colPlanOwner') }}</th>
+                      <th>{{ $t('finance-pages.settlements.colDeparture') }}</th>
+                      <th>
+                        {{ $t('finance-pages.settlements.colSettlementType') }}
+                      </th>
                       <th>{{ $t('finance-pages.settlements.itemName') }}</th>
                       <th class="text-end">
                         {{ $t('finance-pages.settlements.colAmount') }}
@@ -536,17 +780,17 @@ onMounted(async () => {
                   </thead>
                   <tbody>
                     <tr v-if="candidatesLoading">
-                      <td colspan="7" class="text-center text-muted py-4">
+                      <td colspan="10" class="text-center text-muted py-4">
                         {{ $t('finance-pages.common.loading') }}
                       </td>
                     </tr>
                     <tr v-else-if="!supplierId">
-                      <td colspan="7" class="text-center text-muted py-4">
+                      <td colspan="10" class="text-center text-muted py-4">
                         {{ $t('finance-pages.settlements.noCandidates') }}
                       </td>
                     </tr>
                     <tr v-else-if="pagedCandidates.length === 0">
-                      <td colspan="7" class="text-center text-muted py-4">
+                      <td colspan="10" class="text-center text-muted py-4">
                         {{ $t('finance-pages.settlements.empty') }}
                       </td>
                     </tr>
@@ -570,6 +814,11 @@ onMounted(async () => {
                       </td>
                       <td class="tx-s">{{ item.orderNumber }}</td>
                       <td class="tx-s">{{ supplierName }}</td>
+                      <td class="tx-s">{{ item.planOwnerName || '—' }}</td>
+                      <td class="tx-s">{{ item.departureDate ?? '—' }}</td>
+                      <td class="tx-s">
+                        {{ $t(SETTLEMENT_TYPE_LABEL_KEYS[item.settlementType]) }}
+                      </td>
                       <td class="tx-s">{{ item.payableName }}</td>
                       <td class="text-end">
                         {{ formatMoney(item.payableAmount) }}
@@ -673,14 +922,55 @@ onMounted(async () => {
                 <label class="form-label" for="settle-voucher">{{
                   $t('finance-pages.settlements.voucher')
                 }}</label>
-                <Input
-                  id="settle-voucher"
-                  :disabled="true"
+                <Upload
+                  :accept="SETTLEMENT_VOUCHER_ACCEPT"
+                  :before-upload="onVoucherPick"
+                  :disabled="submitting || voucherUploading"
+                  :multiple="true"
+                  :show-upload-list="false"
                   data-testid="settle-voucher"
-                />
+                >
+                  <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    data-testid="settle-voucher-pick"
+                  >
+                    {{ $t('finance-pages.settlements.voucherPick') }}
+                  </button>
+                </Upload>
                 <p class="tx-xs c-muted mt-1 mb-0">
-                  {{ $t('finance-pages.settlements.voucherGap') }}
+                  {{ $t('finance-pages.settlements.voucherHint') }}
                 </p>
+                <p
+                  v-if="voucherFiles.length === 0"
+                  class="tx-xs c-muted mb-0"
+                  data-testid="settle-voucher-empty"
+                >
+                  {{ $t('finance-pages.settlements.voucherEmpty') }}
+                </p>
+                <ul v-else class="list-unstyled mt-2 mb-0">
+                  <li
+                    v-for="(file, index) in voucherFiles"
+                    :key="file.name + index"
+                    class="d-flex align-items-center gap-2 tx-s"
+                    data-testid="settle-voucher-item"
+                  >
+                    <span class="text-truncate" style="max-width: 220px">{{
+                      file.name
+                    }}</span>
+                    <span class="c-muted">{{ formatVoucherSize(file.size) }}</span>
+                    <button
+                      type="button"
+                      class="btn btn-link btn-sm p-0 c-red"
+                      @click="removeVoucher(index)"
+                    >
+                      {{ $t('finance-pages.settlements.voucherRemove') }}
+                    </button>
+                  </li>
+                </ul>
+                <div v-if="voucherError" class="alert alert-danger mt-2 mb-0" role="alert">
+                  {{ voucherError }}
+                </div>
               </div>
               <div v-if="submitError" class="alert alert-danger" role="alert">
                 {{ submitError }}
@@ -705,7 +995,7 @@ onMounted(async () => {
       :footer="null"
       :open="recordsOpen"
       :title="$t('finance-pages.settlements.recordsTitle')"
-      :width="900"
+      :width="980"
       @cancel="recordsOpen = false"
     >
       <div v-if="recordsError" class="alert alert-danger" role="alert">
@@ -761,6 +1051,14 @@ onMounted(async () => {
               <td class="tx-s">{{ formatDateTime(record.createdAt) }}</td>
               <td>
                 <button
+                  type="button"
+                  class="btn btn-link btn-sm p-0 me-2"
+                  data-testid="settle-view-vouchers"
+                  @click="openVouchers(record)"
+                >
+                  {{ $t('finance-pages.settlements.viewVouchers') }}
+                </button>
+                <button
                   v-if="canConfirmSettlement(record.status) && canWrite"
                   type="button"
                   class="btn btn-link btn-sm p-0 me-2"
@@ -793,6 +1091,45 @@ onMounted(async () => {
           @change="loadRecords"
         />
       </div>
+    </Modal>
+
+    <Modal
+      :footer="null"
+      :open="vouchersOpen"
+      :title="$t('finance-pages.settlements.vouchersTitle')"
+      :width="560"
+      @cancel="vouchersOpen = false"
+    >
+      <p v-if="vouchersBatch" class="tx-xs c-muted">
+        {{ vouchersBatch.supplierName }} ·
+        {{ formatPeriodMonth(vouchersBatch.periodMonth) }} ·
+        {{ formatMoney(vouchersBatch.totalAmount) }}
+      </p>
+      <div v-if="vouchersError" class="alert alert-danger" role="alert">
+        {{ vouchersError }}
+      </div>
+      <p v-if="vouchersState === 'loading'" class="tx-s c-muted mb-0">
+        {{ $t('finance-pages.settlements.vouchersLoading') }}
+      </p>
+      <p
+        v-else-if="vouchers.length === 0"
+        class="tx-s c-muted mb-0"
+        data-testid="settle-vouchers-empty"
+      >
+        {{ $t('finance-pages.settlements.vouchersEmpty') }}
+      </p>
+      <ul v-else class="list-unstyled mb-0">
+        <li
+          v-for="voucher in vouchers"
+          :key="voucher.attachmentId"
+          class="mb-1"
+          data-testid="settle-voucher-row"
+        >
+          <a href="javascript:void(0)" @click="openVoucher(voucher.attachmentId)">
+            {{ voucher.fileName }}
+          </a>
+        </li>
+      </ul>
     </Modal>
 
     <Modal

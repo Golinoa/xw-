@@ -32,6 +32,9 @@ function route(overrides: Partial<TourRoute> = {}): TourRoute {
     days: 6,
     isSelfGroup: false,
     isActive: true,
+    groupStatus: 'forming',
+    orderCount: 0,
+    orderAmount: 0,
     createdAt: '2026-11-15T00:00:00Z',
     updatedAt: '2026-11-15T00:00:00Z',
     ...overrides,
@@ -230,5 +233,86 @@ describe('route master data routes', () => {
     );
     expect(createResponse.status).toBe(403);
     expect(((await createResponse.json()) as { code: string }).code).toBe('FORBIDDEN');
+  });
+});
+
+describe('route masterdata columns', () => {
+  it('列表行带自组团三字段、添加人与订单聚合', async () => {
+    const list = vi.fn().mockResolvedValue({
+      items: [
+        route({
+          minParticipants: 12,
+          groupDeadline: '2026-12-31',
+          groupStatus: 'confirmed',
+          createdByName: '张三',
+          orderCount: 3,
+          orderAmount: 8800,
+        }),
+      ],
+      total: 1,
+    });
+    const { testApp, env } = setup(repositoryStub({ list }));
+
+    const response = await testApp.request('/api/routes', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({
+      minParticipants: 12,
+      groupDeadline: '2026-12-31',
+      groupStatus: 'confirmed',
+      createdByName: '张三',
+      orderCount: 3,
+      orderAmount: 8800,
+    });
+  });
+
+  it('新建线路时把自组团三字段传给仓储（真落库）', async () => {
+    const create = vi.fn().mockResolvedValue(route({ minParticipants: 8 }));
+    const { testApp, env } = setup(repositoryStub({ create }));
+
+    const response = await testApp.request(
+      '/api/routes',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: '自组云南',
+          isSelfGroup: true,
+          minParticipants: 8,
+          groupDeadline: '2026-12-20',
+          groupStatus: 'forming',
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledWith(
+      'org-alpha',
+      expect.objectContaining({
+        minParticipants: 8,
+        groupDeadline: '2026-12-20',
+        groupStatus: 'forming',
+      }),
+    );
+  });
+
+  it('非法成团状态被契约挡在 400', async () => {
+    const create = vi.fn();
+    const { testApp, env } = setup(repositoryStub({ create }));
+
+    const response = await testApp.request(
+      '/api/routes',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: '坏线路', groupStatus: 'done' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
   });
 });

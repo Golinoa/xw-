@@ -76,6 +76,11 @@ import {
   formatFileSize,
 } from './contract-files';
 import {
+  createOrderResetSnapshot,
+  DEFAULT_DESTINATION,
+  DEFAULT_TOUR_CODE,
+} from './order-form-reset';
+import {
   buildQuickCustomerRequest,
   describeQuickCustomerError,
   EMPTY_QUICK_CUSTOMER_DRAFT,
@@ -455,8 +460,8 @@ function todayIso(): string {
  */
 const customerName = ref('');
 const customerPhone = ref('');
-const destination = ref('不限');
-const tourCode = ref('YN-0501');
+const destination = ref(DEFAULT_DESTINATION);
+const tourCode = ref(DEFAULT_TOUR_CODE);
 const bookingDate = ref(todayIso());
 
 /** 目标站「本地游」入口带 ?business_type=local_tour；契约无此字段，只做上下文提示。 */
@@ -1029,14 +1034,13 @@ function removePayable(index: number) {
 }
 
 function resetForm() {
-  form.adultCount = 1;
-  form.childCount = 0;
-  form.customerId = undefined;
-  form.departureDate = undefined;
-  form.orderType = 'booking';
-  form.remark = '';
-  form.returnDate = undefined;
-  form.routeName = undefined;
+  // 复位口径集中在 order-form-reset.ts：form 与页面级 ref（团号/目的地/预定日期）一起回去，
+  // 少了页面级那几个，用户改过团号再点清空重填就会看到旧团号还留在框里。
+  const snapshot = createOrderResetSnapshot(todayIso());
+  Object.assign(form, snapshot.form);
+  destination.value = snapshot.page.destination;
+  tourCode.value = snapshot.page.tourCode;
+  bookingDate.value = snapshot.page.bookingDate;
   receivables.value = [];
   payables.value = [];
   clearErrors();

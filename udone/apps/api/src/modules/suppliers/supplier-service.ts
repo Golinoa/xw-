@@ -1,6 +1,7 @@
 import type { SortOrder, SupplierSettlement, SupplierType } from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { RestConflictError, createRestClient } from '../../lib/rest-client';
+import { loadMemberDisplayNames, toNumber } from '../../lib/member-names';
 
 /**
  * 供应商仓储（R-SUPPLIER-01）。
@@ -10,7 +11,8 @@ import { RestConflictError, createRestClient } from '../../lib/rest-client';
  * 不在这里自己数引用 —— 自己数会和真实约束产生两套口径。
  */
 
-const COLUMNS = 'id,name,type,contact_name,phone,settlement,is_active,remark,created_at,updated_at';
+const COLUMNS =
+  'id,name,type,contact_name,phone,settlement,is_active,remark,created_by,created_at,updated_at';
 
 /** 回收站列：只带列表要展示的字段，不带联系人手机号——已删记录不需要展示联系方式。 */
 const RECYCLE_BIN_COLUMNS = 'id,name,type,settlement,deleted_at';
@@ -29,6 +31,7 @@ type SupplierRow = {
   settlement: SupplierSettlement;
   is_active: boolean;
   remark: string | null;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -42,6 +45,12 @@ export interface SupplierRecord {
   settlement: SupplierSettlement;
   isActive: boolean;
   remark?: string;
+  /** 添加人显示名；历史数据没有创建人时为 undefined，前端显示「-」。 */
+  createdByName?: string;
+  /** 关联订单数：未删除订单里带这家供应商应付行的去重订单数。 */
+  orderCount: number;
+  /** 累计成本：应付行 confirmed_amount 合计。 */
+  costTotal: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -143,7 +152,13 @@ function optional(value: string | null): string | undefined {
   return value === null || value === '' ? undefined : value;
 }
 
-function toRecord(row: SupplierRow): SupplierRecord {
+type SupplierMetrics = { orderCount: number; costTotal: number };
+
+function toRecord(
+  row: SupplierRow,
+  metrics?: SupplierMetrics,
+  createdByName?: string,
+): SupplierRecord {
   return {
     id: row.id,
     name: row.name,
@@ -153,16 +168,73 @@ function toRecord(row: SupplierRow): SupplierRecord {
     settlement: row.settlement,
     isActive: row.is_active,
     remark: optional(row.remark),
+    createdByName,
+    orderCount: metrics?.orderCount ?? 0,
+    costTotal: metrics?.costTotal ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
+
+/**
+ * 一次取整页的聚合列。
+ *
+ * 不在 PostgREST 里做嵌套嵌入：supplier → order_payables → orders 是两层，
+ * 嵌入写法会变成 `order_payables(...orders(...))` 再把结果在应用层展平，
+ * 既难读也无法用 `count(distinct)`；RPC 里的 `group by supplier.id` 才是一次算完。
+ * 空数组直接返回，避免 `p_supplier_ids = '{}'` 这种没意义的请求。
+ */
+export async function loadSupplierMetrics(
+  client: ReturnType<typeof createRestClient>,
+  organizationId: string,
+  supplierIds: string[],
+): Promise<Map<string, SupplierMetrics>> {
+  const metrics = new Map<string, SupplierMetrics>();
+  if (supplierIds.length === 0) return metrics;
+  const rows = await client.rest<
+    Array<{ supplier_id: string; order_count: number | string; cost_total: number | string }>
+  >('rpc/list_supplier_metrics', {
+    method: 'POST',
+    organizationId,
+    body: { p_supplier_ids: supplierIds },
+  });
+  for (const row of rows ?? []) {
+    metrics.set(row.supplier_id, {
+      orderCount: toNumber(row.order_count),
+      costTotal: toNumber(row.cost_total),
+    });
+  }
+  return metrics;
+}
+
+/** 单测入口：row → 契约类型 的纯映射（新增列都在这里，见 *_metrics.test.ts）。 */
+export { toRecord as mapSupplierRow };
 
 export function createSupabaseSupplierRepository(
   environment: ApiEnvironment['Bindings'],
   token: string,
 ): SupplierRepository {
   const client = createRestClient(environment, token);
+
+  /** 列表 / 新建 / 更新共用：一次补齐聚合列与添加人，避免逐行发请求。 */
+  async function decorate(organizationId: string, rows: SupplierRow[]): Promise<SupplierRecord[]> {
+    if (rows.length === 0) return [];
+    const [metrics, names] = await Promise.all([
+      loadSupplierMetrics(
+        client,
+        organizationId,
+        rows.map((row) => row.id),
+      ),
+      loadMemberDisplayNames(
+        client,
+        organizationId,
+        rows.map((row) => row.created_by),
+      ),
+    ]);
+    return rows.map((row) =>
+      toRecord(row, metrics.get(row.id), row.created_by ? names.get(row.created_by) : undefined),
+    );
+  }
 
   return {
     async list(filter) {
@@ -187,7 +259,8 @@ export function createSupabaseSupplierRepository(
       const page = await client.restPage<SupplierRow>(`suppliers?${query.toString()}`, {
         organizationId: filter.organizationId,
       });
-      return { items: page.rows.map(toRecord), total: page.total };
+      const items = await decorate(filter.organizationId, page.rows);
+      return { items, total: page.total };
     },
 
     async create(organizationId, input) {
@@ -208,7 +281,7 @@ export function createSupabaseSupplierRepository(
         });
         const row = rows[0];
         if (!row) throw new Error('Supplier creation returned no row');
-        return toRecord(row);
+        return (await decorate(organizationId, [row]))[0] ?? toRecord(row);
       } catch (cause) {
         if (cause instanceof RestConflictError) throw new SupplierNameConflictError();
         throw cause;
@@ -242,7 +315,8 @@ export function createSupabaseSupplierRepository(
           },
         );
         const row = rows[0];
-        return row ? toRecord(row) : 'not_found';
+        if (!row) return 'not_found';
+        return (await decorate(organizationId, [row]))[0] ?? toRecord(row);
       } catch (cause) {
         if (cause instanceof RestConflictError) throw new SupplierNameConflictError();
         throw cause;

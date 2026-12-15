@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { listQuerySchema } from './pagination';
 import { isoDateSchema, moneySchema } from './orders';
 import { paymentMethodSchema } from './finance-applications';
+import { supplierSettlementSchema } from './suppliers';
 import { orderStatusSchema } from './orders';
 
 /**
@@ -75,6 +76,12 @@ export const settlementCandidateSchema = z.object({
   orderStatus: orderStatusSchema,
   payableName: z.string(),
   supplierId: z.string().min(1),
+  /** 计调：订单负责人姓名。拿不到姓名时是空串，页面显示占位而不是编造 id 片段。 */
+  planOwnerName: z.string(),
+  /** 结算类型：与供应商档案上的结算方式同源（月结 / 单团结算）。 */
+  settlementType: supplierSettlementSchema,
+  /** 订单出发日期。没有订单或订单没填日期时为 null。 */
+  departureDate: isoDateSchema.nullable(),
   /** 应付金额（含已付/在途）。 */
   payableAmount: z.number(),
   /** 已确认结算的累计金额。 */
@@ -86,13 +93,33 @@ export type SettlementCandidate = z.infer<typeof settlementCandidateSchema>;
 
 export const settlementCandidateListQuerySchema = z.object({
   supplierId: z.string().trim().min(1).max(64),
+  /** 计调姓名，模糊匹配（忽略大小写）。 */
+  planOwnerName: z.string().trim().max(100).optional(),
+  settlementType: supplierSettlementSchema.optional(),
+  /** 出发日期区间，闭区间。 */
+  departureFrom: isoDateSchema.optional(),
+  departureTo: isoDateSchema.optional(),
 });
+export type SettlementCandidateListQuery = z.infer<typeof settlementCandidateListQuerySchema>;
 
 /** 候选一次最多返回多少行：单供应商未结明细不该有几千条，超了说明该先结前面的月。 */
 export const SETTLEMENT_CANDIDATE_LIMIT = 500;
 
+/**
+ * 候选集合的全量汇总。
+ *
+ * 候选列表本身有 500 行硬上限，页面上「合计 ¥x」如果由前端把返回行加总，一旦超过
+ * 上限就会静默少算。所以汇总由服务端按同一套过滤条件算完再返回。
+ */
+export const settlementCandidateSummarySchema = z.object({
+  count: z.number().int().min(0),
+  totalAmount: z.number(),
+});
+export type SettlementCandidateSummary = z.infer<typeof settlementCandidateSummarySchema>;
+
 export const settlementCandidateListResponseSchema = z.object({
   items: z.array(settlementCandidateSchema),
+  summary: settlementCandidateSummarySchema,
 });
 
 export const settlementListQuerySchema = listQuerySchema(SETTLEMENT_SORT_FIELDS).extend({

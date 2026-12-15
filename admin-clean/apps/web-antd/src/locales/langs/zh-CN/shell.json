@@ -361,6 +361,8 @@
     "formRouteType": "线路类型",
     "freeTextHint": "公司字典落地前为自由填写",
     "formRegion": "地区",
+    "formRegionPlaceholder": "选择或输入新地区",
+    "regionFromMaster": "候选来自地区管理（/regions）；也可以直接输入新名称，保存时会自动建地区。",
     "formDepartureCity": "出发城市",
     "formDays": "天数",
     "formSelfGroup": "自组团",

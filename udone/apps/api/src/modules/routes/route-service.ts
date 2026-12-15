@@ -1,6 +1,7 @@
-import type { SortOrder, TourRoute } from '@erp/contracts';
+import type { SortOrder, TourRoute, TourRouteGroupStatus } from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { RestConflictError, createRestClient } from '../../lib/rest-client';
+import { loadMemberDisplayNames, toNumber } from '../../lib/member-names';
 
 /**
  * 线路主数据仓储（R-ROUTE-01）。
@@ -11,7 +12,7 @@ import { RestConflictError, createRestClient } from '../../lib/rest-client';
  */
 
 const COLUMNS =
-  'id,name,route_type,region,departure_city,days,is_self_group,is_active,remark,created_at,updated_at';
+  'id,name,route_type,region,departure_city,days,is_self_group,is_active,remark,min_participants,group_deadline,group_status,created_by,created_at,updated_at';
 
 const SORT_COLUMNS: Record<string, string> = {
   name: 'name',
@@ -32,6 +33,10 @@ type TourRouteRow = {
   is_self_group: boolean;
   is_active: boolean;
   remark: string | null;
+  min_participants: number | null;
+  group_deadline: string | null;
+  group_status: TourRouteGroupStatus;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -77,6 +82,9 @@ export interface TourRouteCreateInput {
   days?: number | null;
   isSelfGroup?: boolean;
   remark?: string | null;
+  minParticipants?: number | null;
+  groupDeadline?: string | null;
+  groupStatus?: TourRouteGroupStatus;
 }
 
 export interface TourRouteUpdateInput {
@@ -88,6 +96,9 @@ export interface TourRouteUpdateInput {
   isSelfGroup?: boolean;
   isActive?: boolean;
   remark?: string | null;
+  minParticipants?: number | null;
+  groupDeadline?: string | null;
+  groupStatus?: TourRouteGroupStatus;
 }
 
 export interface TourRouteRepository {
@@ -119,7 +130,9 @@ function optional(value: string | null): string | undefined {
   return value === null || value === '' ? undefined : value;
 }
 
-function toRecord(row: TourRouteRow): TourRoute {
+type RouteMetrics = { orderCount: number; orderAmount: number };
+
+function toRecord(row: TourRouteRow, metrics?: RouteMetrics, createdByName?: string): TourRoute {
   return {
     id: row.id,
     name: row.name,
@@ -130,16 +143,77 @@ function toRecord(row: TourRouteRow): TourRoute {
     isSelfGroup: row.is_self_group,
     isActive: row.is_active,
     remark: optional(row.remark),
+    minParticipants: row.min_participants ?? undefined,
+    groupDeadline: optional(row.group_deadline),
+    // 迁移前的老行没有这一列；回退成 forming 而不是留空，契约里的枚举不接受 undefined。
+    groupStatus: row.group_status ?? 'forming',
+    createdByName,
+    orderCount: metrics?.orderCount ?? 0,
+    orderAmount: metrics?.orderAmount ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
+
+/**
+ * 按线路名聚合订单。
+ *
+ * `orders` 只存 `route_name` 快照（迁移 20261115000006 里刻意不加 route_id，
+ * 为了让线路改名/删除不影响历史订单），所以关联键只能是名字。
+ * 代价是改名之后新订单落在新名字上——这正是快照语义，不是这次要改的行为。
+ */
+export async function loadRouteMetrics(
+  client: ReturnType<typeof createRestClient>,
+  organizationId: string,
+  routeNames: string[],
+): Promise<Map<string, RouteMetrics>> {
+  const metrics = new Map<string, RouteMetrics>();
+  const names = [...new Set(routeNames.filter(Boolean))];
+  if (names.length === 0) return metrics;
+  const rows = await client.rest<
+    Array<{ route_name: string; order_count: number | string; order_amount: number | string }>
+  >('rpc/list_route_metrics', {
+    method: 'POST',
+    organizationId,
+    body: { p_route_names: names },
+  });
+  for (const row of rows ?? []) {
+    metrics.set(row.route_name, {
+      orderCount: toNumber(row.order_count),
+      orderAmount: toNumber(row.order_amount),
+    });
+  }
+  return metrics;
+}
+
+/** 单测入口：row → 契约类型 的纯映射（新增列都在这里，见 *_metrics.test.ts）。 */
+export { toRecord as mapTourRouteRow };
 
 export function createSupabaseTourRouteRepository(
   environment: ApiEnvironment['Bindings'],
   token: string,
 ): TourRouteRepository {
   const client = createRestClient(environment, token);
+
+  /** 列表 / 新建 / 更新共用：一次补齐聚合列与添加人。 */
+  async function decorate(organizationId: string, rows: TourRouteRow[]): Promise<TourRoute[]> {
+    if (rows.length === 0) return [];
+    const [metrics, names] = await Promise.all([
+      loadRouteMetrics(
+        client,
+        organizationId,
+        rows.map((row) => row.name),
+      ),
+      loadMemberDisplayNames(
+        client,
+        organizationId,
+        rows.map((row) => row.created_by),
+      ),
+    ]);
+    return rows.map((row) =>
+      toRecord(row, metrics.get(row.name), row.created_by ? names.get(row.created_by) : undefined),
+    );
+  }
 
   return {
     async list(filter) {
@@ -164,7 +238,8 @@ export function createSupabaseTourRouteRepository(
       const page = await client.restPage<TourRouteRow>(`routes?${query.toString()}`, {
         organizationId: filter.organizationId,
       });
-      return { items: page.rows.map(toRecord), total: page.total };
+      const items = await decorate(filter.organizationId, page.rows);
+      return { items, total: page.total };
     },
 
     async create(organizationId, input) {
@@ -182,11 +257,14 @@ export function createSupabaseTourRouteRepository(
             days: input.days ?? null,
             is_self_group: input.isSelfGroup ?? false,
             remark: input.remark ?? null,
+            min_participants: input.minParticipants ?? null,
+            group_deadline: input.groupDeadline ?? null,
+            group_status: input.groupStatus ?? 'forming',
           },
         });
         const row = rows[0];
         if (!row) throw new Error('Route creation returned no row');
-        return toRecord(row);
+        return (await decorate(organizationId, [row]))[0] ?? toRecord(row);
       } catch (cause) {
         if (cause instanceof RestConflictError) throw new TourRouteNameConflictError();
         throw cause;
@@ -203,6 +281,9 @@ export function createSupabaseTourRouteRepository(
       if (patch.isSelfGroup !== undefined) body.is_self_group = patch.isSelfGroup;
       if (patch.isActive !== undefined) body.is_active = patch.isActive;
       if (patch.remark !== undefined) body.remark = patch.remark;
+      if (patch.minParticipants !== undefined) body.min_participants = patch.minParticipants;
+      if (patch.groupDeadline !== undefined) body.group_deadline = patch.groupDeadline;
+      if (patch.groupStatus !== undefined) body.group_status = patch.groupStatus;
 
       try {
         const rows = await client.rest<TourRouteRow[]>(
@@ -215,7 +296,8 @@ export function createSupabaseTourRouteRepository(
           },
         );
         const row = rows[0];
-        return row ? toRecord(row) : null;
+        if (!row) return null;
+        return (await decorate(organizationId, [row]))[0] ?? toRecord(row);
       } catch (cause) {
         if (cause instanceof RestConflictError) throw new TourRouteNameConflictError();
         throw cause;

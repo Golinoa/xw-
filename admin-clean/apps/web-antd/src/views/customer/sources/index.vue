@@ -61,6 +61,16 @@ const modalTitle = computed(() => {
   return $t('business-resources.customerSources.addTitle');
 });
 
+/**
+ * 有子渠道的来源不能改上级：来源只有两级，把父级挪到另一棵树下会造出第三级。
+ * 服务端同样会拒（has_children），这里先让用户看见原因，而不是提交后才报错。
+ */
+const parentMoveLocked = computed(() => {
+  const current = editing.value;
+  if (!current) return false;
+  return sources.value.some((item) => item.parentId === current.id);
+});
+
 const parentOptions = computed(() =>
   sources.value
     .filter((item) => !item.parentId && item.id !== editing.value?.id)
@@ -125,9 +135,15 @@ async function submit() {
   formError.value = '';
   try {
     if (editing.value) {
-      // 契约刻意不许改上级（updateCustomerSource 不收 parentId）：改层级要防环，删除重建更安全。
+      // 上级现在可以改（移动层级）；环与两级结构的校验在服务端（validateSourceMove），
+      // 前端只负责把「本级锁住」的情况说清楚。
       await authStore.api.call('updateCustomerSource', {
-        body: { isActive: form.isActive, name, sortOrder: form.sortOrder },
+        body: {
+          isActive: form.isActive,
+          name,
+          parentId: form.parentId ?? null,
+          sortOrder: form.sortOrder,
+        },
         params: { sourceId: editing.value.id },
       });
       message.success($t('business-resources.customerSources.updated'));
@@ -279,11 +295,7 @@ onMounted(load);
           </table>
         </div>
       </div>
-
-      <p class="text-muted small mt-2 mb-0">
-        {{ $t('business-resources.customerSources.gapNote') }}
-      </p>
-    </template>
+</template>
 
     <Modal
       :cancel-text="$t('business-resources.customerSources.cancel')"
@@ -317,11 +329,11 @@ onMounted(load);
           id="source-parent"
           v-model:value="form.parentId"
           allow-clear
-          :disabled="Boolean(editing)"
+          :disabled="parentMoveLocked"
           :options="parentOptions"
           :placeholder="$t('business-resources.customerSources.formParentNone')"
         />
-        <span v-if="editing" class="text-xs text-muted">
+        <span v-if="parentMoveLocked" class="text-xs text-muted">
           {{ $t('business-resources.customerSources.parentLockedHint') }}
         </span>
       </div>

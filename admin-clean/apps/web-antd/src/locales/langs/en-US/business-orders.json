@@ -233,7 +233,6 @@
     "reconciledYes": "Reconciled",
     "reconciledNo": "Not reconciled",
     "customerAll": "All customers",
-    "regionGap": "Regions and route types are filtered by the values already present in route master data; the server still matches by route name",
     "empty": "No orders yet",
     "emptyWritable": "No orders yet. Create the first one",
     "createFirst": "Create the first order",

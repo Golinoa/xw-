@@ -7,6 +7,8 @@ import type { CustomerRecord, CustomerRepository } from './customer-service';
 import {
   CustomerBatchScopeError,
   CustomerSourceConflictError,
+  CustomerSourceCycleError,
+  CustomerSourceParentInvalidError,
   CustomerTagConflictError,
   CustomerTagInvalidError,
 } from './customer-service';
@@ -44,6 +46,8 @@ function record(overrides: Partial<CustomerRecord> = {}): CustomerRecord {
     idNumber: '110101199001011234',
     birthday: '1990-01-01',
     tags: [{ id: 'tag-1', name: 'VIP', color: '#1b2a4a' }],
+    orderCount: 0,
+    totalSpent: 0,
     version: 1,
     createdBy: 'user-owner',
     createdAt: '2026-10-29T00:00:00Z',
@@ -118,6 +122,8 @@ describe('customer routes', () => {
         phoneMasked: '138****8000',
         emailMasked: 'zh***@example.com',
         tags: [{ id: 'tag-1', name: 'VIP', color: '#1b2a4a' }],
+        orderCount: 0,
+        totalSpent: 0,
         createdAt: '2026-10-29T00:00:00Z',
         updatedAt: '2026-10-29T00:00:00Z',
       },
@@ -829,6 +835,100 @@ describe('customer routes', () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({ deletedSourceId: 'src-1' });
     });
+
+    it('moves a source under another root (parentId 真的落库)', async () => {
+      const updateSource = vi.fn().mockResolvedValue({ ...source, parentId: 'root-b' });
+      const { testApp, env } = setup(repositoryStub({ updateSource }));
+
+      const response = await testApp.request(
+        '/api/customer-sources/src-1',
+        {
+          method: 'PATCH',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parentId: 'root-b' }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(200);
+      expect(updateSource).toHaveBeenCalledWith('org-alpha', 'src-1', { parentId: 'root-b' });
+    });
+
+    it('moves a source back to the root with parentId=null', async () => {
+      const updateSource = vi.fn().mockResolvedValue({ ...source, parentId: null });
+      const { testApp, env } = setup(repositoryStub({ updateSource }));
+
+      const response = await testApp.request(
+        '/api/customer-sources/src-2',
+        {
+          method: 'PATCH',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parentId: null }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(200);
+      expect(updateSource).toHaveBeenCalledWith('org-alpha', 'src-2', { parentId: null });
+    });
+
+    it('maps a hierarchy cycle to 400 instead of 500', async () => {
+      const updateSource = vi.fn().mockRejectedValue(new CustomerSourceCycleError());
+      const { testApp, env } = setup(repositoryStub({ updateSource }));
+
+      const response = await testApp.request(
+        '/api/customer-sources/src-1',
+        {
+          method: 'PATCH',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parentId: 'src-1' }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as { code: string };
+      expect(body.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('maps an illegal parent (not a root / has children) to 400 with the reason', async () => {
+      const updateSource = vi
+        .fn()
+        .mockRejectedValue(new CustomerSourceParentInvalidError('parent_not_root'));
+      const { testApp, env } = setup(repositoryStub({ updateSource }));
+
+      const response = await testApp.request(
+        '/api/customer-sources/src-2',
+        {
+          method: 'PATCH',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ parentId: 'src-child' }),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as { details?: { reason?: string } };
+      expect(body.details?.reason).toBe('parent_not_root');
+    });
+
+    it('空 PATCH 被契约挡在 400（避免空写一次 updated_at）', async () => {
+      const updateSource = vi.fn();
+      const { testApp, env } = setup(repositoryStub({ updateSource }));
+
+      const response = await testApp.request(
+        '/api/customer-sources/src-1',
+        {
+          method: 'PATCH',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        },
+        env,
+      );
+
+      expect(response.status).toBe(400);
+      expect(updateSource).not.toHaveBeenCalled();
+    });
   });
 
   describe('customer purge', () => {
@@ -1072,5 +1172,59 @@ describe('customer routes', () => {
       expect(response.status).toBe(403);
       expect(exportRows).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('customer masterdata columns', () => {
+  it('列表行带性别 / 添加人 / 订单数 / 累计消费', async () => {
+    const list = vi.fn().mockResolvedValue({
+      items: [
+        record({ gender: 'female', createdByName: '李四', orderCount: 3, totalSpent: 12800 }),
+      ],
+      total: 1,
+    });
+    const { testApp, env } = setup(repositoryStub({ list }));
+
+    const response = await testApp.request('/api/customers', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({
+      gender: 'female',
+      createdByName: '李四',
+      orderCount: 3,
+      totalSpent: 12800,
+    });
+  });
+
+  it('回收站行带证件号掩码', async () => {
+    const listDeleted = vi.fn().mockResolvedValue({
+      items: [
+        {
+          id: 'cust-9',
+          name: '已删客户',
+          phone: '13800138000',
+          email: undefined,
+          sourceId: undefined,
+          sourceName: undefined,
+          idNumberMasked: '1101**********1234',
+          tags: [],
+          createdAt: '2026-10-29T00:00:00Z',
+          deletedAt: '2026-11-01T00:00:00Z',
+        },
+      ],
+      total: 1,
+    });
+    const { testApp, env } = setup(repositoryStub({ listDeleted }));
+
+    const response = await testApp.request(
+      '/api/customers/recycle-bin',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({ idNumberMasked: '1101**********1234' });
   });
 });

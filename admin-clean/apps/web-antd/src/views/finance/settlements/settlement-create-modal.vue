@@ -4,10 +4,11 @@ import type { PaymentMethod, SettlementCandidate } from '@erp/contracts';
 import { computed, reactive, ref, watch } from 'vue';
 
 import { PAYMENT_METHODS } from '@erp/contracts';
-import { Button, Form, FormItem, InputNumber, Modal, Select } from 'ant-design-vue';
+import { Button, Form, FormItem, InputNumber, Modal, Select, Upload } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
+import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
@@ -21,6 +22,13 @@ import {
   toPeriodMonthOptions,
   toSettlementDraftItems,
 } from './settlement-display';
+import {
+  formatVoucherSize,
+  SETTLEMENT_VOUCHER_ACCEPT,
+  type SettlementVoucherContentType,
+  settlementVoucherContentType,
+  settlementVoucherRejection,
+} from './settlement-voucher-options';
 
 /** 下拉项，列表页把已加载的供应商传进来，避免弹窗里再拉一次。 */
 interface SupplierOption {
@@ -83,6 +91,61 @@ function clearAmounts() {
   for (const key of Object.keys(itemAmounts)) delete itemAmounts[key];
 }
 
+/* 凭证：批次建成后才拿得到 batchId，所以先攒 File[]，创建成功再四步上传。 */
+const voucherFiles = ref<File[]>([]);
+const voucherError = ref('');
+
+function onVoucherPick(file: File): boolean {
+  voucherError.value = '';
+  const rejection = settlementVoucherRejection(file);
+  if (rejection === 'too_large') {
+    voucherError.value = $t('finance-pages.settlements.voucherTooLarge');
+    return false;
+  }
+  if (rejection === 'unsupported') {
+    voucherError.value = $t('finance-pages.settlements.voucherTypeRejected');
+    return false;
+  }
+  if (voucherFiles.value.length >= 20) {
+    voucherError.value = $t('finance-pages.settlements.voucherLimit');
+    return false;
+  }
+  voucherFiles.value = [...voucherFiles.value, file];
+  return false;
+}
+
+function removeVoucher(index: number) {
+  voucherFiles.value = voucherFiles.value.filter((_, i) => i !== index);
+}
+
+/** 与结算页同一口径：create → PUT 签名地址 → complete；单张失败只计数不抛。 */
+async function uploadVouchers(batchId: string): Promise<number> {
+  let uploaded = 0;
+  for (const file of voucherFiles.value) {
+    try {
+      const created = await authStore.api.call('createTenantAttachment', {
+        body: {
+          byteSize: file.size,
+          contentType: settlementVoucherContentType(file) as SettlementVoucherContentType,
+          entityId: batchId,
+          entityType: 'settlement',
+          fileName: file.name,
+        },
+      });
+      const response = await uploadToSignedUrl(created, file);
+      if (!response.ok) throw new Error('upload rejected');
+      await authStore.api.call('completeTenantAttachment', {
+        body: { attachmentId: created.attachmentId },
+        params: { attachmentId: created.attachmentId },
+      });
+      uploaded += 1;
+    } catch {
+      // 记在失败计数里，不影响批次本身
+    }
+  }
+  return uploaded;
+}
+
 /** InputNumber 的 value 是宽类型（number|string|null）；只留数字，清空即 undefined。 */
 function onAmountInput(payableId: string, value: null | number | string | undefined): void {
   if (typeof value === 'number') {
@@ -106,6 +169,8 @@ function resetState() {
   candidates.value = [];
   selectedPayableIds.value = [];
   errorText.value = '';
+  voucherFiles.value = [];
+  voucherError.value = '';
   clearAmounts();
 }
 
@@ -225,6 +290,10 @@ async function submitCreate() {
         supplierId,
       },
     });
+    if (voucherFiles.value.length > 0) {
+      await uploadVouchers(result.settlement.id);
+      voucherFiles.value = [];
+    }
     emit('created', result.settlement.id);
     emit('update:open', false);
   } catch (error_) {
@@ -405,6 +474,42 @@ function close() {
           })
         }}
       </p>
+
+      <div class="mt-3">
+        <div class="small text-muted">{{ $t('finance-pages.settlements.voucher') }}</div>
+        <Upload
+          :accept="SETTLEMENT_VOUCHER_ACCEPT"
+          :before-upload="onVoucherPick"
+          :disabled="creating"
+          :multiple="true"
+          :show-upload-list="false"
+          data-testid="batch-voucher"
+        >
+          <button type="button" class="btn btn-outline-secondary btn-sm">
+            {{ $t('finance-pages.settlements.voucherPick') }}
+          </button>
+        </Upload>
+        <p class="small text-muted mb-0">{{ $t('finance-pages.settlements.voucherHint') }}</p>
+        <p v-if="voucherFiles.length === 0" class="small text-muted mb-0">
+          {{ $t('finance-pages.settlements.voucherEmpty') }}
+        </p>
+        <ul v-else class="list-unstyled mb-0">
+          <li
+            v-for="(file, index) in voucherFiles"
+            :key="file.name + index"
+            class="d-flex align-items-center gap-2 small"
+          >
+            <span class="text-truncate" style="max-width: 240px">{{ file.name }}</span>
+            <span class="text-muted">{{ formatVoucherSize(file.size) }}</span>
+            <button type="button" class="btn btn-link btn-sm p-0 text-danger" @click="removeVoucher(index)">
+              {{ $t('finance-pages.settlements.voucherRemove') }}
+            </button>
+          </li>
+        </ul>
+        <div v-if="voucherError" class="alert alert-danger mt-2 mb-0" role="alert">
+          {{ voucherError }}
+        </div>
+      </div>
     </template>
 
     <template v-else-if="review">

@@ -63,6 +63,11 @@ balanceRoutes.post(
     if (result.error === 'ACCOUNT_NOT_FOUND') {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Fund account not found');
     }
-    return respond(context, 'adjustAccountBalance', { adjustmentId: result.adjustmentId! });
+    // 只改账号身份时没有调账流水，adjustmentId 就是 null——这不是失败信号，
+    // 所以这里不能用 result.adjustmentId! 去强行断言有值。
+    return respond(context, 'adjustAccountBalance', {
+      accountId: result.accountId ?? body.accountId,
+      adjustmentId: result.adjustmentId ?? null,
+    });
   },
 );

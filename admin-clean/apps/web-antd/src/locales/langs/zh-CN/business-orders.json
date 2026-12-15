@@ -233,7 +233,6 @@
     "reconciledYes": "已对账",
     "reconciledNo": "未对账",
     "customerAll": "全部客户",
-    "regionGap": "地区与线路类型按线路主数据现有取值筛选，服务端仍按线路名匹配",
     "empty": "暂无订单",
     "emptyWritable": "暂无订单，先创建第一张订单",
     "createFirst": "创建第一个订单",

@@ -10,6 +10,7 @@ import {
   orderExportResponseSchema,
   orderListResponseSchema,
   orderReconcileResponseSchema,
+  regionListResponseSchema,
 } from '@erp/contracts';
 import { expect, test } from '@playwright/test';
 
@@ -255,6 +256,10 @@ async function openOrders(page: Page, options: OpenOptions = {}): Promise<OrderS
   await page.route('**/api/suppliers**', (route) => fulfillJson(route, emptyList));
   await page.route('**/api/routes**', (route) => fulfillJson(route, emptyList));
   await page.route('**/api/customer-sources**', (route) => fulfillJson(route, { sources: [] }));
+  // 订单列表的地区筛选会拉 /api/regions；不桩就会打到真代理，在控制台留 502 并让「无错误」断言红。
+  await page.route('**/api/regions**', (route) =>
+    fulfillJson(route, regionListResponseSchema.parse({ items: [], total: 0 })),
+  );
   await page.route('**/api/organizations/**/members', (route) => fulfillJson(route, { members: [] }));
   const stubs = await installBatchOrderStubs(page, {
     items: ALL_ORDERS,

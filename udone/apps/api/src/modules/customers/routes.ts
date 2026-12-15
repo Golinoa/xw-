@@ -29,6 +29,8 @@ import {
   CustomerBatchScopeError,
   CustomerConflictError,
   CustomerSourceConflictError,
+  CustomerSourceCycleError,
+  CustomerSourceParentInvalidError,
   CustomerTagConflictError,
   CustomerTagInvalidError,
   customerRepository,
@@ -66,6 +68,10 @@ function toDetail(record: CustomerRecord, sensitive: boolean): CustomerDetail {
     ...(record.sourceName ? { sourceName: record.sourceName } : {}),
     tags: record.tags,
     ...(record.remark ? { remark: record.remark } : {}),
+    ...(record.gender ? { gender: record.gender } : {}),
+    ...(record.createdByName ? { createdByName: record.createdByName } : {}),
+    orderCount: record.orderCount,
+    totalSpent: record.totalSpent,
     version: record.version,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -79,6 +85,10 @@ function toListItem(record: CustomerRecord): CustomerListItem {
     ...(record.phone ? { phoneMasked: maskPhone(record.phone) } : {}),
     ...(record.email ? { emailMasked: maskEmail(record.email) } : {}),
     ...(record.sourceName ? { sourceName: record.sourceName } : {}),
+    ...(record.gender ? { gender: record.gender } : {}),
+    ...(record.createdByName ? { createdByName: record.createdByName } : {}),
+    orderCount: record.orderCount,
+    totalSpent: record.totalSpent,
     tags: record.tags,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -121,6 +131,18 @@ function customerError(cause: unknown): unknown {
   if (cause instanceof CustomerTagConflictError) {
     return new ApiHttpError(409, ERROR_CODES.CONFLICT, 'A tag with this name already exists');
   }
+  if (cause instanceof CustomerSourceCycleError) {
+    return new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'A source cannot be moved under itself or its own descendants',
+    );
+  }
+  if (cause instanceof CustomerSourceParentInvalidError) {
+    return new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Invalid parent source', {
+      reason: cause.reason,
+    });
+  }
   if (cause instanceof CustomerSourceConflictError) {
     return new ApiHttpError(
       409,
@@ -150,6 +172,7 @@ customerRoutes.get(
       keyword: query.keyword,
       sourceId: query.sourceId,
       tagId: query.tagId,
+      birthday: query.birthday,
       page: query.page,
       pageSize: query.pageSize,
       sort: query.sort,
@@ -239,6 +262,9 @@ customerRoutes.get(
         ...(record.phone ? { phoneMasked: maskPhone(record.phone) } : {}),
         ...(record.email ? { emailMasked: maskEmail(record.email) } : {}),
         ...(record.sourceName ? { sourceName: record.sourceName } : {}),
+        // 证件号在回收站只给掩码：这是 customer.restore 权限下的读通道，
+        // 原值只有详情页（customer.sensitive.read）才显示。
+        ...(record.idNumberMasked ? { idNumberMasked: record.idNumberMasked } : {}),
         tags: record.tags,
         createdAt: record.createdAt,
         deletedAt: record.deletedAt,
@@ -272,6 +298,7 @@ customerRoutes.get(
       keyword: query.keyword,
       sourceId: query.sourceId,
       tagId: query.tagId,
+      birthday: query.birthday,
       customerIds: query.customerIds,
       sort: query.sort,
       order: query.order,

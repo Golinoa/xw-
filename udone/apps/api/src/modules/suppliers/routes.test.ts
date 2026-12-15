@@ -32,6 +32,8 @@ function supplier(overrides: Partial<SupplierRecord> = {}): SupplierRecord {
     settlement: 'monthly',
     isActive: true,
     remark: undefined,
+    orderCount: 0,
+    costTotal: 0,
     createdAt: '2026-10-29T00:00:00Z',
     updatedAt: '2026-10-29T00:00:00Z',
     ...overrides,
@@ -291,5 +293,45 @@ describe('supplier update', () => {
       env,
     );
     expect(response.status).toBe(404);
+  });
+});
+
+describe('supplier masterdata columns', () => {
+  it('列表行带添加人 / 关联订单数 / 累计成本', async () => {
+    const list = vi.fn().mockResolvedValue({
+      items: [supplier({ createdByName: '张三', orderCount: 6, costTotal: 15800.5 })],
+      total: 1,
+    });
+    const { testApp, env } = setup(repositoryStub({ list }));
+
+    const response = await testApp.request('/api/suppliers', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({
+      createdByName: '张三',
+      orderCount: 6,
+      costTotal: 15800.5,
+    });
+  });
+
+  it('新建行的响应也带三个新字段（契约不允许缺）', async () => {
+    const created = supplier({ id: 'sup-9', createdByName: '李四', orderCount: 0, costTotal: 0 });
+    const create = vi.fn().mockResolvedValue(created);
+    const { testApp, env } = setup(repositoryStub({ create }));
+
+    const response = await testApp.request(
+      '/api/suppliers',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: '新地接', type: 'transport' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { supplier: Record<string, unknown> };
+    expect(body.supplier).toMatchObject({ createdByName: '李四', orderCount: 0, costTotal: 0 });
   });
 });

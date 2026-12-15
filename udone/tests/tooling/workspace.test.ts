@@ -26,6 +26,8 @@ describe('workspace scaffold', () => {
     );
   });
 
+  // 这条用例要动态 import 整个 api 入口，vitest 现编译整张模块图（本机约 3.7~5s），
+  // 默认 5s 会被编译时间吃掉而误报；断言内容不变，只放宽超时。
   it('exports a Hono app with a health route', async () => {
     const { app } = await import('../../apps/api/src/index');
     const response = await app.request('/api/health', undefined, {
@@ -41,5 +43,5 @@ describe('workspace scaffold', () => {
       version: 'test-version',
       dependencies: { supabase: 'available', serviceRole: 'available' },
     });
-  });
+  }, 20_000);
 });

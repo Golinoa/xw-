@@ -3,11 +3,11 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 96
-- Tables discovered: 82
-- Functions discovered: 350
-- Indexes discovered: 125
-- RLS policies discovered: 105
+- Migration sources scanned: 102
+- Tables discovered: 83
+- Functions discovered: 363
+- Indexes discovered: 130
+- RLS policies discovered: 110
 - Triggers discovered: 16
 
 | Migration | Tables | Functions | Indexes | Policies | Triggers |
@@ -108,3 +108,9 @@
 | `20261216000007_guides.sql` | `public.guides`, `public.guide_expenses` | `public.set_order_guide`, `public.decide_guide_expense` | `guides_organization_name_key`, `guides_organization_status_idx`, `orders_guide_idx`, `guide_expenses_guide_occurred_idx`, `guide_expenses_order_idx` | `guides_select_reader`, `guides_insert_writer`, `guides_update_writer`, `guide_expenses_select_reader`, `guide_expenses_insert_writer`, `guide_expenses_update_writer` | — |
 | `20261216000008_customer_purge.sql` | — | `public.purge_customers` | — | — | — |
 | `20261216000009_lead_settings.sql` | `public.lead_settings` | `public.get_lead_settings`, `public.update_lead_settings`, `public.recycle_stale_leads` | `leads_org_previous_owner_idx` | — | — |
+| `20261216100001_settlement_attachments.sql` | — | `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment` | — | — | — |
+| `20261216100002_account_identity_fields.sql` | — | `public.account_balances`, `public.create_fund_account`, `public.adjust_account_balance` | — | — | — |
+| `20261216100003_regions.sql` | `public.regions` | — | `regions_root_name_key`, `regions_child_name_key`, `regions_organization_tree_idx` | `regions_select_reader`, `regions_insert_writer`, `regions_update_writer`, `regions_delete_writer` | — |
+| `20261216100004_masterdata_extra_fields.sql` | — | `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment`, `public.complete_tenant_attachment`, `public.delete_tenant_attachment`, `public.list_supplier_metrics`, `public.list_route_metrics`, `public.list_customer_metrics` | `suppliers_organization_creator_idx` | `tenant_attachments_select_member` | — |
+| `20261216100005_settings_fields.sql` | — | `public.get_company_settings` | — | — | — |
+| `20261216100006_customer_birthday_filter.sql` | — | — | `customers_org_birthday_md_idx` | — | — |

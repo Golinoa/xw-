@@ -16,7 +16,7 @@ import {
 import { InputSearch, message, Modal, Popconfirm } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
-import { formatDateTime } from '#/lib/format';
+import { formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
@@ -36,7 +36,8 @@ defineOptions({ name: 'TradeSuppliers' });
  * 表头 = 名称 / 类型 / 结算 / 联系人 / 电话 / 备注 / 添加人 / 关联订单 / 供应商成本 / 状态 / 操作；
  * 筛选 = 关键词 / 类型（9 项）/ 结算类型（非月结·月结）。
  *
- * 添加人、关联订单、供应商成本 三个字段供应商契约里没有，按目标站列位显示「-」并在说明里点明缺口；
+ * 添加人 / 关联订单 / 供应商成本 取契约里的 createdByName / orderCount / costTotal
+ * （由 list_supplier_metrics 聚合，口径见迁移 20261216100004）；
  * 类型与结算筛选服务端不认（listSuppliers 只有 keyword / activeOnly），所以开启这两个筛选时
  * 会把所有页拉下来再过滤，避免「只在当前页过滤」的假筛选。
  */
@@ -723,9 +724,9 @@ onMounted(load);
                 <td class="text-truncate" style="max-width: 220px">
                   {{ supplierCellText(supplier.remark) }}
                 </td>
-                <td>-</td>
-                <td>-</td>
-                <td>-</td>
+                <td>{{ supplierCellText(supplier.createdByName) }}</td>
+                <td>{{ supplier.orderCount }}</td>
+                <td>{{ formatMoney(supplier.costTotal) }}</td>
                 <td>
                   <span
                     :class="
@@ -828,11 +829,7 @@ onMounted(load);
           </button>
         </div>
       </div>
-
-      <p class="text-muted small mt-2">
-        {{ $t('business-resources.suppliers.gapFields') }}
-      </p>
-    </template>
+</template>
 
     <Modal
       :footer="null"

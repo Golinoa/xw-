@@ -35,9 +35,12 @@ describe("地区管理页与目标站对齐", () => {
     expect(positions).toEqual(positions.toSorted((left, right) => left - right));
   });
 
-  it("树来自 listRoutes，没有编造地区接口", () => {
-    expect(source).toContain("api.call('listRoutes'");
-    expect(source).not.toContain("listRegions");
+  it("树来自 /api/regions 主数据，不再从线路自由文本推导", () => {
+    expect(source).toContain("api.call('listRegions'");
+    expect(source).toContain("api.call('createRegion'");
+    expect(source).toContain("api.call('updateRegion'");
+    expect(source).toContain("api.call('deleteRegion'");
+    expect(source).not.toContain("api.call('listRoutes'");
   });
 
   it("行内操作齐备：编辑 / 新增子地区 / 删除", () => {
@@ -61,9 +64,12 @@ describe("地区管理页与目标站对齐", () => {
     expect(source).toContain("regions.total");
   });
 
-  it("缺接口明说缺口，不弹空 alert", () => {
-    expect(source).toContain("regions.gapNotice");
-    expect(source).toContain("regions.gapActionTitle");
+  it("缺接口的 gap 文案随接口落地删掉，删除被引用要给引用数", () => {
+    expect(source).not.toContain("regions.gapNotice");
+    expect(source).not.toContain("regions.gapActionTitle");
+    expect(source).toContain("REGION_REFERENCED");
+    expect(source).toContain("childCount");
+    expect(source).toContain("routeCount");
     expect(source).not.toContain("alert(");
   });
 });

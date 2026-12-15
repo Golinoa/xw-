@@ -75,22 +75,27 @@ describe("客户管理页与目标站对齐（证据 pages/customers.json）", (
     expect(source).not.toContain("customers.exportGapNotice");
   });
 
-  it("生日筛选的缺口仍如实标注", () => {
-    expect(source).toContain("customers.birthdayGapNote");
+  it("生日筛选走服务端参数，不再用缺口提示糊过去", () => {
+    // 回归：曾经下拉可选但契约没有 birthday 参数，选中后结果不变、只多一行解释文字。
+    expect(source).not.toContain("birthdayGapNote");
+    // 参数进请求体、下拉变化触发重新查询、URL 里能还原同一个筛选。
+    expect(source).toContain("...(state.birthday ? { birthday: state.birthday } : {})");
+    expect(source).toContain("void applyState({ birthday: isBirthdayWindow(value) ? value : undefined, page: 1 });");
+    expect(source).toContain("if (current.birthday) query.birthday = current.birthday;");
   });
 
-  it("证件号/年龄/生日/备注按行补详情渲染，性别仍为占位", () => {
+  it("证件号/年龄/生日/备注按行补详情渲染，性别改用契约字段", () => {
     expect(source).toContain("async function enrichRows(");
     expect(source).toContain("ROW_DETAIL_CONCURRENCY = 4");
     expect(source).toContain(">{{ rowDetailCell(rowDetail(record.id).idNumberMasked) }}</td>");
     expect(source).toContain("computeAge(rowDetail(record.id).birthday)");
     expect(source).toContain("rowDetailCell(rowDetail(record.id).birthday)");
     expect(source).toContain("rowDetailCell(rowDetail(record.id).remark)");
-    // 证件号 → 性别（契约无字段，仍是「-」）→ 年龄 三列相邻，顺序不能串。
+    // 证件号 → 性别（迁移 20261216100004 起由契约 gender 提供）→ 年龄 三列相邻，顺序不能串。
     expect(source).toContain(
       [
         "{{ rowDetailCell(rowDetail(record.id).idNumberMasked) }}</td>",
-        "                <td>-</td>",
+        "                <td>{{ customerGenderLabel(record.gender, $t) }}</td>",
         "                <td>{{ computeAge(rowDetail(record.id).birthday) }}</td>",
       ].join("\n"),
     );

@@ -21,14 +21,17 @@ import {
 
 function candidate(payableId: string, remainingAmount: number): SettlementCandidate {
   return {
+    departureDate: '2026-12-01',
     orderId: 'order-1',
     orderNumber: 'OD-20261124-001',
     orderStatus: 'active',
     payableAmount: remainingAmount + 100,
     payableId,
     payableName: '用车',
+    planOwnerName: '王计调',
     remainingAmount,
     settledAmount: 100,
+    settlementType: 'monthly',
     supplierId: 'sup-1',
   };
 }

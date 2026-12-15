@@ -142,11 +142,17 @@ settlementRoutes.get(
   requirePermission(PERMISSIONS.FINANCE_WRITE),
   async (context) => {
     const query = parseQuery(context, settlementCandidateListQuerySchema);
-    const items = await repository(context).candidates(
-      context.get('auth').organizationId,
-      query.supplierId,
-    );
-    return respond(context, 'listSettlementCandidates', { items });
+    const candidates = await repository(context).candidates(context.get('auth').organizationId, {
+      supplierId: query.supplierId,
+      ...(query.planOwnerName ? { planOwnerName: query.planOwnerName } : {}),
+      ...(query.settlementType ? { settlementType: query.settlementType } : {}),
+      ...(query.departureFrom ? { departureFrom: query.departureFrom } : {}),
+      ...(query.departureTo ? { departureTo: query.departureTo } : {}),
+    });
+    return respond(context, 'listSettlementCandidates', {
+      items: candidates.items,
+      summary: candidates.summary,
+    });
   },
 );
 

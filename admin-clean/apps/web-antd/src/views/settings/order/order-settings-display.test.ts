@@ -327,4 +327,34 @@ describe('整份 data 契约校验', () => {
     expect(merged.orderRules?.standardColumns).toHaveLength(18);
     expect(merged.orderRules?.tourColumns).toHaveLength(18);
   });
+
+  it('订单页整份覆盖写入时把操作校验开关、结算类型等地接字段原样带回', () => {
+    const existing = {
+      companyName: '有单国际旅行社',
+      fontSize: '15' as const,
+      logoUrl: 'https://cdn.example.com/logo.png',
+      operationRules: {
+        operationPasswordRequired: true,
+        passwordDigest: 'b'.repeat(64),
+        requirePasswordOnApprove: true,
+        requirePasswordOnCancel: false,
+        requirePasswordOnConfirm: true,
+      },
+      settlementTypes: [{ enabled: false, key: 'monthly', label: '月结' }],
+      shortName: '有单国旅',
+      storageQuotaBytes: 1024 * 1024 * 1024,
+      tourOptions: [{ enabled: true, key: 'pickup', label: '含接送机' }],
+    };
+    const merged = mergeOrderSettings(existing, DEFAULT_ORDER_SETTINGS);
+    expect(merged.shortName).toBe('有单国旅');
+    expect(merged.logoUrl).toBe('https://cdn.example.com/logo.png');
+    expect(merged.fontSize).toBe('15');
+    expect(merged.storageQuotaBytes).toBe(1024 * 1024 * 1024);
+    expect(merged.settlementTypes).toStrictEqual([{ enabled: false, key: 'monthly', label: '月结' }]);
+    expect(merged.tourOptions).toStrictEqual([{ enabled: true, key: 'pickup', label: '含接送机' }]);
+    expect(merged.operationRules?.operationPasswordRequired).toBe(true);
+    expect(merged.operationRules?.requirePasswordOnApprove).toBe(true);
+    expect(merged.operationRules?.requirePasswordOnConfirm).toBe(true);
+    expect(companySettingsDataSchema.safeParse(merged).success).toBe(true);
+  });
 });

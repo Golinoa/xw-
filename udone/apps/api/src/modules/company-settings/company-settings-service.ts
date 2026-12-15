@@ -24,7 +24,31 @@ type SettingsRow = {
   version: number;
   updatedAt: string | null;
   updatedBy: string | null;
+  /** 只读派生字段（附件用量汇总）。老环境迁移没部署时可能缺，读出后补 0。 */
+  storageUsedBytes?: number | null;
+  /** 只读派生字段（线路数按线路类型分组）。 */
+  routeTypeCounts?: Record<string, number> | null;
 };
+
+/**
+ * 把 RPC 返回的一行补齐成契约形状。
+ *
+ * storageUsedBytes / routeTypeCounts 是 get_company_settings() 现算的派生字段：
+ * 迁移还没部署到某个环境时它们会缺，缺了就当 0 与空表——前端据此显示 0 B，
+ * 而不是把 undefined 渲染成 NaN。
+ */
+function normalizeRow(row: SettingsRow): CompanySettings {
+  const used = row.storageUsedBytes;
+  return {
+    data: (row.data ?? {}) as CompanySettingsData,
+    organizationId: row.organizationId,
+    routeTypeCounts: row.routeTypeCounts ?? {},
+    storageUsedBytes: typeof used === 'number' && used >= 0 ? used : 0,
+    updatedAt: row.updatedAt ?? null,
+    updatedBy: row.updatedBy ?? null,
+    version: row.version ?? 0,
+  };
+}
 
 export function companySettingsRepository(
   environment: ApiEnvironment['Bindings'],
@@ -32,24 +56,29 @@ export function companySettingsRepository(
 ): CompanySettingsRepository {
   const client = createRestClient(environment, token);
 
-  return {
-    async get(organizationId) {
-      // 这个函数返回单个 jsonb，PostgREST 给的是对象而不是数组。
-      const payload = await client.rest<SettingsRow | SettingsRow[]>('rpc/get_company_settings', {
-        method: 'POST',
+  async function fetchSettings(organizationId: string): Promise<CompanySettings> {
+    // 这个函数返回单个 jsonb，PostgREST 给的是对象而不是数组。
+    const payload = await client.rest<SettingsRow | SettingsRow[]>('rpc/get_company_settings', {
+      method: 'POST',
+      organizationId,
+    });
+    const row = Array.isArray(payload) ? payload[0] : payload;
+    if (!row) {
+      return {
+        data: {},
         organizationId,
-      });
-      const row = Array.isArray(payload) ? payload[0] : payload;
-      return (
-        row ?? {
-          organizationId,
-          data: {},
-          version: 0,
-          updatedAt: null,
-          updatedBy: null,
-        }
-      );
-    },
+        routeTypeCounts: {},
+        storageUsedBytes: 0,
+        updatedAt: null,
+        updatedBy: null,
+        version: 0,
+      };
+    }
+    return normalizeRow(row);
+  }
+
+  return {
+    get: fetchSettings,
 
     async update(organizationId, data, expectedVersion) {
       const rows = await client.rest<
@@ -65,7 +94,9 @@ export function companySettingsRepository(
       const row = rows[0];
       if (row?.error_code === 'VERSION_CONFLICT') return { error: 'VERSION_CONFLICT' };
       if (row?.error_code === 'INVALID_DATA' || !row?.result) return { error: 'INVALID_DATA' };
-      return { settings: row.result };
+      // 写入函数只回配置本体；派生字段（存储用量、线路数）在写完之后重新读一次，
+      // 否则保存成功后页面的「已用 X」会退回到保存前的值或 undefined。
+      return { settings: await fetchSettings(organizationId) };
     },
 
     async autoLock(organizationId) {

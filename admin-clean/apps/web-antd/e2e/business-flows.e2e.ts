@@ -240,7 +240,7 @@ function companySettingsStub() {
       businessDictionary: [],
       companyName: 'Alpha Travel',
       contactPhone: '0571-88880000',
-      fontSize: 'medium',
+      fontSize: '14',
       orderRules: { defaultOrderType: 'active', requireDeposit: false },
       paymentMethods: [{ customFields: [], key: 'bank', label: '银行转账' }],
       supplierTypes: [{ key: 'local', label: '地接' }],
@@ -727,17 +727,21 @@ test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 230
       settlementCandidateListResponseSchema.parse({
         items: [
           {
+            departureDate: '2026-12-02',
             orderId: ORDER_ID,
             orderNumber: ORDER_NUMBER,
             orderStatus: 'active',
             payableAmount: 2300,
             payableId: PAYABLE_ID,
             payableName: '地接',
+            planOwnerName: '王强',
             remainingAmount: 2300,
             settledAmount: 0,
+            settlementType: 'monthly',
             supplierId: SUPPLIER_ID,
           },
         ],
+        summary: { count: 1, totalAmount: 2300 },
       }),
     ),
   );
@@ -909,7 +913,9 @@ test('§7-14 批量结算复核明细后提交，应付 2300 付清（已付 230
 
 /** antd DatePicker：点开输入框后键入日期并回车（value-format="YYYY-MM-DD" 直接吃 ISO 串）。 */
 async function fillSettleDate(page: Page, iso: string): Promise<void> {
-  const input = page.locator('.ant-picker-input input').first();
+  // 必须按 id 精确取：本页顶部还有「出发日期」区间选择器，
+  // 用 .ant-picker-input 的 first() 会点到筛选框，付款日期始终为空（提交被挡「请选择结算月份」）。
+  const input = page.locator('input#settle-date');
   await input.click();
   // 直接点面板里的日期格：先 fill 再 Enter 会把面板关掉，随后的格子定位只在隐藏 DOM 里。
   await page.locator(`.ant-picker-dropdown:visible td.ant-picker-cell[title="${iso}"]`).first().click();

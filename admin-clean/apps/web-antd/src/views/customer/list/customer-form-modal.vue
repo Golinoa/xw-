@@ -3,6 +3,7 @@ import type {
   CreateCustomerRequest,
   CustomerDetail,
   CustomerDuplicate,
+  CustomerGender,
   CustomerIdType,
   CustomerSource,
   CustomerTag,
@@ -27,6 +28,7 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import { CUSTOMER_ID_TYPE_LABEL_KEYS, CUSTOMER_ID_TYPE_ORDER } from '../display';
+import { CUSTOMER_GENDER_LABEL_KEYS, CUSTOMER_GENDER_ORDER } from './customer-row-display';
 
 /**
  * `customer` 有值就是编辑，没值就是新建。
@@ -52,6 +54,7 @@ const formError = ref('');
 const form = reactive({
   birthday: '',
   email: '',
+  gender: undefined as CustomerGender | undefined,
   idNumber: '',
   idType: undefined as CustomerIdType | undefined,
   name: '',
@@ -93,6 +96,10 @@ const sourceOptions = computed(() => {
     ];
   });
 });
+
+const genderOptions = computed(() =>
+  CUSTOMER_GENDER_ORDER.map((value) => ({ label: $t(CUSTOMER_GENDER_LABEL_KEYS[value]), value })),
+);
 
 const idTypeOptions = computed(() =>
   CUSTOMER_ID_TYPE_ORDER.map((value) => ({ label: $t(CUSTOMER_ID_TYPE_LABEL_KEYS[value]), value })),
@@ -155,6 +162,7 @@ watch(
     form.idType = current?.idType;
     form.idNumber = current?.idNumber ?? '';
     form.birthday = current?.birthday ?? '';
+    form.gender = current?.gender;
     form.sourceId = current?.sourceId;
     form.tagIds = current ? current.tags.map((tag) => tag.id) : [];
     form.remark = current?.remark ?? '';
@@ -165,6 +173,7 @@ watch(
 interface CustomerFormFields {
   birthday?: null | string;
   email?: null | string;
+  gender?: CustomerGender | null;
   idNumber?: null | string;
   idType?: CustomerIdType | null;
   name: string;
@@ -196,6 +205,11 @@ function buildFields(options: {
     tagIds: [...form.tagIds],
     ...(phone ? { phone } : (options.clearPhone ? { phone: null } : {})),
     ...(email ? { email } : (options.clearEmail ? { email: null } : {})),
+    ...(form.gender
+      ? { gender: form.gender }
+      : (options.clearOptional
+        ? { gender: null }
+        : {})),
     ...(form.birthday
       ? { birthday: form.birthday }
       : (options.clearOptional
@@ -330,6 +344,15 @@ function close() {
             v-model:value="form.email"
             :maxlength="120"
             :placeholder="$t('shell.customers.formEmailPlaceholder')"
+          />
+        </FormItem>
+        <FormItem html-for="customer-gender" :label="$t('business-resources.customers.formGender')">
+          <Select
+            id="customer-gender"
+            v-model:value="form.gender"
+            allow-clear
+            :options="genderOptions"
+            :placeholder="$t('shell.customers.optionalHint')"
           />
         </FormItem>
         <FormItem html-for="customer-birthday" :label="$t('shell.customers.formBirthday')">

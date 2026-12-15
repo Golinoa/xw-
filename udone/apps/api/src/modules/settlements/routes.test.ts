@@ -335,19 +335,25 @@ describe('settlement routes', () => {
   });
 
   it('lists settlement candidates for the chosen supplier', async () => {
-    const candidates = vi.fn().mockResolvedValue([
-      {
-        payableId: 'payable-1',
-        orderId: 'order-1',
-        orderNumber: 'OD-2026-0001',
-        orderStatus: 'booking',
-        payableName: '地接',
-        supplierId: 'supplier-1',
-        payableAmount: 4000,
-        settledAmount: 0,
-        remainingAmount: 4000,
-      },
-    ]);
+    const candidates = vi.fn().mockResolvedValue({
+      items: [
+        {
+          payableId: 'payable-1',
+          orderId: 'order-1',
+          orderNumber: 'OD-2026-0001',
+          orderStatus: 'booking',
+          payableName: '地接',
+          supplierId: 'supplier-1',
+          planOwnerName: '张三',
+          settlementType: 'monthly',
+          departureDate: '2026-11-20',
+          payableAmount: 4000,
+          settledAmount: 0,
+          remainingAmount: 4000,
+        },
+      ],
+      summary: { count: 1, totalAmount: 4000 },
+    });
     const { testApp, env } = setup(repositoryStub({ candidates }));
 
     const response = await testApp.request(
@@ -357,10 +363,89 @@ describe('settlement routes', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(candidates).toHaveBeenCalledWith('org-alpha', 'supplier-1');
+    expect(candidates).toHaveBeenCalledWith('org-alpha', { supplierId: 'supplier-1' });
     expect(await response.json()).toMatchObject({
-      items: [expect.objectContaining({ payableId: 'payable-1', remainingAmount: 4000 })],
+      items: [
+        expect.objectContaining({
+          payableId: 'payable-1',
+          remainingAmount: 4000,
+          planOwnerName: '张三',
+          settlementType: 'monthly',
+          departureDate: '2026-11-20',
+        }),
+      ],
+      summary: { count: 1, totalAmount: 4000 },
     });
+  });
+
+  it('passes the plan owner, settlement type and departure range through to the repository', async () => {
+    const candidates = vi.fn().mockResolvedValue({
+      items: [],
+      summary: { count: 0, totalAmount: 0 },
+    });
+    const { testApp, env } = setup(repositoryStub({ candidates }));
+
+    const response = await testApp.request(
+      '/api/settlement-candidates?supplierId=supplier-1&planOwnerName=%E5%BC%A0&settlementType=monthly&departureFrom=2026-11-01&departureTo=2026-11-30',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(candidates).toHaveBeenCalledWith('org-alpha', {
+      supplierId: 'supplier-1',
+      planOwnerName: '张',
+      settlementType: 'monthly',
+      departureFrom: '2026-11-01',
+      departureTo: '2026-11-30',
+    });
+  });
+
+  it('returns the full candidate total, not the sum of the visible rows', async () => {
+    const candidates = vi.fn().mockResolvedValue({
+      items: [
+        {
+          payableId: 'payable-1',
+          orderId: 'order-1',
+          orderNumber: 'OD-2026-0001',
+          orderStatus: 'booking',
+          payableName: '地接',
+          supplierId: 'supplier-1',
+          planOwnerName: '',
+          settlementType: 'per_trip',
+          departureDate: null,
+          payableAmount: 4000.5,
+          settledAmount: 0,
+          remainingAmount: 4000.5,
+        },
+      ],
+      // 全量 612 行、合计 918273.45 —— 远大于当前这一页。
+      summary: { count: 612, totalAmount: 918273.45 },
+    });
+    const { testApp, env } = setup(repositoryStub({ candidates }));
+
+    const response = await testApp.request(
+      '/api/settlement-candidates?supplierId=supplier-1',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      summary: { count: 612, totalAmount: 918273.45 },
+    });
+  });
+
+  it('rejects a malformed departure date instead of silently ignoring it', async () => {
+    const { testApp, env } = setup(repositoryStub());
+
+    const response = await testApp.request(
+      '/api/settlement-candidates?supplierId=supplier-1&departureFrom=2026-11',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(400);
   });
 
   it('hides every settlement endpoint behind finance.write', async () => {

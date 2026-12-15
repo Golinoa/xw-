@@ -15,8 +15,53 @@ import { ApiHttpError } from '../../middleware/error-handler';
 import { companySettingsRepository } from './company-settings-service';
 import { STANDARD_ORDER_COLUMN_KEYS, TOUR_ORDER_COLUMN_KEYS } from './order-column-catalog';
 
-/** 影响财务或权限的配置必须先看到二次确认（R-SETTING-01）。 */
-const SENSITIVE_KEYS = ['approvalRules', 'orderRules'] as const;
+/**
+ * 影响财务或权限的配置必须先看到二次确认（R-SETTING-01）。
+ *
+ * operationRules 也算敏感：它决定「敏感操作要不要验密码」，能随手关掉就等于没有校验。
+ */
+const SENSITIVE_KEYS = ['approvalRules', 'operationRules', 'orderRules'] as const;
+
+/**
+ * 前端算密码摘要用的算法（SHA-256 hex）。
+ *
+ * 后端只做比对，不做加盐与迭代——这不是登录口令，是「同一台设备上确认是本人」的
+ * 一道闸；真正的权限判定仍然在 requirePermission 与 RLS 上。
+ */
+async function digestOperationPassword(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * 组织已开启操作密码时，改动敏感配置必须先给出正确密码。
+ *
+ * 为什么放在路由而不是数据层：这是「这一次操作」的授权，不是配置内容，
+ * 落库没有意义；而写库的 RPC 只关心数据本身。
+ */
+async function assertOperationPassword(
+  body: { operationPassword?: string },
+  previous: Record<string, unknown>,
+  data: Record<string, unknown>,
+  changedSensitiveKey: string | undefined,
+) {
+  const rules = (previous.operationRules ?? {}) as Record<string, unknown>;
+  if (rules.operationPasswordRequired !== true || !changedSensitiveKey) return;
+  const digest = typeof rules.passwordDigest === 'string' ? rules.passwordDigest : '';
+  const provided = body.operationPassword?.trim() ?? '';
+  const matched =
+    digest.length > 0 &&
+    provided.length > 0 &&
+    (await digestOperationPassword(provided)) === digest;
+  if (matched) return;
+  throw new ApiHttpError(
+    400,
+    ERROR_CODES.VALIDATION_ERROR,
+    'The operation password is required to change sensitive settings',
+    { field: 'operationPassword', key: changedSensitiveKey },
+  );
+}
 
 /**
  * 列配置里的键必须在目录里。
@@ -110,6 +155,9 @@ companySettingsRoutes.patch(
         { field: 'confirmed', key: changedSensitiveKey },
       );
     }
+
+    // 操作密码闸门在确认闸门之后：先让前端看到「这是敏感变更」，再要求给口令。
+    await assertOperationPassword(body, previous, data, changedSensitiveKey);
 
     const result = await repository(context).update(
       organizationId,

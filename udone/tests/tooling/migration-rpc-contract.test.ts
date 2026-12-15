@@ -52,6 +52,10 @@ const ORDER_RPCS_STATICALLY_RESOLVED = [
  * 想加一条就得改这份文件，改这份文件就得再想一遍。
  */
 const DYNAMIC_BODY_ALLOWLIST: Record<string, string> = {
+  adjust_account_balance:
+    'body 由 balance-service.ts 的局部函数 identityBody(input) 拼装，调用点只看到标识符',
+  create_fund_account:
+    'body 由 balance-service.ts 的局部函数 identityBody(input) 拼装，调用点只看到标识符',
   create_order_with_items: 'body 由局部函数 rpcBody(input) 生成，调用点只看到标识符',
   update_order_with_items: 'body 含 ...rpcBody(input) 展开，展开的键在调用点不可见',
   tenant_daily_report: 'body 由 report-service.ts 的箭头函数 body(input) 生成',

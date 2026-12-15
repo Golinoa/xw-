@@ -11,7 +11,10 @@ export const TENANT_ATTACHMENT_ENTITY_TYPES = [
   'order_contract',
   'order_invoice',
   'order_itinerary',
+  'settlement',
   'supplier_image',
+  /** 客户详情里的证件/合同扫描件。权限走客户域（customer.read / customer.write）。 */
+  'customer',
 ] as const;
 
 export const tenantAttachmentEntityTypeSchema = z.enum(TENANT_ATTACHMENT_ENTITY_TYPES);
@@ -34,6 +37,29 @@ export const ORDER_CONTRACT_ATTACHMENT_POLICY = {
     'application/msword',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ],
+  maxBytes: 20 * 1024 * 1024,
+  maxPerEntity: 20,
+} as const;
+
+/**
+ * 结算凭证不吃公司附件策略。
+ *
+ * 公司策略默认 10MB、且可能只收图片——银行回单常见是 20MB 的 PDF 扫描件，
+ * 套上去会把正常凭证挡在门外。目标站口径：图片 / PDF，单文件 20MB，每批次 20 个。
+ */
+export const SETTLEMENT_VOUCHER_ATTACHMENT_POLICY = {
+  allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
+  maxBytes: 20 * 1024 * 1024,
+  maxPerEntity: 20,
+} as const;
+
+/**
+ * 客户附件（证件扫描件、合同拍照）。目标站口径：图片 / PDF，单文件 20MB，每个客户 20 个。
+ *
+ * 不套公司附件策略：公司策略默认 10MB，而手机拍的身份证明明经常超过 10MB。
+ */
+export const CUSTOMER_ATTACHMENT_POLICY = {
+  allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
   maxBytes: 20 * 1024 * 1024,
   maxPerEntity: 20,
 } as const;

@@ -1,4 +1,9 @@
-import { type AccountBalance, type FundMethod } from '@erp/contracts';
+import {
+  ACCOUNT_NUMBER_MAX_LENGTH,
+  ACCOUNT_TEXT_MAX_LENGTH,
+  type AccountBalance,
+  type FundMethod,
+} from '@erp/contracts';
 
 import { roundMoney, sumMoney } from '../finance-totals';
 
@@ -36,8 +41,16 @@ export const ACCOUNT_CATALOG: readonly AccountCatalogEntry[] = [
   { key: 'cash', method: 'cash', name: '现金' },
 ];
 
-/** 账号列在没有账号数据时的占位，与目标站一致。 */
-export const ACCOUNT_NUMBER_PLACEHOLDER = '-';
+/**
+ * 账号列的显示值。
+ *
+ * 空值显示「-」是目标站的写法，但这里的「-」是**真数据为空时的回落**，
+ * 不再是写死的占位常量：账号存了值就显示存的账号。
+ */
+export function accountNumberText(value: null | string | undefined): string {
+  const text = (value ?? '').trim();
+  return text === '' ? '-' : text;
+}
 
 export interface AccountCatalogRow {
   accountId: null | string;
@@ -51,13 +64,22 @@ export interface AccountCatalogRow {
   name: string;
   openingBalance: number;
   key: string;
+  /** 账号；没落库就是 null。 */
+  accountNumber: null | string;
+  /** 开户行；没落库就是 null。 */
+  bankName: null | string;
+  /** 户名（账户持有人）；没落库就是 null。注意与 name（账户标签）不是一回事。 */
+  accountHolder: null | string;
 }
 
 function emptyRow(entry: AccountCatalogEntry): AccountCatalogRow {
   return {
     accountId: null,
+    accountNumber: null,
+    accountHolder: null,
     adjustments: 0,
     balance: 0,
+    bankName: null,
     confirmedIn: 0,
     confirmedOut: 0,
     key: entry.key,
@@ -92,8 +114,11 @@ export function mergeAccountCatalog(
     if (!balance) return emptyRow(entry);
     return {
       accountId: balance.accountId,
+      accountNumber: balance.accountNumber ?? null,
+      accountHolder: balance.accountHolder ?? null,
       adjustments: balance.adjustments,
       balance: balance.balance,
+      bankName: balance.bankName ?? null,
       confirmedIn: balance.confirmedIn,
       confirmedOut: balance.confirmedOut,
       key: entry.key,
@@ -109,8 +134,11 @@ export function mergeAccountCatalog(
     for (const balance of bucket) {
       extras.push({
         accountId: balance.accountId,
+        accountNumber: balance.accountNumber ?? null,
+        accountHolder: balance.accountHolder ?? null,
         adjustments: balance.adjustments,
         balance: balance.balance,
+        bankName: balance.bankName ?? null,
         confirmedIn: balance.confirmedIn,
         confirmedOut: balance.confirmedOut,
         key: `extra:${balance.accountId}`,
@@ -189,6 +217,141 @@ export function planOpeningSave(
   const amount = roundMoney(openingBalance - input.row.openingBalance);
   if (amount === 0) return { action: 'none' };
   return { action: 'adjust', accountId: input.row.accountId, amount, reason };
+}
+
+/** 弹窗里用户填的三项账户身份（未 trim 的原始输入）。 */
+export interface AccountIdentityDraft {
+  accountNumber: string;
+  bankName: string;
+  accountHolder: string;
+}
+
+export interface AccountSaveInput {
+  accountId: null | string;
+  /** 行上已有的值，用来判断用户到底改没改。 */
+  accountNumber: null | string;
+  bankName: null | string;
+  accountHolder: null | string;
+  method: FundMethod;
+  name: string;
+  /** 弹窗里填的期初余额。 */
+  openingBalance: null | number | undefined;
+  /** 行上当前的期初余额（差额调整的基准）。 */
+  rowOpeningBalance: number;
+}
+
+export type AccountSaveField =
+  | 'accountHolder'
+  | 'accountNumber'
+  | 'bankName'
+  | 'opening';
+
+/**
+ * 「设置账户信息」一次保存三样账号身份 + 期初余额，落成一次请求：
+ *
+ *   · 账户还不存在（目录里的空行）→ createFundAccount，三件事一起落库；
+ *   · 账户已存在 → adjustAccountBalance：
+ *       - 期初变了就带 amount（差额）+ reason；
+ *       - 账号/开户行/户名**只带改过的**，没改的不传（传 null 在库里等于「不动」，
+ *         但契约里 undefined 才是更清楚的「不动」）；
+ *       - 只改身份时完全不带 amount——库里据此不写调账流水。
+ *
+ * 返回 `invalid` 而不是抛错，页面据此把红字放在对应输入框下面。
+ */
+export type AccountSavePlan =
+  | {
+      action: 'adjust';
+      body: {
+        accountHolder?: string;
+        accountId: string;
+        accountNumber?: string;
+        amount?: number;
+        bankName?: string;
+        reason?: string;
+      };
+    }
+  | {
+      action: 'create';
+      body: {
+        accountHolder: string;
+        accountNumber: string;
+        bankName: string;
+        method: FundMethod;
+        name: string;
+        openingBalance: number;
+      };
+    }
+  | { action: 'invalid'; field: AccountSaveField }
+  | { action: 'none' };
+
+function trimmed(value: null | string | undefined): string {
+  return (value ?? '').trim();
+}
+
+export function planAccountSave(
+  input: AccountSaveInput,
+  draft: AccountIdentityDraft,
+  reason: string,
+): AccountSavePlan {
+  const target = input.openingBalance;
+  if (typeof target !== 'number' || !Number.isFinite(target) || target < 0) {
+    return { action: 'invalid', field: 'opening' };
+  }
+  const accountNumber = trimmed(draft.accountNumber);
+  const bankName = trimmed(draft.bankName);
+  const accountHolder = trimmed(draft.accountHolder);
+  if (accountNumber.length > ACCOUNT_NUMBER_MAX_LENGTH) {
+    return { action: 'invalid', field: 'accountNumber' };
+  }
+  if (bankName.length > ACCOUNT_TEXT_MAX_LENGTH) {
+    return { action: 'invalid', field: 'bankName' };
+  }
+  if (accountHolder.length > ACCOUNT_TEXT_MAX_LENGTH) {
+    return { action: 'invalid', field: 'accountHolder' };
+  }
+
+  const openingBalance = roundMoney(target);
+  if (!input.accountId) {
+    return {
+      action: 'create',
+      body: {
+        accountHolder,
+        accountNumber,
+        bankName,
+        method: input.method,
+        name: input.name,
+        openingBalance,
+      },
+    };
+  }
+
+  const body: {
+    accountHolder?: string;
+    accountId: string;
+    accountNumber?: string;
+    amount?: number;
+    bankName?: string;
+    reason?: string;
+  } = { accountId: input.accountId };
+  if (accountNumber !== trimmed(input.accountNumber)) {
+    body.accountNumber = accountNumber;
+  }
+  if (bankName !== trimmed(input.bankName)) body.bankName = bankName;
+  if (accountHolder !== trimmed(input.accountHolder)) {
+    body.accountHolder = accountHolder;
+  }
+  const amount = roundMoney(openingBalance - input.rowOpeningBalance);
+  if (amount !== 0) {
+    body.amount = amount;
+    body.reason = reason;
+  }
+  const changed =
+    body.amount !== undefined ||
+    body.accountNumber !== undefined ||
+    body.bankName !== undefined ||
+    body.accountHolder !== undefined;
+  if (!changed) return { action: 'none' };
+  return { action: 'adjust', body };
 }
 
 /** 目录里按名称找一行（申请收款/付款表单要拿 label 时用）。 */

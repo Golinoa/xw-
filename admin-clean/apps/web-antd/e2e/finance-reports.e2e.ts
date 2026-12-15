@@ -54,7 +54,11 @@ test('资金账户页展示服务端算好的余额，改期初余额按差额�
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/adjust')) {
       adjustBodies.push(JSON.parse(route.request().postData() ?? '{}'));
-      return fulfillJson(route, adjustBalanceResponseSchema.parse({ adjustmentId: 'adj-1' }));
+      // 契约里 accountId 是必填：少它会把整个响应判成非法，页面只显示「保存失败」。
+      return fulfillJson(
+        route,
+        adjustBalanceResponseSchema.parse({ accountId: 'acc-1', adjustmentId: 'adj-1' }),
+      );
     }
     return fulfillJson(route, balances);
   });

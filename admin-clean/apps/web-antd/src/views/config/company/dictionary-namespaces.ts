@@ -14,8 +14,9 @@ import {
  * 本层给四类命名空间统一出「行 + 排序 + 增删改 + 上下移动」，键（key）对用户隐藏：
  * 目标站表格只有「名称 | 排序 | 状态 | 操作」，名称是 label，key 由前缀 + 序号生成。
  *
- * 目标站表格里的「状态（启用/停用）」与「线路数」在契约里没有字段，
- * 因此 statusDerived 固定为 true、countable 固定为 false，页面据此渲染缺口说明。
+ * 状态（启用/停用）落在 businessDictionary 条目的 enabled 上，真落库；
+ * 「线路数」不是配置项，按 routes 表统计，由 get_company_settings() 现算后放进
+ * settings.routeTypeCounts，页面只读。
  */
 export interface DictionaryNamespace {
   group: BusinessDictionaryGroup;
@@ -37,6 +38,8 @@ export const DICTIONARY_NAMESPACES: readonly DictionaryNamespace[] = [
 ];
 
 export interface NamespaceRow {
+  /** 启用状态：停用项仍留在数据里，但不进下拉框。老数据缺这个键时视为启用。 */
+  enabled: boolean;
   /** 在原数组里的下标，用于兜底定位。 */
   index: number;
   /** 契约里的完整 key（前缀已包含）。 */
@@ -71,7 +74,14 @@ export function namespaceRows(groups: readonly GroupedDictionary[], id: Namespac
   groups.forEach((row, index) => {
     const key = dictionaryKeyOf(row);
     if (!key.startsWith(prefix)) return;
-    rows.push({ index, key, label: dictionaryLabelOf(row), row, sort: rows.length + 1 });
+    rows.push({
+      enabled: row.entries[0]?.enabled !== false,
+      index,
+      key,
+      label: dictionaryLabelOf(row),
+      row,
+      sort: rows.length + 1,
+    });
   });
   return rows;
 }
@@ -129,6 +139,31 @@ export function removeNamespaceRow(
   return groups.filter((row) => dictionaryKeyOf(row) !== key);
 }
 
+/** 改启用状态（目标站表格里的「状态」列）。真落库，停用后该值不再出现在下拉里。 */
+export function toggleNamespaceRow(
+  groups: readonly GroupedDictionary[],
+  key: string,
+  enabled: boolean,
+): GroupedDictionary[] {
+  return groups.map((row) =>
+    dictionaryKeyOf(row) === key ? updateDictionaryGroup(row, { enabled }) : row,
+  );
+}
+
+/**
+ * 某个线路类型下的线路数。
+ *
+ * 键是字典里去掉前缀后的值（routeTypeCounts 的键由 get_company_settings() 按
+ * routes.route_type 分组生成，两边都不带前缀）。没统计到就是 0，不是「—」。
+ */
+export function routeCountOf(
+  counts: Readonly<Record<string, number>>,
+  routeTypeValue: string,
+): number {
+  const value = counts[routeTypeValue.trim()];
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 /** 组内上移/下移：只跟同命名空间的邻居交换位置，越界时原样返回。 */
 export function moveNamespaceRow(
   groups: readonly GroupedDictionary[],
@@ -145,14 +180,4 @@ export function moveNamespaceRow(
   next[current.index] = neighbor.row;
   next[neighbor.index] = current.row;
   return next;
-}
-
-/** 目标站「状态」列：契约没有 isActive，全部按启用展示，页面须标注缺口。 */
-export function namespaceStatusDerived(): boolean {
-  return true;
-}
-
-/** 目标站「线路数」列：线路契约没有类型字段，取不到真实计数，页面显示「—」。 */
-export function namespaceCountable(): boolean {
-  return false;
 }

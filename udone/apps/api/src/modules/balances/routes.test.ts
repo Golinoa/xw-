@@ -132,3 +132,107 @@ describe('balance routes', () => {
     expect(adjust).not.toHaveBeenCalled();
   });
 });
+
+describe('balance routes 的账户身份字段', () => {
+  const withIdentity = {
+    ...balance,
+    accountNumber: '6222 0000 1111 2222',
+    bankName: '中国建设银行深圳分行',
+    accountHolder: '深圳某某旅行社有限公司',
+  };
+
+  it('列表把账号 / 开户行 / 户名一并返回给前端', async () => {
+    const list = vi.fn().mockResolvedValue({ items: [withIdentity] });
+    const { testApp, env } = setup(repositoryStub({ list }));
+    const response = await testApp.request('/api/account-balances', { headers }, env);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: (typeof withIdentity)[] };
+    expect(body.items[0]).toMatchObject({
+      accountNumber: '6222 0000 1111 2222',
+      bankName: '中国建设银行深圳分行',
+      accountHolder: '深圳某某旅行社有限公司',
+    });
+  });
+
+  it('列表里没填的账号字段回落成 null，不是缺字段', async () => {
+    const list = vi.fn().mockResolvedValue({ items: [balance] });
+    const { testApp, env } = setup(repositoryStub({ list }));
+    const response = await testApp.request('/api/account-balances', { headers }, env);
+    const body = (await response.json()) as { items: Record<string, unknown>[] };
+    expect(body.items[0]).toHaveProperty('accountNumber', null);
+    expect(body.items[0]).toHaveProperty('bankName', null);
+    expect(body.items[0]).toHaveProperty('accountHolder', null);
+  });
+
+  it('建账户时把三个身份字段透给仓储', async () => {
+    const createAccount = vi.fn().mockResolvedValue({ accountId: 'acc-2' });
+    const { testApp, env } = setup(repositoryStub({ createAccount }));
+    const response = await testApp.request(
+      '/api/fund-accounts',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          name: '建设银行',
+          method: 'bank',
+          openingBalance: 1200,
+          accountNumber: '6222 0000 1111 2222',
+          bankName: '中国建设银行深圳分行',
+          accountHolder: '深圳某某旅行社有限公司',
+        }),
+      },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(createAccount).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({
+        accountNumber: '6222 0000 1111 2222',
+        bankName: '中国建设银行深圳分行',
+        accountHolder: '深圳某某旅行社有限公司',
+      }),
+    );
+  });
+
+  it('只改身份、金额为 0 的保存不再被契约挡回 400', async () => {
+    const adjust = vi.fn().mockResolvedValue({ accountId: 'acc-1', adjustmentId: null });
+    const { testApp, env } = setup(repositoryStub({ adjust }));
+    const response = await testApp.request(
+      '/api/account-balances/adjust',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          accountId: 'acc-1',
+          amount: 0,
+          accountNumber: '6222 0000 1111 2222',
+          bankName: '中国建设银行深圳分行',
+          accountHolder: '深圳某某旅行社有限公司',
+        }),
+      },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ accountId: 'acc-1', adjustmentId: null });
+    expect(adjust).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({ accountNumber: '6222 0000 1111 2222' }),
+    );
+  });
+
+  it('账号越界（65 字符）在契约层就 400，不打到数据库', async () => {
+    const adjust = vi.fn();
+    const { testApp, env } = setup(repositoryStub({ adjust }));
+    const response = await testApp.request(
+      '/api/account-balances/adjust',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ accountId: 'acc-1', accountNumber: '9'.repeat(65) }),
+      },
+      env,
+    );
+    expect(response.status).toBe(400);
+    expect(adjust).not.toHaveBeenCalled();
+  });
+});

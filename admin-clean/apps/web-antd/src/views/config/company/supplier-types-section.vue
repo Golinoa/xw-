@@ -1,23 +1,25 @@
 <script lang="ts" setup>
 import type { SettingsForm } from './settings-form';
 
-import { computed } from 'vue';
-
-import { Input } from 'ant-design-vue';
+import { Input, Switch } from 'ant-design-vue';
 
 import { $t } from '#/locales';
 
 import {
-  addNamespaceRow,
-  moveNamespaceRow,
-  namespaceRows,
-  removeNamespaceRow,
-  renameNamespaceRow,
-} from './dictionary-namespaces';
+  addToggleItem,
+  enabledCount,
+  moveToggleItem,
+  removeToggleItem,
+  renameToggleItem,
+  toggleItemEnabled,
+} from './settings-collections';
 
 /**
- * 供应商类型走契约的 supplierTypes[{key,label}]（契约 min(1)）；
- * 结算类型契约没有字段，落进 businessDictionary 的 settlementType: 前缀。
+ * 供应商类型 + 结算类型。
+ *
+ * 契约事实：供应商类型一直走 supplierTypes[{key,label}]（契约 min(1)，留空回落到默认档）；
+ * 结算类型从「业务字典 settlementType: 前缀」搬成了正式字段
+ * settlementTypes[{key,label,enabled}]，启用状态真落库。
  */
 defineOptions({ name: 'SettingsSupplierTypesSection' });
 
@@ -26,8 +28,6 @@ defineProps<{ readOnly: boolean; saving: boolean }>();
 const emit = defineEmits<{ save: [] }>();
 
 const form = defineModel<SettingsForm>('form', { required: true });
-
-const settlementRows = computed(() => namespaceRows(form.value.businessDictionary, 'settlementType'));
 
 function renameSupplier(key: string, event: Event): void {
   const label = (event.target as HTMLInputElement).value;
@@ -51,28 +51,27 @@ function removeSupplier(key: string): void {
 }
 
 function renameSettlement(key: string, event: Event): void {
-  form.value.businessDictionary = renameNamespaceRow(
-    form.value.businessDictionary,
+  form.value.settlementTypes = renameToggleItem(
+    form.value.settlementTypes,
     key,
     (event.target as HTMLInputElement).value,
   );
 }
 
+function setSettlementEnabled(key: string, checked: boolean): void {
+  form.value.settlementTypes = toggleItemEnabled(form.value.settlementTypes, key, checked);
+}
+
 function moveSettlement(key: string, direction: -1 | 1): void {
-  form.value.businessDictionary = moveNamespaceRow(
-    form.value.businessDictionary,
-    'settlementType',
-    key,
-    direction,
-  );
+  form.value.settlementTypes = moveToggleItem(form.value.settlementTypes, key, direction);
 }
 
 function removeSettlement(key: string): void {
-  form.value.businessDictionary = removeNamespaceRow(form.value.businessDictionary, key);
+  form.value.settlementTypes = removeToggleItem(form.value.settlementTypes, key);
 }
 
 function addSettlement(): void {
-  form.value.businessDictionary = addNamespaceRow(form.value.businessDictionary, 'settlementType');
+  form.value.settlementTypes = addToggleItem(form.value.settlementTypes, 'settlement-type-');
 }
 </script>
 
@@ -120,7 +119,9 @@ function addSettlement(): void {
     <div class="card oms-card">
       <div class="card-header d-flex flex-wrap align-items-center gap-2">
         <span class="fw-medium">{{ $t('settings-pages.supplierTypes.settlementTitle') }}</span>
-        <span class="small text-muted">{{ $t('settings-pages.supplierTypes.settlementGap') }}</span>
+        <span class="small text-muted">
+          {{ $t('settings-pages.supplierTypes.settlementEnabledCount', { count: enabledCount(form.settlementTypes), total: form.settlementTypes.length }) }}
+        </span>
         <button type="button" class="btn btn-sm btn-outline-primary ms-auto" :disabled="readOnly" @click="addSettlement">
           {{ $t('settings-pages.supplierTypes.addSettlement') }}
         </button>
@@ -130,12 +131,12 @@ function addSettlement(): void {
           <thead>
             <tr>
               <th scope="col">{{ $t('settings-pages.supplierTypes.name') }}</th>
-              <th scope="col" style="width: 96px">{{ $t('settings-pages.supplierTypes.badge') }}</th>
+              <th scope="col" style="width: 110px">{{ $t('settings-pages.supplierTypes.status') }}</th>
               <th scope="col" style="width: 200px" class="text-end">{{ $t('settings-pages.supplierTypes.actions') }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in settlementRows" :key="row.key">
+            <tr v-for="(row, index) in form.settlementTypes" :key="row.key" :data-testid="`settings-settlement-type-${row.key}`">
               <td>
                 <Input
                   :value="row.label"
@@ -144,13 +145,25 @@ function addSettlement(): void {
                   @change="(event) => renameSettlement(row.key, event)"
                 />
               </td>
-              <td class="text-muted">—</td>
+              <td>
+                <div class="d-flex align-items-center gap-2">
+                  <Switch
+                    :checked="row.enabled"
+                    :disabled="readOnly"
+                    size="small"
+                    @change="(checked) => setSettlementEnabled(row.key, checked === true)"
+                  />
+                  <span class="small" :class="row.enabled ? 'text-success' : 'text-muted'">
+                    {{ row.enabled ? $t('settings-pages.common.statusEnabled') : $t('settings-pages.common.statusDisabled') }}
+                  </span>
+                </div>
+              </td>
               <td class="text-end">
                 <div class="btn-group btn-group-sm">
-                  <button type="button" class="btn btn-outline-secondary" :disabled="readOnly || row.sort === 1" @click="moveSettlement(row.key, -1)">
+                  <button type="button" class="btn btn-outline-secondary" :disabled="readOnly || index === 0" @click="moveSettlement(row.key, -1)">
                     {{ $t('settings-pages.common.moveUp') }}
                   </button>
-                  <button type="button" class="btn btn-outline-secondary" :disabled="readOnly || row.sort === settlementRows.length" @click="moveSettlement(row.key, 1)">
+                  <button type="button" class="btn btn-outline-secondary" :disabled="readOnly || index === form.settlementTypes.length - 1" @click="moveSettlement(row.key, 1)">
                     {{ $t('settings-pages.common.moveDown') }}
                   </button>
                   <button type="button" class="btn btn-outline-danger" :disabled="readOnly" @click="removeSettlement(row.key)">
@@ -159,13 +172,14 @@ function addSettlement(): void {
                 </div>
               </td>
             </tr>
-            <tr v-if="settlementRows.length === 0">
+            <tr v-if="form.settlementTypes.length === 0">
               <td colspan="3" class="text-center text-muted py-3">{{ $t('common.empty') }}</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <div class="card-footer d-flex">
+      <div class="card-footer d-flex flex-wrap align-items-center gap-2">
+        <span class="small text-muted">{{ $t('settings-pages.supplierTypes.settlementHint') }}</span>
         <button
           type="button"
           class="btn btn-primary ms-auto"
