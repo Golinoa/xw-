@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 102
+- Migration sources scanned: 103
 - Tables discovered: 83
-- Functions discovered: 363
+- Functions discovered: 364
 - Indexes discovered: 130
 - RLS policies discovered: 110
 - Triggers discovered: 16
@@ -114,3 +114,4 @@
 | `20261216100004_masterdata_extra_fields.sql` | — | `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment`, `public.complete_tenant_attachment`, `public.delete_tenant_attachment`, `public.list_supplier_metrics`, `public.list_route_metrics`, `public.list_customer_metrics` | `suppliers_organization_creator_idx` | `tenant_attachments_select_member` | — |
 | `20261216100005_settings_fields.sql` | — | `public.get_company_settings` | — | — | — |
 | `20261216100006_customer_birthday_filter.sql` | — | — | `customers_org_birthday_md_idx` | — | — |
+| `20261216100007_role_permission_catalog.sql` | — | `public.set_role_permissions` | — | — | — |

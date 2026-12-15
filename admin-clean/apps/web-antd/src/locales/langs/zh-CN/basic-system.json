@@ -150,6 +150,7 @@
     "savePermissions": "保存权限",
     "permissionsSaved": "权限已保存",
     "unsaved": "有未保存的修改",
+    "noChanges": "没有改动",
     "readOnlyEdit": "当前账号没有「公司设置」权限，只能查看权限矩阵。",
     "loadFailed": "读取权限矩阵失败，请稍后重试。",
     "saveFailed": "保存权限失败，请稍后重试。"

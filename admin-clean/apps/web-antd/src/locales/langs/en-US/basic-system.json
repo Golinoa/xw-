@@ -150,6 +150,7 @@
     "savePermissions": "Save permissions",
     "permissionsSaved": "Permissions saved",
     "unsaved": "You have unsaved changes",
+    "noChanges": "No changes",
     "readOnlyEdit": "Your account lacks settings.manage, so the matrix is read-only.",
     "loadFailed": "Failed to load the permission matrix. Please try again.",
     "saveFailed": "Failed to save permissions. Please try again."

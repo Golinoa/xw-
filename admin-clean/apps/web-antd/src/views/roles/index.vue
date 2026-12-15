@@ -211,7 +211,10 @@ watch(organizationId, (id) => {
             <span v-if="changedRoles.length > 0" class="text-warning small">{{
               $t('basic-system.roles.unsaved')
             }}</span>
-            <Button type="primary" :loading="saving" @click="save">
+            <!-- 没有改动时按钮必须禁用：save() 里 changedRoles 为空直接 return，
+                 按钮却能点，用户点完看不到任何反馈，会以为保存坏了。 -->
+            <span v-else class="text-muted small">{{ $t('basic-system.roles.noChanges') }}</span>
+            <Button type="primary" :disabled="changedRoles.length === 0" :loading="saving" @click="save">
 {{
               $t('basic-system.roles.savePermissions')
             }}
