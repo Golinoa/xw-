@@ -30,11 +30,11 @@ describe('公司配置走真实 PostgREST', () => {
     const response = await call<SettingsBody>('/api/company-settings', {
       method: 'PATCH',
       actor: 'admin',
-      body: { data: { theme: 'dark', fontSize: 'large' }, expectedVersion: before },
+      body: { data: { theme: 'dark', fontSize: '16' }, expectedVersion: before },
     });
     expectStatus(response, 200);
     expect(response.body.version).toBe(before + 1);
-    expect(response.body.data).toMatchObject({ theme: 'dark', fontSize: 'large' });
+    expect(response.body.data).toMatchObject({ theme: 'dark', fontSize: '16' });
   });
 
   it('敏感配置没有二次确认时返回 400，且不写库', async () => {
