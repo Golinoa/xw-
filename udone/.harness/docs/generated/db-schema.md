@@ -3,7 +3,7 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 103
+- Migration sources scanned: 104
 - Tables discovered: 83
 - Functions discovered: 364
 - Indexes discovered: 130
@@ -115,3 +115,4 @@
 | `20261216100005_settings_fields.sql` | — | `public.get_company_settings` | — | — | — |
 | `20261216100006_customer_birthday_filter.sql` | — | — | `customers_org_birthday_md_idx` | — | — |
 | `20261216100007_role_permission_catalog.sql` | — | `public.set_role_permissions` | — | — | — |
+| `20261216100008_open_line_views.sql` | — | — | — | — | — |

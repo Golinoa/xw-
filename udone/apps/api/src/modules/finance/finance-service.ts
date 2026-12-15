@@ -10,9 +10,14 @@ import { ilikePattern, inList, sanitizeKeyword } from '../../lib/postgrest';
  * 以及把筛选条件翻成 PostgREST 表达式。**不做任何金额运算**——
  * 汇总口径在 `@erp/contracts` 的纯函数里，接口和单元测试共用同一份实现。
  *
- * 数据范围不在这一层过滤：`order_receivables` / `order_payables` 的 RLS 策略
- * 会顺着父订单判定 own/all（见 `20261029000003_finance_scope.sql`）。
- * 明细表没有 created_by，在应用层重新拼一遍范围规则只会制造第二套口径。
+ * 数据范围不在这一层过滤：底层表的 RLS 策略会顺着组织与权限判定
+ * （见 `20261029000003_finance_scope.sql`）。明细表没有 created_by，
+ * 在应用层重新拼一遍范围规则只会制造第二套口径。
+ *
+ * 但**软删订单的明细必须排除**：明细表上没有任何「订单已进回收站」的痕迹，
+ * RLS 也不看父订单的 deleted_at，直接查表会把已删订单的行送进「申请收款」候选，
+ * 选中提交必然 404。所以列表查询走 `open_receivables` / `open_payables`
+ * 两个 security_invoker 视图（见 `20261216100008_open_line_views.sql`）。
  */
 
 const LINE_COLUMNS =
@@ -176,7 +181,7 @@ export function createSupabaseFinanceRepository(
       applyCommonFilters(query, filter);
       await applyKeyword(query, filter.organizationId, filter.keyword ?? '');
 
-      const page = await client.restPage<LineRow>(`order_receivables?${query.toString()}`, {
+      const page = await client.restPage<LineRow>(`open_receivables?${query.toString()}`, {
         organizationId: filter.organizationId,
       });
       const decoration = await decorate(
@@ -197,7 +202,7 @@ export function createSupabaseFinanceRepository(
       if (filter.supplierId) query.set('supplier_id', `eq.${filter.supplierId}`);
       await applyKeyword(query, filter.organizationId, filter.keyword ?? '');
 
-      const page = await client.restPage<PayableLineRow>(`order_payables?${query.toString()}`, {
+      const page = await client.restPage<PayableLineRow>(`open_payables?${query.toString()}`, {
         organizationId: filter.organizationId,
       });
       const decoration = await decorate(

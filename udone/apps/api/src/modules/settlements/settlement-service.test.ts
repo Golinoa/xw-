@@ -47,7 +47,7 @@ describe('settlement candidate query', () => {
   it('carries the plan owner, settlement type and departure range into the SQL', async () => {
     const urls = stubFetch({
       'suppliers?': [{ id: 'supplier-1', settlement: 'monthly' }],
-      'order_payables?': [{ id: 'payable-1', order_id: 'order-1', name: '地接', amount: 4000 }],
+      'open_payables?': [{ id: 'payable-1', order_id: 'order-1', name: '地接', amount: 4000 }],
       'settlement_items?': [],
       'rpc/list_member_display_names': [{ user_id: 'user-1', display_name: '张三' }],
       'orders?': [
@@ -88,7 +88,7 @@ describe('settlement candidate query', () => {
   it('summarises the whole candidate set, not just the first page', async () => {
     stubFetch({
       'suppliers?': [{ id: 'supplier-1', settlement: 'per_trip' }],
-      'order_payables?': [
+      'open_payables?': [
         { id: 'payable-1', order_id: 'order-1', name: '地接', amount: 4000.5 },
         { id: 'payable-2', order_id: 'order-1', name: '门票', amount: 1000.25 },
         { id: 'payable-3', order_id: 'order-1', name: '已结清', amount: 500 },
@@ -128,13 +128,13 @@ describe('settlement candidate query', () => {
     });
 
     expect(result).toEqual({ items: [], summary: { count: 0, totalAmount: 0 } });
-    expect(urls.some((url) => url.includes('order_payables'))).toBe(false);
+    expect(urls.some((url) => url.includes('open_payables'))).toBe(false);
   });
 
   it('drops candidates whose order falls outside the departure range', async () => {
     stubFetch({
       'suppliers?': [{ id: 'supplier-1', settlement: 'per_trip' }],
-      'order_payables?': [
+      'open_payables?': [
         { id: 'payable-1', order_id: 'order-1', name: '地接', amount: 4000 },
         { id: 'payable-2', order_id: 'order-2', name: '门票', amount: 800 },
       ],
@@ -166,7 +166,7 @@ describe('settlement candidate query', () => {
   it('filters by plan owner name case-insensitively', async () => {
     stubFetch({
       'suppliers?': [{ id: 'supplier-1', settlement: 'per_trip' }],
-      'order_payables?': [
+      'open_payables?': [
         { id: 'payable-1', order_id: 'order-1', name: '地接', amount: 4000 },
         { id: 'payable-2', order_id: 'order-2', name: '门票', amount: 800 },
       ],

@@ -377,7 +377,7 @@ export function createSupabaseSettlementRepository(
       if (filter.settlementType && filter.settlementType !== settlementType) return empty;
 
       const payables = await client.rest<PayableRow[]>(
-        `order_payables?organization_id=eq.${orgParam}&supplier_id=eq.${encodeURIComponent(filter.supplierId)}&select=id,order_id,name,amount&order=created_at.desc&limit=500`,
+        `open_payables?organization_id=eq.${orgParam}&supplier_id=eq.${encodeURIComponent(filter.supplierId)}&select=id,order_id,name,amount&order=created_at.desc&limit=500`,
         { organizationId },
       );
       if (payables.length === 0) return empty;
