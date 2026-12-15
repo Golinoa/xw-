@@ -59,6 +59,9 @@ const ROUTES = [
   '/docs',
 ];
 
+// 24 条路由 × 每条 1.1s 稳定等待，本机 49s、CI 共享机必超默认 60s，放宽到 4 分钟。
+test.setTimeout(240_000);
+
 test('audit wrapped cells', async ({ page }) => {
   await prep(page);
   const out: string[] = [];

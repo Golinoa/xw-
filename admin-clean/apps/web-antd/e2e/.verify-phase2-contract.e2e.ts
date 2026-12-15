@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 
 import { fulfillJson, installAuthStub, signIn } from './support/session';
 
+// 9 条路由逐页量宽度，CI 共享机比本机慢一倍以上，放宽到 4 分钟。
+test.setTimeout(240_000);
+
 test.describe('phase2 component contract', () => {
   test('tables, widths, buttons, pagination', async ({ page }) => {
     await installAuthStub(page);
