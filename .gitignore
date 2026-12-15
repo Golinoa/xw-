@@ -31,3 +31,12 @@ admin/.superpowers/
 
 # 本地回退快照（tar），只在单机保留，不入库
 /.workbuddy/backups/
+
+# e2e 目录里的本机探针/截图脚本：只有 *.e2e.ts 与 support/ 是规格，其余一律不入库
+admin-clean/apps/web-antd/e2e/*.cjs
+admin-clean/apps/web-antd/e2e/*.mjs
+admin-clean/apps/web-antd/e2e/.*.cjs
+admin-clean/apps/web-antd/e2e/.*.e2e.ts
+admin-clean/apps/web-antd/e2e/zz-*
+admin-clean/apps/web-antd/e2e/prod-*
+admin-clean/apps/web-antd/e2e/live-*
