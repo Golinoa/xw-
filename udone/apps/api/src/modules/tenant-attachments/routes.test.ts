@@ -347,6 +347,71 @@ describe('tenant attachment routes', () => {
     expect(repository.create).not.toHaveBeenCalled();
   });
 
+  // 收付款凭证（迁移 20261203000005 D1）：挂 finance_applications.id，与结算凭证同口径。
+  const FINANCE_APPLICATION = 'c4100000-0000-4000-8000-000000000001';
+
+  function financeVoucherUpload(overrides: Record<string, unknown> = {}) {
+    return JSON.stringify({
+      entityType: 'finance_voucher',
+      entityId: FINANCE_APPLICATION,
+      fileName: '回单.pdf',
+      contentType: 'application/pdf',
+      byteSize: 20 * 1024 * 1024,
+      ...overrides,
+    });
+  }
+
+  it('creates a finance voucher under the voucher policy, not the tenant attachment policy', async () => {
+    const repository = repositoryStub();
+    // 公司策略只收 png 且 2 字节：收款凭证若误用它，20MB 的 PDF 回单会被 400 拒掉。
+    const { testApp, env } = setup(repository, adapterStub(), financeIdentity, {
+      attachmentPolicy: { maxBytes: 2, allowedTypes: ['image/png'], maxPerEntity: 10 },
+    });
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: financeVoucherUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ entityType: 'finance_voucher', entityId: FINANCE_APPLICATION }),
+    );
+  });
+
+  it('rejects a finance voucher larger than 20MB', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), financeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: financeVoucherUpload({ byteSize: 20 * 1024 * 1024 + 1 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a finance voucher without finance.write', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), identity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: financeVoucherUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
   // 客户附件（迁移 20261216100004）：证件扫描件走 customer 实体类型 + 20MB 客户策略。
   const CUSTOMER_ATTACHMENT_HOST = 'c5000000-0000-4000-8000-000000000001';
   const customerIdentity: AuthContext = {

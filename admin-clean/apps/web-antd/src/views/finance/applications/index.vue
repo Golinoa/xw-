@@ -22,6 +22,7 @@ import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import AttachmentPanel from '../attachment-panel.vue';
 import {
   amountClassOf,
   APPLICATION_ACTION_LABEL_KEYS,
@@ -1566,11 +1567,17 @@ async function submitResubmit(): Promise<void> {
               rel="noreferrer"
               class="tx-s"
             >
-              <i class="bi bi-paperclip me-1"></i>{{ detail.voucherUrl }}
+              <i class="bi bi-paperclip me-1"></i
+              >{{ $t('finance-pages.applications.detailVoucherExternal') }}
             </a>
-            <p v-else class="tx-s c-muted mb-0">
-              {{ $t('finance-pages.applications.detailNoVoucher') }}
-            </p>
+            <!-- 附件面板按申请单 id 挂 finance_voucher：审核人在这里就能看回单，不用跳订单。 -->
+            <div class="mt-2">
+              <AttachmentPanel
+                :can-write="canWrite"
+                :entity-id="detail.item.id"
+                entity-type="finance_voucher"
+              />
+            </div>
           </section>
 
           <div

@@ -15,6 +15,7 @@ import {
   isApplicationTab,
   isArchivedStatus,
   isStatusFilter,
+  orderGroupsOf,
   stepChainOf,
   submitterName,
   sumPendingAmount,
@@ -296,5 +297,50 @@ describe('申请 kind 守卫（第 11.21 节 RECEIPT :1489、第 11.22 节 PAYME
       ),
     ).toHaveLength(1);
     expect(sumPendingAmount(rows)).toBe(1250.5);
+  });
+});
+
+describe('orderGroupsOf 的退款冲抵（§11.25：refund 只能由退款端点产生，读侧必须认得）', () => {
+  it('退款行冲抵收款金额、不进付款口径，净额按「收款 − 付款」算', () => {
+    // financeApplicationItemSchema 的 kind 只收 receipt/payment（refund 只在读取枚举里），
+    // 所以这里按契约允许的读侧形状构造，绕过创建侧的 kind 校验。
+    const rows = [
+      item({ amount: 1000 }),
+      { ...item({ amount: 300, id: 'app-2' }), kind: 'refund' } as never,
+    ];
+    const [group] = orderGroupsOf(rows);
+    expect(group?.orderId).toBe('order-1');
+    expect(group?.items).toHaveLength(2);
+    expect(group?.receiptCount).toBe(1);
+    expect(group?.receiptAmount).toBe(700);
+    expect(group?.paymentCount).toBe(0);
+    expect(group?.paymentAmount).toBe(0);
+    expect(group?.netAmount).toBe(700);
+  });
+
+  it('多笔退款逐笔冲抵，净额可为负；退款不计入收款笔数也不计入付款笔数', () => {
+    const rows = [
+      item({ amount: 500 }),
+      { ...item({ amount: 300, id: 'app-2' }), kind: 'refund' } as never,
+      { ...item({ amount: 400, id: 'app-3' }), kind: 'refund' } as never,
+      item({ amount: 200, id: 'app-4', kind: 'payment' }),
+    ];
+    const [group] = orderGroupsOf(rows);
+    expect(group?.receiptCount).toBe(1);
+    expect(group?.receiptAmount).toBe(-200);
+    expect(group?.paymentCount).toBe(1);
+    expect(group?.paymentAmount).toBe(200);
+    expect(group?.netAmount).toBe(-400);
+  });
+
+  it('退款与收款分属不同订单时各自成群，不串单', () => {
+    const rows = [
+      item({ amount: 800 }),
+      { ...item({ amount: 800, id: 'app-2', orderId: 'order-2', orderNumber: 'OD-20261124-002' }), kind: 'refund' } as never,
+    ];
+    const groups = orderGroupsOf(rows);
+    expect(groups.map((group) => group.orderId)).toEqual(['order-1', 'order-2']);
+    expect(groups.map((group) => group.netAmount)).toEqual([800, -800]);
+    expect(groups[1]?.orderNumber).toBe('OD-20261124-002');
   });
 });

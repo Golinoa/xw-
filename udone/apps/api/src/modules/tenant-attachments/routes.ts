@@ -10,6 +10,7 @@ import {
   deleteTenantAttachmentRequestSchema,
   listTenantAttachmentsQuerySchema,
   CUSTOMER_ATTACHMENT_POLICY,
+  FINANCE_VOUCHER_ATTACHMENT_POLICY,
   ORDER_CONTRACT_ATTACHMENT_POLICY,
   SETTLEMENT_VOUCHER_ATTACHMENT_POLICY,
 } from '@erp/contracts';
@@ -134,6 +135,10 @@ async function checkAttachmentPermission(
   operation: 'read' | 'write',
 ) {
   const identity = context.get('auth');
+  // 五个 handler 都挂在 requireAuth() 之后：中间件拿到 null 身份就自己抛 401，
+  // 并且只在 verify 成功时 context.set('auth', ...)。这里的判空是 Defense in depth，
+  // 在这条路由链上不可达（另见 middleware/auth.ts:169-173）。
+  /* v8 ignore next 2 */
   if (!identity) {
     throw new ApiHttpError(401, ERROR_CODES.AUTH_REQUIRED, 'Authentication is required');
   }
@@ -165,15 +170,18 @@ tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), a
     context.env.COMPANY_SETTINGS_REPOSITORY ??
     companySettingsRepository(context.env, context.get('authToken'))
   ).get(organizationId);
-  // 合同与结算凭证各有自己的口径（20MB、明确白名单），不吃租户附件策略。
+  // 合同、结算凭证、收付款凭证与客户附件各有自己的口径（20MB、明确白名单），
+  // 不吃租户附件策略——那套策略是给行程图片用的，租户随手改成「只收图片」就会挡掉 PDF 回单。
   const policy: { allowedTypes: readonly string[]; maxBytes: number; maxPerEntity: number } =
-    body.entityType === 'order_contract'
-      ? ORDER_CONTRACT_ATTACHMENT_POLICY
-      : body.entityType === 'settlement'
-        ? SETTLEMENT_VOUCHER_ATTACHMENT_POLICY
-        : body.entityType === 'customer'
-          ? CUSTOMER_ATTACHMENT_POLICY
-          : attachmentPolicyOf(settings.data);
+    body.entityType === 'finance_voucher'
+      ? FINANCE_VOUCHER_ATTACHMENT_POLICY
+      : body.entityType === 'order_contract'
+        ? ORDER_CONTRACT_ATTACHMENT_POLICY
+        : body.entityType === 'settlement'
+          ? SETTLEMENT_VOUCHER_ATTACHMENT_POLICY
+          : body.entityType === 'customer'
+            ? CUSTOMER_ATTACHMENT_POLICY
+            : attachmentPolicyOf(settings.data);
   if (body.byteSize > policy.maxBytes) {
     throw new ApiHttpError(
       400,

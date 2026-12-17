@@ -54,6 +54,18 @@ export const SETTLEMENT_VOUCHER_ATTACHMENT_POLICY = {
 } as const;
 
 /**
+ * 收付款凭证（挂在收付款申请上，迁移 20261203000005 D1）与结算凭证同一口径。
+ *
+ * 同样不吃公司附件策略：租户把附件策略改成「只收图片」是为了挡掉行程大图，
+ * 银行回单却常是 20MB 的 PDF 扫描件，套上去会把正常凭证挡在门外。
+ */
+export const FINANCE_VOUCHER_ATTACHMENT_POLICY = {
+  allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
+  maxBytes: 20 * 1024 * 1024,
+  maxPerEntity: 20,
+} as const;
+
+/**
  * 客户附件（证件扫描件、合同拍照）。目标站口径：图片 / PDF，单文件 20MB，每个客户 20 个。
  *
  * 不套公司附件策略：公司策略默认 10MB，而手机拍的身份证明明经常超过 10MB。
