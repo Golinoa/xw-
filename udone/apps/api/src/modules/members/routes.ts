@@ -13,7 +13,7 @@ import { parseJson, parseParams, respond } from '../../lib/contract';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
-import { acceptInvitation, createInvitation, isMemberRole, updateMember } from './member-service';
+import { acceptInvitation, createInvitation, updateMember } from './member-service';
 
 export const memberRoutes = new Hono<ApiEnvironment>();
 memberRoutes.use('/api/organizations/*', requireAuth());
@@ -40,14 +40,8 @@ memberRoutes.post(
   async (context) => {
     const { id: organizationId } = parseParams(context, memberParamsSchema.pick({ id: true }));
     selectedOrganization(context, organizationId);
+    // 角色白名单由 createOrganizationInvitationRequestSchema 按契约校验，这里不再二次判定。
     const { email, role } = await parseJson(context, createOrganizationInvitationRequestSchema);
-    if (!isMemberRole(role)) {
-      throw new ApiHttpError(
-        400,
-        ERROR_CODES.VALIDATION_ERROR,
-        'A valid email and assignable role are required',
-      );
-    }
     const invitation = await createInvitation(
       context.env,
       context.get('authToken'),

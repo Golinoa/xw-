@@ -6,11 +6,13 @@ import {
   countMembers,
   filterMembers,
   isInviteEmailValid,
+  isLastActiveAdmin,
   MEMBER_ROLE_OPTIONS,
   MEMBER_STATUS_OPTIONS,
   memberCompanyLabel,
   memberName,
   memberRoleLabelKey,
+  memberUpdateBlock,
   needsDisableConfirm,
   normalizeInviteEmail,
 } from './users-display';
@@ -164,5 +166,63 @@ describe('memberCompanyLabel', () => {
   it('公司名与组织 ID 都为空时返回空串，页面显示占位', () => {
     expect(memberCompanyLabel('', '')).toBe('');
     expect(memberCompanyLabel('   ', '  ')).toBe('');
+  });
+});
+
+/**
+ * 线上症状：公司只有一位管理员时，把他改成「销售」只回一句「提交的内容不合法」。
+ *
+ * 数据库 update_organization_member 抛 23514（必须保留一名在职管理员），
+ * 前端现在提前认出这条规则，把「先加一位管理员」写在弹窗里。
+ */
+describe('唯一管理员守卫', () => {
+  const onlyAdmin = [
+    makeMember({ displayName: '马总', role: 'admin', userId: 'u-admin' }),
+    makeMember({ displayName: '李小一', role: 'sales', userId: 'u-sales' }),
+  ];
+
+  it('公司里只有一位在职管理员时认出他', () => {
+    expect(isLastActiveAdmin(onlyAdmin, onlyAdmin[0]!)).toBe(true);
+    expect(isLastActiveAdmin(onlyAdmin, onlyAdmin[1]!)).toBe(false);
+  });
+
+  it('有第二位在职管理员时不再是「唯一」', () => {
+    const twoAdmins = [
+      ...onlyAdmin,
+      makeMember({ displayName: '王二', role: 'admin', userId: 'u-admin-2' }),
+    ];
+    expect(isLastActiveAdmin(twoAdmins, twoAdmins[0]!)).toBe(false);
+  });
+
+  it('已停用的管理员不算「唯一在职管理员」', () => {
+    const disabledAdmin = makeMember({ role: 'admin', status: 'disabled', userId: 'u-admin-3' });
+    expect(isLastActiveAdmin([disabledAdmin], disabledAdmin)).toBe(false);
+  });
+
+  it('改岗或停用唯一管理员会被拦下，改回管理员/保持启用放行', () => {
+    const admin = onlyAdmin[0]!;
+    expect(memberUpdateBlock(onlyAdmin, admin, 'sales', 'active')).toBe('last_admin');
+    expect(memberUpdateBlock(onlyAdmin, admin, 'admin', 'disabled')).toBe('last_admin');
+    expect(memberUpdateBlock(onlyAdmin, admin, 'admin', 'active')).toBeNull();
+  });
+
+  it('改别人的岗位不会被这条规则拦住', () => {
+    expect(memberUpdateBlock(onlyAdmin, onlyAdmin[1]!, 'finance', 'active')).toBeNull();
+  });
+});
+describe('成员字段的兜底', () => {
+  it('未给新状态时沿用成员当前状态', () => {
+    expect(buildMemberUpdate(makeMember({ status: 'disabled' }), 'sales', undefined as never)).toEqual({
+      role: 'sales',
+      status: 'disabled',
+    });
+    expect(buildMemberUpdate(makeMember(), 'finance', 'disabled')).toEqual({ role: 'finance', status: 'disabled' });
+  });
+
+  it('公司名为空退回组织 ID：超过 8 位截断，8 位以内原样，都没有时给空串', () => {
+    expect(memberCompanyLabel('云策旅行', 'org-1234')).toBe('云策旅行');
+    expect(memberCompanyLabel(undefined as never, 'abcdefgh1234')).toBe('abcdefgh…');
+    expect(memberCompanyLabel('   ', 'short')).toBe('short');
+    expect(memberCompanyLabel(null as never, undefined as never)).toBe('');
   });
 });

@@ -3,7 +3,7 @@
 BEGIN;
 
 SELECT
-  plan (8);
+  plan (12);
 
 INSERT INTO
   auth.users (
@@ -54,6 +54,18 @@ VALUES
     '{}',
     now(),
     now()
+  ),
+  (
+    'e1000000-0000-4000-8000-000000000004',
+    'authenticated',
+    'authenticated',
+    'role-split-admin@example.test',
+    '',
+    now(),
+    '{}',
+    '{}',
+    now(),
+    now()
   );
 
 INSERT INTO
@@ -81,6 +93,16 @@ SELECT
   lives_ok (
     $$ INSERT INTO public.organization_members (organization_id, user_id, role) VALUES ('e2000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000003', 'operator') $$,
     'legacy operator role is unchanged'
+  );
+
+-- 下面几条要用 member.manage 调用 RPC，先放一位管理员进这个组织。
+INSERT INTO
+  public.organization_members (organization_id, user_id, role)
+VALUES
+  (
+    'e2000000-0000-4000-8000-000000000001',
+    'e1000000-0000-4000-8000-000000000004',
+    'admin'
   );
 
 SELECT
@@ -146,5 +168,61 @@ SELECT
     ) IS TRUE,
     'both new roles keep the own-data scope'
   );
+
+-- 表级 CHECK 放宽了，但真正被前端调用的是这两个 RPC：它们各自还有一份岗位白名单。
+-- 只测 INSERT 测不到 RPC 里的白名单，而线上 400 恰恰来自那里。
+SET
+  LOCAL ROLE authenticated;
+
+
+SELECT
+  set_config(
+    'request.jwt.claims',
+    '{"sub":"e1000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    TRUE
+  );
+
+
+SELECT
+  set_config(
+    'request.headers',
+    '{"x-organization-id":"e2000000-0000-4000-8000-000000000001"}',
+    TRUE
+  );
+
+
+SELECT
+  lives_ok (
+    $$ SELECT * FROM public.create_organization_invitation('e2000000-0000-4000-8000-000000000001', 'invite-departure@example.test', 'departure') $$,
+    'the invitation RPC accepts the departure role'
+  );
+
+
+SELECT
+  lives_ok (
+    $$ SELECT * FROM public.update_organization_member('e2000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000002', 'sales', 'active') $$,
+    'the member update RPC accepts the sales role'
+  );
+
+
+-- 这条规则就是线上「提交的内容不合法」的来源：PostgREST 把它压成 400，
+-- 所以 code 必须稳定在 23514，接口层才能据它回 MEMBER_LAST_ADMIN。
+SELECT
+  throws_ok (
+    $$ SELECT * FROM public.update_organization_member('e2000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000004', 'sales', 'active') $$,
+    '23514',
+    'Organization must retain an active admin',
+    'the last active admin cannot be demoted'
+  );
+
+
+SELECT
+  throws_ok (
+    $$ SELECT * FROM public.update_organization_member('e2000000-0000-4000-8000-000000000001', 'e1000000-0000-4000-8000-000000000004', 'guide', 'active') $$,
+    '22023',
+    NULL,
+    'the member update RPC still rejects unknown roles'
+  );
+
 
 ROLLBACK;

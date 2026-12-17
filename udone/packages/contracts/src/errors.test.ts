@@ -31,6 +31,8 @@ describe('shared API errors', () => {
       SYNC_TARGET_UNAVAILABLE: 'SYNC_TARGET_UNAVAILABLE',
       RATE_LIMITED: 'RATE_LIMITED',
       INTERNAL_ERROR: 'INTERNAL_ERROR',
+      MEMBER_LAST_ADMIN: 'MEMBER_LAST_ADMIN',
+      MEMBER_ROLE_UNSUPPORTED: 'MEMBER_ROLE_UNSUPPORTED',
     });
     expectTypeOf<ErrorCode>().toEqualTypeOf<
       | 'AUTH_REQUIRED'
@@ -60,6 +62,8 @@ describe('shared API errors', () => {
       | 'SYNC_TARGET_UNAVAILABLE'
       | 'RATE_LIMITED'
       | 'INTERNAL_ERROR'
+      | 'MEMBER_LAST_ADMIN'
+      | 'MEMBER_ROLE_UNSUPPORTED'
     >();
   });
 

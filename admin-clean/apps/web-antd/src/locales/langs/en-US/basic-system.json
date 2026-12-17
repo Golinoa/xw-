@@ -100,7 +100,10 @@
     "disableConfirm": "Disable this member? The account can no longer sign in to this company.",
     "disable": "Disable",
     "enable": "Enable",
-    "manageReadOnly": "This account can view members but not manage them."
+    "manageReadOnly": "This account can view members but not manage them.",
+    "lastAdminHint": "This is the only administrator. Promote another member to administrator before changing this role or disabling it.",
+    "lastAdminBlocked": "This is the only administrator: promote another member to administrator first.",
+    "lastAdminDisableBlocked": "The only administrator cannot be disabled: promote another member to administrator first."
   },
   "roles": {
     "description": "The role permission matrix is saved per organization. Administrators can edit and save it; a reload always reads back the server matrix.",

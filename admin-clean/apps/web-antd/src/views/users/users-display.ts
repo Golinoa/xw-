@@ -92,6 +92,37 @@ export function buildMemberUpdate(
   return { role, status: status ?? member.status };
 }
 
+/**
+ * 这位成员是不是公司里唯一一名启用状态的管理员。
+ *
+ * 对应数据库 update_organization_member 的 23514：
+ * `previous_role = 'admin' AND previous_status = 'active' AND (改岗或停用) AND 在职 admin 数 <= 1`。
+ */
+export function isLastActiveAdmin(
+  members: readonly OrganizationMember[],
+  member: OrganizationMember,
+): boolean {
+  if (member.role !== 'admin' || member.status !== 'active') return false;
+  return members.filter((item) => item.role === 'admin' && item.status === 'active').length <= 1;
+}
+
+/**
+ * 提交前预判「这条更新会被数据库拒绝」，返回拦截原因。
+ *
+ * 提前拦住不是替代服务端判定（服务端照样会拒），而是把这句规则在**点击之前**说出来：
+ * 之前的实现把 23514 映射成 400「提交的内容不合法」，用户按提示重填一百次也不会成功，
+ * 因为他真正要做的是先把另一位成员提成管理员。
+ */
+export function memberUpdateBlock(
+  members: readonly OrganizationMember[],
+  member: OrganizationMember,
+  role: OrganizationMember['role'],
+  status: OrganizationMember['status'],
+): 'last_admin' | null {
+  if (role === 'admin' && status === 'active') return null;
+  return isLastActiveAdmin(members, member) ? 'last_admin' : null;
+}
+
 /** 停用是不可逆的破坏性操作，只有「把启用改成停用」时才需要二次确认。 */
 export function needsDisableConfirm(
   member: OrganizationMember,

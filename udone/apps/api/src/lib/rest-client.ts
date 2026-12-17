@@ -7,6 +7,15 @@ export class RestRequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /**
+     * PostgREST 的 `code` / `message` / `hint` 三段，只在本进程内用于分流。
+     *
+     * 少了它就只能按 HTTP status 猜原因：数据库抛 `23514`（业务规则）和 `22023`
+     * （入参不合法）都会被 PostgREST 压成 400，调用方只能一律回「提交的内容不合法」，
+     * 于是「不能移除最后一个管理员」这种规则被显示成用户填错了东西。
+     * 这段只用于映射，绝不回给客户端（见 error-handler）。
+     */
+    readonly upstream?: { code?: string; message?: string; hint?: string },
   ) {
     super(message);
     this.name = 'RestRequestError';
@@ -116,7 +125,7 @@ function isMissingResource(payload: unknown): boolean {
 }
 
 /** 从 PostgREST 报错体里摘出可读的三段；缺失或非字符串一律不带。 */
-function missingUpstreamOf(payload: unknown): { code?: string; message?: string; hint?: string } {
+function upstreamErrorOf(payload: unknown): { code?: string; message?: string; hint?: string } {
   if (typeof payload !== 'object' || payload === null) return {};
   const source = payload as { code?: unknown; message?: unknown; hint?: unknown };
   const pick = (value: unknown): string | undefined =>
@@ -213,9 +222,16 @@ export function createRestClient(
       }
       if (response.status === 404 || isMissingResource(payload)) {
         // path 里已经带了 `rpc/xxx` 或表名，正是排查时最需要的那一条信息。
-        throw new RestMissingResourceError(path.split('?')[0] ?? path, missingUpstreamOf(payload));
+        // `split` 至少产出一个元素，所以 `??` 右侧在运行期不可达；这里只是为了让类型
+        // （noUncheckedIndexedAccess）与运行期语义对齐，故对该分支做覆盖率豁免。
+        /* v8 ignore next 1 -- split 至少产出一个元素，?? 右侧在运行期不可达，只为满足 noUncheckedIndexedAccess 的类型收窄 */
+        throw new RestMissingResourceError(path.split('?')[0] ?? path, upstreamErrorOf(payload));
       }
-      throw new RestRequestError(response.status, `Supabase request failed (${response.status})`);
+      throw new RestRequestError(
+        response.status,
+        `Supabase request failed (${response.status})`,
+        upstreamErrorOf(payload),
+      );
     }
 
     return response;

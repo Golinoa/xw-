@@ -100,7 +100,10 @@
     "disableConfirm": "确定停用该成员？停用后该账号无法再登录当前公司。",
     "disable": "停用",
     "enable": "启用",
-    "manageReadOnly": "当前账号没有成员管理权限，只能查看。"
+    "manageReadOnly": "当前账号没有成员管理权限，只能查看。",
+    "lastAdminHint": "这是公司里唯一的管理员。要改岗或停用，请先在成员里把另一位成员设为管理员。",
+    "lastAdminBlocked": "这是公司里唯一的管理员：请先把另一位成员设为管理员，再改岗或停用。",
+    "lastAdminDisableBlocked": "唯一的管理员不能停用：请先把另一位成员设为管理员。"
   },
   "roles": {
     "description": "角色权限矩阵按当前公司独立保存；管理员可勾选后保存，刷新仍以服务端矩阵为准。",

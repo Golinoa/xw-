@@ -15,11 +15,13 @@ import {
   countMembers,
   filterMembers,
   isInviteEmailValid,
+  isLastActiveAdmin,
   MEMBER_ROLE_OPTIONS,
   MEMBER_STATUS_OPTIONS,
   memberCompanyLabel,
   memberName,
   memberRoleLabelKey,
+  memberUpdateBlock,
 } from './users-display';
 
 defineOptions({ name: 'Users' });
@@ -65,6 +67,16 @@ const companyName = ref('');
 
 const visibleMembers = computed(() => filterMembers(members.value, filters));
 const counts = computed(() => countMembers(members.value));
+
+/**
+ * 正在编辑的这位是不是公司里唯一的管理员。
+ *
+ * 是的话弹窗顶部直接说明「要改岗或停用，得先把别人提成管理员」，
+ * 而不是等用户点保存再看一句「提交的内容不合法」。
+ */
+const editingLastAdmin = computed(() =>
+  editing.value ? isLastActiveAdmin(members.value, editing.value) : false,
+);
 
 const roleOptions = MEMBER_ROLE_OPTIONS.map((role) => ({
   label: $t(memberRoleLabelKey(role)),
@@ -202,10 +214,16 @@ function openEdit(member: OrganizationMember) {
 async function submitEdit() {
   const member = editing.value;
   if (!member) return;
+  const next = buildMemberUpdate(member, editRole.value, editStatus.value);
+  // 数据库里这条更新必然被 23514 拒（唯一在职管理员不能改岗/停用）。
+  // 提前拦住，把原因写在弹窗里，别让用户对着「提交的内容不合法」反复重填。
+  if (memberUpdateBlock(members.value, member, next.role, next.status) === 'last_admin') {
+    actionError.value = $t('basic-system.users.lastAdminBlocked');
+    return;
+  }
   busy.value = true;
   actionError.value = '';
   try {
-    const next = buildMemberUpdate(member, editRole.value, editStatus.value);
     const ok = await authStore.updateMember(member.userId, next.role, next.status);
     if (!ok) {
       actionError.value =
@@ -225,6 +243,10 @@ async function submitEdit() {
 /** 列表里直接把启用切成停用，避免为一次状态切换开弹窗；停用前仍要二次确认。 */
 async function setStatus(member: OrganizationMember, status: OrganizationMember['status']) {
   if (busy.value) return;
+  if (memberUpdateBlock(members.value, member, member.role, status) === 'last_admin') {
+    message.error($t('basic-system.users.lastAdminDisableBlocked'));
+    return;
+  }
   busy.value = true;
   actionError.value = '';
   try {
@@ -370,11 +392,21 @@ onMounted(load);
 </Button>
                         <Popconfirm
                           v-if="record.status === 'active'"
+                          :disabled="isLastActiveAdmin(members, record)"
                           :ok-text="$t('basic-system.users.disable')"
                           :title="$t('basic-system.users.disableConfirm')"
                           @confirm="setStatus(record, 'disabled')"
                         >
-                          <Button danger size="small">
+                          <Button
+                            danger
+                            :disabled="isLastActiveAdmin(members, record)"
+                            :title="
+                              isLastActiveAdmin(members, record)
+                                ? $t('basic-system.users.lastAdminHint')
+                                : undefined
+                            "
+                            size="small"
+                          >
 {{
                             $t('basic-system.users.disable')
                           }}
@@ -501,6 +533,14 @@ onMounted(load);
       @ok="submitEdit"
     >
       <div v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</div>
+      <div
+        v-else-if="editingLastAdmin"
+        class="alert alert-warning"
+        data-testid="users-last-admin-hint"
+        role="alert"
+      >
+        {{ $t('basic-system.users.lastAdminHint') }}
+      </div>
       <div class="mb-3">
         <label class="form-label" for="edit-role">{{ $t('basic-system.users.editRole') }}</label
         ><Select id="edit-role" v-model:value="editRole" class="w-100" :options="roleOptions" />

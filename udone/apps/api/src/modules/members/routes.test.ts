@@ -1,0 +1,350 @@
+import type { AuthContext } from '@erp/contracts';
+import { ERROR_CODES } from '@erp/contracts';
+import { Hono } from 'hono';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { app } from '../../index';
+import type { ApiEnvironment } from '../../middleware/auth';
+import { ApiHttpError } from '../../middleware/error-handler';
+import { acceptInvitation, createInvitation, updateMember } from './member-service';
+
+vi.mock('./member-service', async () => {
+  const actual = await vi.importActual<typeof import('./member-service')>('./member-service');
+  return {
+    ...actual,
+    createInvitation: vi.fn(),
+    updateMember: vi.fn(),
+    acceptInvitation: vi.fn(),
+  };
+});
+
+const ORG = 'a0000000-0000-4000-8000-000000000001';
+const OTHER_ORG = 'a0000000-0000-4000-8000-000000000002';
+const USER = 'a1000000-0000-4000-8000-000000000001';
+
+const admin: AuthContext = {
+  userId: USER,
+  organizationId: ORG,
+  role: 'admin',
+  sessionId: 'session-1',
+  permissions: ['member.manage'],
+  dataScope: 'all',
+};
+
+const operator: AuthContext = {
+  ...admin,
+  userId: 'a1000000-0000-4000-8000-000000000002',
+  role: 'operator',
+  permissions: [],
+};
+
+function setup(identity: AuthContext = admin) {
+  const testApp = new Hono<ApiEnvironment>();
+  testApp.route('/', app);
+  const env: ApiEnvironment['Bindings'] = {
+    AUTH_VERIFIER: {
+      verify: vi.fn().mockResolvedValue(identity),
+      hasPermission: vi.fn(async (context, permission) => context.permissions.includes(permission)),
+    },
+  };
+  return { testApp, env };
+}
+
+const authHeaders = { Authorization: 'Bearer valid-token', 'X-Organization-ID': ORG };
+const jsonHeaders = { ...authHeaders, 'Content-Type': 'application/json' };
+
+const invitation = {
+  id: 'invite-1',
+  status: 'pending' as const,
+  expiresAt: '2026-12-01T00:00:00Z',
+  created: true,
+  delivery: 'email' as const,
+  acceptUrl: 'https://app.example.test/login?invitationId=invite-1',
+  temporaryPassword: null,
+};
+
+function post(path: string, body: unknown, headers: Record<string, string> = jsonHeaders) {
+  return { method: 'POST' as const, headers, body: JSON.stringify(body) };
+}
+
+beforeEach(() => {
+  vi.mocked(createInvitation).mockReset();
+  vi.mocked(updateMember).mockReset();
+  vi.mocked(acceptInvitation).mockReset();
+});
+
+describe('member routes', () => {
+  it('invites a member with 201 and forwards the caller token and organization', async () => {
+    vi.mocked(createInvitation).mockResolvedValue(invitation);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations`,
+      post(`/api/organizations/${ORG}/invitations`, {
+        email: 'Staff@Example.test',
+        role: 'operator',
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    // 响应契约里没有 `created`（那是内部判断用的），route 必须只回 invitation schema 的字段。
+    // 邮箱在契约里 toLowerCase，路由不能把原始大小写传给 RPC —— Auth 侧比对区分大小写。
+    expect(await response.json()).toEqual({
+      invitation: {
+        id: 'invite-1',
+        status: 'pending',
+        expiresAt: '2026-12-01T00:00:00Z',
+        delivery: 'email',
+        acceptUrl: 'https://app.example.test/login?invitationId=invite-1',
+        temporaryPassword: null,
+      },
+    });
+    expect(createInvitation).toHaveBeenCalledWith(
+      env,
+      'valid-token',
+      ORG,
+      'staff@example.test',
+      'operator',
+    );
+  });
+
+  it('answers 200 when the database replayed an existing invitation', async () => {
+    vi.mocked(createInvitation).mockResolvedValue({
+      ...invitation,
+      created: false,
+      delivery: 'reused',
+      acceptUrl: null,
+    });
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations`,
+      post('invite', { email: 'staff@example.test', role: 'admin' }),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    // created 不进响应体，调用方只能靠 delivery 判断这次到底有没有发信。
+    expect(await response.json()).toMatchObject({
+      invitation: { delivery: 'reused', acceptUrl: null },
+    });
+  });
+
+  it('forwards every role the contract allows, including sales and departure', async () => {
+    // 回归：路由层曾硬编码 admin|operator|finance，把 20261202000001_role_split 新增的
+    // sales / departure 挡成 400 'A valid email and assignable role are required'，
+    // 而前端提示照抄这句话——用户邀请「计调」、把成员改成「销售」时看到的是"内容不合法"。
+    for (const role of ['sales', 'departure'] as const) {
+      vi.mocked(createInvitation).mockReset();
+      vi.mocked(createInvitation).mockResolvedValue(invitation);
+      const { testApp, env } = setup();
+
+      const response = await testApp.request(
+        `/api/organizations/${ORG}/invitations`,
+        post('invite', { email: 'staff@example.test', role }),
+        env,
+      );
+
+      expect(response.status).toBe(201);
+      expect(createInvitation).toHaveBeenCalledWith(
+        env,
+        'valid-token',
+        ORG,
+        'staff@example.test',
+        role,
+      );
+    }
+  });
+
+  it('rejects an unknown role at the contract boundary', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations`,
+      post('invite', { email: 'staff@example.test', role: 'guide' }),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: ERROR_CODES.VALIDATION_ERROR,
+      details: { issues: [{ path: 'role', code: 'invalid_value' }] },
+    });
+    expect(createInvitation).not.toHaveBeenCalled();
+  });
+
+  it('rejects an organization header that does not match the verified identity', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations`,
+      post(
+        'invite',
+        { email: 'staff@example.test', role: 'operator' },
+        { ...jsonHeaders, 'X-Organization-ID': OTHER_ORG },
+      ),
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      code: ERROR_CODES.FORBIDDEN,
+      message: 'You cannot manage members in this organization',
+    });
+    expect(createInvitation).not.toHaveBeenCalled();
+  });
+
+  it('rejects a member request with no organization header at all', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations`,
+      post(
+        'invite',
+        { email: 'staff@example.test', role: 'operator' },
+        {
+          Authorization: 'Bearer valid-token',
+          'Content-Type': 'application/json',
+        },
+      ),
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(createInvitation).not.toHaveBeenCalled();
+  });
+
+  it('rejects a member request whose path organization is not the caller organization', async () => {
+    // identity 属于 ORG，但路径写的是 OTHER_ORG，且 header 也配合着写 OTHER_ORG：
+    // 只有第三个条件（路径必须等于 identity.organizationId）能挡住它。
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${OTHER_ORG}/invitations`,
+      post(
+        'invite',
+        { email: 'staff@example.test', role: 'operator' },
+        { ...jsonHeaders, 'X-Organization-ID': OTHER_ORG },
+      ),
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(createInvitation).not.toHaveBeenCalled();
+  });
+
+  it('updates a member role and status through the manager permission', async () => {
+    vi.mocked(updateMember).mockResolvedValue({
+      userId: 'user-2',
+      role: 'finance',
+      status: 'disabled',
+    });
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2`,
+      {
+        method: 'PATCH',
+        headers: jsonHeaders,
+        body: JSON.stringify({ role: 'finance', status: 'disabled' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      member: { userId: 'user-2', role: 'finance', status: 'disabled' },
+    });
+    expect(updateMember).toHaveBeenCalledWith(
+      env,
+      'valid-token',
+      ORG,
+      'user-2',
+      'finance',
+      'disabled',
+    );
+  });
+
+  it('refuses member management to a role without member.manage', async () => {
+    const { testApp, env } = setup(operator);
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2`,
+      {
+        method: 'PATCH',
+        headers: jsonHeaders,
+        body: JSON.stringify({ role: 'finance', status: 'active' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(updateMember).not.toHaveBeenCalled();
+  });
+
+  it('requires a bearer token to accept an invitation', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/invitations/invite-1/accept',
+      { method: 'POST' },
+      env,
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      code: ERROR_CODES.AUTH_REQUIRED,
+      message: 'Authentication is required',
+    });
+    expect(acceptInvitation).not.toHaveBeenCalled();
+  });
+
+  it('rejects a non-bearer authorization scheme on the accept endpoint', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/invitations/invite-1/accept',
+      { method: 'POST', headers: { Authorization: 'Basic dXNlcjpwYXNz' } },
+      env,
+    );
+
+    expect(response.status).toBe(401);
+    expect(acceptInvitation).not.toHaveBeenCalled();
+  });
+
+  it('accepts an invitation with the invitee token, not the caller session', async () => {
+    vi.mocked(acceptInvitation).mockResolvedValue({ organizationId: ORG, role: 'operator' });
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/invitations/invite-1/accept',
+      { method: 'POST', headers: { Authorization: 'bearer invitee-jwt' } },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({
+      membership: { organizationId: ORG, role: 'operator' },
+    });
+    expect(acceptInvitation).toHaveBeenCalledWith(env, 'invitee-jwt', 'invite-1');
+  });
+
+  it('maps an unusable invitation to 403 with the service message', async () => {
+    vi.mocked(acceptInvitation).mockRejectedValue(
+      new ApiHttpError(403, ERROR_CODES.FORBIDDEN, 'Invitation is unavailable'),
+    );
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/invitations/invite-1/accept',
+      { method: 'POST', headers: { Authorization: 'Bearer invitee-jwt' } },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      code: ERROR_CODES.FORBIDDEN,
+      message: 'Invitation is unavailable',
+    });
+  });
+});

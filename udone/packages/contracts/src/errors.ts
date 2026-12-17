@@ -91,6 +91,21 @@ export const ERROR_CODES = {
    * 两类的处理动作不同（先删子级 vs 先改线路），前端必须能分开显示。
    */
   REGION_REFERENCED: 'REGION_REFERENCED',
+  /**
+   * 要把公司里唯一一名启用状态的管理员改岗或停用。
+   *
+   * 不复用 `VALIDATION_ERROR`：这条规则不是「表单填错」，用户按提示重填一次仍然会失败，
+   * 唯一出路是先把别人提成管理员。文案必须直接说出这件事。
+   */
+  MEMBER_LAST_ADMIN: 'MEMBER_LAST_ADMIN',
+  /**
+   * 前端选中的岗位在数据库里还不存在（角色白名单落后于代码）。
+   *
+   * 这是部署问题而不是用户输入问题：`20261202000001_role_split` 没应用时，销售 / 计调
+   * 会在这里被数据库以 22023 拒掉。不复用 `VALIDATION_ERROR`，否则管理员看到的是
+   * 「提交的内容不合法」，查半天也想不到是迁移没跑。
+   */
+  MEMBER_ROLE_UNSUPPORTED: 'MEMBER_ROLE_UNSUPPORTED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

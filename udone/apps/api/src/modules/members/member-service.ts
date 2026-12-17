@@ -39,14 +39,53 @@ async function rpc<T>(
         'An invitation already exists for this email',
       );
     }
-    if (cause instanceof RestRequestError && (cause.status === 400 || cause.status === 422)) {
-      throw new ApiHttpError(
-        400,
-        ERROR_CODES.VALIDATION_ERROR,
-        'The membership request is invalid',
-      );
-    }
     if (cause instanceof RestRequestError) {
+      // PostgREST 把所有数据库异常都压成 400，只剩 code / message 能区分原因。
+      // 不读这两段的话，「不能移除最后一个管理员」会被回成「提交的内容不合法」——
+      // 用户按提示重填一百次也不会成功，因为他要做的是先把别人提成管理员。
+      // 岗位白名单落后（迁移没应用）同样落在 400 上，必须和使用者错误分开。
+      const upstreamCode = cause.upstream?.code;
+      const upstreamMessage = cause.upstream?.message ?? '';
+      if (upstreamCode === '23514' && /retain an active admin/i.test(upstreamMessage)) {
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.MEMBER_LAST_ADMIN,
+          'The organization must keep an active admin',
+        );
+      }
+      if (upstreamCode === '23514' || upstreamCode === '22023') {
+        // 走到这里说明契约里合法的岗位被数据库拒了：
+        //   - 23514：organization_members.role 的 CHECK 还没放宽；
+        //   - 22023：create_organization_invitation / update_organization_member 的入参白名单没更新。
+        // 两者都是「迁移没应用」（20261202000001_role_split），属于部署问题。
+        // 必须打一条带 rpc 名和上游 code 的日志：客户端只能看到「岗位暂不可用」，
+        // 运维要能凭这条日志直接定位到缺哪个迁移。
+        console.error(
+          `[member-role-drift] rpc=${name} upstream=${upstreamCode} organization=${organizationId ?? '-'} message=${upstreamMessage}`,
+        );
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.MEMBER_ROLE_UNSUPPORTED,
+          'The database does not accept this member role yet',
+        );
+      }
+      if (upstreamCode === 'P0002') {
+        throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Member not found');
+      }
+      if (cause.status === 403) {
+        throw new ApiHttpError(
+          403,
+          ERROR_CODES.FORBIDDEN,
+          'Membership management is not permitted',
+        );
+      }
+      if (cause.status === 400 || cause.status === 422) {
+        throw new ApiHttpError(
+          400,
+          ERROR_CODES.VALIDATION_ERROR,
+          'The membership request is invalid',
+        );
+      }
       throw new ApiHttpError(
         500,
         ERROR_CODES.INTERNAL_ERROR,
@@ -246,6 +285,12 @@ export async function acceptInvitation(
   return { organizationId: row.organization_id, role: row.membership_role };
 }
 
-export function isMemberRole(value: unknown): value is MemberRole {
-  return value === 'admin' || value === 'operator' || value === 'finance';
-}
+/*
+ * 这里曾有 isMemberRole()，硬编码 admin|operator|finance 给邀请/改岗做二次白名单。
+ * 20261202000001_role_split 之后契约多出 sales / departure，这个硬编码把合法角色挡成
+ * 400 'A valid email and assignable role are required'，于是「邀请计调」「成员改销售」全线失败，
+ * 而提示语说的是邮箱不合法——用户看到的就是截图里那句"提交的内容不合法"。
+ * 角色白名单的唯一真源是契约 memberRoleSchema（= authRoleSchema），parseJson 已经按它挡过，
+ * 路由层再抄一份只会漂移，故删除；DB 侧未应用迁移的情况由 rpc() 的 22023 分支
+ * 映射成 409 MEMBER_ROLE_UNSUPPORTED，给出可分得清的错误。
+ */

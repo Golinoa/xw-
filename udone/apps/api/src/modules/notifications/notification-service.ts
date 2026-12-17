@@ -85,6 +85,10 @@ export function notificationRepository(
       const rows = await client.rest<Array<{ id: string }>>(`notifications?${query.toString()}`, {
         method: 'PATCH',
         organizationId,
+        // 必须显式要回行：PostgREST 的 PATCH 默认 `Prefer: return=minimal`（204 + 空 body），
+        // 而下面要拿 `rows.length` 当 updated 计数。漏这个头就是 204 → undefined → 读 .length 抛
+        // TypeError → 500「服务暂时不可用」，用户点「标记已读」永远失败。
+        headers: { Prefer: 'return=representation' },
         body: { read_at: new Date().toISOString() },
       });
       return rows.length;

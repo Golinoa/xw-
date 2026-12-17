@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiHttpError } from '../middleware/error-handler';
 import {
   RestConflictError,
+  RestMissingResourceError,
   RestRequestError,
   createRestClient,
   createServiceRestClient,
@@ -229,5 +230,207 @@ describe('schema profiles', () => {
     const headers = headersOf(fetcher);
     expect(headers.get('apikey')).toBe('fixture-service-role-key');
     expect(headers.get('Authorization')).toBe('Bearer fixture-service-role-key');
+  });
+});
+
+function respondWithHeaders(body: string, status: number, extra: Record<string, string>) {
+  const fetcher = vi.fn<typeof fetch>();
+  fetcher.mockImplementation(() => Promise.resolve(new Response(body, { status, headers: extra })));
+  vi.stubGlobal('fetch', fetcher);
+  return fetcher;
+}
+
+describe('restPage totals', () => {
+  it('returns the rows together with the total from Content-Range', async () => {
+    const fetcher = respondWithHeaders(JSON.stringify([{ id: 'customer-1' }]), 200, {
+      'Content-Range': '0-0/37',
+    });
+
+    const page = await createRestClient(environment, 'caller-token').restPage(
+      'customers?select=id&limit=1',
+    );
+
+    expect(page).toEqual({ rows: [{ id: 'customer-1' }], total: 37 });
+    expect(headersOf(fetcher).get('Prefer')).toBe('count=exact');
+  });
+
+  it('reports a zero total when Content-Range is absent, malformed or unbounded', async () => {
+    // 分页器靠 total 画最后一页；一个猜出来的数字会让它多画或少画一页。
+    const cases: Array<Record<string, string>> = [
+      {},
+      { 'Content-Range': 'customers' },
+      { 'Content-Range': '0-9/*' },
+      { 'Content-Range': '0-9/not-a-number' },
+    ];
+
+    for (const headers of cases) {
+      respondWithHeaders('[]', 200, headers);
+
+      const page = await createRestClient(environment, 'caller-token').restPage('customers');
+
+      expect(page).toEqual({ rows: [], total: 0 });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('treats a 204 page as empty', async () => {
+    respondWith('', 204);
+
+    await expect(
+      createRestClient(environment, 'caller-token').restPage('customers'),
+    ).resolves.toEqual({ rows: [], total: 0 });
+  });
+});
+
+describe('upstream error diagnostics', () => {
+  it('keeps the trimmed code, message and hint for in-process triage', async () => {
+    respondWith(
+      JSON.stringify({
+        code: '23514',
+        message: '  cannot remove the last admin  ',
+        hint: '  assign another admin first  ',
+      }),
+      400,
+    );
+
+    const failure = await createRestClient(environment, 'caller-token')
+      .rest('rpc/remove_member')
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(RestRequestError);
+    expect((failure as RestRequestError).upstream).toEqual({
+      code: '23514',
+      message: 'cannot remove the last admin',
+      hint: 'assign another admin first',
+    });
+  });
+
+  it('drops upstream fields that are not non-empty strings', async () => {
+    respondWith(JSON.stringify({ code: 42, message: '   ', hint: null }), 400);
+
+    const failure = await createRestClient(environment, 'caller-token')
+      .rest('rpc/remove_member')
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(RestRequestError);
+    expect((failure as RestRequestError).upstream).toEqual({});
+  });
+
+  it('survives an error body that is not JSON at all', async () => {
+    respondWith('Bad Gateway', 502);
+
+    const failure = await createRestClient(environment, 'caller-token')
+      .rest('customers')
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(RestRequestError);
+    expect((failure as RestRequestError).status).toBe(502);
+    expect((failure as RestRequestError).upstream).toEqual({});
+  });
+
+  it('survives a JSON error body of null', async () => {
+    respondWith('null', 500);
+
+    const failure = await createRestClient(environment, 'caller-token')
+      .rest('customers')
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(RestRequestError);
+    expect((failure as RestRequestError).upstream).toEqual({});
+  });
+});
+
+describe('missing upstream resources', () => {
+  it('maps a 404 to a missing-resource error that names the resource', async () => {
+    // 「迁移没应用」与「代码引用了不存在的函数」都长这样，所以 resource 必须带上，
+    // 且不能带查询串——排查时要去迁移里 grep 这个名字。
+    respondWith(
+      JSON.stringify({
+        code: 'PGRST202',
+        message: 'Could not find the function',
+        hint: 'public.claim_tenant_commands(p_worker, p_limit, p_lease)',
+      }),
+      404,
+    );
+
+    const failure = await createRestClient(environment, 'caller-token')
+      .rest('rpc/claim_tenant_commands?select=id')
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(RestMissingResourceError);
+    expect((failure as RestMissingResourceError).status).toBe(404);
+    expect((failure as RestMissingResourceError).resource).toBe('rpc/claim_tenant_commands');
+    expect((failure as Error).message).toBe('Supabase resource missing: rpc/claim_tenant_commands');
+    expect((failure as RestMissingResourceError).upstream).toEqual({
+      code: 'PGRST202',
+      message: 'Could not find the function',
+      hint: 'public.claim_tenant_commands(p_worker, p_limit, p_lease)',
+    });
+  });
+
+  it('maps PGRST205 (table not in the schema cache) even on a 400', async () => {
+    respondWith(JSON.stringify({ code: 'PGRST205' }), 400);
+
+    const failure = await createRestClient(environment, 'caller-token')
+      .rest('idempotency_records')
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(RestMissingResourceError);
+    expect((failure as RestMissingResourceError).resource).toBe('idempotency_records');
+  });
+});
+
+describe('conflict codes', () => {
+  it.each(['23503', '23001'])('maps the foreign-key code %s to a conflict', async (code) => {
+    respondWith(JSON.stringify({ code }), 400);
+
+    await expect(
+      createRestClient(environment, 'caller-token').rest('tags?id=eq.1', { method: 'DELETE' }),
+    ).rejects.toBeInstanceOf(RestConflictError);
+  });
+});
+
+describe('auth header merging', () => {
+  it('lets the caller override auth headers and adds its own', async () => {
+    const fetcher = respondWith('{}');
+
+    await createRestClient(environment, 'caller-token').auth('/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      body: { email: 'ops@udone.example' },
+      headers: { apikey: 'override-key', 'X-Trace-Id': 'trace-1' },
+    });
+
+    const headers = headersOf(fetcher);
+    expect(headers.get('apikey')).toBe('override-key');
+    expect(headers.get('x-trace-id')).toBe('trace-1');
+    expect(headers.get('content-type')).toBe('application/json');
+  });
+
+  it('sends only Accept-Profile for HEAD', async () => {
+    const fetcher = respondWith('[]');
+
+    await createRestClient(environment, 'caller-token').rest('customers', {
+      method: 'HEAD',
+      profile: 'ops',
+    });
+
+    const headers = headersOf(fetcher);
+    expect(headers.get('Accept-Profile')).toBe('ops');
+    expect(headers.get('Content-Profile')).toBeNull();
+  });
+});
+
+describe('write responses', () => {
+  it('treats a 201 with an empty body as no content', async () => {
+    // Prefer: return=minimal 的写入是 201 + 空 body，直接 json() 会抛一个
+    // 看起来像「上游坏了」的解析错误。
+    respondWith('', 201);
+
+    await expect(
+      createRestClient(environment, 'caller-token').rest('idempotency_records', {
+        method: 'POST',
+        body: { scope: 's' },
+      }),
+    ).resolves.toBeUndefined();
   });
 });
