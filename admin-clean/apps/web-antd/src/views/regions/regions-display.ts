@@ -128,6 +128,7 @@ export function buildRegionTree(
             ? makeUnclassified()
             : {
                 level: index,
+                /* v8 ignore next 1 -- effective.slice(0, index+1) 长度就是 index+1，slice[index] 恒有值，?? '' 只是满足 noUncheckedIndexedAccess 的类型兜底 */
                 name: slice[index] ?? '',
                 parentKey: index === 0 ? null : joinKey(slice.slice(0, index)),
                 routeNames: [],
@@ -147,6 +148,7 @@ export function buildRegionTree(
 
   const needle = keyword.trim().toLowerCase();
   const matches = (node: RawNode): boolean => {
+    /* v8 ignore next 2 -- matches 只在 if (needle) 里被调用，needle 恒非空，这行是防御性兜底 */
     if (!needle) return true;
     if (node.name.toLowerCase().includes(needle)) return true;
     if (node.routeNames.some((name) => name.toLowerCase().includes(needle))) return true;
@@ -172,6 +174,7 @@ export function buildRegionTree(
   const routeCounts = new Map<string, number>();
   for (const key of order) {
     const node = raw.get(key);
+    /* v8 ignore next 1 -- order 里的 key 只在 raw.set 时 push，raw.get 不可能落空 */
     if (!node) continue;
     if (node.parentKey) childCounts.set(node.parentKey, (childCounts.get(node.parentKey) ?? 0) + 1);
     routeCounts.set(key, node.routeNames.length);
@@ -179,6 +182,7 @@ export function buildRegionTree(
 
   // 线路数是「本地区 + 全部子孙」上的线路总数。
   const subtreeRouteCount = (key: string): number => {
+    /* v8 ignore next 1 -- 同一循环给 order 里每个 key 都 set 过 routeCounts，?? 0 取不到 */
     let count = routeCounts.get(key) ?? 0;
     for (const childKey of order) {
       const child = raw.get(childKey);
@@ -194,6 +198,7 @@ export function buildRegionTree(
 
   for (const key of order) {
     const node = raw.get(key);
+    /* v8 ignore next 1 -- 同上：order 的 key 全部来自 raw.set */
     if (!node) continue;
     if (needle && !keep.has(key)) continue;
     const parentScope = node.parentKey ?? '__root__';
@@ -444,6 +449,7 @@ export function regionSwapTarget(
         left.sortOrder - right.sortOrder || left.name.localeCompare(right.name, "zh-Hans-CN"),
     );
   const index = siblings.findIndex((record) => record.id === regionId);
+  /* v8 ignore next 2 -- siblings 用同一个 parentId 过滤，current 必然在内，findIndex 不会 -1 */
   if (index === -1) return null;
   const target = siblings[direction === "up" ? index - 1 : index + 1];
   if (!target) return null;

@@ -427,4 +427,274 @@ describe('createSupabaseRegionRepository.remove', () => {
     const repository = createSupabaseRegionRepository(environment, 'caller-token');
     await expect(repository.remove(ORGANIZATION_ID, 'ghost')).resolves.toBe(false);
   });
+
+  it('DELETE 没有回表现时按未删除处理（返回 false）', async () => {
+    stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-jp', name: '日本' })],
+      },
+      { match: 'routes?organization_id=eq.org-alpha', method: 'GET', rows: [] },
+      {
+        match: 'rest/v1/regions?organization_id=eq.org-alpha&id=eq.r-jp',
+        method: 'DELETE',
+        rows: null,
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await expect(repository.remove(ORGANIZATION_ID, 'r-jp')).resolves.toBe(false);
+  });
+});
+
+describe('path 与统计的边界数据', () => {
+  it('三层树 path 从根拼到自身（祖先链走满两级）', () => {
+    const records = buildRegionRecords(
+      [
+        regionRow({ id: 'r-asia', name: '亚洲' }),
+        regionRow({ id: 'r-jp', name: '日本', parent_id: 'r-asia' }),
+        regionRow({ id: 'r-tk', name: '东京', parent_id: 'r-jp' }),
+      ],
+      [],
+    );
+
+    expect(records.find((record) => record.id === 'r-tk')?.path).toBe('亚洲/日本/东京');
+  });
+
+  it('父子互指成环时 path 计算有界，不会无限走', () => {
+    const records = buildRegionRecords(
+      [
+        regionRow({ id: 'r-a', name: 'A', parent_id: 'r-b' }),
+        regionRow({ id: 'r-b', name: 'B', parent_id: 'r-a' }),
+      ],
+      [],
+    );
+
+    expect(records.find((record) => record.id === 'r-a')?.path).toBe('B/A');
+    expect(records.find((record) => record.id === 'r-b')?.path).toBe('A/B');
+  });
+
+  it('地区接口回 null 体时按空树处理', async () => {
+    stubRest([
+      { match: 'regions?organization_id=eq.org-alpha', method: 'GET', rows: null },
+      { match: 'routes?organization_id=eq.org-alpha', method: 'GET', rows: null },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await expect(repository.list({ organizationId: ORGANIZATION_ID })).resolves.toEqual({
+      items: [],
+      total: 0,
+    });
+  });
+
+  it('线路 region 为 null 或全空白时不计引用', async () => {
+    stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-jp', name: '日本' })],
+      },
+      {
+        match: 'routes?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [{ region: null }, { region: '   ' }],
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    const result = await repository.list({ organizationId: ORGANIZATION_ID });
+
+    expect(result.items[0]?.routeCount).toBe(0);
+  });
+});
+
+describe('create 的写入后读回', () => {
+  it('写入没有回表现时抛 The region was not persisted', async () => {
+    stubRest([{ match: 'rest/v1/regions', method: 'POST', rows: [] }]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await expect(repository.create(ORGANIZATION_ID, { name: '亚洲' })).rejects.toThrow(
+      'The region was not persisted',
+    );
+  });
+
+  it('写回的行读不出记录时同样抛 The region was not persisted', async () => {
+    stubRest([
+      {
+        match: 'rest/v1/regions',
+        method: 'POST',
+        rows: [regionRow({ id: 'r-ghost', name: '亚洲' })],
+      },
+      { match: 'regions?organization_id=eq.org-alpha', method: 'GET', rows: [] },
+      { match: 'routes?organization_id=eq.org-alpha', method: 'GET', rows: [] },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await expect(repository.create(ORGANIZATION_ID, { name: '亚洲' })).rejects.toThrow(
+      'The region was not persisted',
+    );
+  });
+
+  it('上游 500 原样抛出，不被当成重名', async () => {
+    stubRest([
+      {
+        match: 'rest/v1/regions',
+        method: 'POST',
+        rows: [],
+        status: 500,
+        payload: { message: 'boom' },
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await expect(repository.create(ORGANIZATION_ID, { name: '亚洲' })).rejects.toThrow(
+      'Supabase request failed (500)',
+    );
+  });
+});
+
+describe('update 的父级校验与冲突映射', () => {
+  it('新父级不在本组织时抛 RegionParentNotFoundError，且不发 PATCH', async () => {
+    const captured = stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-jp', name: '日本' })],
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await expect(
+      repository.update(ORGANIZATION_ID, 'r-jp', { parentId: 'ghost' }),
+    ).rejects.toBeInstanceOf(RegionParentNotFoundError);
+
+    expect(captured.some((request) => request.method === 'PATCH')).toBe(false);
+  });
+
+  it('合法的换父级会写 parent_id 与 sort_order，祖先链走到底也不报错', async () => {
+    const captured = stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [
+          regionRow({ id: 'r-asia', name: '亚洲' }),
+          regionRow({ id: 'r-cn', name: '国内' }),
+          regionRow({ id: 'r-jp', name: '日本', parent_id: 'r-asia' }),
+        ],
+      },
+      {
+        match: 'rest/v1/regions?organization_id=eq.org-alpha&id=eq.r-jp',
+        method: 'PATCH',
+        rows: [regionRow({ id: 'r-jp', name: '日本', parent_id: 'r-asia', sort_order: 5 })],
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    const updated = await repository.update(ORGANIZATION_ID, 'r-jp', {
+      parentId: 'r-asia',
+      sortOrder: 5,
+    });
+
+    const patch = captured.find((request) => request.method === 'PATCH');
+    expect(patch?.body).toMatchObject({ parent_id: 'r-asia', sort_order: 5 });
+    expect(updated?.path).toBe('亚洲/日本');
+  });
+
+  it('祖先链自身有环时不再往上走，写入照常发出', async () => {
+    const captured = stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [
+          regionRow({ id: 'r-x', name: 'X', parent_id: 'r-a' }),
+          regionRow({ id: 'r-a', name: 'A', parent_id: 'r-b' }),
+          regionRow({ id: 'r-b', name: 'B', parent_id: 'r-a' }),
+        ],
+      },
+      {
+        match: 'rest/v1/regions?organization_id=eq.org-alpha&id=eq.r-x',
+        method: 'PATCH',
+        rows: [regionRow({ id: 'r-x', name: 'X', parent_id: 'r-a' })],
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    const updated = await repository.update(ORGANIZATION_ID, 'r-x', { parentId: 'r-a' });
+
+    expect(captured.some((request) => request.method === 'PATCH')).toBe(true);
+    expect(updated?.id).toBe('r-x');
+  });
+
+  it('PATCH 撞唯一索引时用新名字抛 RegionNameConflictError', async () => {
+    stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-jp', name: '日本' })],
+      },
+      {
+        match: 'rest/v1/regions?organization_id=eq.org-alpha&id=eq.r-jp',
+        method: 'PATCH',
+        rows: [],
+        status: 409,
+        payload: { code: '23505', message: 'duplicate key value' },
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    const failure = await repository
+      .update(ORGANIZATION_ID, 'r-jp', { name: '中国' })
+      .catch((error) => error);
+
+    expect(failure).toBeInstanceOf(RegionNameConflictError);
+    expect((failure as RegionNameConflictError).regionName).toBe('中国');
+  });
+
+  it('只改排序时冲突用当前名字抛 RegionNameConflictError', async () => {
+    stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-jp', name: '日本' })],
+      },
+      {
+        match: 'rest/v1/regions?organization_id=eq.org-alpha&id=eq.r-jp',
+        method: 'PATCH',
+        rows: [],
+        status: 409,
+        payload: { code: '23505', message: 'duplicate key value' },
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    const failure = await repository
+      .update(ORGANIZATION_ID, 'r-jp', { sortOrder: 9 })
+      .catch((error) => error);
+
+    expect(failure).toBeInstanceOf(RegionNameConflictError);
+    expect((failure as RegionNameConflictError).regionName).toBe('日本');
+  });
+
+  it('PATCH 上游 500 原样抛出', async () => {
+    stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-jp', name: '日本' })],
+      },
+      {
+        match: 'rest/v1/regions?organization_id=eq.org-alpha&id=eq.r-jp',
+        method: 'PATCH',
+        rows: [],
+        status: 500,
+        payload: { message: 'boom' },
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await expect(repository.update(ORGANIZATION_ID, 'r-jp', { name: '中国' })).rejects.toThrow(
+      'Supabase request failed (500)',
+    );
+  });
 });

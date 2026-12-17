@@ -292,3 +292,16 @@ describe('toDecideBody', () => {
     expect(body.reason).toHaveLength(DECIDE_REASON_MAX);
   });
 });
+describe('firstQuery 的数组形态', () => {
+  it('多值参数取第一个字符串元素', () => {
+    expect(
+      readExpenseQuery({ guide: ['guide-2'], kind: ['reimburse'], status: ['approved'] }),
+    ).toMatchObject({ guideId: 'guide-2', kind: 'reimburse', status: 'approved' });
+  });
+
+  it('数组首元素不是字符串时按缺省处理', () => {
+    const query = readExpenseQuery({ from: [123], guide: [null] });
+    expect(query.guideId).toBe('');
+    expect(query.from).toBeUndefined();
+  });
+});

@@ -219,6 +219,7 @@ export function buildRegionRecords(
 
 function keywordHit(record: RegionRecord, keyword: string): boolean {
   const needle = keyword.trim().toLowerCase();
+  /* v8 ignore next 1 -- list() 先 trim 再判空，过滤器拿到的 needle 恒非空 */
   if (!needle) return true;
 
   return record.name.toLowerCase().includes(needle) || record.path.toLowerCase().includes(needle);
@@ -378,8 +379,10 @@ export function createSupabaseRegionRepository(
       if (!rows.has(regionId)) return false;
 
       const record = records.find((candidate) => candidate.id === regionId);
+      /* v8 ignore start -- records 由 rows 一一映射而来，find 必命中，右侧与可选链兜底取不到 */
       const childCount = record?.childCount ?? 0;
       const routeCount = record?.routeCount ?? 0;
+      /* v8 ignore stop */
       // 先算引用再删：线路没有任何外键指向地区，数据库不可能替我们挡住这一刀。
       if (childCount > 0 || routeCount > 0) throw new RegionReferencedError(childCount, routeCount);
 

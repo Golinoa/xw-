@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiEnvironment } from '../../middleware/auth';
-import { GuideNameConflictError, createSupabaseGuideRepository } from './guides-service';
+import {
+  GuideNameConflictError,
+  createSupabaseGuideRepository,
+  guideRepository,
+} from './guides-service';
 
 /**
  * 这一层断言的是**发出去的 PostgREST 查询串与请求体**，不是返回值。
@@ -471,5 +475,375 @@ describe('guide schedule query', () => {
     // 未派导游的团必须仍然出现在排期里（待派是排期要回答的问题），只是没有 guideId。
     expect(items[1]?.guideId).toBeUndefined();
     expect(items[1]?.personCount).toBe(3);
+  });
+
+  it('skips both side queries when the window has no orders at all', async () => {
+    const captured = stubRest([{ match: '/rest/v1/orders?', method: 'GET', rows: [] }]);
+
+    const items = await createSupabaseGuideRepository(environment, 'token').schedule(
+      ORGANIZATION_ID,
+      '2026-01-01',
+      '2026-01-31',
+    );
+
+    expect(items).toEqual([]);
+    // 空窗口只该打一次订单查询：guides / customers 的 IN 列表为空时必须直接返回。
+    expect(captured.map((request) => request.url.split('/rest/v1/')[1]?.split('?')[0])).toEqual([
+      'orders',
+    ]);
+  });
+});
+
+describe('guide expense joins with nothing to resolve', () => {
+  it('does not query orders when no expense row carries an order id', async () => {
+    const captured = stubRest([
+      { match: '/rest/v1/guide_expenses?', method: 'GET', rows: [expenseRow({ order_id: null })] },
+      { match: '/rest/v1/guides?', method: 'GET', rows: [{ id: 'guide-1', name: '李导' }] },
+    ]);
+
+    const result = await createSupabaseGuideRepository(environment, 'token').listExpenses({
+      organizationId: ORGANIZATION_ID,
+      guideId: 'guide-1',
+      page: 1,
+      pageSize: 15,
+      sort: 'occurredOn',
+      order: 'desc',
+    });
+
+    expect(result.items[0]).toMatchObject({ guideName: '李导' });
+    expect(result.items[0]?.orderId).toBeUndefined();
+    expect(captured.some((request) => request.url.includes('/rest/v1/orders?'))).toBe(false);
+  });
+});
+
+describe('guide name joins are best effort', () => {
+  it('keeps the expense row when the guide name query fails', async () => {
+    stubRest([
+      {
+        match: 'rpc/decide_guide_expense',
+        method: 'POST',
+        rows: [{ error_code: null, expense_status: 'approved' }],
+      },
+      {
+        match: '/rest/v1/guide_expenses?',
+        method: 'GET',
+        rows: [expenseRow({ status: 'approved' })],
+      },
+      {
+        match: '/rest/v1/guides?',
+        method: 'GET',
+        rows: [],
+        status: 500,
+        payload: { code: 'XX000', message: 'boom' },
+      },
+      { match: '/rest/v1/orders?', method: 'GET', rows: [{ id: 'order-1', order_number: 'SO-1' }] },
+    ]);
+
+    const result = await createSupabaseGuideRepository(environment, 'token').decideExpense(
+      ORGANIZATION_ID,
+      'exp-1',
+      'approve',
+    );
+
+    expect(result).toMatchObject({ ok: true, expense: { guideName: '', orderNumber: 'SO-1' } });
+  });
+
+  it('keeps the expense row when the order number query fails', async () => {
+    stubRest([
+      {
+        match: 'rpc/decide_guide_expense',
+        method: 'POST',
+        rows: [{ error_code: null, expense_status: 'approved' }],
+      },
+      {
+        match: '/rest/v1/guide_expenses?',
+        method: 'GET',
+        rows: [expenseRow({ status: 'approved' })],
+      },
+      { match: '/rest/v1/guides?', method: 'GET', rows: [{ id: 'guide-1', name: '李导' }] },
+      {
+        match: '/rest/v1/orders?',
+        method: 'GET',
+        rows: [],
+        status: 500,
+        payload: { code: 'XX000', message: 'boom' },
+      },
+    ]);
+
+    const result = await createSupabaseGuideRepository(environment, 'token').decideExpense(
+      ORGANIZATION_ID,
+      'exp-1',
+      'approve',
+    );
+
+    expect(result).toMatchObject({ ok: true, expense: { guideName: '李导' } });
+    expect(result.ok && result.expense.orderNumber).toBeUndefined();
+  });
+
+  it('keeps the schedule row when the customer name query fails', async () => {
+    stubRest([
+      { match: '/rest/v1/orders?', method: 'GET', rows: [orderRow()] },
+      { match: '/rest/v1/guides?', method: 'GET', rows: [{ id: 'guide-1', name: '李导' }] },
+      {
+        match: '/rest/v1/customers?',
+        method: 'GET',
+        rows: [],
+        status: 500,
+        payload: { code: 'XX000', message: 'boom' },
+      },
+    ]);
+
+    const items = await createSupabaseGuideRepository(environment, 'token').schedule(
+      ORGANIZATION_ID,
+      '2026-12-01',
+      '2026-12-31',
+    );
+
+    expect(items[0]).toMatchObject({ customerName: '', guideName: '李导' });
+  });
+});
+
+describe('guide expense decision against a vanished row', () => {
+  it('reports NOT_FOUND when the row disappears between the RPC and the re-read', async () => {
+    stubRest([
+      {
+        match: 'rpc/decide_guide_expense',
+        method: 'POST',
+        rows: [{ error_code: null, expense_status: 'approved' }],
+      },
+      { match: '/rest/v1/guide_expenses?', method: 'GET', rows: [] },
+    ]);
+
+    const result = await createSupabaseGuideRepository(environment, 'token').decideExpense(
+      ORGANIZATION_ID,
+      'exp-9',
+      'approve',
+    );
+
+    expect(result).toEqual({ ok: false, errorCode: 'NOT_FOUND' });
+  });
+});
+
+describe('guide write failures', () => {
+  it('throws when the insert reports no representation row', async () => {
+    stubRest([{ match: '/rest/v1/guides', method: 'POST', rows: [] }]);
+
+    await expect(
+      createSupabaseGuideRepository(environment, 'token').create(ORGANIZATION_ID, { name: '李导' }),
+    ).rejects.toThrow('The guide was not persisted');
+  });
+
+  it('rethrows a non conflict failure from the insert', async () => {
+    stubRest([
+      {
+        match: '/rest/v1/guides',
+        method: 'POST',
+        rows: [],
+        status: 500,
+        payload: { code: 'XX000', message: 'boom' },
+      },
+    ]);
+
+    await expect(
+      createSupabaseGuideRepository(environment, 'token').create(ORGANIZATION_ID, { name: '李导' }),
+    ).rejects.toThrow('Supabase request failed (500)');
+  });
+
+  it('sends every optional guide column the caller provided on update', async () => {
+    const captured = stubRest([{ match: '/rest/v1/guides?', method: 'PATCH', rows: [guideRow()] }]);
+
+    await createSupabaseGuideRepository(environment, 'token').update(ORGANIZATION_ID, 'guide-1', {
+      idCardMasked: '1101**********1234',
+      languages: ['zh'],
+      name: '李导',
+      phone: null,
+      remark: '新证件待补',
+      status: 'inactive',
+    });
+
+    const request = captured.find((item) => item.method === 'PATCH');
+    expect(request?.body).toMatchObject({
+      id_card_masked: '1101**********1234',
+      languages: ['zh'],
+      name: '李导',
+      phone: null,
+      remark: '新证件待补',
+      status: 'inactive',
+    });
+  });
+
+  it('turns a unique violation on update into GuideNameConflictError', async () => {
+    stubRest([
+      {
+        match: '/rest/v1/guides?',
+        method: 'PATCH',
+        rows: [],
+        status: 409,
+        payload: { message: 'duplicate key value violates unique constraint' },
+      },
+    ]);
+
+    await expect(
+      createSupabaseGuideRepository(environment, 'token').update(ORGANIZATION_ID, 'guide-1', {
+        name: '李导',
+      }),
+    ).rejects.toThrow(GuideNameConflictError);
+  });
+
+  it('rethrows a non conflict failure from the update', async () => {
+    stubRest([
+      {
+        match: '/rest/v1/guides?',
+        method: 'PATCH',
+        rows: [],
+        status: 500,
+        payload: { code: 'XX000', message: 'boom' },
+      },
+    ]);
+
+    await expect(
+      createSupabaseGuideRepository(environment, 'token').update(ORGANIZATION_ID, 'guide-1', {}),
+    ).rejects.toThrow('Supabase request failed (500)');
+  });
+
+  it('throws when the expense insert reports no representation row', async () => {
+    stubRest([
+      { match: '/rest/v1/guides?', method: 'GET', rows: [guideRow()] },
+      { match: '/rest/v1/guide_expenses', method: 'POST', rows: [] },
+    ]);
+
+    await expect(
+      createSupabaseGuideRepository(environment, 'token').createExpense(
+        ORGANIZATION_ID,
+        'guide-1',
+        { kind: 'advance', amount: 1500, occurredOn: '2026-12-10' },
+      ),
+    ).rejects.toThrow('The guide expense was not persisted');
+  });
+
+  it('names the conflict with an empty string when the update carried no name', async () => {
+    stubRest([
+      {
+        match: '/rest/v1/guides?',
+        method: 'PATCH',
+        rows: [],
+        status: 409,
+        payload: { message: 'duplicate key value violates unique constraint' },
+      },
+    ]);
+
+    const failure = await createSupabaseGuideRepository(environment, 'token')
+      .update(ORGANIZATION_ID, 'guide-1', { status: 'inactive' })
+      .catch((cause: unknown) => cause);
+
+    expect(failure).toBeInstanceOf(GuideNameConflictError);
+    expect((failure as GuideNameConflictError).guideName).toBe('');
+  });
+});
+
+describe('optional guide and expense columns', () => {
+  it('keeps the guide remark and the expense remark when they are set', async () => {
+    stubRest([
+      { match: '/rest/v1/guides?', method: 'GET', rows: [guideRow({ remark: '只接小团' })] },
+      {
+        match: '/rest/v1/guide_expenses?',
+        method: 'GET',
+        rows: [expenseRow({ remark: '现金已垫付' })],
+      },
+    ]);
+    const guides = createSupabaseGuideRepository(environment, 'token');
+
+    const page = await guides.list(baseFilter);
+    const expenses = await guides.listExpenses({
+      organizationId: ORGANIZATION_ID,
+      guideId: 'guide-1',
+      page: 1,
+      pageSize: 15,
+      sort: 'occurredOn',
+      order: 'desc',
+    });
+
+    expect(page.items[0]?.remark).toBe('只接小团');
+    expect(expenses.items[0]?.remark).toBe('现金已垫付');
+  });
+
+  it('re-reads a decided expense that has no order attached', async () => {
+    stubRest([
+      {
+        match: 'rpc/decide_guide_expense',
+        method: 'POST',
+        rows: [{ error_code: null, expense_status: 'approved' }],
+      },
+      {
+        match: '/rest/v1/guide_expenses?',
+        method: 'GET',
+        rows: [expenseRow({ order_id: null, status: 'approved' })],
+      },
+      { match: '/rest/v1/guides?', method: 'GET', rows: [{ id: 'guide-1', name: '李导' }] },
+    ]);
+
+    const result = await createSupabaseGuideRepository(environment, 'token').decideExpense(
+      ORGANIZATION_ID,
+      'exp-1',
+      'approve',
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected the decision to succeed');
+    expect(result.expense.guideName).toBe('李导');
+    expect(result.expense.orderId).toBeUndefined();
+    expect(result.expense.orderNumber).toBeUndefined();
+  });
+
+  it('creates a reimbursement with no order and no order number', async () => {
+    stubRest([
+      { match: '/rest/v1/guides?', method: 'GET', rows: [guideRow()] },
+      {
+        match: '/rest/v1/guide_expenses',
+        method: 'POST',
+        rows: [expenseRow({ kind: 'reimburse', order_id: null })],
+      },
+    ]);
+
+    const expense = await createSupabaseGuideRepository(environment, 'token').createExpense(
+      ORGANIZATION_ID,
+      'guide-1',
+      { kind: 'reimburse', amount: 260, occurredOn: '2026-12-12' },
+    );
+
+    expect(expense).toMatchObject({ guideName: '李导', kind: 'reimburse' });
+    expect(expense?.orderNumber).toBeUndefined();
+  });
+
+  it('leaves route name and return date out of a schedule row that has neither', async () => {
+    stubRest([
+      {
+        match: '/rest/v1/orders?',
+        method: 'GET',
+        rows: [orderRow({ return_date: null, route_name: null })],
+      },
+      { match: '/rest/v1/guides?', method: 'GET', rows: [{ id: 'guide-1', name: '李导' }] },
+      { match: '/rest/v1/customers?', method: 'GET', rows: [{ id: 'cust-1', name: '张三' }] },
+    ]);
+
+    const items = await createSupabaseGuideRepository(environment, 'token').schedule(
+      ORGANIZATION_ID,
+      '2026-12-01',
+      '2026-12-31',
+    );
+
+    expect(items[0]?.routeName).toBeUndefined();
+    expect(items[0]?.returnDate).toBeUndefined();
+    expect(items[0]?.customerName).toBe('张三');
+  });
+});
+
+describe('guide repository injection point', () => {
+  it('falls back to the Supabase repository when no test repository is bound', async () => {
+    stubRest([{ match: '/rest/v1/guides?', method: 'GET', rows: [] }]);
+
+    const page = await guideRepository(environment, 'token').list(baseFilter);
+
+    expect(page).toEqual({ items: [], total: 0 });
   });
 });

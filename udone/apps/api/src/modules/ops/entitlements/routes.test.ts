@@ -1131,3 +1131,982 @@ describe('GET /entitlement-snapshots/:snapshotId', () => {
     expect(response.status).toBe(503);
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 覆盖率补测：上面覆盖的是「翻译对不对」，这一段覆盖的是「每条上游失败都翻成了
+// 契约里写的那一种错误」。两类断言刻意放在一起：前者的夹具是成功信封，后者的
+// 夹具就是上游真实会返回的那一行 JSON。
+// ─────────────────────────────────────────────────────────────────────────────
+
+const SUBSCRIPTION_BODY = {
+  customerId: CUSTOMER_ID,
+  contractItemId: CONTRACT_ITEM_ID,
+  billingCycle: 'yearly',
+  startsOn: '2026-01-01',
+};
+
+const LICENSE_BODY = {
+  customerId: CUSTOMER_ID,
+  contractItemId: CONTRACT_ITEM_ID,
+  licenseMode: 'perpetual',
+  validFrom: '2026-02-01',
+};
+
+const CHANGE_BODY = { changeType: 'quota_change', reason: '客户扩席' };
+
+/** 上游桩：`get_current_ops_context` 永远正常，业务 rpc 交给 `responder` 决定。 */
+function stubUpstream(permissions: string[], responder: (rpcName: string) => Response): string[] {
+  const called: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+      if (rpcName === 'get_current_ops_context') return json([opsContextRow(permissions)]);
+      if (!rpcName) throw new Error(`unexpected request: ${url}`);
+      called.push(rpcName);
+      rpcBodies.push({
+        name: rpcName,
+        body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+      });
+      return responder(rpcName);
+    }),
+  );
+  return called;
+}
+
+/** 传输层直接炸（DNS、连接被掐）：没有 Response，只有异常。 */
+function stubTransportFailure(permissions: string[]): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/rpc/get_current_ops_context')) return json([opsContextRow(permissions)]);
+      throw new Error('socket hang up');
+    }),
+  );
+}
+
+describe('callOpsRpc 把上游失败翻成契约错误码', () => {
+  it('409 是 CONFLICT 而不是 503', async () => {
+    stubUpstream(ALL_PERMISSIONS, () => json({ message: 'duplicate key' }, 409));
+    const response = await call(path(OPS_ROUTES.createOpsSubscription.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: SUBSCRIPTION_BODY,
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The entitlement directory reported a conflict',
+    });
+  });
+
+  it('403 是 FORBIDDEN（策略层拒绝，不是我们没权限）', async () => {
+    stubUpstream(ALL_PERMISSIONS, () => json({ message: 'row level security' }, 403));
+    const response = await call(path(OPS_ROUTES.listOpsSubscriptions.path));
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The entitlement directory refused this request',
+    });
+  });
+
+  it.each([400, 422])('上游 %i 是 400 VALIDATION_ERROR', async (status) => {
+    stubUpstream(ALL_PERMISSIONS, () => json({ message: 'bad argument' }, status));
+    const response = await call(path(OPS_ROUTES.listOpsLicenses.path));
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The entitlement directory rejected the request',
+    });
+  });
+
+  it('其余 5xx 是 503，并带上 requestId 供对账', async () => {
+    stubUpstream(ALL_PERMISSIONS, () => json({ message: 'boom' }, 500));
+    const response = await call(path(OPS_ROUTES.listOpsSubscriptions.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The entitlement directory is unavailable',
+    });
+  });
+
+  it('传输层异常同样是 503', async () => {
+    stubTransportFailure(ALL_PERMISSIONS);
+    const response = await call(path(OPS_ROUTES.listOpsSubscriptions.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ message: 'The entitlement directory is unavailable' });
+  });
+
+  it('出站形状违约回 503 并留一条结构化日志', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    stubUpstream(ALL_PERMISSIONS, () => json({ status: 'ok' }));
+
+    const response = await call(path(OPS_ROUTES.listOpsSubscriptions.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      message: 'The entitlement directory returned an unexpected shape',
+    });
+    const logged = JSON.parse(String(error.mock.calls[0]?.[0])) as {
+      event: string;
+      rpc: string;
+      issues: Array<{ path: string; code: string }>;
+    };
+    expect(logged.event).toBe('ops_rpc_shape_invalid');
+    expect(logged.rpc).toBe('list_subscriptions');
+    expect(logged.issues.map((issue) => issue.path)).toEqual(['items', 'total']);
+  });
+});
+
+describe('parseListQuery 的入站校验', () => {
+  it('customerId 不是 uuid 时 400，且不落到 RPC', async () => {
+    const called = stubFetch({ rpc: {} });
+    const response = await call(path(OPS_ROUTES.listOpsSubscriptions.path), {
+      query: { customerId: 'not-a-uuid' },
+    });
+
+    expect(response.status).toBe(400);
+    expect(called).toEqual([]);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The query parameters are invalid',
+      details: { issues: [{ path: 'customerId', code: 'invalid_format' }] },
+    });
+  });
+});
+
+describe('POST /subscriptions 的其余拒绝理由', () => {
+  it.each([
+    {
+      label: '合同条目不存在',
+      envelope: { status: 'contract_item_not_found' },
+      status: 404,
+      details: { resource: 'contractItem' },
+    },
+    {
+      label: '客户与合同不一致',
+      envelope: { status: 'customer_mismatch', contract_customer_id: CUSTOMER_ID },
+      status: 400,
+      details: { reason: 'CUSTOMER_MISMATCH', contractCustomerId: CUSTOMER_ID },
+    },
+    {
+      label: '合同未生效',
+      envelope: { status: 'contract_not_active', contract_status: 'draft' },
+      status: 409,
+      details: { reason: 'CONTRACT_NOT_ACTIVE', contractStatus: 'draft' },
+    },
+    {
+      label: '销售方式不匹配',
+      envelope: { status: 'sales_mode_mismatch', sales_mode: 'saas' },
+      status: 400,
+      details: { reason: 'SALES_MODE_MISMATCH', salesMode: 'saas' },
+    },
+    {
+      label: '计费周期非法',
+      envelope: { status: 'invalid_billing_cycle' },
+      status: 400,
+      details: { reason: 'INVALID_BILLING_CYCLE', field: 'billingCycle' },
+    },
+    {
+      label: '缺开始日期',
+      envelope: { status: 'start_date_required' },
+      status: 400,
+      details: { reason: 'START_DATE_REQUIRED', field: 'startsOn' },
+    },
+    {
+      label: '周期非法',
+      envelope: { status: 'invalid_period' },
+      status: 400,
+      details: { reason: 'INVALID_PERIOD', field: 'endsOn' },
+    },
+    {
+      label: '重复订阅',
+      envelope: { status: 'duplicate_subscription' },
+      status: 409,
+      details: { reason: 'DUPLICATE_SUBSCRIPTION' },
+    },
+    {
+      label: '功能键未知',
+      envelope: { status: 'feature_unknown', feature_key: 'ghost_feature' },
+      status: 400,
+      details: { reason: 'FEATURE_UNKNOWN', featureKey: 'ghost_feature' },
+    },
+    {
+      label: '功能重复',
+      envelope: { status: 'feature_duplicate' },
+      status: 400,
+      details: { reason: 'FEATURE_DUPLICATE' },
+    },
+    {
+      label: '功能键为空',
+      envelope: { status: 'feature_key_required' },
+      status: 400,
+      details: { reason: 'FEATURE_KEY_REQUIRED', field: 'features[].featureKey' },
+    },
+    {
+      label: '功能行非法',
+      envelope: { status: 'feature_invalid', feature_key: 'bad_feature' },
+      status: 400,
+      details: { reason: 'FEATURE_INVALID', featureKey: 'bad_feature' },
+    },
+  ])('$label', async ({ envelope, status, details }) => {
+    stubFetch({ rpc: { create_subscription: envelope } });
+    const response = await call(path(OPS_ROUTES.createOpsSubscription.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: SUBSCRIPTION_BODY,
+    });
+
+    expect(response.status).toBe(status);
+    expect(response.body).toMatchObject({ details });
+  });
+});
+
+describe('建订阅时快照的两侧', () => {
+  it('没有快照时 snapshot 是 null 而不是缺失键', async () => {
+    stubFetch({
+      rpc: {
+        create_subscription: { status: 'ok', subscription: subscriptionRow(), snapshot: null },
+      },
+    });
+    const response = await call(path(OPS_ROUTES.createOpsSubscription.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: SUBSCRIPTION_BODY,
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({ subscription: { id: SUBSCRIPTION_ID }, snapshot: null });
+    expect(Object.keys(response.body as Record<string, unknown>)).toContain('snapshot');
+  });
+});
+
+describe('POST /licenses 的其余拒绝理由', () => {
+  it.each([
+    {
+      label: '合同条目不存在',
+      envelope: { status: 'contract_item_not_found' },
+      status: 404,
+      details: { resource: 'contractItem' },
+    },
+    {
+      label: '客户与合同不一致',
+      envelope: { status: 'customer_mismatch', contract_customer_id: CUSTOMER_ID },
+      status: 400,
+      details: { reason: 'CUSTOMER_MISMATCH', contractCustomerId: CUSTOMER_ID },
+    },
+    {
+      label: '合同未生效',
+      envelope: { status: 'contract_not_active', contract_status: 'draft' },
+      status: 409,
+      details: { reason: 'CONTRACT_NOT_ACTIVE', contractStatus: 'draft' },
+    },
+    {
+      label: '销售方式不匹配',
+      envelope: { status: 'sales_mode_mismatch', sales_mode: 'private' },
+      status: 400,
+      details: { reason: 'SALES_MODE_MISMATCH', salesMode: 'private' },
+    },
+    {
+      label: '授权模式非法',
+      envelope: { status: 'invalid_license_mode' },
+      status: 400,
+      details: { reason: 'INVALID_LICENSE_MODE', field: 'licenseMode' },
+    },
+    {
+      label: '永久授权带有效期',
+      envelope: { status: 'perpetual_with_valid_to' },
+      status: 400,
+      details: { reason: 'PERPETUAL_WITH_VALID_TO', field: 'validTo' },
+    },
+    {
+      label: '期限授权缺有效期',
+      envelope: { status: 'term_requires_valid_to' },
+      status: 400,
+      details: { reason: 'TERM_REQUIRES_VALID_TO', field: 'validTo' },
+    },
+    {
+      label: '缺生效日',
+      envelope: { status: 'valid_from_required' },
+      status: 400,
+      details: { reason: 'VALID_FROM_REQUIRED', field: 'validFrom' },
+    },
+    {
+      label: '有效期非法',
+      envelope: { status: 'invalid_period' },
+      status: 400,
+      details: { reason: 'INVALID_PERIOD', field: 'validTo' },
+    },
+    {
+      label: '维护期非法',
+      envelope: { status: 'invalid_maintenance_period' },
+      status: 400,
+      details: { reason: 'INVALID_MAINTENANCE_PERIOD', field: 'maintenanceUntil' },
+    },
+    {
+      label: '重复授权',
+      envelope: { status: 'duplicate_license' },
+      status: 409,
+      details: { reason: 'DUPLICATE_LICENSE' },
+    },
+    {
+      label: '功能键为空',
+      envelope: { status: 'feature_key_required' },
+      status: 400,
+      details: { reason: 'FEATURE_KEY_REQUIRED', field: 'features[].featureKey' },
+    },
+  ])('$label', async ({ envelope, status, details }) => {
+    stubFetch({ rpc: { create_license: envelope } });
+    const response = await call(path(OPS_ROUTES.createOpsLicense.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: LICENSE_BODY,
+    });
+
+    expect(response.status).toBe(status);
+    expect(response.body).toMatchObject({ details });
+  });
+});
+
+describe('建授权时快照的两侧', () => {
+  it('带快照回 201 并转换快照字段', async () => {
+    stubFetch({
+      rpc: { create_license: { status: 'ok', license: licenseRow(), snapshot: snapshotRow() } },
+    });
+    const response = await call(path(OPS_ROUTES.createOpsLicense.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: LICENSE_BODY,
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      license: { licenseNo: 'LIC-000001', licenseMode: 'perpetual' },
+      snapshot: { contentHash: CONTENT_HASH },
+    });
+    expect(rpcBodies[0]?.body).toEqual({
+      p_customer_id: CUSTOMER_ID,
+      p_contract_item_id: CONTRACT_ITEM_ID,
+      p_deployment_instance_id: null,
+      p_license_mode: 'perpetual',
+      p_valid_from: '2026-02-01',
+      p_valid_to: null,
+      p_maintenance_until: null,
+      p_features: null,
+      p_reason: null,
+    });
+  });
+
+  it('没有快照时 snapshot 是 null', async () => {
+    stubFetch({ rpc: { create_license: { status: 'ok', license: licenseRow(), snapshot: null } } });
+    const response = await call(path(OPS_ROUTES.createOpsLicense.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: LICENSE_BODY,
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({ snapshot: null });
+  });
+});
+
+describe('GET /licenses/:licenseId 未找到', () => {
+  it('license_not_found 回 404 并指明资源', async () => {
+    stubFetch({ rpc: { get_license: { status: 'license_not_found' } } });
+    const response = await call(path(OPS_ROUTES.getOpsLicense.path));
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'The license does not exist',
+      details: { resource: 'license' },
+    });
+  });
+
+  it('没有当前快照时 snapshot 是 null', async () => {
+    stubFetch({
+      rpc: {
+        get_license: {
+          status: 'ok',
+          license: licenseRow({ current_snapshot_id: null, snapshot: null }),
+          snapshot: null,
+          change_requests: [],
+          deployment: null,
+        },
+      },
+    });
+    const response = await call(path(OPS_ROUTES.getOpsLicense.path));
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ snapshot: null, changeRequests: [], deployment: null });
+  });
+});
+
+describe('POST /licenses/:licenseId/change-requests', () => {
+  it('建变更单回 201，subjectType 是 license', async () => {
+    stubFetch({
+      rpc: {
+        create_entitlement_change_request: {
+          status: 'ok',
+          change_request: changeRequestRow({ subject_type: 'license', subject_id: LICENSE_ID }),
+          diff: diffRow(),
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.createOpsLicenseChangeRequest.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {
+        ...CHANGE_BODY,
+        proposedFeatures: [{ featureKey: 'feature_c' }],
+        effectiveOn: '2026-05-01',
+      },
+    });
+
+    expect(response.status).toBe(201);
+    expect(rpcBodies[0]?.body).toEqual({
+      p_subject_type: 'license',
+      p_subject_id: LICENSE_ID,
+      p_change_type: 'quota_change',
+      p_reason: '客户扩席',
+      p_proposed_features: [{ featureKey: 'feature_c' }],
+      p_effective_on: '2026-05-01',
+    });
+    expect(response.body).toMatchObject({
+      changeRequest: { id: CHANGE_REQUEST_ID, subjectType: 'license' },
+      diff: { removed: [], changed: [] },
+    });
+  });
+
+  it.each([
+    {
+      label: '授权不存在',
+      envelope: { status: 'license_not_found' },
+      status: 404,
+      details: { resource: 'license' },
+    },
+    {
+      label: '主体类型非法',
+      envelope: { status: 'invalid_subject_type' },
+      status: 400,
+      details: { reason: 'INVALID_SUBJECT_TYPE' },
+    },
+    {
+      label: '变更类型非法',
+      envelope: { status: 'invalid_change_type' },
+      status: 400,
+      details: { reason: 'INVALID_CHANGE_TYPE', field: 'changeType' },
+    },
+    {
+      label: '缺理由',
+      envelope: { status: 'reason_required' },
+      status: 400,
+      details: { reason: 'REASON_REQUIRED', field: 'reason' },
+    },
+    {
+      label: '主体未生效',
+      envelope: { status: 'subject_not_active', current_status: 'draft' },
+      status: 409,
+      details: { reason: 'SUBJECT_NOT_ACTIVE', currentStatus: 'draft' },
+    },
+    {
+      label: '功能重复',
+      envelope: { status: 'feature_duplicate' },
+      status: 400,
+      details: { reason: 'FEATURE_DUPLICATE' },
+    },
+  ])('$label', async ({ envelope, status, details }) => {
+    stubFetch({ rpc: { create_entitlement_change_request: envelope } });
+    const response = await call(path(OPS_ROUTES.createOpsLicenseChangeRequest.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: CHANGE_BODY,
+    });
+
+    expect(response.status).toBe(status);
+    expect(response.body).toMatchObject({ details });
+  });
+});
+
+describe('POST /subscriptions/:subscriptionId/change-requests 的上游 not found', () => {
+  it('subscription_not_found 回 404 并指明订阅', async () => {
+    stubFetch({
+      rpc: { create_entitlement_change_request: { status: 'subscription_not_found' } },
+    });
+
+    const response = await call(path(OPS_ROUTES.createOpsSubscriptionChangeRequest.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: CHANGE_BODY,
+    });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      message: 'The subscription does not exist',
+      details: { resource: 'subscription' },
+    });
+    expect(rpcBodies[0]?.body).toMatchObject({
+      p_subject_type: 'subscription',
+      p_subject_id: SUBSCRIPTION_ID,
+      p_proposed_features: null,
+      p_effective_on: null,
+    });
+  });
+});
+
+describe('POST /licenses/:licenseId/transition', () => {
+  it('submit 回 200 且不下发命令', async () => {
+    stubFetch({
+      rpc: {
+        transition_entitlement_subject: { status: 'ok', license: licenseRow({ status: 'active' }) },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsLicense.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'submit', reason: '确认上线', version: 2 },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      license: { id: LICENSE_ID, status: 'active' },
+      command: null,
+    });
+    expect(rpcBodies[0]?.body).toEqual({
+      p_subject_type: 'license',
+      p_subject_id: LICENSE_ID,
+      p_action: 'submit',
+      p_reason: '确认上线',
+      p_expected_version: 2,
+    });
+  });
+
+  it('suspend 回 202（命令由 o-t10 落地）', async () => {
+    stubFetch({
+      rpc: {
+        transition_entitlement_subject: {
+          status: 'ok',
+          license: licenseRow({ status: 'suspended' }),
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsLicense.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'suspend' },
+    });
+
+    expect(response.status).toBe(202);
+    expect(response.body).toMatchObject({ license: { status: 'suspended' }, command: null });
+    expect(rpcBodies[0]?.body).toEqual({
+      p_subject_type: 'license',
+      p_subject_id: LICENSE_ID,
+      p_action: 'suspend',
+      p_reason: null,
+      p_expected_version: null,
+    });
+  });
+
+  it.each([
+    {
+      label: '授权不存在',
+      envelope: { status: 'license_not_found' },
+      status: 404,
+      details: { resource: 'license' },
+    },
+    {
+      label: '主体类型非法',
+      envelope: { status: 'invalid_subject_type' },
+      status: 400,
+      details: { reason: 'INVALID_SUBJECT_TYPE' },
+    },
+    {
+      label: '动作非法',
+      envelope: { status: 'invalid_action' },
+      status: 400,
+      details: { reason: 'INVALID_ACTION' },
+    },
+    {
+      label: '版本冲突',
+      envelope: { status: 'version_mismatch', current_version: 4 },
+      status: 409,
+      details: { reason: 'VERSION_MISMATCH', currentVersion: 4 },
+    },
+    {
+      label: '待审批',
+      envelope: { status: 'approval_required', current_status: 'pending_approval' },
+      status: 409,
+      details: { reason: 'APPROVAL_REQUIRED', currentStatus: 'pending_approval' },
+    },
+    {
+      label: '状态不允许',
+      envelope: {
+        status: 'invalid_transition',
+        current_status: 'draft',
+        allowed_actions: ['submit', 'revoke'],
+      },
+      status: 409,
+      details: {
+        reason: 'INVALID_TRANSITION',
+        currentStatus: 'draft',
+        allowedActions: ['submit', 'revoke'],
+      },
+    },
+    {
+      label: '缺理由',
+      envelope: { status: 'reason_required' },
+      status: 400,
+      details: { reason: 'REASON_REQUIRED', field: 'reason' },
+    },
+    {
+      label: '缺快照',
+      envelope: { status: 'snapshot_required' },
+      status: 409,
+      details: { reason: 'SNAPSHOT_REQUIRED' },
+    },
+    {
+      label: '尚未到期',
+      envelope: { status: 'not_expired', expiry_date: null },
+      status: 409,
+      details: { reason: 'NOT_EXPIRED', expiryDate: null },
+    },
+  ])('$label', async ({ envelope, status, details }) => {
+    stubFetch({ rpc: { transition_entitlement_subject: envelope } });
+    const response = await call(path(OPS_ROUTES.transitionOpsLicense.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'mark_expired' },
+    });
+
+    expect(response.status).toBe(status);
+    expect(response.body).toMatchObject({ details });
+  });
+});
+
+describe('POST /subscriptions/:subscriptionId/transition 的上游 not found', () => {
+  it('subscription_not_found 回 404 并指明订阅', async () => {
+    stubFetch({
+      rpc: { transition_entitlement_subject: { status: 'subscription_not_found' } },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsSubscription.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'submit' },
+    });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      message: 'The subscription does not exist',
+      details: { resource: 'subscription' },
+    });
+  });
+});
+
+describe('POST /entitlement-change-requests/:changeRequestId/transition 的其余信封', () => {
+  it.each([
+    {
+      label: '变更单不存在',
+      envelope: { status: 'change_request_not_found' },
+      status: 404,
+      details: { resource: 'changeRequest' },
+    },
+    {
+      label: '动作非法',
+      envelope: { status: 'invalid_action' },
+      status: 400,
+      details: { reason: 'INVALID_ACTION' },
+    },
+    {
+      label: '版本冲突',
+      envelope: { status: 'version_mismatch', current_version: 5 },
+      status: 409,
+      details: { reason: 'VERSION_MISMATCH', currentVersion: 5 },
+    },
+    {
+      label: '状态不允许',
+      envelope: {
+        status: 'invalid_transition',
+        current_status: 'pending_approval',
+        allowed_actions: ['approve', 'reject'],
+      },
+      status: 409,
+      details: {
+        reason: 'INVALID_TRANSITION',
+        currentStatus: 'pending_approval',
+        allowedActions: ['approve', 'reject'],
+      },
+    },
+    {
+      label: '缺理由',
+      envelope: { status: 'reason_required' },
+      status: 400,
+      details: { reason: 'REASON_REQUIRED', field: 'reason' },
+    },
+  ])('$label', async ({ envelope, status, details }) => {
+    stubFetch({ rpc: { transition_entitlement_change_request: envelope } });
+    const response = await call(path(OPS_ROUTES.transitionOpsChangeRequest.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'approve' },
+    });
+
+    expect(response.status).toBe(status);
+    expect(response.body).toMatchObject({ details });
+  });
+
+  it('execute 回 202，因为要下发租户命令', async () => {
+    stubFetch({
+      rpc: {
+        transition_entitlement_change_request: {
+          status: 'ok',
+          change_request: changeRequestRow({ status: 'executing' }),
+          diff: diffRow(),
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsChangeRequest.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'execute', reason: '执行变更', version: 3 },
+    });
+
+    expect(response.status).toBe(202);
+    expect(response.body).toMatchObject({
+      changeRequest: { id: CHANGE_REQUEST_ID, status: 'executing' },
+      command: null,
+    });
+    expect(rpcBodies[0]?.body).toEqual({
+      p_change_request_id: CHANGE_REQUEST_ID,
+      p_action: 'execute',
+      p_reason: '执行变更',
+      p_expected_version: 3,
+    });
+  });
+});
+
+describe('GET /entitlement-change-requests/:changeRequestId 未找到', () => {
+  it('change_request_not_found 回 404', async () => {
+    stubFetch({
+      rpc: { get_entitlement_change_request: { status: 'change_request_not_found' } },
+    });
+
+    const response = await call(path(OPS_ROUTES.getOpsChangeRequest.path));
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      message: 'The changeRequest does not exist',
+      details: { resource: 'changeRequest' },
+    });
+  });
+});
+
+describe('其余两侧分支', () => {
+  it('订阅详情没有当前快照时 snapshot 是 null', async () => {
+    stubFetch({
+      rpc: {
+        get_subscription: {
+          status: 'ok',
+          subscription: subscriptionRow({ current_snapshot_id: null, snapshot: null }),
+          snapshot: null,
+          change_requests: [],
+          tenant_mapping: null,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.getOpsSubscription.path));
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      snapshot: null,
+      changeRequests: [],
+      tenantMapping: null,
+    });
+  });
+
+  it('变更单列表不传 subjectType/status 时 RPC 参数是 null', async () => {
+    stubFetch({
+      rpc: {
+        list_entitlement_change_requests: { status: 'ok', items: [changeRequestRow()], total: 1 },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsChangeRequests.path), {
+      query: { customerId: CUSTOMER_ID, requestedBy: OPERATOR_ID },
+    });
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies[0]?.body).toEqual({
+      p_subject_type: null,
+      p_statuses: null,
+      p_customer_id: CUSTOMER_ID,
+      p_requested_by: OPERATOR_ID,
+      p_limit: 15,
+      p_offset: 0,
+    });
+  });
+
+  it('approve 走 200（只有 execute 才 202）', async () => {
+    stubFetch({
+      rpc: {
+        transition_entitlement_change_request: {
+          status: 'ok',
+          change_request: changeRequestRow({ status: 'approved' }),
+          diff: diffRow(),
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsChangeRequest.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'approve' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ changeRequest: { status: 'approved' }, command: null });
+  });
+});
+
+describe('GET /entitlement-snapshots 的筛选翻译', () => {
+  it('全部筛选都进 RPC 参数', async () => {
+    stubFetch({
+      rpc: { list_entitlement_snapshots: { status: 'ok', items: [snapshotRow()], total: 1 } },
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsEntitlementSnapshots.path), {
+      query: {
+        subjectType: 'subscription',
+        subjectId: SUBSCRIPTION_ID,
+        validFromFrom: '2026-01-01',
+        validFromTo: '2026-12-31',
+        sourceType: 'contract_item',
+        page: '2',
+        pageSize: '20',
+      },
+    });
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies[0]?.body).toEqual({
+      p_subject_type: 'subscription',
+      p_subject_id: SUBSCRIPTION_ID,
+      p_valid_from_from: '2026-01-01',
+      p_valid_from_to: '2026-12-31',
+      p_source_type: 'contract_item',
+      p_limit: 20,
+      p_offset: 20,
+    });
+    expect(response.body).toMatchObject({ total: 1, page: 2, pageSize: 20 });
+  });
+
+  it('不传筛选时全是 null（不是缺键）', async () => {
+    stubFetch({
+      rpc: { list_entitlement_snapshots: { status: 'ok', items: [], total: 0 } },
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsEntitlementSnapshots.path));
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies[0]?.body).toEqual({
+      p_subject_type: null,
+      p_subject_id: null,
+      p_valid_from_from: null,
+      p_valid_from_to: null,
+      p_source_type: null,
+      p_limit: 15,
+      p_offset: 0,
+    });
+  });
+});
+
+describe('出站转换的空值', () => {
+  it('keeps a subscription without product and package as null', async () => {
+    stubFetch({
+      rpc: {
+        list_subscriptions: {
+          status: 'ok',
+          items: [subscriptionRow({ product: null, package: null })],
+          total: 1,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsSubscriptions.path));
+
+    expect(response.status).toBe(200);
+    expect(response.body.items[0]).toMatchObject({
+      id: SUBSCRIPTION_ID,
+      product: null,
+      package: null,
+      subscriptionNo: 'SUB-000001',
+    });
+  });
+
+  it('maps the approve trail and the changed diff lines', async () => {
+    stubFetch({
+      rpc: {
+        get_entitlement_change_request: {
+          status: 'ok',
+          change_request: changeRequestRow({
+            proposed_snapshot: null,
+            requested_by: null,
+            approved_by: operatorRef(),
+            approved_at: '2026-03-02T02:00:00+00:00',
+          }),
+          diff: {
+            ...diffRow(),
+            changed: [
+              {
+                feature_key: 'feature_a',
+                before: snapshotLineRow({ quota_value: 10 }),
+                after: snapshotLineRow({ quota_value: 20 }),
+              },
+            ],
+          },
+          command: null,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.getOpsChangeRequest.path));
+
+    expect(response.status).toBe(200);
+    expect(response.body.changeRequest).toMatchObject({
+      proposedSnapshot: null,
+      requestedBy: null,
+      approvedBy: { id: OPERATOR_ID, displayName: '权益运营' },
+      approvedAt: '2026-03-02T02:00:00+00:00',
+    });
+    expect(response.body.diff.changed).toEqual([
+      {
+        featureKey: 'feature_a',
+        before: {
+          featureKey: 'feature_a',
+          enabled: true,
+          quota: 10,
+          termMonths: null,
+          displayNameSnapshot: '基础功能',
+        },
+        after: {
+          featureKey: 'feature_a',
+          enabled: true,
+          quota: 20,
+          termMonths: null,
+          displayNameSnapshot: '基础功能',
+        },
+      },
+    ]);
+  });
+});

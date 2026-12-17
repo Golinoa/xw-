@@ -461,3 +461,147 @@ describe('settlement routes', () => {
     }
   });
 });
+describe('settlement route error mapping', () => {
+  const createBody = {
+    supplierId: 'supplier-1',
+    periodMonth: '2026-11',
+    method: 'bank',
+    items: [{ payableId: 'payable-1', amount: 1 }],
+  };
+
+  async function postCreate(repository: SettlementRepository) {
+    const { testApp, env } = setup(repository);
+    return testApp.request(
+      '/api/settlements',
+      { method: 'POST', headers: jsonHeaders, body: JSON.stringify(createBody) },
+      env,
+    );
+  }
+
+  it('returns the created batch so the sheet can open it immediately', async () => {
+    const create = vi.fn().mockResolvedValue({ batchId: 'settlement-1' });
+    const get = vi.fn().mockResolvedValue(detail());
+
+    const response = await postCreate(repositoryStub({ create, get }));
+
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledWith(
+      'org-alpha',
+      expect.objectContaining({
+        supplierId: 'supplier-1',
+        periodMonth: '2026-11',
+        method: 'bank',
+        items: [{ payableId: 'payable-1', amount: 1 }],
+      }),
+    );
+    expect(get).toHaveBeenCalledWith('org-alpha', 'settlement-1');
+    expect((await response.json()) as { settlement: { id: string; totalAmount: number } }).toEqual({
+      settlement: expect.objectContaining({ id: 'settlement-1', totalAmount: 4000 }),
+    });
+  });
+
+  it('reports a created batch that immediately vanished as 404, not an empty body', async () => {
+    const create = vi.fn().mockResolvedValue({ batchId: 'settlement-1' });
+    const response = await postCreate(
+      repositoryStub({ create, get: vi.fn().mockResolvedValue(null) }),
+    );
+
+    expect(response.status).toBe(404);
+    expect(((await response.json()) as { code: string }).code).toBe('NOT_FOUND');
+  });
+
+  it.each([
+    ['NOT_FOUND', 404, 'NOT_FOUND'],
+    ['SUPPLIER_NOT_FOUND', 404, 'NOT_FOUND'],
+    ['PAYABLE_NOT_FOUND', 409, 'SETTLEMENT_STATE_CONFLICT'],
+    ['EMPTY_BATCH', 409, 'SETTLEMENT_STATE_CONFLICT'],
+    ['PERIOD_INVALID', 400, 'VALIDATION_ERROR'],
+    ['METHOD_INVALID', 400, 'VALIDATION_ERROR'],
+    ['ITEMS_REQUIRED', 400, 'VALIDATION_ERROR'],
+    ['ITEM_INVALID', 400, 'VALIDATION_ERROR'],
+    ['DUPLICATE_ITEM', 400, 'VALIDATION_ERROR'],
+  ])('maps the library code %s from create to %i %s', async (libraryCode, status, code) => {
+    const response = await postCreate(
+      repositoryStub({ create: vi.fn().mockResolvedValue({ error: libraryCode }) }),
+    );
+
+    expect(response.status).toBe(status);
+    expect(((await response.json()) as { code: string }).code).toBe(code);
+  });
+
+  it('rethrows a non-permission crash from the library as a 500', async () => {
+    const create = vi.fn().mockRejectedValue(new Error('connection reset'));
+
+    const response = await postCreate(repositoryStub({ create }));
+
+    expect(response.status).toBe(500);
+  });
+
+  it('requires a reason before cancelling a confirmed batch', async () => {
+    const { testApp, env } = setup(
+      repositoryStub({ cancel: vi.fn().mockResolvedValue({ error: 'REASON_REQUIRED' }) }),
+    );
+
+    const response = await testApp.request(
+      '/api/settlements/settlement-1/cancel',
+      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({}) },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe('VALIDATION_ERROR');
+  });
+
+  it('falls back to a zero total when the cancelled batch cannot be re-read', async () => {
+    const cancel = vi.fn().mockResolvedValue({ status: 'cancelled' });
+    const { testApp, env } = setup(
+      repositoryStub({ cancel, get: vi.fn().mockResolvedValue(null) }),
+    );
+
+    const response = await testApp.request(
+      '/api/settlements/settlement-1/cancel',
+      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ reason: '结错了' }) },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      settlementId: 'settlement-1',
+      status: 'cancelled',
+      totalAmount: 0,
+    });
+  });
+
+  it('omits every optional filter when the list query is empty', async () => {
+    const list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+    const { testApp, env } = setup(repositoryStub({ list }));
+
+    const response = await testApp.request('/api/settlements', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    const forwarded = list.mock.calls[0]![0] as Record<string, unknown>;
+    expect(forwarded).toMatchObject({ organizationId: 'org-alpha' });
+    expect(forwarded).not.toHaveProperty('supplierId');
+    expect(forwarded).not.toHaveProperty('status');
+    expect(forwarded).not.toHaveProperty('periodMonth');
+  });
+
+  it('returns the batch detail for a batch inside the organization', async () => {
+    const { testApp, env } = setup(repositoryStub({ get: vi.fn().mockResolvedValue(detail()) }));
+
+    const response = await testApp.request(
+      '/api/settlements/settlement-1',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as {
+      settlement: { id: string; items: { id: string; amount: number }[] };
+    };
+    expect(payload.settlement.id).toBe('settlement-1');
+    expect(payload.settlement.items).toEqual([
+      expect.objectContaining({ id: 'item-1', amount: 4000 }),
+    ]);
+  });
+});

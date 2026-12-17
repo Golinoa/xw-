@@ -733,3 +733,503 @@ describe('POST /tickets/{ticketId}/references', () => {
     expect(result.status).toBe(400);
   });
 });
+
+/** 只替换业务 RPC、运营上下文永远正常的桩：用来造上游失败的形状。 */
+function stubUpstream(respond: (rpc: string) => Response) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const rpcName = url.split('/rpc/')[1]?.split('?')[0] ?? '';
+    rpcBodies.push({ name: rpcName, body: {} });
+    if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+    return respond(rpcName);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+}
+
+const LIST_OK = { status: 'ok', items: [], total: 0 };
+
+describe('callOpsRpc 把上游失败翻成契约错误码', () => {
+  it('maps a 409 from PostgREST to CONFLICT', async () => {
+    stubUpstream(() => json({ message: 'duplicate key value' }, 409));
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path));
+
+    expect(result.status).toBe(409);
+    expect(result.body.code).toBe('CONFLICT');
+    expect(result.body.message).toBe('The support directory reported a conflict');
+  });
+
+  it('maps a 403 to FORBIDDEN without leaking the upstream message', async () => {
+    stubUpstream(() => json({ message: 'permission denied for function list_tickets' }, 403));
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path));
+
+    expect(result.status).toBe(403);
+    expect(result.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The support directory refused this request',
+    });
+    expect(JSON.stringify(result.body)).not.toContain('permission denied');
+  });
+
+  it.each([400, 422])('maps a %i to VALIDATION_ERROR', async (status) => {
+    stubUpstream(() => json({ message: 'bad argument' }, status));
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path));
+
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The support directory rejected the request',
+    });
+  });
+
+  it('logs and maps any other upstream status to 503', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubUpstream(() => json({ message: 'boom' }, 500));
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path));
+
+    expect(result.status).toBe(503);
+    expect(result.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The support directory is unavailable',
+    });
+    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(logged).toMatchObject({ event: 'ops_rpc_failed', rpc: 'list_tickets', status: 500 });
+    spy.mockRestore();
+  });
+
+  it('turns a transport failure into 500 through the error handler', async () => {
+    stubUpstream(() => {
+      throw new Error('socket hang up');
+    });
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path));
+
+    expect(result.status).toBe(500);
+    expect(result.body.code).toBe('INTERNAL_ERROR');
+  });
+
+  it('rejects a payload that does not match the envelope and logs the issues', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubUpstream(() => json({ status: 'ok', total: 0 }));
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path));
+
+    expect(result.status).toBe(503);
+    expect(result.body.message).toBe('The support directory returned an unexpected shape');
+    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as {
+      event: string;
+      rpc: string;
+      issues: Array<{ path: string; code: string }>;
+    };
+    expect(logged.event).toBe('ops_rpc_shape_invalid');
+    expect(logged.rpc).toBe('list_tickets');
+    expect(logged.issues).toEqual([{ path: 'items', code: 'invalid_type' }]);
+    spy.mockRestore();
+  });
+});
+
+describe('列表查询的布尔串', () => {
+  it.each([
+    { query: { unassigned: 'true', overdueOnly: '1' }, expected: true },
+    { query: { unassigned: 'false', overdueOnly: '0' }, expected: false },
+  ])('reads $query as $expected', async ({ query, expected }) => {
+    stubFetch({ rpc: { list_tickets: LIST_OK } });
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path), { query });
+
+    expect(result.status).toBe(200);
+    const body = rpcBodies.find((entry) => entry.name === 'list_tickets')?.body ?? {};
+    expect(body.p_unassigned).toBe(expected);
+    expect(body.p_overdue_only).toBe(expected);
+  });
+
+  it('drops an empty boolean so the schema default applies', async () => {
+    stubFetch({ rpc: { list_tickets: LIST_OK } });
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path), {
+      query: { unassigned: '', overdueOnly: '' },
+    });
+
+    expect(result.status).toBe(200);
+    const body = rpcBodies.find((entry) => entry.name === 'list_tickets')?.body ?? {};
+    expect(body.p_unassigned).toBe(false);
+    expect(body.p_overdue_only).toBe(false);
+  });
+
+  it('falls through to z.coerce.boolean for a value that is neither true nor false', async () => {
+    // 路由只认 'true'/'1'/'false'/'0'/''，其余原样交给 z.coerce.boolean；
+    // 而 Boolean('yes') 是 true——这条记录下现状（见交付报告的缺陷清单）。
+    stubFetch({ rpc: { list_tickets: LIST_OK } });
+
+    const result = await call(path(OPS_ROUTES.listOpsTickets.path), {
+      query: { unassigned: 'yes' },
+    });
+
+    expect(result.status).toBe(200);
+    const body = rpcBodies.find((entry) => entry.name === 'list_tickets')?.body ?? {};
+    expect(body.p_unassigned).toBe(true);
+  });
+});
+
+describe('POST /tickets 的其余拒绝理由', () => {
+  const BODY = {
+    customerId: CUSTOMER_ID,
+    subject: '登录失败',
+    description: '详情',
+    issueType: 'bug',
+    priority: 'high',
+  };
+
+  it.each([
+    { status: 'subject_required', reason: 'SUBJECT_REQUIRED', field: 'subject' },
+    { status: 'description_required', reason: 'DESCRIPTION_REQUIRED', field: 'description' },
+    { status: 'issue_type_required', reason: 'ISSUE_TYPE_REQUIRED', field: 'issueType' },
+    { status: 'priority_invalid', reason: 'PRIORITY_INVALID', field: 'priority' },
+    { status: 'reference_not_found', reason: 'REFERENCE_NOT_FOUND', field: 'productId' },
+  ])('maps $status to 400 $reason', async ({ status, reason, field }) => {
+    stubFetch({ rpc: { create_ticket: { status, field } } });
+
+    const result = await call(path(OPS_ROUTES.createOpsTicket.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: BODY,
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The ticket request was rejected',
+      details: { reason, field },
+    });
+  });
+
+  it('does not swallow the reference field when the database names it', async () => {
+    stubFetch({
+      rpc: { create_ticket: { status: 'reference_not_found', field: 'deploymentInstanceId' } },
+    });
+
+    const result = await call(path(OPS_ROUTES.createOpsTicket.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: BODY,
+    });
+
+    expect(result.body.details.field).toBe('deploymentInstanceId');
+  });
+});
+
+describe('PATCH /tickets 的其余信封', () => {
+  it('maps ticket_not_found to 404', async () => {
+    stubFetch({ rpc: { update_ticket: { status: 'ticket_not_found' } } });
+
+    const result = await call(path(OPS_ROUTES.updateOpsTicket.path), {
+      method: 'PATCH',
+      body: { version: 3, priority: 'low' },
+    });
+
+    expect(result.status).toBe(404);
+    expect(result.body).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'The ticket does not exist',
+      details: { resource: 'ticket' },
+    });
+  });
+
+  it('maps priority_invalid to 400 with the field name', async () => {
+    stubFetch({ rpc: { update_ticket: { status: 'priority_invalid' } } });
+
+    const result = await call(path(OPS_ROUTES.updateOpsTicket.path), {
+      method: 'PATCH',
+      body: { version: 3, priority: 'low' },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body.details).toMatchObject({
+      reason: 'PRIORITY_INVALID',
+      field: 'priority',
+    });
+  });
+});
+
+describe('POST /tickets/{ticketId}/assign 的其余信封', () => {
+  it('returns the ticket and the event id', async () => {
+    stubFetch({
+      rpc: { assign_ticket: { status: 'ok', ticket: ticketRow(), event: { id: EVENT_ID } } },
+    });
+
+    const result = await call(path(OPS_ROUTES.assignOpsTicket.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { assigneeOperatorId: ASSIGNEE_ID, version: 3, reason: '负载均衡' },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body.event).toEqual({ id: EVENT_ID });
+    expect(result.body.ticket.assignee).toEqual({
+      id: ASSIGNEE_ID,
+      displayName: '售后甲',
+      status: 'active',
+    });
+    const body = rpcBodies.find((entry) => entry.name === 'assign_ticket')?.body ?? {};
+    expect(body).toMatchObject({
+      p_ticket_id: TICKET_ID,
+      p_assignee_operator_id: ASSIGNEE_ID,
+      p_expected_version: 3,
+      p_reason: '负载均衡',
+    });
+  });
+
+  it('maps ticket_not_found to 404', async () => {
+    stubFetch({ rpc: { assign_ticket: { status: 'ticket_not_found' } } });
+
+    const result = await call(path(OPS_ROUTES.assignOpsTicket.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { assigneeOperatorId: ASSIGNEE_ID, version: 3 },
+    });
+
+    expect(result.status).toBe(404);
+    expect(result.body.details.resource).toBe('ticket');
+  });
+
+  it('maps version_mismatch to 409 with the current version', async () => {
+    stubFetch({
+      rpc: { assign_ticket: { status: 'version_mismatch', current_version: 7 } },
+    });
+
+    const result = await call(path(OPS_ROUTES.assignOpsTicket.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { assigneeOperatorId: ASSIGNEE_ID, version: 3 },
+    });
+
+    expect(result.status).toBe(409);
+    expect(result.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The ticket was modified by someone else',
+      details: { currentVersion: 7 },
+    });
+  });
+});
+
+describe('POST /tickets/{ticketId}/transition 的其余信封', () => {
+  it('returns the ticket and the event id on a legal edge', async () => {
+    stubFetch({
+      rpc: {
+        transition_ticket: {
+          status: 'ok',
+          ticket: ticketRow({ status: 'resolved' }),
+          event: { id: EVENT_ID },
+        },
+      },
+    });
+
+    const result = await call(path(OPS_ROUTES.transitionOpsTicket.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'resolve', version: 3, resolutionSummary: '证书过期，已续签' },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body.ticket.status).toBe('resolved');
+    expect(result.body.event).toEqual({ id: EVENT_ID });
+    const body = rpcBodies.find((entry) => entry.name === 'transition_ticket')?.body ?? {};
+    expect(body).toMatchObject({
+      p_action: 'resolve',
+      p_expected_version: 3,
+      p_resolution_summary: '证书过期，已续签',
+      p_waiting_on: null,
+      p_reason: null,
+    });
+  });
+
+  it.each([
+    { status: 'ticket_not_found', http: 404, message: 'The ticket does not exist' },
+    {
+      status: 'version_mismatch',
+      http: 409,
+      message: 'The ticket was modified by someone else',
+    },
+  ])('maps $status to $http', async ({ status, http, message }) => {
+    stubFetch({ rpc: { transition_ticket: { status, current_version: 4 } } });
+
+    const result = await call(path(OPS_ROUTES.transitionOpsTicket.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'resolve', version: 3 },
+    });
+
+    expect(result.status).toBe(http);
+    expect(result.body.message).toBe(message);
+  });
+
+  it.each([
+    {
+      status: 'resolution_summary_required',
+      reason: 'RESOLUTION_SUMMARY_REQUIRED',
+      field: 'resolutionSummary',
+    },
+    { status: 'reason_required', reason: 'REASON_REQUIRED', field: 'reason' },
+  ])('maps $status to 400 with the field', async ({ status, reason, field }) => {
+    stubFetch({ rpc: { transition_ticket: { status } } });
+
+    const result = await call(path(OPS_ROUTES.transitionOpsTicket.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'close', version: 3 },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body.details).toMatchObject({ reason, field });
+  });
+});
+
+describe('POST /tickets/{ticketId}/events 的其余信封', () => {
+  it('maps ticket_not_found to 404', async () => {
+    stubFetch({ rpc: { add_ticket_event: { status: 'ticket_not_found' } } });
+
+    const result = await call(path(OPS_ROUTES.createOpsTicketEvent.path), {
+      method: 'POST',
+      body: { body: '补充说明' },
+    });
+
+    expect(result.status).toBe(404);
+    expect(result.body.details.resource).toBe('ticket');
+  });
+
+  it('maps body_required to 400 with the field name', async () => {
+    stubFetch({ rpc: { add_ticket_event: { status: 'body_required' } } });
+
+    const result = await call(path(OPS_ROUTES.createOpsTicketEvent.path), {
+      method: 'POST',
+      body: { body: '补充说明' },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body.details).toMatchObject({ reason: 'BODY_REQUIRED', field: 'body' });
+  });
+});
+
+describe('POST /tickets/{ticketId}/references 的其余信封', () => {
+  it('returns the created reference as camelCase', async () => {
+    stubFetch({
+      rpc: {
+        add_ticket_reference: {
+          status: 'ok',
+          reference: {
+            ref_type: 'tenant_command',
+            ref_id: ASSIGNEE_ID,
+            created_by: OPERATOR_ID,
+            created_at: '2026-10-31T03:00:00+00:00',
+          },
+          event: { id: EVENT_ID },
+        },
+      },
+    });
+
+    const result = await call(path(OPS_ROUTES.createOpsTicketReference.path), {
+      method: 'POST',
+      body: { refType: 'tenant_command', refId: ASSIGNEE_ID },
+    });
+
+    expect(result.status).toBe(201);
+    expect(result.body.reference).toEqual({
+      refType: 'tenant_command',
+      refId: ASSIGNEE_ID,
+      createdBy: OPERATOR_ID,
+      createdAt: '2026-10-31T03:00:00+00:00',
+    });
+    const body = rpcBodies.find((entry) => entry.name === 'add_ticket_reference')?.body ?? {};
+    expect(body).toMatchObject({ p_ref_type: 'tenant_command', p_ref_id: ASSIGNEE_ID });
+  });
+
+  it('maps ticket_not_found to 404', async () => {
+    stubFetch({ rpc: { add_ticket_reference: { status: 'ticket_not_found' } } });
+
+    const result = await call(path(OPS_ROUTES.createOpsTicketReference.path), {
+      method: 'POST',
+      body: { refType: 'tenant_command', refId: ASSIGNEE_ID },
+    });
+
+    expect(result.status).toBe(404);
+    expect(result.body.details.resource).toBe('ticket');
+  });
+
+  it('maps invalid_ref_type to 400 and keeps the allowed types', async () => {
+    stubFetch({
+      rpc: {
+        add_ticket_reference: {
+          status: 'invalid_ref_type',
+          allowed_ref_types: ['tenant_command', 'entitlement_change'],
+        },
+      },
+    });
+
+    const result = await call(path(OPS_ROUTES.createOpsTicketReference.path), {
+      method: 'POST',
+      body: { refType: 'tenant_command', refId: ASSIGNEE_ID },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body.details).toMatchObject({
+      reason: 'INVALID_REF_TYPE',
+      allowedRefTypes: ['tenant_command', 'entitlement_change'],
+    });
+  });
+
+  it('maps reference_not_found to 400 pointing at refId', async () => {
+    stubFetch({ rpc: { add_ticket_reference: { status: 'reference_not_found' } } });
+
+    const result = await call(path(OPS_ROUTES.createOpsTicketReference.path), {
+      method: 'POST',
+      body: { refType: 'tenant_command', refId: ASSIGNEE_ID },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body.details).toMatchObject({ reason: 'REFERENCE_NOT_FOUND', field: 'refId' });
+  });
+});
+
+describe('GET /tickets/{ticketId}/timeline 的分页校验', () => {
+  it.each<{ query: Record<string, string>; field: string }>([
+    { query: { page: '0' }, field: 'page' },
+    { query: { pageSize: 'abc' }, field: 'pageSize' },
+  ])('rejects $query before reaching the RPC', async ({ query, field }) => {
+    stubFetch({});
+
+    const result = await call(path(OPS_ROUTES.listOpsTicketTimeline.path), { query });
+
+    expect(result.status).toBe(400);
+    expect(result.body.code).toBe('VALIDATION_ERROR');
+    expect(result.body.message).toBe('The query parameters are invalid');
+    expect(result.body.details.issues[0].path).toBe(field);
+  });
+});
+
+describe('出站转换的空值', () => {
+  it('未指派与系统事件的 actor 都转成 null，而不是省略或造空对象', async () => {
+    stubFetch({
+      rpc: {
+        get_ticket: {
+          status: 'ok',
+          ticket: ticketRow({ assignee: null }),
+          timeline: [eventRow({ actor: null, event_type: 'created', from_status: null })],
+          references: [],
+          allowed_actions: ['assign'],
+          assignable_operators: [],
+        },
+      },
+    });
+
+    const result = await call(path(OPS_ROUTES.getOpsTicket.path));
+
+    expect(result.status).toBe(200);
+    // 未指派 / 系统动作：前端靠 null 画「未分配」和系统头像，undefined 会让它读崩。
+    expect(result.body.ticket.assignee).toBeNull();
+    expect(result.body.timeline[0].actor).toBeNull();
+    expect(result.body.timeline[0].fromStatus).toBeNull();
+  });
+});

@@ -1,19 +1,10 @@
 import { Hono } from 'hono';
-import {
-  createOrganizationRequestSchema,
-  ERROR_CODES,
-  organizationParamsSchema,
-  PERMISSIONS,
-  ROUTES,
-} from '@erp/contracts';
-import { parseJson, parseParams, respond } from '../lib/contract';
+import { ERROR_CODES, organizationParamsSchema, PERMISSIONS, ROUTES } from '@erp/contracts';
+import { parseParams, respond } from '../lib/contract';
 import { authVerifier, requireAuth } from '../middleware/auth';
 import type { ApiEnvironment } from '../middleware/auth';
 import { ApiHttpError } from '../middleware/error-handler';
-import {
-  OrganizationConflictError,
-  organizationRepository,
-} from '../services/organization-service';
+import { organizationRepository } from '../services/organization-service';
 
 export const organizationRoutes = new Hono<ApiEnvironment>();
 organizationRoutes.use(ROUTES.me.path, requireAuth());
@@ -24,22 +15,6 @@ organizationRoutes.get(ROUTES.me.path, async (context) => {
   const repository = organizationRepository(context.env, context.get('authToken'));
   const memberships = await repository.getMemberships(auth.userId);
   return respond(context, 'me', { userId: auth.userId, memberships });
-});
-
-organizationRoutes.post(ROUTES.createOrganization.path, async (context) => {
-  const { name } = await parseJson(context, createOrganizationRequestSchema);
-
-  const auth = context.get('auth');
-  const repository = organizationRepository(context.env, context.get('authToken'));
-  try {
-    const created = await repository.createWithOwner({ name, ownerId: auth.userId });
-    return respond(context, 'createOrganization', created, 201);
-  } catch (error) {
-    if (error instanceof OrganizationConflictError) {
-      throw new ApiHttpError(409, ERROR_CODES.CONFLICT, 'Organization membership already exists');
-    }
-    throw error;
-  }
 });
 
 organizationRoutes.post(ROUTES.switchOrganization.path, async (context) => {

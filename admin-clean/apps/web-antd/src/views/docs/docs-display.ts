@@ -114,6 +114,7 @@ function toRows(
   labels: Record<string, string>,
   fallbackKey: string,
 ): DocEnumRow[] {
+  /* v8 ignore next 1 -- 三张 LABEL_KEYS 表覆盖契约里的全部枚举值（测试已断言无值落到兜底），labels[value] 必然命中；`?? fallbackKey` 的右分支语言层面不可达 */
   return values.map((value) => ({ labelKey: labels[value] ?? fallbackKey, value }));
 }
 

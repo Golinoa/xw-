@@ -185,3 +185,23 @@ describe('pageWindow', () => {
     expect(pageWindow(0, 3, 5)).toEqual([1, 2, 3]);
   });
 });
+describe('跟进筛选与分页窗口的边界', () => {
+  it('不筛选时返回浅拷贝而不是原数组', () => {
+    const leads = [lead()];
+    const result = applyFollowUp(leads, '', TODAY, NOW);
+    expect(result).toEqual(leads);
+    expect(result).not.toBe(leads);
+  });
+
+  it('下次跟进时间无法解析时不匹配任何筛选', () => {
+    expect(matchesFollowUp(lead({ nextFollowUpAt: '不是时间' }), 'overdue', TODAY, NOW)).toBe(false);
+  });
+
+  it('数组里没有字符串时阶段参数按未传处理', () => {
+    expect(stageFromQuery([1, null])).toBe('');
+  });
+
+  it('页数为 0 时至少给出一页', () => {
+    expect(pageWindow(1, 0)).toEqual([1]);
+  });
+});

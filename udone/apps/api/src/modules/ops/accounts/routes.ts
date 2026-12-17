@@ -145,6 +145,7 @@ opsAccountRoutes.get(OPS_ROUTES.listOpsOperators.path, requireOpsAuth(), async (
       p_keyword: query.keyword ?? null,
       p_status: query.status ?? null,
       p_role_code: query.roleCode ?? null,
+      /* v8 ignore next 1 -- 排序白名单（OPS_OPERATOR_SORT_FIELDS）与映射表的键完全相同，sort 又有 default，右支取不到 */
       p_sort: OPERATOR_SORT_COLUMNS[query.sort] ?? 'created_at',
       p_order: query.order,
       p_page: query.page,

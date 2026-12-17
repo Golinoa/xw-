@@ -428,3 +428,351 @@ describe('PATCH /api/v1/ops/dictionary-items/:itemId', () => {
     expect(rpcBodies).toHaveLength(0);
   });
 });
+
+// ── RPC 失败映射与信封里剩下的拒绝理由 ────────────────────────────────
+//
+// 上面那个 stubFetch() 只会回 2xx，于是 callOpsRpc 的整段 catch 从来没被走到：
+// PostgREST 的 409/403/400/422/404/500 各自翻译成哪个契约码，此前完全没有断言。
+// 这段补一个能回任意 status 的桩，顺便把信封里没测过的拒绝理由（空补丁、
+// 未知键、类型错、字段必填）与「出站形状违约」一并钉住。
+
+/** 让 `rpc/<name>` 一律回 status + body；鉴权那条 RPC 仍然正常回运营上下文。 */
+function stubUpstream(
+  permissions: string[],
+  status: number,
+  body: unknown = { message: 'upstream' },
+) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const name = url.split('/rpc/')[1]?.split('?')[0];
+      if (name === 'get_current_ops_context') return json([opsContextRow(permissions)]);
+      return json(body, status);
+    }),
+  );
+}
+
+const SETTINGS_MANAGE = ['settings.manage'];
+
+describe('callOpsRpc 的上游错误映射', () => {
+  it('turns an upstream 409 into 409 CONFLICT', async () => {
+    stubUpstream(SETTINGS_MANAGE, 409);
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The settings page reported a conflict',
+    });
+  });
+
+  it('turns an upstream 403 into 403 FORBIDDEN', async () => {
+    stubUpstream(SETTINGS_MANAGE, 403);
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The settings page refused this request',
+    });
+  });
+
+  it('turns an upstream 400 into 400 VALIDATION_ERROR', async () => {
+    stubUpstream(SETTINGS_MANAGE, 400);
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The settings page rejected the request',
+    });
+  });
+
+  it('turns an upstream 422 into 400 VALIDATION_ERROR as well', async () => {
+    stubUpstream(SETTINGS_MANAGE, 422);
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('turns an upstream 404 into 404 NOT_FOUND', async () => {
+    stubUpstream(SETTINGS_MANAGE, 404);
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'The settings page has no such record',
+    });
+  });
+
+  it('turns any other upstream status into 503 with a requestId slot', async () => {
+    stubUpstream(SETTINGS_MANAGE, 500);
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The settings page is unavailable',
+    });
+    // requestId 由中间件写入上下文；测试里没有那层，于是 details 是空对象——
+    // 关键是这条分支带 details，而不是把上游内容透给客户端。
+    expect(response.body.details).toEqual({});
+  });
+
+  it('logs ops_rpc_shape_invalid and answers 503 when the envelope is out of shape', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubUpstream(SETTINGS_MANAGE, 200, { status: 'ok' });
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The settings page returned an unexpected shape',
+    });
+    expect(error).toHaveBeenCalledTimes(1);
+    const logged = String(error.mock.calls[0]?.[0]);
+    expect(logged).toContain('ops_rpc_shape_invalid');
+    expect(logged).toContain('get_ops_settings');
+    expect(logged).toContain('settings');
+  });
+
+  it('turns a transport failure into 503 instead of leaking the cause', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const name = url.split('/rpc/')[1]?.split('?')[0];
+        if (name === 'get_current_ops_context') return json([opsContextRow(SETTINGS_MANAGE)]);
+        throw new Error('socket hang up');
+      }),
+    );
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The settings page is unavailable',
+    });
+  });
+
+  it('answers 503 when the read envelope carries a write-side rejection status', async () => {
+    stubUpstream(SETTINGS_MANAGE, 200, { status: 'empty_patch' });
+
+    const response = await call(OPS_ROUTES.getOpsSettings.path);
+
+    expect(response.status).toBe(503);
+    expect(response.body.message).toBe('The settings page returned an unexpected status');
+  });
+});
+
+describe('PATCH /api/v1/ops/settings 的其余拒绝理由与剩余键', () => {
+  const path = OPS_ROUTES.updateOpsSettings.path;
+
+  it('passes overviewExpiryWindowDays and exportRetentionDays through when they are the only keys', async () => {
+    stubFetch(SETTINGS_MANAGE, { update_ops_settings: settingsRow() });
+
+    await call(path, {
+      method: 'PATCH',
+      idempotencyKey: 'idem-settings-2',
+      body: { overviewExpiryWindowDays: 7 },
+    });
+    await call(path, {
+      method: 'PATCH',
+      idempotencyKey: 'idem-settings-3',
+      body: { exportRetentionDays: 30 },
+    });
+
+    // 没有 requestId 中间件时 p_request_id 是 undefined，JSON 序列化会把它消掉——
+    // 这里断言 p_patch 的形状本身，而不是给一个「差不多就行」的宽松匹配。
+    expect(rpcBodies[0]?.body).toEqual({ p_patch: { overviewExpiryWindowDays: 7 } });
+    expect(rpcBodies[1]?.body.p_patch).toEqual({ exportRetentionDays: 30 });
+  });
+
+  it('maps empty_patch to 400 EMPTY_PATCH', async () => {
+    stubFetch(SETTINGS_MANAGE, { update_ops_settings: { status: 'empty_patch' } });
+
+    const response = await call(path, {
+      method: 'PATCH',
+      idempotencyKey: 'idem-settings-4',
+      body: { ticketDueHours: 12 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { reason: 'EMPTY_PATCH' },
+    });
+  });
+
+  it('maps unknown_key to 400 UNKNOWN_SETTING with the offending key', async () => {
+    stubFetch(SETTINGS_MANAGE, {
+      update_ops_settings: { status: 'unknown_key', key: 'ticket_due_hour' },
+    });
+
+    const response = await call(path, {
+      method: 'PATCH',
+      idempotencyKey: 'idem-settings-5',
+      body: { ticketDueHours: 12 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({
+      reason: 'UNKNOWN_SETTING',
+      field: 'ticket_due_hour',
+    });
+  });
+
+  it('maps invalid_value to 400 INVALID_VALUE with the field and the value', async () => {
+    stubFetch(SETTINGS_MANAGE, {
+      update_ops_settings: { status: 'invalid_value', field: 'ticketDueHours', value: '12' },
+    });
+
+    const response = await call(path, {
+      method: 'PATCH',
+      idempotencyKey: 'idem-settings-6',
+      body: { ticketDueHours: 12 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({
+      reason: 'INVALID_VALUE',
+      field: 'ticketDueHours',
+      value: '12',
+    });
+  });
+});
+
+describe('字典写端点的其余拒绝理由', () => {
+  it('maps value_required to 400 with field=value', async () => {
+    stubFetch(SETTINGS_MANAGE, { create_dictionary_item: { status: 'value_required' } });
+
+    const response = await call(OPS_ROUTES.createOpsDictionaryItem.path.replace(':code', 'x'), {
+      method: 'POST',
+      idempotencyKey: 'idem-dict-1',
+      body: { value: 'bank_transfer', label: '银行转账' },
+    } as CallOptions);
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'VALUE_REQUIRED', field: 'value' });
+  });
+
+  it('maps label_required to 400 with field=label', async () => {
+    stubFetch(SETTINGS_MANAGE, { create_dictionary_item: { status: 'label_required' } });
+
+    const response = await call(OPS_ROUTES.createOpsDictionaryItem.path.replace(':code', 'x'), {
+      method: 'POST',
+      idempotencyKey: 'idem-dict-2',
+      body: { value: 'bank_transfer', label: '银行转账' },
+    } as CallOptions);
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'LABEL_REQUIRED', field: 'label' });
+  });
+
+  it('answers 503 for a create status the contract does not name', async () => {
+    stubFetch(SETTINGS_MANAGE, { create_dictionary_item: { status: 'not_found' } });
+
+    const response = await call(OPS_ROUTES.createOpsDictionaryItem.path.replace(':code', 'x'), {
+      method: 'POST',
+      idempotencyKey: 'idem-dict-3',
+      body: { value: 'bank_transfer', label: '银行转账' },
+    } as CallOptions);
+
+    expect(response.status).toBe(503);
+    expect(response.body.message).toBe('The settings page returned an unexpected status');
+  });
+
+  it('passes sortOrder and isActive through on the item patch', async () => {
+    stubFetch(SETTINGS_MANAGE, {
+      update_dictionary_item: {
+        status: 'ok',
+        item: { id: ITEM_ID, value: 'x', label: 'X', sort_order: 5, is_active: false },
+      },
+    });
+
+    const path = OPS_ROUTES.updateOpsDictionaryItem.path.replace(':itemId', ITEM_ID);
+    await call(path, { method: 'PATCH', body: { sortOrder: 5 } });
+    await call(path, { method: 'PATCH', body: { isActive: false } });
+
+    expect(rpcBodies[0]?.body.p_patch).toEqual({ sortOrder: 5 });
+    expect(rpcBodies[1]?.body.p_patch).toEqual({ isActive: false });
+  });
+
+  it('maps an empty item patch to 400 EMPTY_PATCH', async () => {
+    stubFetch(SETTINGS_MANAGE, { update_dictionary_item: { status: 'empty_patch' } });
+
+    const response = await call(
+      OPS_ROUTES.updateOpsDictionaryItem.path.replace(':itemId', ITEM_ID),
+      {
+        method: 'PATCH',
+        body: { label: 'x' },
+      } as CallOptions,
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'EMPTY_PATCH' });
+  });
+
+  it('maps an empty label to 400 LABEL_REQUIRED', async () => {
+    stubFetch(SETTINGS_MANAGE, { update_dictionary_item: { status: 'label_required' } });
+
+    const response = await call(
+      OPS_ROUTES.updateOpsDictionaryItem.path.replace(':itemId', ITEM_ID),
+      {
+        method: 'PATCH',
+        body: { label: 'x' },
+      } as CallOptions,
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'LABEL_REQUIRED', field: 'label' });
+  });
+
+  it('maps invalid_value on the item patch to 400 with the field and the value', async () => {
+    stubFetch(SETTINGS_MANAGE, {
+      update_dictionary_item: { status: 'invalid_value', field: 'sortOrder', value: -1 },
+    });
+
+    const response = await call(
+      OPS_ROUTES.updateOpsDictionaryItem.path.replace(':itemId', ITEM_ID),
+      {
+        method: 'PATCH',
+        body: { sortOrder: -1 },
+      } as CallOptions,
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({
+      reason: 'INVALID_VALUE',
+      field: 'sortOrder',
+      value: -1,
+    });
+  });
+
+  it('answers 503 for an item-patch status the contract does not name', async () => {
+    stubFetch(SETTINGS_MANAGE, { update_dictionary_item: { status: 'value_required' } });
+
+    const response = await call(
+      OPS_ROUTES.updateOpsDictionaryItem.path.replace(':itemId', ITEM_ID),
+      {
+        method: 'PATCH',
+        body: { label: 'x' },
+      } as CallOptions,
+    );
+
+    expect(response.status).toBe(503);
+    expect(response.body.message).toBe('The settings page returned an unexpected status');
+  });
+});

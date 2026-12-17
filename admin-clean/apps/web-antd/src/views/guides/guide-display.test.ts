@@ -275,3 +275,71 @@ describe('guide list query', () => {
     expect(GUIDE_PAGE_SIZES).toContain(100);
   });
 });
+describe('guide 可空字段与查询串的数组形态', () => {
+  it('清空证件号与备注时发 null', () => {
+    const existing = guide({ idCardMasked: '3301**********1234', remark: '老带团' });
+    expect(
+      toUpdateGuideBody({ ...formFromGuide(existing), idCardMasked: '  ', remark: '' }, existing),
+    ).toEqual({ idCardMasked: null, remark: null });
+  });
+
+  it('改动证件号与备注时发新值', () => {
+    const existing = guide({ idCardMasked: '3301**********1234', remark: '老带团' });
+    expect(
+      toUpdateGuideBody(
+        { ...formFromGuide(existing), idCardMasked: '3302**********5678', remark: '新备注' },
+        existing,
+      ),
+    ).toEqual({ idCardMasked: '3302**********5678', remark: '新备注' });
+  });
+
+  it('语言列表相同时视为什么都没改', () => {
+    const existing = guide({ languages: ['中文', 'English'] });
+    expect(
+      toUpdateGuideBody({ ...formFromGuide(existing), languages: '中文,English' }, existing),
+    ).toBeNull();
+  });
+
+  it('原记录没有语言列表时按空列表比较', () => {
+    const existing = guide({ languages: undefined });
+    expect(formFromGuide(existing).languages).toBe('');
+    expect(toUpdateGuideBody({ ...formFromGuide(existing), name: '王五' }, existing)).toEqual({
+      name: '王五',
+    });
+  });
+
+  it('语言列表不同时发解析并去重后的数组', () => {
+    const existing = guide({ languages: ['中文'] });
+    expect(
+      toUpdateGuideBody(
+        { ...formFromGuide(existing), languages: '中文,English,English' },
+        existing,
+      ),
+    ).toEqual({ languages: ['中文', 'English'] });
+  });
+
+  it('readGuideQuery 对多值参数取第一个字符串', () => {
+    expect(
+      readGuideQuery({ keyword: ['李', '王'], page: ['3'], pageSize: ['50'], status: ['inactive'] }),
+    ).toEqual({ keyword: '李', page: 3, pageSize: 50, status: 'inactive' });
+  });
+
+  it('readGuideQuery 数组首元素不是字符串时按缺省处理', () => {
+    expect(readGuideQuery({ keyword: [null], page: [1], pageSize: [2], status: ['gone'] })).toEqual({
+      keyword: '',
+      page: 1,
+      pageSize: 15,
+      status: 'all',
+    });
+  });
+
+  it('guideQueryToParams 带上契约状态码并丢掉空白关键字', () => {
+    expect(guideQueryToParams({ keyword: '  ', page: 2, pageSize: 50, status: 'active' })).toEqual({
+      order: 'asc',
+      page: 2,
+      pageSize: 50,
+      status: 'active',
+      sort: 'name',
+    });
+  });
+});

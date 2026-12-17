@@ -60,6 +60,7 @@ export function getRememberDevice(): boolean {
 export const SUPABASE_STORAGE_KEY = (() => {
   const ref = (() => {
     try {
+      /* v8 ignore next 1 -- split('.') 的结果下标 0 恒为字符串，尾部 `?? ''` 只是与上一层 url ?? '' 对称的防守写法，语言层面取不到右侧 */
       return new URL(url ?? '').hostname.split('.')[0] ?? '';
     } catch {
       return '';

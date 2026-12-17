@@ -73,7 +73,9 @@ const DATE_COLUMNS: Record<string, string> = {
   return_date: 'return_date',
   updated_at: 'updated_at',
 };
+/* v8 ignore start -- DATE_COLUMNS 是常量字面量，departure_date 键必然存在，右侧永远不取 */
 const DEFAULT_DATE_COLUMN = DATE_COLUMNS.departure_date ?? 'departure_date';
+/* v8 ignore stop */
 
 /**
  * 「两跳筛选」拿到空集合时用的哨兵 id。
@@ -643,7 +645,9 @@ export function createSupabaseOrderRepository(
   }> {
     const receivables = new Map<string, OrderReceivableRecord[]>();
     const payables = new Map<string, OrderPayableRecord[]>();
+    /* v8 ignore start -- 唯一调用点 decorate() 在 rows 为空时已早退，orderIds 恒非空 */
     if (orderIds.length === 0) return { receivables, payables };
+    /* v8 ignore stop */
 
     const [receivableRows, payableRows, arrangementRows] = await Promise.all([
       client.rest<Array<ReceivableRow & { order_id: string }>>(
@@ -831,7 +835,9 @@ export function createSupabaseOrderRepository(
     const row = rows[0];
     if (!row) return null;
     const [decorated] = await decorate(organizationId, [row]);
+    /* v8 ignore start -- decorate() 对一行输入恒返回一行，解构结果不会是 undefined */
     return decorated ?? null;
+    /* v8 ignore stop */
   }
 
   /**
@@ -968,7 +974,9 @@ export function createSupabaseOrderRepository(
               if (seen.has(id)) continue;
               seen.add(id);
               const node = regions.find((row) => row.id === id);
+              /* v8 ignore start -- frontier 里的 id 全部来自 regions 行本身（root 与 parent_id），find 必然命中 */
               if (node) names.push(node.name);
+              /* v8 ignore stop */
               for (const child of childrenOf.get(id) ?? []) next.push(child.id);
             }
             frontier = next;

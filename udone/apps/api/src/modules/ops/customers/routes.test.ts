@@ -984,3 +984,259 @@ describe('DELETE /api/v1/ops/customers/{customerId}/contacts/{contactId}', () =>
     expect(response.body).toMatchObject({ code: 'NOT_FOUND' });
   });
 });
+
+/**
+ * callOpsRpc 的上游失败映射。客户域在这里有两处与别的域不同，必须单独断：
+ * 1. 非 4xx 的 RestRequestError 先落一条 docs 风格的日志（`ops_rpc_failed`），再 503；
+ * 2. 不是 RestRequestError 的异常**原样抛出**（`throw cause`），由全局 errorHandler
+ *    兜成 500 —— 客户域特意不把未知异常说成「目录不可用」。
+ */
+describe('callOpsRpc 把上游失败翻成 HTTP', () => {
+  const path = OPS_ROUTES.listOpsCustomers.path;
+
+  it('maps an upstream 409 to CONFLICT', async () => {
+    stubFetch({
+      rpc: { list_customers: { status: 'ok', items: [] } },
+      rpcStatus: { list_customers: 409 },
+    });
+
+    const response = await call(path);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The customer directory reported a conflict',
+    });
+  });
+
+  it('maps an upstream 403 to FORBIDDEN', async () => {
+    stubFetch({ rpc: { list_customers: {} }, rpcStatus: { list_customers: 403 } });
+
+    const response = await call(path);
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The customer directory refused this request',
+    });
+  });
+
+  it('maps an upstream 400 to VALIDATION_ERROR', async () => {
+    stubFetch({ rpc: { list_customers: {} }, rpcStatus: { list_customers: 400 } });
+
+    const response = await call(path);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The customer directory rejected the request',
+    });
+  });
+
+  it('maps an upstream 422 to VALIDATION_ERROR as well', async () => {
+    stubFetch({ rpc: { list_customers: {} }, rpcStatus: { list_customers: 422 } });
+
+    const response = await call(path);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('logs the upstream status and answers 503 for anything else', async () => {
+    stubFetch({ rpc: { list_customers: {} }, rpcStatus: { list_customers: 500 } });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await call(path);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The customer directory is unavailable',
+    });
+    const entry = JSON.parse(String(logged.mock.calls.at(-1)?.[0])) as Record<string, unknown>;
+    expect(entry.event).toBe('ops_rpc_failed');
+    expect(entry.rpc).toBe('list_customers');
+    expect(entry.status).toBe(500);
+    logged.mockRestore();
+  });
+
+  it('rethrows a transport failure instead of calling the directory unavailable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes('get_current_ops_context')) return json([opsContextRow(ALL_PERMISSIONS)]);
+        throw new Error('socket hang up');
+      }),
+    );
+
+    const response = await call(path);
+
+    expect(response.status).toBe(500);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'An unexpected error occurred',
+    });
+  });
+});
+
+describe('customers 的默认值与可选字段', () => {
+  it('falls back to the created_at column when the query brings no sort key', async () => {
+    stubFetch({ rpc: { list_customers: { items: [], total: 0 } } });
+
+    const response = await call(OPS_ROUTES.listOpsCustomers.path, {});
+
+    expect(response.status).toBe(200);
+    // listQuerySchema 给 sort 填了白名单首项 createdAt，映射后就是 created_at。
+    expect(rpcBodies[0]?.body).toMatchObject({ p_sort: 'created_at', p_order: 'desc' });
+  });
+
+  it('sends is_primary false when an embedded contact omits the flag', async () => {
+    stubFetch({
+      rpc: {
+        create_customer: {
+          status: 'ok',
+          customer: customerRow(),
+          duplicate_hints: [],
+        },
+      },
+    });
+
+    const response = await call(OPS_ROUTES.createOpsCustomer.path, {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { name: '海蓝旅行社', reason: '新签客户', contacts: [{ name: '李四' }] },
+    });
+
+    expect(response.status).toBe(201);
+    expect(rpcBodies[0]?.body).toMatchObject({
+      p_contacts: [
+        {
+          name: '李四',
+          job_title: null,
+          phone: null,
+          email: null,
+          is_primary: false,
+          usage_scene: null,
+        },
+      ],
+    });
+  });
+
+  it('sends the untouched contact fields as null on a partial update', async () => {
+    stubFetch({
+      rpc: {
+        update_customer_contact: {
+          status: 'ok',
+          contact: contactPlainRow({ job_title: '采购总监', version: 2 }),
+        },
+      },
+    });
+
+    const response = await call(contactPath(OPS_ROUTES.updateOpsCustomerContact.path), {
+      method: 'PATCH',
+      body: { jobTitle: '采购总监', reason: '调整职务', version: 1 },
+    });
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies[0]?.body).toEqual({
+      p_customer_id: CUSTOMER_ID,
+      p_contact_id: CONTACT_ID,
+      p_expected_version: 1,
+      p_name: null,
+      p_job_title: '采购总监',
+      p_phone: null,
+      p_email: null,
+      p_is_primary: null,
+      p_usage_scene: null,
+      p_reason: '调整职务',
+      p_request_id: undefined,
+    });
+  });
+});
+
+describe('客户列表的入站查询', () => {
+  it('answers 400 with the offending field when a filter is unknown', async () => {
+    stubFetch({ rpc: { list_customers: { status: 'ok', items: [] } } });
+
+    const response = await call(OPS_ROUTES.listOpsCustomers.path, {
+      query: { status: 'bogus' },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(response.body.message).toBe('The query parameters are invalid');
+    expect(response.body.details.issues[0].path).toBe('status.0');
+  });
+});
+
+describe('POST /api/v1/ops/customers/{customerId}/transition 的失败分支', () => {
+  const path = customerPath(OPS_ROUTES.transitionOpsCustomer.path);
+  const body = { action: 'activate', reason: '客户确认启用', version: 1 };
+
+  it('reports a missing customer as 404', async () => {
+    stubFetch({ rpc: { transition_customer: { status: 'not_found' } } });
+
+    const response = await call(path, { method: 'POST', body, headers: IDEMPOTENCY_KEY });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'The customer does not exist',
+    });
+  });
+
+  it('reports a stale version as 409 with the current version', async () => {
+    stubFetch({ rpc: { transition_customer: { status: 'version_mismatch', current_version: 3 } } });
+
+    const response = await call(path, { method: 'POST', body, headers: IDEMPOTENCY_KEY });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The customer was modified by someone else',
+      details: { currentVersion: 3 },
+    });
+  });
+});
+
+describe('出站转换的空值', () => {
+  it('keeps a missing owner and primary contact as null', async () => {
+    stubFetch({
+      rpc: {
+        list_customers: {
+          items: [customerListRow({ owner: null, primary_contact: null })],
+          total: 1,
+        },
+      },
+    });
+
+    const response = await call(OPS_ROUTES.listOpsCustomers.path);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      items: [
+        {
+          id: CUSTOMER_ID,
+          customerNo: 'CUS-2026-000101',
+          name: '海蓝旅行社',
+          unifiedSocialCreditCode: null,
+          regionCode: '310000',
+          status: 'signed',
+          owner: null,
+          sourceNote: null,
+          internalNote: '内部备注',
+          version: 1,
+          createdAt: '2026-10-01T02:00:00+00:00',
+          updatedAt: '2026-10-02T02:00:00+00:00',
+          primaryContact: null,
+          activeContractCount: 2,
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 15,
+    });
+  });
+});

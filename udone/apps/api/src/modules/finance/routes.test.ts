@@ -335,6 +335,29 @@ describe('receivable and payable lists', () => {
     expect(listPayables).toHaveBeenCalledWith(expect.objectContaining({ supplierId: 'sup-9' }));
   });
 
+  it('forwards the remaining payable filters as-is', async () => {
+    const listPayables = vi.fn().mockResolvedValue({ items: [], total: 0 });
+    const { testApp, env } = setup({ finance: financeRepositoryStub({ listPayables }) });
+
+    const response = await testApp.request(
+      '/api/payables?orderId=order-9&keyword=%E5%9C%B0%E6%8E%A5&outstanding=true',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(listPayables).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'org-alpha',
+        orderId: 'order-9',
+        keyword: '地接',
+        outstanding: 'true',
+      }),
+    );
+    // 没传的筛选项不能以 undefined 出现：下游拼 URL 会把它写成 "?supplier_id=eq.undefined"。
+    expect(listPayables.mock.calls[0]?.[0]).not.toHaveProperty('supplierId');
+  });
+
   it('rejects receivable access without order.read', async () => {
     const { testApp, env } = setup({ identity: outsiderIdentity });
 

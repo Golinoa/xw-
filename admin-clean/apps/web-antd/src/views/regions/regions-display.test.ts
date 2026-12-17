@@ -9,6 +9,7 @@ import {
   regionDisplayName,
   regionNameChoices,
   regionNameTaken,
+  regionOrderCountText,
   regionParentChoices,
   type RegionRecordRow,
   regionSwapTarget,
@@ -250,5 +251,112 @@ describe('regionSwapTarget', () => {
 describe('regionNameChoices', () => {
   it('树序去重给出地区名，线路表单用的就是它', () => {
     expect(regionNameChoices(REGION_ROWS)).toEqual(['广东省内', '湛江', '亚洲', '日本', '国内']);
+  });
+});
+
+describe('regionOrderCountText', () => {
+  it('关联订单列回目标站种子态的 0', () => {
+    const tree = buildRegionTree([makeRoute('1', 'A', '亚洲')]);
+    expect(regionOrderCountText(tree.nodes[0]!)).toBe('0');
+  });
+});
+
+describe('regionDisplayName 普通行', () => {
+  it('非兜底行直接返回地区名，不走 i18n', () => {
+    const tree = buildRegionTree([makeRoute('1', 'A', '亚洲/日本')]);
+    const japan = tree.nodes.find((node) => node.key === '亚洲/日本')!;
+    expect(regionDisplayName(japan, () => 't:should-not-be-used')).toBe('日本');
+  });
+});
+
+describe('flattenRegionRecords 排序并列与重复 id', () => {
+  it('同级 sortOrder 相同时按名字排（比较器第二段生效）', () => {
+    const rows = flattenRegionRecords([
+      makeRegion('b', 'B区', undefined, 1),
+      makeRegion('a', 'A区', undefined, 1),
+    ]);
+    expect(rows.map((row) => row.name)).toEqual(['A区', 'B区']);
+  });
+
+  it('重复 id 时同一条只画一次', () => {
+    const rows = flattenRegionRecords([
+      makeRegion('a', '亚洲', undefined, 0),
+      makeRegion('a', '亚洲', undefined, 0),
+    ]);
+    expect(rows.map((row) => row.key)).toEqual(['a']);
+    expect(rows).toHaveLength(1);
+  });
+
+  it('折叠父级时重复 id 的子级不会被二次标记成孤立根', () => {
+    const rows = flattenRegionRecords(
+      [
+        makeRegion('p', '亚洲', undefined, 0),
+        makeRegion('c', '日本', 'p', 0),
+        makeRegion('c', '日本', 'p', 0),
+      ],
+      new Set(['p']),
+    );
+    expect(rows.map((row) => row.key)).toEqual(['p']);
+  });
+});
+
+describe('regionSwapTarget 并列排序与未知 id', () => {
+  it('未知 id 返回 null', () => {
+    expect(regionSwapTarget(REGION_ROWS, 'nope', 'up')).toBeNull();
+  });
+
+  it('同级 sortOrder 相同时按名字定序后交换', () => {
+    const records = [makeRegion('x', 'A区', undefined, 0), makeRegion('y', 'B区', undefined, 0)];
+    expect(regionSwapTarget(records, 'x', 'down')).toEqual({ regionId: 'x', siblingId: 'y' });
+    expect(regionSwapTarget(records, 'y', 'up')).toEqual({ regionId: 'y', siblingId: 'x' });
+  });
+});
+
+describe('regionNameTaken 顶级地区', () => {
+  it('parentId 传 null 与记录里的 undefined 等价', () => {
+    const records = [makeRegion('cn', '国内', undefined, 0), makeRegion('jp', '日本', 'asia', 0)];
+    expect(regionNameTaken(records, '国内', null)).toBe(true);
+    expect(regionNameTaken(records, '日本', null)).toBe(false);
+  });
+});
+
+describe('regionNameChoices 同名去重', () => {
+  it('不同父级下的同名地区只保留第一次出现的', () => {
+    const records = [
+      makeRegion('asia', '亚洲', undefined, 0),
+      makeRegion('eu', '欧洲', undefined, 1),
+      makeRegion('j1', '日本', 'asia', 0),
+      makeRegion('j2', '日本', 'eu', 0),
+    ];
+    expect(regionNameChoices(records)).toEqual(['亚洲', '日本', '欧洲']);
+  });
+});
+
+describe('buildRegionTree 线路名收集边界', () => {
+  it('线路名为空或已满 3 条时不再收集，也不抛错', () => {
+    const tree = buildRegionTree([
+      makeRoute('1', 'R1', '亚洲/日本'),
+      makeRoute('2', 'R2', '亚洲/日本'),
+      makeRoute('3', 'R3', '亚洲/日本'),
+      makeRoute('4', 'R4', '亚洲/日本'),
+      { ...makeRoute('5', 'R5', '亚洲/日本'), name: null as unknown as string },
+      { ...makeRoute('6', 'R6', '亚洲/日本'), name: '   ' },
+    ]);
+    const japan = tree.nodes.find((node) => node.key === '亚洲/日本')!;
+    expect(japan.routeNames).toEqual(['R1', 'R2', 'R3']);
+    expect(tree.matchedRoutes).toBe(3);
+    expect(tree.totalRoutes).toBe(6);
+  });
+});
+
+describe('regionParentChoices 不排除任何节点', () => {
+  it('不传 excludeId 时给出全部地区的树序候选', () => {
+    expect(regionParentChoices(REGION_ROWS).map((choice) => [choice.value, choice.level])).toEqual([
+      ['gd', 0],
+      ['zj', 1],
+      ['asia', 0],
+      ['jp', 1],
+      ['cn', 0],
+    ]);
   });
 });

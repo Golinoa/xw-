@@ -179,3 +179,49 @@ describe('adjustBalanceRequestSchema 允许只改账户身份', () => {
     ).toBe(false);
   });
 });
+
+/**
+ * 「空调整」是这条 RPC 唯一能写坏数据的地方：amount 省略或为 0，而且一个身份字段都没有，
+ * 库里就会多一条金额 0、没有任何说明的调账流水。拦截必须落在契约层。
+ */
+describe('adjustBalanceRequestSchema 对空调整的拦截', () => {
+  it('amount 省略且没有任何身份字段时拒绝，并把问题指到 amount', () => {
+    const result = adjustBalanceRequestSchema.safeParse({ accountId: 'acc-1' });
+    expect(result.success).toBe(false);
+    const issues = result.success ? [] : result.error.issues;
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      path: ['amount'],
+      message: 'amount or account identity is required',
+    });
+  });
+
+  it('amount 为 0 且没有任何身份字段时拒绝', () => {
+    const result = adjustBalanceRequestSchema.safeParse({ accountId: 'acc-1', amount: 0 });
+    expect(result.success).toBe(false);
+    const issues = result.success ? [] : result.error.issues;
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ path: ['amount'], message: 'amount must not be zero' });
+  });
+
+  it('省略 amount 但带身份字段时通过，且不需要 reason', () => {
+    // 余额页「只改账号」的保存走这条路：不产生调账流水，也就不该逼用户填说明。
+    const result = adjustBalanceRequestSchema.safeParse({
+      accountId: 'acc-1',
+      accountHolder: '张三',
+    });
+    expect(result.success).toBe(true);
+    expect(result.success ? result.data.amount : 'unparsed').toBeUndefined();
+    expect(result.success ? result.data.reason : 'unparsed').toBeUndefined();
+  });
+
+  it('amount 为 0 但带身份字段时通过，同样不需要 reason', () => {
+    const result = adjustBalanceRequestSchema.safeParse({
+      accountId: 'acc-1',
+      amount: 0,
+      bankName: '建设银行',
+    });
+    expect(result.success).toBe(true);
+    expect(result.success ? result.data.amount : 'unparsed').toBe(0);
+  });
+});

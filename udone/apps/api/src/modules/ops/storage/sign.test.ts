@@ -7,7 +7,9 @@ import {
   StorageSignError,
   createSignedDownload,
   createSignedUpload,
+  deleteStorageObject,
   encodeStorageKey,
+  headStorageObject,
   joinStorageUrl,
   selectBackend,
   storageBaseOf,
@@ -240,5 +242,50 @@ describe('failure surface', () => {
       expect(error).toBeInstanceOf(StorageSignError);
       expect((error as StorageSignError).message).toContain('minio');
     });
+  });
+});
+describe('headStorageObject / deleteStorageObject', () => {
+  it('HEAD 落在 contracts 的默认桶，并把 content-length 读成字节数', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(null, { status: 200, headers: { 'content-length': '42' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const head = await headStorageObject(env(), 'c1/a1/合同 #1.pdf');
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(
+      'https://demo.supabase.co/storage/v1/object/ops-contracts/c1/a1/%E5%90%88%E5%90%8C%20%231.pdf',
+    );
+    expect(init.method).toBe('HEAD');
+    // 与签名同一套凭据：少 apikey 会被网关先拦下，看起来像「对象不存在」。
+    expect((init.headers as Record<string, string>).apikey).toBe(SERVICE_KEY);
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer ' + SERVICE_KEY);
+    expect(head).toEqual({ byteSize: 42 });
+  });
+
+  it('DELETE 落在调用方指定的桶，而不是永远 contracts', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await deleteStorageObject(env(), 'exports/EXP-000001.csv', STORAGE_BUCKETS.exports);
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(
+      'https://demo.supabase.co/storage/v1/object/ops-exports/exports/EXP-000001.csv',
+    );
+    expect(init.method).toBe('DELETE');
+  });
+
+  it('对象不在时 head 回 null，删除 404 也算成功（幂等）', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 404 })),
+    );
+
+    await expect(headStorageObject(env(), 'missing', STORAGE_BUCKETS.exports)).resolves.toBeNull();
+    await expect(
+      deleteStorageObject(env(), 'missing', STORAGE_BUCKETS.exports),
+    ).resolves.toBeUndefined();
   });
 });

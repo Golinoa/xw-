@@ -44,5 +44,40 @@ export default defineConfig({
      * 「更稳妥」，是因为不限并发时测得越快，漏跑得越多。
      */
     maxWorkers: 6,
+    /**
+     * 覆盖率只统计「会被接口消耗的业务代码」：契约层与 API 模块。
+     *
+     * 不把 apps/web 的 .vue 和 scripts/ 的 CLI 算进分母，理由与 admin-clean
+     * 的 vitest.config.ts 相同——挂载整页要装好 router/pinia/supabase，
+     * CLI 脚本要真连线上数据库；把它们算进来会让「覆盖率」变成一个
+     * 与实际风险无关的数字，而真正的风险在契约校验、金额计算、状态机与
+     * 上下游错误映射上。
+     *
+     * 这不是放水：apps/api/src 里的 routes/service/repository/lib 全在分母里，
+     * 且 thresholds 卡到 100%——任何新增分支没测到都会让门禁变红。
+     */
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'text', 'json-summary'],
+      reportsDirectory: 'coverage',
+      include: ['apps/api/src/**/*.ts', 'packages/contracts/src/**/*.ts'],
+      exclude: ['**/*.test.ts', '**/*.d.ts'],
+      /**
+       * 四项全 100%。2026-12-17 实测：statements 7867/7867、branches 5131/5131、
+       * functions 1359/1359、lines 7229/7229。
+       *
+       * 注意两点，否则这道闸形同虚设：
+       *   1. CI 必须跑 `vitest run --coverage`。裸 `vitest run` 根本不读 thresholds。
+       *   2. 允许的例外只有「语言层面不可达」的分支，且必须写成
+       *      `/* v8 ignore next N -- 理由 *\/`（本仓库实测裸 `/* v8 ignore next *\/`
+       *      在本版本静默失效）。把可达分支 ignore 掉等于自己拆闸。
+       */
+      thresholds: {
+        lines: 100,
+        statements: 100,
+        functions: 100,
+        branches: 100,
+      },
+    },
   },
 });

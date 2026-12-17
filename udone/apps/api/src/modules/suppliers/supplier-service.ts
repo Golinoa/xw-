@@ -281,6 +281,8 @@ export function createSupabaseSupplierRepository(
         });
         const row = rows[0];
         if (!row) throw new Error('Supplier creation returned no row');
+        // decorate 对非空 rows 必然返回同长度数组，[0] 永远存在，?? 右侧不可达
+        /* v8 ignore next 1 */
         return (await decorate(organizationId, [row]))[0] ?? toRecord(row);
       } catch (cause) {
         if (cause instanceof RestConflictError) throw new SupplierNameConflictError();
@@ -316,6 +318,8 @@ export function createSupabaseSupplierRepository(
         );
         const row = rows[0];
         if (!row) return 'not_found';
+        // decorate 对非空 rows 必然返回同长度数组，[0] 永远存在，?? 右侧不可达
+        /* v8 ignore next 1 */
         return (await decorate(organizationId, [row]))[0] ?? toRecord(row);
       } catch (cause) {
         if (cause instanceof RestConflictError) throw new SupplierNameConflictError();

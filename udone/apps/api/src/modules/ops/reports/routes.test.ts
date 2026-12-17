@@ -344,3 +344,207 @@ describe('GET /api/v1/ops/reports/deployment-versions', () => {
     expect(response.status).toBe(403);
   });
 });
+
+/**
+ * callReport 的上游错误映射。这一层最容易被「只测 2xx」放过：四条映射全都
+ * 只有在上游真的坏掉时才会走到，而 2xx 的用例永远碰不到它们。
+ */
+function stubRaw(permissions: string[], responder: (name: string) => Response) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const name = url.split('/rpc/')[1]?.split('?')[0] ?? '';
+      if (name === 'get_current_ops_context') return json([opsContextRow(permissions)]);
+      return responder(name);
+    }),
+  );
+}
+
+describe('callReport 把上游失败翻成 HTTP', () => {
+  it('maps an upstream 409 to CONFLICT so the caller sees a conflict, not an outage', async () => {
+    stubRaw(ALL_PERMISSIONS, () => json({ code: '23505', message: 'duplicate key' }, 409));
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      code: 'CONFLICT',
+      message: 'The report reported a conflict',
+      requestId: expect.any(String),
+    });
+  });
+
+  it('maps an upstream 403 to FORBIDDEN', async () => {
+    stubRaw(ALL_PERMISSIONS, () => json({ message: 'insufficient privilege' }, 403));
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path);
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The report refused this request',
+    });
+  });
+
+  it('maps an upstream 400 to VALIDATION_ERROR', async () => {
+    stubRaw(ALL_PERMISSIONS, () => json({ code: '22023', message: 'bad group by' }, 400));
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The report rejected the request',
+    });
+  });
+
+  it('maps an upstream 422 to VALIDATION_ERROR as well', async () => {
+    stubRaw(ALL_PERMISSIONS, () => json({ message: 'unprocessable' }, 422));
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('maps anything else to 503 without leaking the upstream body', async () => {
+    stubRaw(ALL_PERMISSIONS, () => json({ message: 'pool exhausted' }, 500));
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The report is unavailable',
+    });
+  });
+
+  it('turns a transport failure into 503', async () => {
+    stubRaw(ALL_PERMISSIONS, () => {
+      throw new Error('socket hang up');
+    });
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('logs the offending issues and answers 503 when the envelope breaks the contract', async () => {
+    stubRaw(ALL_PERMISSIONS, () => json({ status: 'ok' }));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The report returned an unexpected shape',
+    });
+    expect(logged).toHaveBeenCalledTimes(1);
+    const entry = JSON.parse(String(logged.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(entry.event).toBe('ops_rpc_shape_invalid');
+    expect(entry.rpc).toBe('report_receivables');
+    expect(Array.isArray(entry.issues)).toBe(true);
+  });
+});
+
+describe('parseQuery 的空白值与非法筛选', () => {
+  it('drops empty-string filters instead of failing zod', async () => {
+    stubFetch(ALL_PERMISSIONS, { report_receivables: receivableReportRow() });
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path, {
+      customerId: '',
+      contractId: '',
+      dueFrom: '',
+      dueTo: '',
+    });
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies[0]?.body).toEqual({
+      p_customer_id: null,
+      p_contract_id: null,
+      p_statuses: null,
+      p_due_from: null,
+      p_due_to: null,
+      p_group_by: null,
+    });
+  });
+
+  it('answers 400 when a date filter is not a date', async () => {
+    stubFetch(ALL_PERMISSIONS, { report_receivables: receivableReportRow() });
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path, { dueFrom: '2026-13-01' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(response.body.message).toBe('The query parameters are invalid');
+    expect(rpcBodies).toHaveLength(0);
+  });
+
+  it('drops createdFrom when the date input was left empty', async () => {
+    stubFetch(ALL_PERMISSIONS, { report_tenant_sync_failures: syncReportRow() });
+
+    const response = await call(OPS_ROUTES.getOpsTenantSyncFailureReport.path, { createdFrom: '' });
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies[0]?.body).toEqual({ p_command_type: null, p_created_from: null });
+  });
+});
+
+describe('invalid_* 信封翻成 400 + reason', () => {
+  it('answers 400 INVALID_GROUP_BY with the offending value', async () => {
+    stubFetch(ALL_PERMISSIONS, {
+      report_receivables: { status: 'invalid_group_by', value: 'quarter' },
+    });
+
+    const response = await call(OPS_ROUTES.getOpsReceivableReport.path, { groupBy: 'customer' });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({
+      code: 'VALIDATION_ERROR',
+      message: 'The report filter is invalid',
+      requestId: expect.any(String),
+      details: { reason: 'INVALID_GROUP_BY', value: 'quarter' },
+    });
+  });
+
+  it('answers 400 INVALID_WINDOW', async () => {
+    stubFetch(ALL_PERMISSIONS, {
+      report_expiring_entitlements: { status: 'invalid_window', value: 999 },
+    });
+
+    const response = await call(OPS_ROUTES.getOpsExpiringEntitlementReport.path, {
+      windowDays: '30',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'INVALID_WINDOW', value: 999 });
+    expect(rpcBodies[0]?.body).toEqual({ p_window_days: 30, p_subject_type: null });
+  });
+
+  it('answers 400 INVALID_SUBJECT_TYPE', async () => {
+    stubFetch(ALL_PERMISSIONS, {
+      report_expiring_entitlements: { status: 'invalid_subject_type', value: 'device' },
+    });
+
+    const response = await call(OPS_ROUTES.getOpsExpiringEntitlementReport.path);
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'INVALID_SUBJECT_TYPE', value: 'device' });
+  });
+
+  it('answers 400 INVALID_COMMAND_TYPE', async () => {
+    stubFetch(ALL_PERMISSIONS, {
+      report_tenant_sync_failures: { status: 'invalid_command_type', value: 'suspend' },
+    });
+
+    const response = await call(OPS_ROUTES.getOpsTenantSyncFailureReport.path, {
+      commandType: 'provision',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'INVALID_COMMAND_TYPE', value: 'suspend' });
+  });
+});

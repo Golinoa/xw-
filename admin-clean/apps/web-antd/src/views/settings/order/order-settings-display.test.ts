@@ -358,3 +358,34 @@ describe('整份 data 契约校验', () => {
     expect(companySettingsDataSchema.safeParse(merged).success).toBe(true);
   });
 });
+describe('未知枚举与 Set 形态的列来源', () => {
+  it('未知订单类型原样回显而不是留空', () => {
+    expect(describeOrderRules({ ...DEFAULT_ORDER_RULES, defaultOrderType: 'unknown' as never })).toBe(
+      '默认unknown，新建订单不需要定金',
+    );
+  });
+
+  it('未知订单使用方式原样回显', () => {
+    expect(describeOrderSettings({ businessMode: 'weird' as never })).toBe(
+      '默认正式订单，新建订单不需要定金，订单使用方式 weird，收付款满额后不自动锁团',
+    );
+  });
+
+  it('允许列表与已选列表都支持 Set 形态，重复与未知键被丢掉', () => {
+    const allowed = new Set(['a', 'b']);
+    // 这条要断的是「Set 的迭代顺序跟着插入顺序走，重复被丢掉」，
+    // 所以入参顺序（b 在前）是断言的一部分，不能为了 lint 的集合排序规则改成 a 在前。
+    const picked = ['b', 'a', 'b'];
+    expect(normalizeColumns(new Set(picked), allowed)).toEqual(['b', 'a']);
+    expect(normalizeColumns(['a', 'a', 'z'], allowed)).toEqual(['a']);
+    expect(normalizeColumns(undefined, allowed)).toEqual([]);
+    expect(normalizeColumns(['b'], ['b'])).toEqual(['b']);
+  });
+
+  it('当前配置为空时整份覆盖只写 orderRules 一个键', () => {
+    const merged = mergeOrderSettings(null, { defaultOrderType: 'booking' });
+    expect(Object.keys(merged)).toEqual(['orderRules']);
+    expect(merged.orderRules?.defaultOrderType).toBe('booking');
+    expect(merged.orderRules?.businessMode).toBe(DEFAULT_ORDER_SETTINGS.businessMode);
+  });
+});

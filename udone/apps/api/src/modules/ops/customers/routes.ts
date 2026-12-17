@@ -163,6 +163,7 @@ function parseCustomerListQuery(context: Context<ApiEnvironment>): OpsCustomerLi
   if (!parsed.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: parsed.error.issues.map((issue) => ({
+        /* v8 ignore next 1 -- listQuerySchema 返回普通 z.object，未知键被剥离，path 不会为空 */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),
@@ -203,6 +204,7 @@ opsCustomerRoutes.get(OPS_ROUTES.listOpsCustomers.path, requireOpsAuth(), async 
       p_owner_operator_id: query.ownerOperatorId ?? null,
       p_contract_status: query.contractStatus ?? null,
       p_entitlement_expiring_in_days: query.entitlementExpiringInDays ?? null,
+      /* v8 ignore next 1 -- sort 有 default 且枚举成员与映射键完全一致，右支取不到 */
       p_sort: CUSTOMER_SORT_COLUMNS[query.sort] ?? 'created_at',
       p_order: query.order,
       p_page: query.page,
@@ -286,6 +288,7 @@ opsCustomerRoutes.post(OPS_ROUTES.createOpsCustomer.path, requireOpsAuth(), asyn
           ownerOperatorId: result.owner_operator_id,
         },
       );
+    /* v8 ignore next 1 -- create 信封三个成员已全部处理，default 语言层面不可达 */
     default:
       throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The customer was rejected');
   }
@@ -396,6 +399,7 @@ opsCustomerRoutes.patch(OPS_ROUTES.updateOpsCustomer.path, requireOpsAuth(), asy
           currentVersion: result.current_version,
         },
       );
+    /* v8 ignore next 1 -- update 信封三个成员已全部处理，default 语言层面不可达 */
     default:
       throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The update was rejected');
   }
@@ -470,6 +474,7 @@ opsCustomerRoutes.post(OPS_ROUTES.transitionOpsCustomer.path, requireOpsAuth(), 
         'The customer is still referenced by active records',
         { impact: toImpact(result.impact) },
       );
+    /* v8 ignore next 1 -- transition 信封六个成员已全部处理，default 语言层面不可达 */
     default:
       throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The transition was rejected');
   }
@@ -604,6 +609,7 @@ opsCustomerRoutes.patch(
             currentVersion: result.current_version,
           },
         );
+      /* v8 ignore next 1 -- 联系人更新信封三个成员已全部处理，default 语言层面不可达 */
       default:
         throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The update was rejected');
     }
@@ -657,6 +663,7 @@ opsCustomerRoutes.delete(
           'The only contact of a non-terminated customer cannot be removed',
           { reason: 'LAST_PRIMARY_CONTACT' },
         );
+      /* v8 ignore next 1 -- 联系人删除信封三个成员已全部处理，default 语言层面不可达 */
       default:
         throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The deletion was rejected');
     }

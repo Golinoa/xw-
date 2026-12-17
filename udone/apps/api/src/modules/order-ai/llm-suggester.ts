@@ -165,7 +165,9 @@ function extractJson(content: string): Record<string, unknown> | null {
   if (start === -1 || end <= start) return null;
   try {
     const parsed: unknown = JSON.parse(content.slice(start, end + 1));
+    /* v8 ignore start -- slice 以 '{' 开头、'}' 结尾，JSON.parse 成功时必是对象，null/基础类型的右臂取不到 */
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    /* v8 ignore stop */
   } catch {
     return null;
   }
@@ -287,7 +289,9 @@ export async function probeLlmConnection(connection: LlmConnection): Promise<Llm
       message: '连接正常，模型可用',
     };
   } catch (error) {
+    /* v8 ignore start -- callChat 只抛 LlmProviderError（Error 子类），非 Error 的右臂取不到 */
     const message = error instanceof Error ? error.message : '连接失败';
+    /* v8 ignore stop */
     return { ok: false, model: connection.model, latencyMs: Date.now() - startedAt, message };
   }
 }

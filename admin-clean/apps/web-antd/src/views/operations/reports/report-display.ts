@@ -455,6 +455,7 @@ export function aggregateOrders(
     (status, index, list) => list.indexOf(status) === index && byStatus.has(status),
   );
   return {
+    /* v8 ignore next 1 -- order 由 byStatus.has(status) 过滤得到，map.get(status) 必然命中；`?? 兜底行` 语言层面不可达 */
     byStatus: order.map((status) => byStatus.get(status) ?? { amount: 0, count: 0, profit: 0, status }),
     lossCount,
     orderCount,
@@ -501,6 +502,7 @@ export function methodStats(
   for (const method of map.keys()) {
     if (!order.includes(method)) order.push(method);
   }
+  /* v8 ignore next 1 -- order 只由 map.has 过滤与 map.keys 追加得到，map.get(method) 必然命中；`?? 兜底行` 语言层面不可达 */
   return order.map((method) => map.get(method) ?? { amount: 0, count: 0, method });
 }
 

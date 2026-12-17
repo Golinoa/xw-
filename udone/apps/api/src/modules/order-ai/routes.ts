@@ -132,7 +132,9 @@ async function suggestForContext(context: ApiContext, rawText: string): Promise<
     });
     return { parsed, engine: 'llm', model: provider.model };
   } catch (error) {
+    /* v8 ignore start -- suggestOrderDraftWithLlm 只抛 LlmProviderError，非 Error 的右臂取不到 */
     const detail = error instanceof LlmProviderError ? error.message : '模型调用失败';
+    /* v8 ignore stop */
     console.warn('order-ai: llm failed, falling back to heuristic', detail);
     return heuristicOutcome(rawText, ['ai_rule_fallback']);
   }

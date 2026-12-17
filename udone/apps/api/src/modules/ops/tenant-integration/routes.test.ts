@@ -828,3 +828,512 @@ describe('POST /tenant-commands/:commandId/cancel', () => {
     });
   });
 });
+
+/** 只替换业务 RPC 的桩：运营上下文永远正常，业务 RPC 交给 responder 决定成败。 */
+function stubRaw(responder: (rpcName: string) => Response | Promise<Response>) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const rpcName = url.split('/rpc/')[1]?.split('?')[0] ?? '';
+      if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+      rpcBodies.push({
+        name: rpcName,
+        body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+      });
+      return responder(rpcName);
+    }),
+  );
+}
+
+describe('callOpsRpc 把上游失败翻成契约错误码', () => {
+  it('上游 409 是 CONFLICT：幂等键或唯一约束，不是状态冲突', async () => {
+    stubRaw(() => json({ message: 'duplicate key' }, 409));
+
+    const response = await call(path(OPS_ROUTES.listOpsTenantMappings.path));
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The tenant directory reported a conflict',
+    });
+  });
+
+  it('上游 403 是 FORBIDDEN：目录层拒绝执行', async () => {
+    stubRaw(() => json({ message: 'permission denied' }, 403));
+
+    const response = await call(path(OPS_ROUTES.listOpsTenantMappings.path));
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The tenant directory refused this request',
+    });
+  });
+
+  it.each([400, 422])('上游 %i 折算成 400 VALIDATION_ERROR', async (status) => {
+    stubRaw(() => json({ message: 'bad input' }, status));
+
+    const response = await call(path(OPS_ROUTES.listOpsTenantMappings.path));
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The tenant directory rejected the request',
+    });
+  });
+
+  it('上游 500 是 503：调用方没错，别给 4xx', async () => {
+    stubRaw(() => json({ message: 'boom' }, 500));
+
+    const response = await call(path(OPS_ROUTES.listOpsTenantMappings.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The tenant directory is unavailable',
+    });
+    expect(response.body.details).toEqual({});
+  });
+
+  it('连不上上游（fetch 直接抛）也是 503，不是 500', async () => {
+    stubRaw(() => {
+      throw new Error('socket hang up');
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsTenantMappings.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The tenant directory is unavailable',
+    });
+  });
+
+  it('出站形状违约是 503 + 一条结构化日志，不是 500', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubRaw(() => json({ status: 'ok', items: [{}], total: 0 }));
+
+    const response = await call(path(OPS_ROUTES.listOpsTenantMappings.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The tenant directory returned an unexpected shape',
+    });
+    const payload = JSON.parse(String(logged.mock.calls[0]?.[0]));
+    expect(payload).toMatchObject({ event: 'ops_rpc_shape_invalid', rpc: 'list_tenant_mappings' });
+    expect(payload.issues[0]).toMatchObject({ path: 'items.0.id', code: 'invalid_type' });
+  });
+});
+
+describe('列表查询的空值归一', () => {
+  it('不传筛选时全部落 null，createdFrom/createdTo 的空串在解析前被丢掉', async () => {
+    stubFetch({
+      rpc: { list_tenant_mappings: { status: 'ok', items: [], total: 0 } },
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsTenantMappings.path), {
+      query: { createdFrom: '', createdTo: '' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies[0]?.body).toEqual({
+      p_customer_id: null,
+      p_mapping_status: null,
+      p_product_id: null,
+      p_limit: 15,
+      p_offset: 0,
+    });
+    expect(response.body).toEqual({ items: [], total: 0, page: 1, pageSize: 15 });
+  });
+
+  it('命令列表不传筛选时四个条件都落 null', async () => {
+    stubFetch({
+      rpc: { list_tenant_commands: { status: 'ok', items: [], total: 0 } },
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsTenantCommands.path));
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies[0]?.body).toEqual({
+      p_mapping_id: null,
+      p_statuses: null,
+      p_command_type: null,
+      p_created_from: null,
+      p_created_to: null,
+      p_limit: 15,
+      p_offset: 0,
+    });
+  });
+});
+
+describe('建映射的其余拒绝理由', () => {
+  it('产品不存在是 400，字段名指向 productId', async () => {
+    stubFetch({ rpc: { create_tenant_mapping: { status: 'product_not_found' } } });
+
+    const response = await call(path(OPS_ROUTES.createOpsTenantMapping.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { customerId: CUSTOMER_ID, productId: PRODUCT_ID },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { reason: 'PRODUCT_NOT_FOUND', field: 'productId' },
+    });
+  });
+});
+
+describe('PATCH 映射的其余信封', () => {
+  it('映射不存在回 404', async () => {
+    stubFetch({ rpc: { update_tenant_mapping: { status: 'mapping_not_found' } } });
+
+    const response = await call(path(OPS_ROUTES.updateOpsTenantMapping.path), {
+      method: 'PATCH',
+      headers: IDEMPOTENCY_KEY,
+      body: { externalRef: 'CRM-99', version: 1 },
+    });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      details: { resource: 'tenantMapping' },
+    });
+  });
+
+  it('没有远端组织 id 时回 400 而不是写一条空映射', async () => {
+    stubFetch({ rpc: { update_tenant_mapping: { status: 'organization_required' } } });
+
+    const response = await call(path(OPS_ROUTES.updateOpsTenantMapping.path), {
+      method: 'PATCH',
+      headers: IDEMPOTENCY_KEY,
+      body: { externalRef: 'CRM-99', version: 1 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { reason: 'ORGANIZATION_REQUIRED', field: 'udoneOrganizationId' },
+    });
+  });
+
+  it('改到别人已占用的租户是 409 CONFLICT', async () => {
+    stubFetch({
+      rpc: {
+        update_tenant_mapping: {
+          status: 'tenant_mapping_conflict',
+          existing_mapping_id: SECOND_MAPPING_ID,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.updateOpsTenantMapping.path), {
+      method: 'PATCH',
+      headers: IDEMPOTENCY_KEY,
+      body: { udoneOrganizationId: ORGANIZATION_ID, version: 1 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'TENANT_MAPPING_CONFLICT', existingMappingId: SECOND_MAPPING_ID },
+    });
+  });
+});
+
+const COMMAND_CREATE_FAILURES: Array<
+  [string, Record<string, unknown>, number, string, Record<string, unknown>]
+> = [
+  ['mapping_not_found', {}, 404, 'NOT_FOUND', { resource: 'tenantMapping' }],
+  [
+    'invalid_command_type',
+    {},
+    400,
+    'VALIDATION_ERROR',
+    { reason: 'INVALID_COMMAND_TYPE', field: 'commandType' },
+  ],
+  [
+    'expected_sync_version_required',
+    {},
+    400,
+    'VALIDATION_ERROR',
+    { reason: 'EXPECTED_SYNC_VERSION_REQUIRED', field: 'expectedSyncVersion' },
+  ],
+  ['reason_required', {}, 400, 'VALIDATION_ERROR', { reason: 'REASON_REQUIRED', field: 'reason' }],
+  [
+    'change_request_not_found',
+    {},
+    400,
+    'VALIDATION_ERROR',
+    { reason: 'CHANGE_REQUEST_NOT_FOUND', field: 'changeRequestId' },
+  ],
+  ['mapping_already_bound', {}, 409, 'STATE_CONFLICT', { reason: 'MAPPING_ALREADY_BOUND' }],
+  ['mapping_not_bound', {}, 409, 'STATE_CONFLICT', { reason: 'MAPPING_NOT_BOUND' }],
+  [
+    'mapping_not_active',
+    { mapping_status: 'pending' },
+    409,
+    'STATE_CONFLICT',
+    { reason: 'MAPPING_NOT_ACTIVE', mappingStatus: 'pending' },
+  ],
+  [
+    'mapping_not_suspended',
+    { mapping_status: 'active' },
+    409,
+    'STATE_CONFLICT',
+    { reason: 'MAPPING_NOT_SUSPENDED', mappingStatus: 'active' },
+  ],
+];
+
+describe('建命令的其余拒绝理由', () => {
+  it.each(COMMAND_CREATE_FAILURES)(
+    '%s 映射成 %i',
+    async (status, extra, httpStatus, code, details) => {
+      stubFetch({ rpc: { create_tenant_command: { status, ...extra } } });
+
+      const response = await call(path(OPS_ROUTES.createOpsTenantCommand.path), {
+        method: 'POST',
+        headers: IDEMPOTENCY_KEY,
+        body: { commandType: 'activate', reason: '激活', expectedSyncVersion: 0 },
+      });
+
+      expect(response.status).toBe(httpStatus);
+      expect(response.body).toMatchObject({ code, details });
+    },
+  );
+
+  it('映射已被回收时 ok 信封里 mapping 是 null，响应里也照原样回 null', async () => {
+    stubFetch({
+      rpc: {
+        create_tenant_command: {
+          status: 'ok',
+          command: commandRow(),
+          mapping: null,
+          replayed: true,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.createOpsTenantCommand.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { commandType: 'activate', reason: '激活' },
+    });
+
+    expect(response.status).toBe(202);
+    expect(rpcBodies[0]?.body).toMatchObject({
+      p_expected_sync_version: null,
+      p_payload: null,
+      p_contract_id: null,
+      p_change_request_id: null,
+    });
+  });
+
+  it('重试端点幂等重放同样回 202 —— 状态码不因 replayed 变化', async () => {
+    stubFetch({
+      rpc: {
+        create_tenant_command: {
+          status: 'ok',
+          command: commandRow(),
+          mapping: null,
+          replayed: true,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.createOpsTenantCommand.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { commandType: 'activate', reason: '激活' },
+    });
+
+    expect(response.status).toBe(202);
+    expect(response.body).toMatchObject({ command: { commandNo: 'CMD-000001' } });
+  });
+});
+
+describe('重试的其余信封', () => {
+  it('命令不存在回 404', async () => {
+    stubFetch({ rpc: { transition_tenant_command: { status: 'command_not_found' } } });
+
+    const response = await call(path(OPS_ROUTES.retryOpsTenantCommand.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'retry' },
+    });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      details: { resource: 'tenantCommand' },
+    });
+  });
+
+  it('当前状态不允许重试时带 allowedActions 与 currentStatus', async () => {
+    stubFetch({
+      rpc: {
+        transition_tenant_command: {
+          status: 'invalid_transition',
+          current_status: 'succeeded',
+          allowed_actions: ['cancel'],
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.retryOpsTenantCommand.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'retry', version: 2 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: {
+        reason: 'INVALID_TRANSITION',
+        currentStatus: 'succeeded',
+        allowedActions: ['cancel'],
+      },
+    });
+    expect(rpcBodies[0]?.body).toEqual({
+      p_command_id: COMMAND_ID,
+      p_action: 'retry',
+      p_reason: null,
+      p_version: 2,
+    });
+  });
+
+  it('allowedActions 为空时不输出这个键 —— 空数组对前端是「没有可选项」的噪声', async () => {
+    stubFetch({
+      rpc: {
+        transition_tenant_command: {
+          status: 'invalid_transition',
+          current_status: 'cancelled',
+          allowed_actions: [],
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.retryOpsTenantCommand.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'retry' },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body.details).toEqual({
+      reason: 'INVALID_TRANSITION',
+      currentStatus: 'cancelled',
+    });
+  });
+
+  it('版本落后是 409 CONFLICT', async () => {
+    stubFetch({
+      rpc: { transition_tenant_command: { status: 'version_mismatch', current_version: 4 } },
+    });
+
+    const response = await call(path(OPS_ROUTES.retryOpsTenantCommand.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'retry', version: 3 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'VERSION_MISMATCH', currentVersion: 4 },
+    });
+  });
+
+  it('已经试过一次的命令不能再重试，回 409 并带 attemptCount', async () => {
+    stubFetch({
+      rpc: { transition_tenant_command: { status: 'command_attempted', attempt_count: 3 } },
+    });
+
+    const response = await call(path(OPS_ROUTES.retryOpsTenantCommand.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'retry' },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: { reason: 'COMMAND_ATTEMPTED', attemptCount: 3 },
+    });
+  });
+});
+
+describe('取消的其余信封', () => {
+  it('命令不存在回 404', async () => {
+    stubFetch({ rpc: { transition_tenant_command: { status: 'command_not_found' } } });
+
+    const response = await call(path(OPS_ROUTES.cancelOpsTenantCommand.path), {
+      method: 'POST',
+      body: { action: 'cancel' },
+    });
+
+    expect(response.status).toBe(404);
+  });
+
+  it('已经进入终态时回 409，并给出可做的动作', async () => {
+    stubFetch({
+      rpc: {
+        transition_tenant_command: {
+          status: 'invalid_transition',
+          current_status: 'failed',
+          allowed_actions: ['retry'],
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.cancelOpsTenantCommand.path), {
+      method: 'POST',
+      body: { action: 'cancel' },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: {
+        reason: 'INVALID_TRANSITION',
+        currentStatus: 'failed',
+        allowedActions: ['retry'],
+      },
+    });
+  });
+
+  it('版本落后是 409 CONFLICT', async () => {
+    stubFetch({
+      rpc: { transition_tenant_command: { status: 'version_mismatch', current_version: 7 } },
+    });
+
+    const response = await call(path(OPS_ROUTES.cancelOpsTenantCommand.path), {
+      method: 'POST',
+      body: { action: 'cancel', version: 6 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'VERSION_MISMATCH', currentVersion: 7 },
+    });
+  });
+
+  it('永久错误时取消也是 409 STATE_CONFLICT', async () => {
+    stubFetch({ rpc: { transition_tenant_command: { status: 'permanent_error' } } });
+
+    const response = await call(path(OPS_ROUTES.cancelOpsTenantCommand.path), {
+      method: 'POST',
+      body: { action: 'cancel' },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: { reason: 'PERMANENT_ERROR' },
+    });
+  });
+});

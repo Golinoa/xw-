@@ -242,3 +242,11 @@ describe('schedule query string', () => {
     });
   });
 });
+describe('firstQuery 的数组形态', () => {
+  it('日期参数首元素不是字符串时当作未传', () => {
+    expect(readScheduleQuery({ date: [null], month: ['2026-03'] }, '2026-01')).toEqual({
+      date: undefined,
+      month: '2026-03',
+    });
+  });
+});

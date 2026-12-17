@@ -98,3 +98,23 @@ describe('updateDictionaryGroup', () => {
     expect(original.entries[0]?.label).toBe('');
   });
 });
+describe('flattenDictionaryGroups 的条目兜底', () => {
+  it('分组行没有条目或 label 为空白时整行丢弃，不写出空 label', () => {
+    expect(flattenDictionaryGroups([{ entries: [], group: 'other', value: ' VIP ' }])).toEqual([]);
+    expect(
+      flattenDictionaryGroups([{ entries: [{ enabled: true, key: 'x', label: '  ' }], group: 'other', value: 'VIP' }]),
+    ).toEqual([]);
+    expect(
+      flattenDictionaryGroups([{ entries: [{ enabled: false, key: 'x', label: ' VIP ' }], group: 'other', value: ' VIP ' }]),
+    ).toEqual([{ enabled: false, key: 'VIP', label: 'VIP' }]);
+  });
+});
+describe('updateDictionaryGroup 只改部分字段', () => {
+  it('只给 value 时 label 与 enabled 保持原样', () => {
+    const original = updateDictionaryGroup(createDictionaryGroup('routeType', 'fit'), { label: '自由行' });
+    const next = updateDictionaryGroup(original, { value: 'group' });
+    expect(next.value).toBe('group');
+    expect(next.entries[0]).toEqual({ enabled: true, key: '', label: '自由行' });
+    expect(next).not.toBe(original);
+  });
+});

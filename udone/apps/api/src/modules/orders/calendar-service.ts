@@ -77,6 +77,7 @@ export function resolveCalendarWindow(query: OrderCalendarQuery): CalendarWindow
     return { from: query.departureFrom, to: query.departureTo };
   }
   // 契约的 superRefine 已经保证「要么两者都有、要么是区间」，这里只做类型收窄。
+  /* v8 ignore start -- 契约 orderCalendarQuerySchema 的 superRefine 保证 year/month 与 departureFrom/departureTo 必须成对出现，这层只是类型收窄，任何解析过的 query 都走不到 */
   if (query.year === undefined || query.month === undefined) {
     throw new ApiHttpError(
       400,
@@ -84,6 +85,7 @@ export function resolveCalendarWindow(query: OrderCalendarQuery): CalendarWindow
       'A calendar window is required: year with month, or departureFrom with departureTo',
     );
   }
+  /* v8 ignore stop */
   const lastDay = new Date(Date.UTC(query.year, query.month, 0)).getUTCDate();
   return {
     from: `${query.year}-${pad2(query.month)}-01`,

@@ -116,6 +116,95 @@ describe('balance routes', () => {
     expect(adjust).not.toHaveBeenCalled();
   });
 
+  it('maps an INVALID_ACCOUNT result to 400 VALIDATION_ERROR', async () => {
+    const createAccount = vi.fn().mockResolvedValue({ error: 'INVALID_ACCOUNT' });
+    const { testApp, env } = setup(repositoryStub({ createAccount }));
+    const response = await testApp.request(
+      '/api/fund-accounts',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ name: '现金账户', method: 'cash', openingBalance: 0 }),
+      },
+      env,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid fund account',
+    });
+  });
+
+  it('maps an INVALID_ADJUSTMENT result to 400 VALIDATION_ERROR', async () => {
+    const adjust = vi.fn().mockResolvedValue({ error: 'INVALID_ADJUSTMENT' });
+    const { testApp, env } = setup(repositoryStub({ adjust }));
+    const response = await testApp.request(
+      '/api/account-balances/adjust',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ accountId: 'acc-1', amount: -100, reason: '手续费' }),
+      },
+      env,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid balance adjustment',
+    });
+  });
+
+  it('maps an ACCOUNT_NOT_FOUND result to 404 NOT_FOUND', async () => {
+    const adjust = vi.fn().mockResolvedValue({ error: 'ACCOUNT_NOT_FOUND' });
+    const { testApp, env } = setup(repositoryStub({ adjust }));
+    const response = await testApp.request(
+      '/api/account-balances/adjust',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ accountId: 'missing', amount: -100, reason: '手续费' }),
+      },
+      env,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Fund account not found',
+    });
+  });
+
+  it('falls back to the REST repository when nothing is injected', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        calls.push(String(input) + ' ' + String(init?.method ?? 'GET'));
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    const testApp = new Hono<ApiEnvironment>();
+    testApp.route('/', app);
+    const env: ApiEnvironment['Bindings'] = {
+      SUPABASE_URL: 'https://fixture.supabase.co',
+      SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
+      AUTH_VERIFIER: {
+        verify: vi.fn().mockResolvedValue(admin),
+        hasPermission: vi.fn(async (ctx, permission) => ctx.permissions.includes(permission)),
+      },
+    };
+    try {
+      const response = await testApp.request('/api/account-balances', { headers }, env);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ items: [] });
+      expect(calls).toEqual(['https://fixture.supabase.co/rest/v1/rpc/account_balances POST']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('refuses writes without the right permission', async () => {
     const adjust = vi.fn();
     const { testApp, env } = setup(repositoryStub({ adjust }), operator);

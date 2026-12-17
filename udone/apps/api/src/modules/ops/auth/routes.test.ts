@@ -470,3 +470,180 @@ describe('POST /api/v1/ops/auth/logout', () => {
     expect(upstream.revoke).not.toHaveBeenCalled();
   });
 });
+/**
+ * 审计与 last_login 是两条「尽力而为」的旁路：失败不能把登录打掉，但必须留下
+ * 能定位的日志。这两个 catch 以前只在下游域的路由测试里被顺带扫过，于是
+ * 「Error 与非 Error 各写什么 message」「没有 requestId 时写什么」从来没有被断言过。
+ */
+interface AuditedCall {
+  url: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+function stubLoginPath(options: {
+  audit: 'ok' | 'failure' | 'non-error';
+  lastLogin?: 'ok' | 'non-error';
+}) {
+  const calls: AuditedCall[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    calls.push({
+      url,
+      headers: (init?.headers ?? {}) as Record<string, string>,
+      body: init?.body === undefined ? null : (JSON.parse(String(init.body)) as unknown),
+    });
+    const rpcName = url.split('/rpc/')[1] ?? '';
+    if (rpcName === 'login_member_state') return json('active');
+    if (rpcName === 'touch_last_login') {
+      if (options.lastLogin === 'non-error') throw 'connection reset';
+      return json('ok');
+    }
+    if (rpcName === 'record_access_audit') {
+      if (options.audit === 'ok') return json({ status: 'ok' });
+      if (options.audit === 'non-error') throw 'audit socket closed';
+      return json({ message: 'audit table is locked' }, 500);
+    }
+    throw new Error('unexpected rpc: ' + rpcName);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return calls;
+}
+
+describe('登录链路上的两条旁路（审计 / last_login）', () => {
+  it('审计写失败时仍然登录成功，并按 Error 写出真实 message', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const calls = stubLoginPath({ audit: 'failure' });
+    const app = buildApp();
+
+    const response = await login(
+      app,
+      { email: 'audit-failure@example.test', password: 'pw' },
+      bindings(fakeUpstream()),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).toContain('ops_refresh=refresh-token');
+    // 审计用调用者自己的令牌写：actor 是本人，不是可以被冒充的入参。
+    const audit = calls.find((entry) => entry.url.includes('/rpc/record_access_audit'));
+    expect(audit?.url).toBe('https://supabase.test/rest/v1/rpc/record_access_audit');
+    expect(audit?.headers['Content-Profile']).toBe('ops');
+    expect(audit?.headers.Authorization).toBe('Bearer access-token');
+    expect(audit?.body).toEqual({ p_action: 'auth.login', p_request_id: 'test-request' });
+
+    const logged = error.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes('ops_access_audit_write_failed'));
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0] ?? '{}')).toMatchObject({
+      event: 'ops_access_audit_write_failed',
+      action: 'auth.login',
+      message: 'Supabase request failed (500)',
+      requestId: 'test-request',
+    });
+    error.mockRestore();
+  });
+
+  it('审计抛出非 Error 时 message 写 unknown，而不是 undefined', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubLoginPath({ audit: 'non-error' });
+
+    const response = await login(
+      buildApp(),
+      { email: 'audit-non-error@example.test', password: 'pw' },
+      bindings(fakeUpstream()),
+    );
+
+    expect(response.status).toBe(200);
+    const logged = error.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes('ops_access_audit_write_failed'));
+    expect(JSON.parse(logged[0] ?? '{}')).toMatchObject({
+      event: 'ops_access_audit_write_failed',
+      message: 'unknown',
+    });
+    error.mockRestore();
+  });
+
+  it('没有 requestId 中间件时审计写 null，而不是省略字段', async () => {
+    const calls = stubLoginPath({ audit: 'ok' });
+    // 这个 app 故意不挂 requestId 中间件：`?? null` 的另一侧只有在这里才走到。
+    const app = new Hono<ApiEnvironment>();
+    app.onError(errorHandler);
+    app.route('/', opsAuthRoutes);
+
+    const response = await login(
+      app,
+      { email: 'no-request-id@example.test', password: 'pw' },
+      bindings(fakeUpstream()),
+    );
+
+    expect(response.status).toBe(200);
+    const audit = calls.find((entry) => entry.url.includes('/rpc/record_access_audit'));
+    expect(audit?.body).toEqual({ p_action: 'auth.login', p_request_id: null });
+  });
+
+  it('last_login 抛出非 Error 时 message 也写 unknown，登录仍然 200', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubLoginPath({ audit: 'ok', lastLogin: 'non-error' });
+
+    const response = await login(
+      buildApp(),
+      { email: 'last-login-non-error@example.test', password: 'pw' },
+      bindings(fakeUpstream()),
+    );
+
+    expect(response.status).toBe(200);
+    const logged = error.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes('ops_last_login_write_failed'));
+    expect(logged).toHaveLength(1);
+    expect(JSON.parse(logged[0] ?? '{}')).toMatchObject({
+      event: 'ops_last_login_write_failed',
+      message: 'unknown',
+      requestId: 'test-request',
+    });
+    error.mockRestore();
+  });
+});
+
+describe('POST /api/v1/ops/auth/login — 没有注入替身时的真实 GoTrue 上游', () => {
+  it('把密码授权 POST 到 /auth/v1/token，并原样使用回传的令牌', async () => {
+    const seen: AuditedCall[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      seen.push({
+        url,
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: init?.body === undefined ? null : (JSON.parse(String(init.body)) as unknown),
+      });
+      if (url.endsWith('/auth/v1/token?grant_type=password')) {
+        return json({ access_token: 'gotrue-access', refresh_token: 'gotrue-refresh' });
+      }
+      const rpcName = url.split('/rpc/')[1] ?? '';
+      if (rpcName === 'login_member_state') return json('active');
+      if (rpcName === 'touch_last_login') return json('ok');
+      if (rpcName === 'record_access_audit') return json({ status: 'ok' });
+      throw new Error('unexpected request: ' + url);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const env = {
+      SUPABASE_URL: 'https://supabase.test',
+      SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
+    } as ApiEnvironment['Bindings'];
+
+    const response = await login(
+      buildApp(),
+      { email: 'gotrue-fallback@example.test', password: 'pw' },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ accessToken: 'gotrue-access' });
+    expect(response.headers.get('set-cookie')).toContain('ops_refresh=gotrue-refresh');
+    expect(seen[0]?.url).toBe('https://supabase.test/auth/v1/token?grant_type=password');
+    expect(seen[0]?.body).toEqual({ email: 'gotrue-fallback@example.test', password: 'pw' });
+    expect(seen[0]?.headers.apikey).toBe('publishable-key');
+  });
+});

@@ -185,6 +185,9 @@ function parseRecords(input: string): { records: CsvRecord[]; error: string | nu
 }
 
 function blank(value: string | undefined): string {
+  // 唯一的调用方传的是 cells[i]（string[]），没有 undefined 入口；
+  // 签名上的 undefined 只是让 headerCells[index] 这类写法读起来安全。
+  /* v8 ignore next 1 */
   return (value ?? '').trim();
 }
 
@@ -217,6 +220,9 @@ export function parseTouristCsv(csv: string): ParsedTouristCsv {
   if (error) return { rows: [], totalRows: 0, errors: [{ line: 1, message: error }] };
 
   const header = records[0];
+  // 非空输入一定产出记录：整行空白的记录被 parseRecords 丢掉，
+  // 而那样的输入在上面的 source.trim() === '' 已经返回过「文件是空的」。
+  /* v8 ignore next 1 */
   if (!header) return { rows: [], totalRows: 0, errors: [{ line: 1, message: '文件是空的' }] };
 
   const headerCells = header.cells.map((cell) => blank(cell));
@@ -240,6 +246,8 @@ export function parseTouristCsv(csv: string): ParsedTouristCsv {
         errors: [
           {
             line: 1,
+            // 列数已经逐列比对过，走不到这里时 headerCells[index] 必然存在。
+            /* v8 ignore next 1 */
             message: `第 ${index + 1} 列应为「${expected}」，实际是「${headerCells[index] ?? ''}」`,
           },
         ],

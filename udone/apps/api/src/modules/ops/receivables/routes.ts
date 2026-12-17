@@ -187,6 +187,7 @@ function parseReceivableListQuery(context: Context<ApiEnvironment>): OpsReceivab
   if (!parsed.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: parsed.error.issues.map((issue) => ({
+        /* v8 ignore next -- 入站永远是 object，zod 对字段问题必带 path，根路径分支取不到。 */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),
@@ -288,6 +289,7 @@ opsReceivableRoutes.post(
           plannedTotal: result.planned_total,
           contractTotal: result.contract_total,
         });
+      /* v8 ignore next 2 -- 信封 union 的每个成员上面都已处理，default 只可能是 never。 */
       default:
         throw rejected('REQUEST_REJECTED');
     }
@@ -367,6 +369,7 @@ opsReceivableRoutes.post(
         });
       case 'invalid_due_date':
         throw rejected('INVALID_DUE_DATE', { currentDueDate: result.current_due_date });
+      /* v8 ignore next 2 -- 信封 union 的每个成员上面都已处理，default 只可能是 never。 */
       default:
         throw rejected('REQUEST_REJECTED');
     }

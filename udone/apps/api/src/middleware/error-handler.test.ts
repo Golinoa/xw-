@@ -1,10 +1,14 @@
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ERROR_CODES } from '@erp/contracts';
 import { RestMissingResourceError } from '../lib/rest-client';
 import type { ApiEnvironment } from './auth';
-import { errorHandler } from './error-handler';
+import { ApiHttpError, errorHandler } from './error-handler';
 import { requestId } from './request-id';
 import { app as apiApp } from '../index';
+
+/** v4 UUID 的形状：兜底生成的 requestId 必须可用，而不是空串或 'undefined'。 */
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const app = new Hono<ApiEnvironment>();
 app.use('*', requestId());
@@ -78,6 +82,106 @@ describe('errorHandler missing dependency upstream', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('errorHandler ApiHttpError passthrough', () => {
+  /**
+   * 有意抛出的 ApiHttpError 必须原样透传：status / code / message / details
+   * 都是调用方与前端约定好的形状，被降级成通用 500 会让「需要 ops.customers.write」
+   * 这类可操作信息在出口处丢掉。
+   */
+  const apiErrorApp = new Hono<ApiEnvironment>();
+  apiErrorApp.use('*', requestId());
+  apiErrorApp.onError(errorHandler);
+
+  apiErrorApp.get('/with-details', () => {
+    throw new ApiHttpError(422, ERROR_CODES.STATE_CONFLICT, 'Order is already locked', {
+      orderId: 'order-1',
+    });
+  });
+  apiErrorApp.get('/without-details', () => {
+    throw new ApiHttpError(409, ERROR_CODES.CONFLICT, 'The resource was changed by someone else');
+  });
+  apiErrorApp.get('/explicit-undefined-details', () => {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'The request body is invalid',
+      undefined,
+    );
+  });
+
+  it('keeps the status, code, message and details of a deliberate ApiHttpError', async () => {
+    const response = await apiErrorApp.request('/with-details', {
+      headers: { 'X-Request-Id': 'ops-error-42' },
+    });
+    const body = (await response.json()) as {
+      code: string;
+      message: string;
+      requestId: string;
+      details: { orderId: string };
+    };
+
+    expect(response.status).toBe(422);
+    expect(body.code).toBe('STATE_CONFLICT');
+    expect(body.message).toBe('Order is already locked');
+    expect(body.details).toEqual({ orderId: 'order-1' });
+    // requestId 必须两端一致：调用方拿响应体里的 id 去查日志，得能查到同一条。
+    expect(body.requestId).toBe('ops-error-42');
+    expect(response.headers.get('X-Request-Id')).toBe('ops-error-42');
+  });
+
+  it('omits the details key entirely when the ApiHttpError carries none', async () => {
+    const response = await apiErrorApp.request('/without-details');
+    const body = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(409);
+    expect(body.code).toBe('CONFLICT');
+    expect(body.message).toBe('The resource was changed by someone else');
+    // 「没有 details」不能变成 `details: undefined`：JSON 里会漏出一个 null，
+    // 前端按 key 存在与否分流时就会走错分支。
+    expect(Object.prototype.hasOwnProperty.call(body, 'details')).toBe(false);
+  });
+
+  it('treats an explicitly undefined details as absent', async () => {
+    const response = await apiErrorApp.request('/explicit-undefined-details');
+    const body = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(400);
+    expect(body.code).toBe('VALIDATION_ERROR');
+    expect(Object.prototype.hasOwnProperty.call(body, 'details')).toBe(false);
+  });
+
+  it('mints a request ID when the middleware never ran', async () => {
+    // 错误可能发生在 requestId() 之前（中间件自己抛、路由挂在中间件外层）。
+    // 这时不能给出空 requestId：前端拿不到 id 就没法把这条报错和日志对上。
+    const bareApp = new Hono<ApiEnvironment>();
+    bareApp.onError(errorHandler);
+    bareApp.get('/unidentified-api-error', () => {
+      throw new ApiHttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        'The ops.customers.read permission is required',
+      );
+    });
+    bareApp.get('/unidentified-crash', () => {
+      throw new Error('boom');
+    });
+
+    const apiError = await bareApp.request('/unidentified-api-error');
+    const apiBody = (await apiError.json()) as { requestId: string };
+    // 透传的 status 不受 requestId 影响。
+    expect(apiError.status).toBe(403);
+    expect(apiBody.requestId).toMatch(UUID_V4);
+    expect(apiError.headers.get('X-Request-Id')).toBe(apiBody.requestId);
+
+    const crash = await bareApp.request('/unidentified-crash');
+    const crashBody = (await crash.json()) as { requestId: string; message: string };
+    expect(crash.status).toBe(500);
+    expect(crashBody.requestId).toMatch(UUID_V4);
+    expect(crashBody.requestId).not.toBe(apiBody.requestId);
+    expect(crashBody.message).toBe('An unexpected error occurred');
   });
 });
 

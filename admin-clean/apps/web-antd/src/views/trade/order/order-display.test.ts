@@ -338,3 +338,28 @@ describe('订单操作日志', () => {
     expect(ORDER_LOG_EMPTY_KEY).toBe('business-orders.detail.logsEmpty');
   });
 });
+describe('导出单元格的枚举与数值兜底', () => {
+  const translate = (key: string) => 'T:' + key;
+
+  it('枚举列没有登记文案时原样输出原始值', () => {
+    const column = {
+      enumLabelKeys: { active: 'shell.orders.statusActive' },
+      field: 'status',
+      kind: 'enum',
+      labelKey: 'shell.orders.exportColStatus',
+    } as never;
+    expect(orderExportCell({ status: 'draft' } as never, column, translate)).toBe('draft');
+    expect(orderExportCell({ status: 'active' } as never, column, translate)).toBe(
+      'T:shell.orders.statusActive',
+    );
+  });
+
+  it('金额与数字列拿到非数字时给空串，不把 NaN 写进表格', () => {
+    const money = { field: 'profit', kind: 'money', labelKey: 'k' } as never;
+    const count = { field: 'days', kind: 'number', labelKey: 'k' } as never;
+    expect(orderExportCell({ profit: '12.5' } as never, money, translate)).toBe('');
+    expect(orderExportCell({ days: '3' } as never, count, translate)).toBe('');
+    expect(orderExportCell({ days: Number.NaN } as never, count, translate)).toBe('');
+    expect(orderExportCell({ days: 3 } as never, count, translate)).toBe('3');
+  });
+});

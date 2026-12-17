@@ -17,24 +17,10 @@ export const memberParamsSchema = z.object({
   userId: z.string().trim().min(1).max(128),
 });
 
-export const createOrganizationRequestSchema = z.object({
-  name: organizationNameSchema,
-});
-
 export const organizationMembershipSchema = z.object({
   organizationId: z.string().min(1),
   organizationName: z.string().min(1),
   role: memberRoleSchema,
-});
-
-export const organizationSummarySchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-});
-
-export const createOrganizationResponseSchema = z.object({
-  organization: organizationSummarySchema,
-  membership: organizationMembershipSchema,
 });
 
 export const meResponseSchema = z.object({
@@ -43,6 +29,4 @@ export const meResponseSchema = z.object({
 });
 
 export type OrganizationMembership = z.infer<typeof organizationMembershipSchema>;
-export type CreateOrganizationRequest = z.infer<typeof createOrganizationRequestSchema>;
-export type CreateOrganizationResponse = z.infer<typeof createOrganizationResponseSchema>;
 export type MeResponse = z.infer<typeof meResponseSchema>;

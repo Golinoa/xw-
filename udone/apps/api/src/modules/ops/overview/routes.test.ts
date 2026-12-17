@@ -367,3 +367,112 @@ describe('GET /api/v1/ops/overview', () => {
     expect(OPS_OVERVIEW_METRICS).toHaveLength(10);
   });
 });
+/**
+ * `callOverview` 的 catch 把上游失败压成四类：409 / 403 / 400(422) / 503。
+ * 这些分支以前一条都没被走到——总览的成功路径太好写，而失败映射决定了
+ * 库里出问题时运营看到的是「没权限」还是「服务不可用」。
+ */
+function stubOverviewFailure(status: number) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+      if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+      return json({ message: 'upstream said ' + status }, status);
+    }),
+  );
+}
+
+describe('GET /api/v1/ops/overview — 上游失败映射', () => {
+  it('409 是 CONFLICT，不是「服务不可用」', async () => {
+    stubOverviewFailure(409);
+
+    const response = await call();
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The overview reported a conflict',
+    });
+  });
+
+  it('403 透传成 FORBIDDEN', async () => {
+    stubOverviewFailure(403);
+
+    const response = await call();
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The overview refused this request',
+    });
+  });
+
+  it('400 与 422 都翻成 VALIDATION_ERROR（SQL 那一侧判的窗口越界）', async () => {
+    stubOverviewFailure(400);
+    const bad = await call();
+    expect(bad.status).toBe(400);
+    expect(bad.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The overview rejected the request',
+    });
+
+    vi.unstubAllGlobals();
+    stubOverviewFailure(422);
+    const unprocessable = await call();
+    expect(unprocessable.status).toBe(400);
+    expect(unprocessable.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The overview rejected the request',
+    });
+  });
+
+  it('其它状态码一律 503，且不回显上游正文', async () => {
+    stubOverviewFailure(503);
+
+    const response = await call();
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The overview is unavailable',
+    });
+    expect(JSON.stringify(response.body)).not.toContain('upstream said 503');
+  });
+
+  it('metrics 缺某个指标时连键都不出现', async () => {
+    stubFetch({ rpc: { get_ops_overview: overviewRow({ metrics: { active_contracts: 5 } }) } });
+
+    const response = await call();
+
+    expect(response.status).toBe(200);
+    const metrics = (response.body as { metrics: Record<string, unknown> }).metrics;
+    expect(metrics).toEqual({ activeContracts: 5 });
+    expect('activeCustomers' in metrics).toBe(false);
+  });
+
+  it('上游连不上（fetch 自己 reject，不是 PostgREST 的响应）也落到 503', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+        if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+        // 网络层异常：DNS 失败、连接被拒、TLS 握手失败都会走到这里。
+        // 它不是 RestRequestError（那个类要求「上游回了一个 HTTP 响应」），
+        // 所以不能被 403/400 那两支吃掉，只能落到兜底的 503。
+        throw new TypeError('fetch failed');
+      }),
+    );
+
+    const response = await call();
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The overview is unavailable',
+    });
+  });
+});

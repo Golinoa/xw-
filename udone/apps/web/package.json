@@ -1,5 +1,6 @@
 {
   "name": "@erp/web",
+  "description": "已冻结（2026-12-18）：线上租户端是 admin-clean/apps/web-antd，本包只作为 tests/e2e 真链路 spec 的被测目标保留，不再加功能。",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,7 +18,7 @@
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.9",
     "typescript": "^5.9.3",
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "vue-tsc": "^3.3.13"
   }
 }

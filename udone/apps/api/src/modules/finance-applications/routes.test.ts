@@ -979,3 +979,256 @@ describe('refund a receipt', () => {
     expect(decided.status).toBe(403);
   });
 });
+
+describe('every repository error code reaches a distinct HTTP answer', () => {
+  // 前端按码分流提示：把「订单状态不允许」和「额度不足」混成一个 409，
+  // 界面就只能说「冲突」。这条用例把每个码钉到自己的状态与错误码上。
+  const cases: Array<[string, number, string]> = [
+    ['NOT_FOUND', 404, 'NOT_FOUND'],
+    ['ORDER_NOT_FOUND', 404, 'NOT_FOUND'],
+    ['ORDER_STATE_CONFLICT', 409, 'ORDER_STATE_CONFLICT'],
+    ['FORBIDDEN', 403, 'FORBIDDEN'],
+    ['REASON_REQUIRED', 400, 'VALIDATION_ERROR'],
+    ['AMOUNT_INVALID', 400, 'VALIDATION_ERROR'],
+    ['KIND_INVALID', 400, 'VALIDATION_ERROR'],
+    ['ACTION_INVALID', 400, 'VALIDATION_ERROR'],
+    ['DATE_INVALID', 400, 'VALIDATION_ERROR'],
+  ];
+
+  it('maps each code to its own status', async () => {
+    for (const [errorCode, status, code] of cases) {
+      const create = vi.fn().mockResolvedValue({ ok: false, errorCode });
+      const { testApp, env } = setup({ applications: repositoryStub({ create }) });
+
+      const response = await testApp.request(
+        '/api/finance-applications',
+        {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify(createBody),
+        },
+        env,
+      );
+
+      expect(response.status, errorCode).toBe(status);
+      const body = (await response.json()) as { code: string };
+      expect(body.code, errorCode).toBe(code);
+    }
+  });
+});
+
+describe('unexpected failures are not disguised as business errors', () => {
+  it('rethrows a repository crash as a server fault', async () => {
+    const create = vi.fn().mockRejectedValue(new Error('connection reset'));
+    const { testApp, env } = setup({ applications: repositoryStub({ create }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(createBody),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(500);
+  });
+});
+
+describe('forwards only the filters that were asked for', () => {
+  it('sends orderId and the recycle-bin flag while leaving every other filter out', async () => {
+    const list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+    const { testApp, env } = setup({ applications: repositoryStub({ list }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications?orderId=order-9&trashed=true',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(list).toHaveBeenCalledWith({
+      organizationId: 'org-alpha',
+      orderId: 'order-9',
+      trashed: true,
+      page: 1,
+      pageSize: 15,
+      sort: 'createdAt',
+      order: 'desc',
+    });
+    // 关键：没传的筛选项不能以 undefined 的形式过去，否则下游会拼出 kind=eq.undefined。
+    const forwarded = list.mock.calls[0][0] as Record<string, unknown>;
+    expect(Object.keys(forwarded)).not.toContain('kind');
+    expect(Object.keys(forwarded)).not.toContain('keyword');
+  });
+});
+
+describe('create forwards the optional fields as-is', () => {
+  it('passes referenceNo, voucherUrl and remark through when present', async () => {
+    const create = vi.fn().mockResolvedValue({ ok: true, application: application() });
+    const { testApp, env } = setup({ applications: repositoryStub({ create }) });
+
+    await testApp.request(
+      '/api/finance-applications',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...createBody,
+          referenceNo: 'REF-1',
+          voucherUrl: 'https://files.test/v.png',
+          remark: '十月团费',
+        }),
+      },
+      env,
+    );
+
+    expect(create).toHaveBeenCalledWith('org-alpha', {
+      kind: 'receipt',
+      orderId: 'order-accept',
+      lineId: 'rec-1',
+      amount: 3000,
+      method: 'bank',
+      occurredOn: '2026-10-29',
+      referenceNo: 'REF-1',
+      voucherUrl: 'https://files.test/v.png',
+      remark: '十月团费',
+    });
+  });
+});
+
+describe('refund forwards the optional fields as-is', () => {
+  it('passes remark and voucherUrl through when present', async () => {
+    const createRefund = vi.fn().mockResolvedValue({
+      ok: true,
+      application: application({ id: 'app-refund' }),
+    });
+    const { testApp, env } = setup({ applications: repositoryStub({ createRefund }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/refund',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          receiptApplicationId: 'a1b2c3d4-0000-4000-8000-000000000009',
+          amount: 1200,
+          method: 'bank',
+          occurredOn: '2026-10-30',
+          remark: '客户取消行程',
+          voucherUrl: 'https://files.test/refund.png',
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(createRefund).toHaveBeenCalledWith('org-alpha', {
+      receiptApplicationId: 'a1b2c3d4-0000-4000-8000-000000000009',
+      amount: 1200,
+      method: 'bank',
+      occurredOn: '2026-10-30',
+      remark: '客户取消行程',
+      voucherUrl: 'https://files.test/refund.png',
+    });
+  });
+});
+
+describe('withdraw and undo error paths', () => {
+  it('maps a withdraw conflict to 409 instead of accepting the withdrawal', async () => {
+    const withdraw = vi
+      .fn()
+      .mockResolvedValue({ ok: false, errorCode: 'APPLICATION_STATE_CONFLICT' });
+    const { testApp, env } = setup({ applications: repositoryStub({ withdraw }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/app-1/withdraw',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: '撤回', version: 1 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('FINANCE_APPLICATION_STATE_CONFLICT');
+  });
+
+  it('maps an undo conflict to 409', async () => {
+    const undo = vi.fn().mockResolvedValue({ ok: false, errorCode: 'VERSION_CONFLICT' });
+    const { testApp, env } = setup({ applications: repositoryStub({ undo }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/app-1/undo',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: '点错了', version: 1 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('CONFLICT');
+  });
+});
+
+describe('resubmit forwards the changed fields and its error code', () => {
+  it('passes every changed field through and omits the untouched one', async () => {
+    const resubmit = vi
+      .fn()
+      .mockResolvedValue({ ok: true, application: application({ status: 'pending' }) });
+    const { testApp, env } = setup({ applications: repositoryStub({ resubmit }) });
+
+    await testApp.request(
+      '/api/finance-applications/app-1/resubmit',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: 3,
+          method: 'wechat',
+          occurredOn: '2026-11-02',
+          referenceNo: 'REF-9',
+          voucherUrl: 'https://files.test/v9.png',
+        }),
+      },
+      env,
+    );
+
+    expect(resubmit).toHaveBeenCalledWith(
+      'org-alpha',
+      'app-1',
+      {
+        method: 'wechat',
+        occurredOn: '2026-11-02',
+        referenceNo: 'REF-9',
+        voucherUrl: 'https://files.test/v9.png',
+      },
+      3,
+    );
+  });
+
+  it('maps a resubmit conflict to 400', async () => {
+    const resubmit = vi.fn().mockResolvedValue({ ok: false, errorCode: 'REASON_REQUIRED' });
+    const { testApp, env } = setup({ applications: repositoryStub({ resubmit }) });
+
+    const response = await testApp.request(
+      '/api/finance-applications/app-1/resubmit',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 2 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('VALIDATION_ERROR');
+  });
+});

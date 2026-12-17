@@ -819,3 +819,380 @@ describe('GET /deployments/{id}/version-records', () => {
     expect(response.status).toBe(404);
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 第二轮：上游失败映射与各端点的其余信封
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * 只替换「业务 RPC」的桩：运营上下文永远正常，业务 RPC 交给 responder。
+ * 用来造上游状态码（409 / 403 / 400 / 500）与传输层失败。
+ */
+function stubRaw(responder: (rpcName: string) => Response | Promise<Response>) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+
+    if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+    if (!rpcName) throw new Error(`unexpected request: ${url}`);
+
+    rpcBodies.push({
+      name: rpcName,
+      body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+    });
+    return responder(rpcName);
+  });
+
+  vi.stubGlobal('fetch', fetchMock);
+}
+
+describe('callOpsRpc 把上游失败翻成契约错误码', () => {
+  it('409 是 CONFLICT，不是状态冲突', async () => {
+    stubRaw(() => json({ message: 'duplicate key' }, 409));
+
+    const response = await call(path(OPS_ROUTES.listOpsDeployments.path));
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The deployment ledger reported a conflict',
+    });
+  });
+
+  it('403 是 FORBIDDEN', async () => {
+    stubRaw(() => json({ message: 'permission denied' }, 403));
+
+    const response = await call(path(OPS_ROUTES.listOpsDeployments.path));
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The deployment ledger refused this request',
+    });
+  });
+
+  it.each([400, 422])('%i 是 400 VALIDATION_ERROR', async (status) => {
+    stubRaw(() => json({ message: 'bad input' }, status));
+
+    const response = await call(path(OPS_ROUTES.listOpsDeployments.path));
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The deployment ledger rejected the request',
+    });
+  });
+
+  it('其它上游状态回 503，而不是把上游的 500 透给前端', async () => {
+    stubRaw(() => json({ message: 'boom' }, 500));
+
+    const response = await call(path(OPS_ROUTES.listOpsDeployments.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The deployment ledger is unavailable',
+    });
+  });
+
+  it('传输层直接抛异常也回 503（这一域不把 cause 穿给 errorHandler）', async () => {
+    stubRaw(() => {
+      throw new Error('socket hang up');
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsDeployments.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The deployment ledger is unavailable',
+    });
+  });
+
+  it('出站形状违约带结构化日志，日志里有 rpc 名与问题路径', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    stubRaw(() => json({ status: 'ok', items: [{ id: DEPLOYMENT_ID }], total: 1 }));
+
+    const response = await call(path(OPS_ROUTES.listOpsDeployments.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      message: 'The deployment ledger returned an unexpected shape',
+    });
+    const entry = JSON.parse(String(logged.mock.calls[0]?.[0])) as {
+      event: string;
+      rpc: string;
+      issues: Array<{ path: string; code: string }>;
+    };
+    expect(entry.event).toBe('ops_rpc_shape_invalid');
+    expect(entry.rpc).toBe('list_deployment_instances');
+    expect(entry.issues[0]?.path).toBe('items.0.instance_no');
+  });
+});
+
+describe('列表筛选的空值归一', () => {
+  it('空字符串的 maintenanceUntilBefore 被丢掉，而不是原样下发', async () => {
+    stubFetch({
+      rpc: { list_deployment_instances: { status: 'ok', items: [], total: 0 } },
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsDeployments.path), {
+      query: { maintenanceUntilBefore: '', status: [] },
+    });
+
+    expect(response.status).toBe(200);
+    // 前端清空日期框时发的是空串：不丢掉会被当成「维护到期日 = 空」，
+    // 在 SQL 里要么报错要么筛成空列表。
+    expect(rpcBodies[0]?.body).toMatchObject({
+      p_maintenance_until_before: null,
+      // 空数组在 URL 里就是「没这个参数」，归一后是 null（不筛）。
+      p_statuses: null,
+      p_limit: 15,
+      p_offset: 0,
+    });
+  });
+});
+
+describe('POST /deployments 的其余拒绝理由', () => {
+  it.each([
+    ['invalid_deployment_type', 'INVALID_DEPLOYMENT_TYPE', 'deploymentType'],
+    ['name_required', 'NAME_REQUIRED', 'name'],
+    ['owner_not_found', 'OWNER_NOT_FOUND', 'ownerOperatorId'],
+    ['license_not_found', 'LICENSE_NOT_FOUND', 'licenseId'],
+    ['contract_not_found', 'CONTRACT_NOT_FOUND', 'contractId'],
+    ['contract_customer_mismatch', 'CONTRACT_CUSTOMER_MISMATCH', 'contractId'],
+  ])('%s 回 400 并指向 %s 的字段 %s', async (status, reason, field) => {
+    stubFetch({ rpc: { create_deployment_instance: { status } } });
+
+    const response = await call(path(OPS_ROUTES.createOpsDeployment.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { customerId: CUSTOMER_ID, name: 'x', deploymentType: 'private' },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { reason, field },
+    });
+  });
+});
+
+describe('PATCH /deployments/{id} 的补丁键与其余信封', () => {
+  it('八个可改字段一起传时补丁里一个不少', async () => {
+    stubFetch({
+      rpc: {
+        update_deployment_instance: { status: 'ok', deployment: deploymentRow({ version: 4 }) },
+      },
+    });
+
+    await call(path(OPS_ROUTES.updateOpsDeployment.path), {
+      method: 'PATCH',
+      body: {
+        name: '甲客户主实例（改）',
+        deploymentType: 'dedicated',
+        environmentRef: 'sh-prod-02',
+        goLiveOn: '2026-12-01',
+        maintenanceUntil: '2027-12-01',
+        ownerOperatorId: OWNER_ID,
+        licenseId: LICENSE_ID,
+        contractId: CONTRACT_ID,
+        version: 3,
+      },
+    });
+
+    expect(rpcBodies[0]?.body.p_patch).toEqual({
+      name: '甲客户主实例（改）',
+      deploymentType: 'dedicated',
+      environmentRef: 'sh-prod-02',
+      goLiveOn: '2026-12-01',
+      maintenanceUntil: '2027-12-01',
+      ownerOperatorId: OWNER_ID,
+      licenseId: LICENSE_ID,
+      contractId: CONTRACT_ID,
+    });
+  });
+
+  it('不存在回 404，并带上资源名', async () => {
+    stubFetch({ rpc: { update_deployment_instance: { status: 'not_found' } } });
+
+    const response = await call(path(OPS_ROUTES.updateOpsDeployment.path), {
+      method: 'PATCH',
+      body: { name: 'x', version: 3 },
+    });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'The deployment does not exist',
+      details: { resource: 'deployment' },
+    });
+  });
+
+  it.each([
+    ['name_required', 'NAME_REQUIRED', 'name'],
+    ['invalid_deployment_type', 'INVALID_DEPLOYMENT_TYPE', 'deploymentType'],
+    ['owner_not_found', 'OWNER_NOT_FOUND', 'ownerOperatorId'],
+    ['license_not_found', 'LICENSE_NOT_FOUND', 'licenseId'],
+    ['license_customer_mismatch', 'LICENSE_CUSTOMER_MISMATCH', 'licenseId'],
+    ['contract_not_found', 'CONTRACT_NOT_FOUND', 'contractId'],
+    ['contract_customer_mismatch', 'CONTRACT_CUSTOMER_MISMATCH', 'contractId'],
+    ['go_live_on_required', 'GO_LIVE_ON_REQUIRED', 'goLiveOn'],
+  ])('%s 回 400 并指向字段 %s', async (status, reason, field) => {
+    stubFetch({ rpc: { update_deployment_instance: { status } } });
+
+    const response = await call(path(OPS_ROUTES.updateOpsDeployment.path), {
+      method: 'PATCH',
+      body: { name: 'x', version: 3 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'VALIDATION_ERROR', details: { reason, field } });
+  });
+
+  it('改名撞上同客户同名回 409 CONFLICT 并带上冲突的名字', async () => {
+    stubFetch({
+      rpc: {
+        update_deployment_instance: { status: 'name_taken', name: '甲客户主实例' },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.updateOpsDeployment.path), {
+      method: 'PATCH',
+      body: { name: '甲客户主实例', version: 3 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'DEPLOYMENT_NAME_TAKEN', name: '甲客户主实例' },
+    });
+  });
+});
+
+describe('POST /deployments/{id}/transition 的其余信封', () => {
+  it('实例不存在回 404', async () => {
+    stubFetch({
+      rpc: { transition_deployment_instance: { status: 'not_found' } },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsDeployment.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'retire', reason: '客户退租', version: 3 },
+    });
+
+    expect(response.status).toBe(404);
+  });
+
+  it('乐观锁冲突回 409 CONFLICT 并带当前版本', async () => {
+    stubFetch({
+      rpc: {
+        transition_deployment_instance: { status: 'version_mismatch', current_version: 5 },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsDeployment.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'retire', reason: '客户退租', version: 3 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'VERSION_MISMATCH', currentVersion: 5 },
+    });
+  });
+
+  it('非法迁移把 allowedActions 一起带回来（前端据此重画按钮）', async () => {
+    stubFetch({
+      rpc: {
+        transition_deployment_instance: {
+          status: 'invalid_transition',
+          current_status: 'planned',
+          allowed_actions: ['go_live', 'retire'],
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsDeployment.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'start_maintenance', reason: '例行维护', version: 0 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      message: 'The deployment state does not allow it',
+      details: {
+        reason: 'INVALID_TRANSITION',
+        currentStatus: 'planned',
+        allowedActions: ['go_live', 'retire'],
+      },
+    });
+  });
+});
+
+describe('POST /deployments/{id}/version-records 的其余拒绝理由', () => {
+  it.each([
+    ['invalid_result', 'INVALID_RESULT', 'result'],
+    ['from_version_required', 'FROM_VERSION_REQUIRED', 'fromVersion'],
+    ['to_version_required', 'TO_VERSION_REQUIRED', 'toVersion'],
+    ['executed_on_required', 'EXECUTED_ON_REQUIRED', 'executedOn'],
+  ])('%s 回 400 并指向字段 %s', async (status, reason, field) => {
+    stubFetch({ rpc: { create_deployment_version_record: { status } } });
+
+    const response = await call(path(OPS_ROUTES.createOpsDeploymentVersionRecord.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {
+        fromVersion: '1.4.0',
+        toVersion: '1.5.0',
+        executedOn: '2026-10-30',
+        result: 'succeeded',
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'VALIDATION_ERROR', details: { reason, field } });
+  });
+
+  it('没有 deployment.write 回 403（登记升级是写操作）', async () => {
+    stubFetch({ permissions: ['deployment.read'] });
+
+    const response = await call(path(OPS_ROUTES.createOpsDeploymentVersionRecord.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {
+        fromVersion: '1.4.0',
+        toVersion: '1.5.0',
+        executedOn: '2026-10-30',
+        result: 'succeeded',
+      },
+    });
+
+    expect(response.status).toBe(403);
+  });
+});
+
+describe('出站转换', () => {
+  it('没有负责人的实例把 owner 转成 null，而不是省略或造一个空对象', async () => {
+    stubFetch({
+      rpc: {
+        list_deployment_instances: {
+          status: 'ok',
+          items: [deploymentRow({ owner: null })],
+          total: 1,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.listOpsDeployments.path));
+
+    expect(response.status).toBe(200);
+    // 前端用 owner === null 判断「未分配」：省略键会读成 undefined，造空对象会显示无名负责人。
+    expect(response.body.items[0].owner).toBeNull();
+  });
+});

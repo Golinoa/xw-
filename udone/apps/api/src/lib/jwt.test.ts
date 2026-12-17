@@ -91,6 +91,22 @@ describe('verifyAccessToken', () => {
     await expect(verifyAccessToken(token, SECRET)).resolves.toBeNull();
   });
 
+  /**
+   * 没有 exp 的令牌不是「已过期」，而是「没有声明过期时间」：这里返回
+   * expiresAt=undefined 交给调用方判断，而不是当成过期令牌拒掉。
+   */
+  it('reports no expiry instead of rejecting when exp is absent or not a number', async () => {
+    for (const payload of [{ sub: 'user-1' }, { sub: 'user-1', exp: '1893456000' }]) {
+      const token = await sign(payload);
+
+      await expect(verifyAccessToken(token, SECRET)).resolves.toEqual({
+        subject: 'user-1',
+        sessionId: undefined,
+        expiresAt: undefined,
+      });
+    }
+  });
+
   it('rejects malformed input instead of throwing', async () => {
     for (const value of ['', 'not-a-token', 'a.b', 'a.b.c.d', 'a.!!!.c']) {
       await expect(verifyAccessToken(value, SECRET)).resolves.toBeNull();

@@ -77,6 +77,21 @@ export default defineConfig(async (env) => {
           'src/views/**/*-options.ts',
         ],
         exclude: ['**/*.test.ts'],
+        /**
+         * 门禁：四项 100%。2026-12-17 实测 statements 2462/2462、branches 2108/2108、
+         * functions 702/702、lines 2029/2029（1664 个用例），从这一版起只许升不许降。
+         * 注意 CI 必须用 `vitest run --coverage` 才会评估 thresholds——
+         * 裸 `vitest run` 不会读这段配置，等于门禁不存在（package.json 的 test:coverage 已带 --coverage）。
+         * 允许的例外只有「语言层面不可达」的分支，且必须逐条写带计数的 v8 ignore 注释
+         * （形如 `v8 ignore next 3 -- 理由`，整行放在被豁免的那一行上方）；
+         * 本仓库的 v8 provider 对不带计数的裸 v8 ignore next 静默失效，等于没写。
+         */
+        thresholds: {
+          lines: 100,
+          functions: 100,
+          statements: 100,
+          branches: 100,
+        },
       },
     },
   });

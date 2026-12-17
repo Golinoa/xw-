@@ -121,6 +121,44 @@ describe('report routes', () => {
     expect(suppliers).toHaveBeenCalledWith(expect.any(Object), ORG);
   });
 
+  it('falls back to the Supabase repository when the environment injects none', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify([report]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const testApp = new Hono<ApiEnvironment>();
+    testApp.route('/', app);
+    const env: ApiEnvironment['Bindings'] = {
+      SUPABASE_URL: 'https://db.test',
+      SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
+      AUTH_VERIFIER: {
+        verify: vi.fn().mockResolvedValue(admin),
+        hasPermission: vi.fn(async (ctx, permission) => ctx.permissions.includes(permission)),
+      },
+    };
+
+    const response = await testApp.request(
+      '/api/reports/tenant?from=2026-11-01&to=2026-11-30',
+      { headers },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as ReportResponse;
+    expect(body.overview.profit).toBe(4000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // 桩没有声明入参，mock.calls 的类型是空元组；这里按 fetch 的调用形状取第 0 个实参
+    expect(String((fetchMock.mock.calls[0] as unknown as [string] | undefined)?.[0])).toBe(
+      'https://db.test/rest/v1/rpc/tenant_report',
+    );
+    vi.unstubAllGlobals();
+  });
+
   it('refuses reads without order.read', async () => {
     const tenant = vi.fn();
     const { testApp, env } = setup(repositoryStub({ tenant }), operator);

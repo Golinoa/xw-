@@ -192,6 +192,7 @@ function parseListQuery<T>(context: Context<ApiEnvironment>, schema: z.ZodType<T
   if (!parsed.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: parsed.error.issues.map((issue) => ({
+        /* v8 ignore next -- 入站永远是 object，zod 对字段问题必带 path，(root) 取不到 */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),
@@ -288,6 +289,7 @@ opsReceiptRoutes.post(OPS_ROUTES.createOpsReceipt.path, requireOpsAuth(), async 
     case 'duplicate_reference':
       // 409 而不是 400：这笔钱已经在这本账上了，不是「输入格式不对」。
       throw conflict({ field: 'referenceNo' });
+    /* v8 ignore next 2 -- receiptCreateEnvelopeSchema 的 11 个非 ok 成员全部有 case，default 不可达 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -363,6 +365,7 @@ opsReceiptRoutes.post(OPS_ROUTES.transitionOpsReceipt.path, requireOpsAuth(), as
       throw rejected('INVALID_ACTION', { allowedActions: result.allowed_actions });
     case 'reason_required':
       throw rejected('REASON_REQUIRED', { field: 'reason' });
+    /* v8 ignore next 2 -- receiptTransitionEnvelopeSchema 的 6 个非 ok 成员全部有 case，default 不可达 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -454,6 +457,7 @@ opsReceiptRoutes.post(
         throw rejected('ALLOCATION_INVALID', { index: result.index });
       case 'amount_scale_invalid':
         throw rejected('AMOUNT_SCALE_INVALID', { index: result.index });
+      /* v8 ignore next 2 -- receiptAllocationCreateEnvelopeSchema 的 12 个非 ok 成员全部有 case，default 不可达 */
       default:
         throw rejected('REQUEST_REJECTED');
     }
@@ -501,6 +505,7 @@ opsReceiptRoutes.post(OPS_ROUTES.reverseOpsReceipt.path, requireOpsAuth(), async
       );
     case 'reason_required':
       throw rejected('REASON_REQUIRED', { field: 'reason' });
+    /* v8 ignore next 2 -- receiptReverseEnvelopeSchema 的 5 个非 ok 成员全部有 case，default 不可达 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -550,6 +555,7 @@ opsReceiptRoutes.post(
         throw rejected('AMOUNT_SCALE_INVALID', { field: 'amount' });
       case 'reason_required':
         throw rejected('REASON_REQUIRED', { field: 'reason' });
+      /* v8 ignore next 2 -- receiptAllocationReverseEnvelopeSchema 的 5 个非 ok 成员全部有 case，default 不可达 */
       default:
         throw rejected('REQUEST_REJECTED');
     }
@@ -645,6 +651,7 @@ opsReceiptRoutes.post(OPS_ROUTES.createOpsRefund.path, requireOpsAuth(), async (
       throw rejected('AMOUNT_SCALE_INVALID', { field: 'amount' });
     case 'reason_required':
       throw rejected('REASON_REQUIRED', { field: 'reason' });
+    /* v8 ignore next 2 -- refundCreateEnvelopeSchema 的 6 个非 ok 成员全部有 case，default 不可达 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -688,6 +695,7 @@ opsReceiptRoutes.post(OPS_ROUTES.transitionOpsRefund.path, requireOpsAuth(), asy
       throw rejected('INVALID_ACTION', { allowedActions: result.allowed_actions });
     case 'reason_required':
       throw rejected('REASON_REQUIRED', { field: 'reason' });
+    /* v8 ignore next 2 -- refundTransitionEnvelopeSchema 的 4 个非 ok 成员全部有 case，default 不可达 */
     default:
       throw rejected('REQUEST_REJECTED');
   }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   dashboardKpis,
+  dayOf,
   expectedAmount,
   isOverdueLead,
   isTodayFollow,
@@ -258,5 +259,42 @@ describe('dashboardKpis · 今日与逾期两桶互斥', () => {
     });
     expect(kpis[0]?.value).toBe(1);
     expect(kpis[1]?.value).toBe(1);
+  });
+});
+describe('无漏斗数据与日期兜底', () => {
+  it('dayOf 只取日期部分，非字符串给空串', () => {
+    expect(dayOf('2026-10-01T02:00:00.000Z')).toBe('2026-10-01');
+    expect(dayOf(null)).toBe('');
+    expect(dayOf(undefined)).toBe('');
+  });
+
+  it('下次跟进时间无法解析时不当作逾期', () => {
+    expect(isOverdueLead({ nextFollowUpAt: '不是时间', stage: 'new' }, NOW)).toBe(false);
+    expect(isOverdueLead({ nextFollowUpAt: '2026-09-01T00:00:00.000Z', stage: 'new' }, NOW)).toBe(true);
+  });
+
+  it('没有漏斗数据时成交数与成交率回落为 0', () => {
+    const kpis = dashboardKpis({ amount: 1200, funnel: null, leads: [], now: NOW, today: TODAY });
+    expect(kpis.map((kpi) => kpi.value)).toEqual([0, 0, 1200, 0, 0]);
+    expect(kpis[2]?.subParams).toEqual({ count: 0 });
+    expect(kpis[3]?.subParams).toEqual({ count: 0 });
+    expect(kpis[4]?.subKey).toBe('leads.rateLow');
+    expect(kpis[4]?.subTone).toBe('danger');
+  });
+
+  it('首条线索没有负责人姓名时由同组的后续线索补填', () => {
+    const rows = rankingEntries([
+      lead({ ownerId: 'user-1', ownerName: null, stage: 'new' }),
+      lead({ id: 'lead-2', ownerId: 'user-1', ownerName: '马总', stage: 'contacting' }),
+    ]);
+    expect(rows).toEqual([{ follows: 0, name: '马总', ownerId: 'user-1', rate: 0, total: 2, won: 0 }]);
+  });
+
+  it('成交数与跟进数都相同时按负责人 id 排', () => {
+    const rows = rankingEntries([
+      lead({ ownerId: 'user-b', ownerName: 'B', stage: 'new' }),
+      lead({ id: 'lead-2', ownerId: 'user-a', ownerName: 'A', stage: 'new' }),
+    ]);
+    expect(rows.map((row) => row.ownerId)).toEqual(['user-a', 'user-b']);
   });
 });

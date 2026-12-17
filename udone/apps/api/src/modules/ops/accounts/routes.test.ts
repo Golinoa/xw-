@@ -564,3 +564,625 @@ describe('roles and audit', () => {
     });
   });
 });
+
+describe('callOpsRpc 把上游失败翻成契约错误码', () => {
+  const listPath = '/api/v1/ops/operators';
+
+  it('maps a REST conflict to CONFLICT', async () => {
+    stubFetch({
+      rpc: { list_operators: { items: [], total: 0 } },
+      rpcStatus: { list_operators: 409 },
+    });
+
+    const response = await call(listPath);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The operator directory reported a conflict',
+    });
+  });
+
+  it('maps a 403 from the database to FORBIDDEN', async () => {
+    stubFetch({
+      rpc: { list_operators: { items: [], total: 0 } },
+      rpcStatus: { list_operators: 403 },
+    });
+
+    const response = await call(listPath);
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The operator directory refused this request',
+    });
+  });
+
+  it.each([400, 422])('maps %i to VALIDATION_ERROR', async (status) => {
+    stubFetch({
+      rpc: { list_operators: { items: [], total: 0 } },
+      rpcStatus: { list_operators: status },
+    });
+
+    const response = await call(listPath);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The operator directory rejected the request',
+    });
+  });
+
+  it('maps any other status to 503 and logs the rpc that failed', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubFetch({
+      rpc: { list_operators: { items: [], total: 0 } },
+      rpcStatus: { list_operators: 500 },
+    });
+
+    const response = await call(listPath);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The operator directory is unavailable',
+    });
+    const logged = error.mock.calls
+      .map(([line]) => String(line))
+      .find((line) => line.includes('ops_rpc_failed'));
+    expect(logged).toBeDefined();
+    expect(JSON.parse(String(logged))).toMatchObject({
+      event: 'ops_rpc_failed',
+      rpc: 'list_operators',
+      status: 500,
+    });
+    error.mockRestore();
+  });
+
+  it('surfaces a transport failure as an unexpected error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes('get_current_ops_context')) return json([opsContextRow(ALL_PERMISSIONS)]);
+        throw new Error('socket hang up');
+      }),
+    );
+
+    const response = await call(listPath);
+
+    expect(response.status).toBe(500);
+    expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('rejects a response whose shape drifted from the contract', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubFetch({ rpc: { list_operators: { items: [{ id: 'x' }], total: 0 } } });
+
+    const response = await call(listPath);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      message: 'The operator directory returned an unexpected shape',
+    });
+    const logged = error.mock.calls
+      .map(([line]) => String(line))
+      .find((line) => line.includes('ops_rpc_shape_invalid'));
+    expect(JSON.parse(String(logged))).toMatchObject({
+      event: 'ops_rpc_shape_invalid',
+      rpc: 'list_operators',
+    });
+    error.mockRestore();
+  });
+});
+
+describe('邀请的上游失败与其他拒绝理由', () => {
+  const invitePath = '/api/v1/ops/operators/invitations';
+  const inviteBody = { email: 'member@example.test', roleCodes: ['finance_ops'], reason: '入职' };
+
+  function fakeUpstream(
+    outcome: 'invited' | 'email_taken' | 'unavailable',
+    deletion: boolean | 'throws' = true,
+  ): OpsInviteUpstream {
+    return {
+      invite: async () =>
+        outcome === 'invited'
+          ? { kind: 'invited', userId: '00000000-0000-4000-8000-000000000030' }
+          : outcome === 'email_taken'
+            ? { kind: 'email_taken' }
+            : { kind: 'unavailable' },
+      deleteUser: vi.fn(async () => {
+        if (deletion === 'throws') throw new Error('delete blew up');
+        return deletion;
+      }),
+    };
+  }
+
+  it('answers 503 when GoTrue cannot take the invitation at all', async () => {
+    stubFetch();
+
+    const response = await call(invitePath, {
+      method: 'POST',
+      body: inviteBody,
+      upstream: fakeUpstream('unavailable'),
+    });
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'Sending invitations is not available right now',
+    });
+  });
+
+  it('uses the real GoTrue upstream when none is injected', async () => {
+    const inviteBodies: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+        if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+        if (url.endsWith('/auth/v1/admin/invite')) {
+          expect(JSON.parse(String(init?.body))).toEqual({ email: 'member@example.test' });
+          return json({ id: '00000000-0000-4000-8000-000000000031' }, 200);
+        }
+        if (rpcName === 'invite_operator') {
+          inviteBodies.push(JSON.parse(String(init?.body)));
+          return json({
+            status: 'ok',
+            operator: operatorRow(),
+            invitation_expires_at: '2026-11-01T00:00:00+00:00',
+          });
+        }
+        throw new Error(`unexpected request: ${url}`);
+      }),
+    );
+
+    const response = await call(invitePath, { method: 'POST', body: inviteBody });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({
+      operator: { id: '00000000-0000-4000-8000-000000000010', status: 'invited' },
+      invitationExpiresAt: '2026-11-01T00:00:00+00:00',
+    });
+    // GoTrue 先建账号，ops 行拿到的正是那个 auth user id。
+    expect(inviteBodies).toEqual([
+      {
+        p_user_id: '00000000-0000-4000-8000-000000000031',
+        p_email: 'member@example.test',
+        p_role_codes: ['finance_ops'],
+        p_reason: '入职',
+        p_display_name: null,
+      },
+    ]);
+  });
+
+  it('answers 400 when the RPC demands at least one role', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fake = fakeUpstream('invited');
+    stubFetch({ rpc: { invite_operator: { status: 'roles_required' } } });
+
+    const response = await call(invitePath, { method: 'POST', body: inviteBody, upstream: fake });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'At least one role is required',
+    });
+    expect(fake.deleteUser).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000030');
+    error.mockRestore();
+  });
+
+  it('answers 400 for a reason the contract did not enumerate', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubFetch({ rpc: { invite_operator: { status: 'reason_required' } } });
+
+    const response = await call(invitePath, {
+      method: 'POST',
+      body: inviteBody,
+      upstream: fakeUpstream('invited'),
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The invitation was rejected',
+    });
+    error.mockRestore();
+  });
+
+  it('logs an orphan user when the compensation delete itself throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubFetch({ rpc: { invite_operator: { status: 'email_exists' } } });
+
+    const response = await call(invitePath, {
+      method: 'POST',
+      body: inviteBody,
+      upstream: fakeUpstream('invited', 'throws'),
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'An account with this email already exists',
+    });
+    const orphan = error.mock.calls
+      .map(([line]) => String(line))
+      .find((line) => line.includes('ops_invitation_orphan_user'));
+    expect(JSON.parse(String(orphan))).toMatchObject({
+      event: 'ops_invitation_orphan_user',
+      userId: '00000000-0000-4000-8000-000000000030',
+      reason: 'email_exists',
+      compensation: 'failed',
+    });
+    error.mockRestore();
+  });
+});
+
+describe('PATCH /api/v1/ops/operators/{operatorId} 的其余信封', () => {
+  const path = '/api/v1/ops/operators/00000000-0000-4000-8000-000000000010';
+
+  it('sends null for every field the caller left out', async () => {
+    stubFetch({
+      rpc: {
+        update_operator: {
+          status: 'ok',
+          operator: operatorRow(),
+          permissions_changed: { added: [], removed: [] },
+        },
+      },
+    });
+
+    const response = await call(path, {
+      method: 'PATCH',
+      body: { version: 2, reason: '只改状态说明' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      operator: {
+        id: '00000000-0000-4000-8000-000000000010',
+        email: 'member@example.test',
+        displayName: '成员',
+        status: 'active',
+        mfaRequired: false,
+        version: 2,
+        roles: [{ code: 'finance_ops', name: '财务运营' }],
+        lastLoginAt: null,
+      },
+      permissionsChanged: { added: [], removed: [] },
+    });
+    expect(rpcBodies.at(-1)).toEqual({
+      name: 'update_operator',
+      body: {
+        p_operator_id: '00000000-0000-4000-8000-000000000010',
+        p_expected_version: 2,
+        p_status: null,
+        p_role_codes: null,
+        p_mfa_required: null,
+        p_reason: '只改状态说明',
+        p_request_id: undefined,
+        p_display_name: null,
+      },
+    });
+  });
+
+  it('maps not_found to 404', async () => {
+    stubFetch({ rpc: { update_operator: { status: 'not_found' } } });
+
+    const response = await call(path, { method: 'PATCH', body: { version: 2, reason: '禁用' } });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'The operator account does not exist',
+    });
+  });
+
+  it('maps unknown_role to 400 with the offending codes', async () => {
+    stubFetch({ rpc: { update_operator: { status: 'unknown_role', codes: ['ghost'] } } });
+
+    const response = await call(path, {
+      method: 'PATCH',
+      body: { version: 2, reason: '换角色', roleCodes: ['ghost'] },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Unknown role codes',
+      details: { codes: ['ghost'] },
+    });
+  });
+
+  it('maps an unenumerated status to 400 instead of guessing', async () => {
+    stubFetch({ rpc: { update_operator: { status: 'reason_required' } } });
+
+    const response = await call(path, { method: 'PATCH', body: { version: 2, reason: '禁用' } });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The update was rejected',
+    });
+  });
+});
+
+describe('角色管理端点', () => {
+  const createPath = '/api/v1/ops/roles';
+  const updatePath = '/api/v1/ops/roles/00000000-0000-4000-8000-000000000020';
+
+  it('creates a role and returns it with a 201', async () => {
+    stubFetch({ rpc: { create_role: { status: 'ok', role: roleRow() } } });
+
+    const response = await call(createPath, {
+      method: 'POST',
+      body: {
+        code: 'auditor',
+        name: '审计员',
+        permissionCodes: ['audit.read'],
+        reason: '新增岗位',
+      },
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({
+      role: {
+        id: '00000000-0000-4000-8000-000000000020',
+        code: 'auditor',
+        name: '审计员',
+        description: '只读审计',
+        isSystem: false,
+        status: 'active',
+        permissions: ['audit.read'],
+      },
+    });
+    expect(rpcBodies.at(-1)).toEqual({
+      name: 'create_role',
+      body: {
+        p_code: 'auditor',
+        p_name: '审计员',
+        p_description: null,
+        p_permission_codes: ['audit.read'],
+        p_reason: '新增岗位',
+        p_request_id: undefined,
+      },
+    });
+  });
+
+  it('passes the description through when the caller writes one', async () => {
+    stubFetch({
+      rpc: { create_role: { status: 'ok', role: roleRow({ description: '只读审计岗' }) } },
+    });
+
+    const response = await call(createPath, {
+      method: 'POST',
+      body: {
+        code: 'auditor',
+        name: '审计员',
+        description: '只读审计岗',
+        permissionCodes: ['audit.read'],
+        reason: '新增岗位',
+      },
+    });
+
+    expect(response.status).toBe(201);
+    expect(rpcBodies.at(-1)?.body.p_description).toBe('只读审计岗');
+  });
+
+  it('maps role_code_exists to 409 with the offending field', async () => {
+    stubFetch({ rpc: { create_role: { status: 'role_code_exists' } } });
+
+    const response = await call(createPath, {
+      method: 'POST',
+      body: { code: 'auditor', name: '审计员', permissionCodes: [], reason: '新增岗位' },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'A role with this code already exists',
+      details: { field: 'code' },
+    });
+  });
+
+  it('maps unknown_permission to 400 with the offending codes', async () => {
+    stubFetch({ rpc: { create_role: { status: 'unknown_permission', codes: ['ghost.read'] } } });
+
+    const response = await call(createPath, {
+      method: 'POST',
+      body: {
+        code: 'auditor',
+        name: '审计员',
+        permissionCodes: ['ghost.read'],
+        reason: '新增岗位',
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Unknown permission codes',
+      details: { codes: ['ghost.read'] },
+    });
+  });
+
+  it('maps an unenumerated create status to 400', async () => {
+    stubFetch({ rpc: { create_role: { status: 'reason_required' } } });
+
+    const response = await call(createPath, {
+      method: 'POST',
+      body: { code: 'auditor', name: '审计员', permissionCodes: [], reason: '新增岗位' },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The role was rejected',
+    });
+  });
+
+  it('updates a role and echoes the permission diff', async () => {
+    stubFetch({
+      rpc: {
+        update_role: {
+          status: 'ok',
+          role: roleRow({ permissions: ['audit.read', 'report.read'] }),
+          before_permissions: ['audit.read'],
+          after_permissions: ['audit.read', 'report.read'],
+        },
+      },
+    });
+
+    const response = await call(updatePath, {
+      method: 'PATCH',
+      body: { permissionCodes: ['audit.read', 'report.read'], reason: '加报表权限' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      role: { code: 'auditor', permissions: ['audit.read', 'report.read'] },
+      beforePermissions: ['audit.read'],
+      afterPermissions: ['audit.read', 'report.read'],
+    });
+    // 没传的字段必须发 null（= 不改），而不是被 JSON 省略成 undefined。
+    expect(rpcBodies.at(-1)).toEqual({
+      name: 'update_role',
+      body: {
+        p_role_id: '00000000-0000-4000-8000-000000000020',
+        p_name: null,
+        p_description: null,
+        p_permission_codes: ['audit.read', 'report.read'],
+        p_status: null,
+        p_reason: '加报表权限',
+        p_request_id: undefined,
+      },
+    });
+  });
+
+  it('passes name, description and status through on update', async () => {
+    stubFetch({
+      rpc: {
+        update_role: {
+          status: 'ok',
+          role: roleRow({ name: '审计主管', status: 'disabled' }),
+          before_permissions: [],
+          after_permissions: [],
+        },
+      },
+    });
+
+    const response = await call(updatePath, {
+      method: 'PATCH',
+      body: { name: '审计主管', description: '升级为主管', status: 'disabled', reason: '岗位调整' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(rpcBodies.at(-1)?.body).toMatchObject({
+      p_name: '审计主管',
+      p_description: '升级为主管',
+      p_status: 'disabled',
+      p_permission_codes: null,
+    });
+  });
+
+  it('maps not_found to 404 on update', async () => {
+    stubFetch({ rpc: { update_role: { status: 'not_found' } } });
+
+    const response = await call(updatePath, { method: 'PATCH', body: { reason: '改名' } });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ code: 'NOT_FOUND', message: 'The role does not exist' });
+  });
+
+  it('maps last_admin to a 409 STATE_CONFLICT with the reason', async () => {
+    stubFetch({ rpc: { update_role: { status: 'last_admin' } } });
+
+    const response = await call(updatePath, {
+      method: 'PATCH',
+      body: { permissionCodes: [], reason: '收回权限' },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      message: 'At least one active account must keep operator.manage',
+      details: { reason: 'LAST_ADMIN' },
+    });
+  });
+
+  it('maps unknown_permission to 400 on update', async () => {
+    stubFetch({ rpc: { update_role: { status: 'unknown_permission', codes: ['ghost.read'] } } });
+
+    const response = await call(updatePath, {
+      method: 'PATCH',
+      body: { permissionCodes: ['ghost.read'], reason: '加权限' },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Unknown permission codes',
+      details: { codes: ['ghost.read'] },
+    });
+  });
+
+  it('maps an unenumerated update status to 400', async () => {
+    stubFetch({ rpc: { update_role: { status: 'reason_required' } } });
+
+    const response = await call(updatePath, { method: 'PATCH', body: { reason: '改名' } });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The role was rejected',
+    });
+  });
+});
+
+describe('出站转换的空值', () => {
+  it('maps a present actor to its display name', async () => {
+    stubFetch({
+      rpc: {
+        list_audit_events: {
+          items: [
+            {
+              id: '00000000-0000-4000-8000-000000000041',
+              actor: { id: '00000000-0000-4000-8000-000000000001', display_name: '审计员' },
+              action: 'operator.updated',
+              entity_type: 'operator',
+              entity_id: '00000000-0000-4000-8000-000000000031',
+              reason: '调整角色',
+              before_summary: { status: 'active' },
+              after_summary: { status: 'suspended' },
+              request_id: 'req-0001',
+              created_at: '2026-10-30T11:00:00+00:00',
+            },
+          ],
+          total: 1,
+        },
+      },
+    });
+
+    const response = await call('/api/v1/ops/audit-events');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      items: [
+        {
+          actor: { id: '00000000-0000-4000-8000-000000000001', displayName: '审计员' },
+          action: 'operator.updated',
+          entityType: 'operator',
+          entityId: '00000000-0000-4000-8000-000000000031',
+          reason: '调整角色',
+          beforeSummary: { status: 'active' },
+          afterSummary: { status: 'suspended' },
+          requestId: 'req-0001',
+        },
+      ],
+      total: 1,
+    });
+  });
+});

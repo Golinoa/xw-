@@ -18,6 +18,7 @@ import {
   nextStepNumber,
   normalizeSteps,
   normalizeStreams,
+  permissionLabel,
   permissionLabelKey,
   permissionOptions,
   removeStep,
@@ -382,5 +383,88 @@ describe('双流配置', () => {
     expect(describeStreams(DEFAULT_APPROVAL_FLOW)).toBe(
       '收款：财务审批 → 公司管理员终审；付款：财务审批 → 公司管理员终审',
     );
+  });
+});
+describe('审批参数的兜底与 issue 翻译', () => {
+  it('未知权限码原样返回（?? 的右侧）', () => {
+    expect(permissionLabel('finance.write')).toBe('财务录入');
+    expect(permissionLabel('custom.code' as never)).toBe('custom.code');
+    expect(permissionLabelKey('custom.code' as never)).toBe('custom.code');
+  });
+
+  it('没有角色映射的权限回落到管理员', () => {
+    expect(defaultRoleForPermission('custom.code' as never)).toBe('admin');
+  });
+
+  it('没有 steps 也没有 streams 时按空链补齐两条流', () => {
+    expect(approvalStreamsOf(undefined)).toStrictEqual({
+      receipt: { steps: [], executor: { enabled: false, role: null } },
+      payment: { steps: [], executor: { enabled: false, role: null } },
+    });
+  });
+
+  it('describeStream 没有入参时说未配置级次', () => {
+    expect(describeStream(undefined)).toBe('未配置审批级次');
+  });
+
+  it('级次字段越界时指出级次范围', () => {
+    const result = isFlowValid({
+      allowSelfApproval: false,
+      allowWithdraw: true,
+      steps: [{ permission: 'finance.approve', step: 9 }],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.message).toBe('第 1 级审批的级次必须是 1–3 的整数');
+  });
+
+  it('级次之外的未知字段违规时给出刷新提示', () => {
+    const result = isFlowValid({
+      allowSelfApproval: false,
+      allowWithdraw: true,
+      steps: [{ permission: 'finance.approve', role: 'customer', step: 1 }],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.message).toBe('审批级次填写不完整，请刷新后重试');
+  });
+
+  it('付款流级次不合法时标注付款流', () => {
+    const flow = toApprovalFlow(dualStreams([step(1, 'finance.approve')]), false, true);
+    const broken = {
+      ...flow,
+      streams: {
+        receipt: flow.streams!.receipt,
+        payment: { steps: [{ permission: 'super.admin', step: 1 }], executor: { enabled: false, role: null } },
+      },
+    };
+    const result = isStreamValid(broken);
+    expect(result.ok).toBe(false);
+    expect(result.message).toBe('付款流第 1 级审批的权限不合法，只能选财务审批、公司管理员或财务录入');
+  });
+
+  it('收款流执行人配置不合法时标注执行人', () => {
+    const flow = toApprovalFlow(dualStreams([step(1, 'finance.approve')]), false, true);
+    const broken = {
+      ...flow,
+      streams: {
+        receipt: { steps: flow.streams!.receipt.steps, executor: { enabled: 'yes', role: null } },
+        payment: flow.streams!.payment,
+      },
+    };
+    const result = isStreamValid(broken);
+    expect(result.ok).toBe(false);
+    expect(result.message).toBe('收款流执行人配置不合法，请检查开关和角色');
+  });
+
+  it('付款流整块缺失时给出通用提示', () => {
+    const flow = toApprovalFlow(dualStreams([step(1, 'finance.approve')]), false, true);
+    const broken = {
+      allowSelfApproval: false,
+      allowWithdraw: true,
+      steps: flow.steps,
+      streams: { receipt: flow.streams!.receipt },
+    };
+    const result = isStreamValid(broken);
+    expect(result.ok).toBe(false);
+    expect(result.message).toBe('付款流配置不合法，请检查后再保存');
   });
 });

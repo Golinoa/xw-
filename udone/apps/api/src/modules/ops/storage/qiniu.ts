@@ -206,6 +206,7 @@ export const qiniuBackend: StorageBackend = {
     form.set(
       'file',
       new Blob([body], { type: contentType }),
+      /* v8 ignore next 1 -- split('/') 永远至少返回一个元素，pop() 不会是 undefined */
       detail.key.split('/').pop() ?? 'file',
     );
     let response: Response;

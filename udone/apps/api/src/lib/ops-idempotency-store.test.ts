@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RestClient, RestInit } from './rest-client';
 import { createOpsIdempotencyStore } from './ops-idempotency-store';
 
@@ -126,5 +126,33 @@ describe('createOpsIdempotencyStore', () => {
     expect((calls[0]!.init?.body as Record<string, unknown>).actor_user_id).toBe(
       '9f1c2a7e-0000-4000-8000-000000000001',
     );
+  });
+
+  /**
+   * 生产路径不注入时钟：TTL 必须来自真实墙钟，否则过期时间会落成 1970 年，
+   * 那条记录一写入就算过期，重放永远不命中。
+   */
+  it('derives the expiry from the wall clock when no clock is injected', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'));
+      const { client, calls } = fakeClient();
+
+      await createOpsIdempotencyStore({ client, ttlMs: 90_000 }).set(SLOT, {
+        status: 200,
+        body: { ok: true },
+        requestHash: 'abc',
+      });
+
+      expect((calls[0]!.init?.body as Record<string, unknown>).expires_at).toBe(
+        '2026-05-01T00:01:30.000Z',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 });

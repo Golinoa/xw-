@@ -476,3 +476,16 @@ describe('response contract', () => {
     expect(shared?.returns.map((entry) => entry.orderId)).toEqual(['order-b']);
   });
 });
+
+describe('deleted customers', () => {
+  it('falls back to the shared placeholder name when the customer row is gone', async () => {
+    // 订单还在、客户已删：customers 查询回空表，日历必须显示兜底文案而不是 null/空白。
+    stubFetch({ rows: [orderRow({ customer_id: 'cust-gone' })], customers: [] });
+
+    const { status, body } = await callCalendar({ query: { year: '2026', month: '12' } });
+
+    expect(status).toBe(200);
+    const days = body?.days as Array<{ departures: Array<{ customerName: string }> }>;
+    expect(days[0]?.departures[0]?.customerName).toBe('（客户已删除）');
+  });
+});

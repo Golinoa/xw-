@@ -237,6 +237,7 @@ opsCatalogRoutes.post(OPS_ROUTES.createOpsProduct.path, requireOpsAuth(), async 
       throw rejected('SALES_MODES_REQUIRED');
     case 'invalid_sales_mode':
       throw invalidSalesMode(result);
+    /* v8 ignore next 2 -- 信封 union 的每个成员上面都已处理，default 只可能是 never。 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -298,6 +299,7 @@ opsCatalogRoutes.patch(OPS_ROUTES.updateOpsProduct.path, requireOpsAuth(), async
       throw rejected('SALES_MODES_REQUIRED');
     case 'invalid_sales_mode':
       throw invalidSalesMode(result);
+    /* v8 ignore next 2 -- 信封 union 的每个成员上面都已处理，default 只可能是 never。 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -377,6 +379,7 @@ opsCatalogRoutes.post(OPS_ROUTES.createOpsPackage.path, requireOpsAuth(), async 
       throw conflict('internalName');
     case 'feature_not_found':
       throw featureMissing(result);
+    /* v8 ignore next 2 -- 信封 union 的每个成员上面都已处理，default 只可能是 never。 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -454,6 +457,7 @@ opsCatalogRoutes.patch(OPS_ROUTES.updateOpsPackage.path, requireOpsAuth(), async
       throw conflict('internalName');
     case 'feature_not_found':
       throw featureMissing(result);
+    /* v8 ignore next 2 -- 信封 union 的每个成员上面都已处理，default 只可能是 never。 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -530,6 +534,7 @@ opsCatalogRoutes.post(
         throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'The package does not exist');
       case 'price_version_conflict':
         throw conflict('versionNo');
+      /* v8 ignore next 2 -- 信封 union 的每个成员上面都已处理，default 只可能是 never。 */
       default:
         throw rejected('REQUEST_REJECTED');
     }
@@ -590,6 +595,7 @@ opsCatalogRoutes.post(OPS_ROUTES.transitionOpsPackage.path, requireOpsAuth(), as
       throw referenced(result.impact);
     case 'price_version_required':
       throw rejected('PRICE_VERSION_REQUIRED');
+    /* v8 ignore next 2 -- 信封 union 的每个成员上面都已处理，default 只可能是 never。 */
     default:
       throw rejected('REQUEST_REJECTED');
   }

@@ -96,6 +96,7 @@ opsOverviewRoutes.get(OPS_ROUTES.getOpsOverview.path, requireOpsAuth(), async (c
   if (!parsed.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: parsed.error.issues.map((issue) => ({
+        /* v8 ignore next 1 -- opsOverviewQuerySchema 是只有一个可选字段的 z.object，未知键被剥离、windowDays 的问题恒带 path ['windowDays']，join('.') 永远非空，'(root)' 只在根 schema 上失败才会出现 */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),

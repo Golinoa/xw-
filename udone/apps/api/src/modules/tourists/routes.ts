@@ -352,6 +352,9 @@ touristRoutes.post(
         { errors: result.errors },
       );
     }
+    // parseTouristCsv 在没有任何有效行时必然带上错误（空文件 / 只有列头 / 整行全空），
+    // 所以 validationErrors 一定先非空并已返回 400，这条兜底走不到。
+    /* v8 ignore next 3 */
     if (result.rows.length === 0) {
       throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The CSV file has no data rows');
     }

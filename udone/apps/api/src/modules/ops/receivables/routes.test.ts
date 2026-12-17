@@ -586,3 +586,351 @@ describe('POST /receivables/:id/extensions', () => {
     expect(rpcBodies).toHaveLength(0);
   });
 });
+
+/** 上游给出指定状态码：只用来走 callOpsRpc 的 catch 分支。 */
+function stubStatus(status: number, body: unknown = { message: 'upstream failure' }) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+    if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+    return json(body, status);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+}
+
+/** 传输层直接炸（DNS / TLS / 连接被重置）：不在 RestRequestError 谱系里。 */
+function stubTransportFailure() {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+    if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+    throw new Error('socket hang up');
+  });
+  vi.stubGlobal('fetch', fetchMock);
+}
+
+describe('callOpsRpc 的上游错误映射', () => {
+  const listPath = path(OPS_ROUTES.listOpsReceivables.path);
+
+  it('turns an upstream 409 into CONFLICT', async () => {
+    stubStatus(409);
+
+    const result = await call(listPath);
+
+    expect(result.status).toBe(409);
+    expect(result.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The billing directory reported a conflict',
+    });
+  });
+
+  it('turns an upstream 403 into FORBIDDEN', async () => {
+    stubStatus(403);
+
+    const result = await call(listPath);
+
+    expect(result.status).toBe(403);
+    expect(result.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The billing directory refused this request',
+    });
+  });
+
+  it.each([400, 422])('maps an upstream %i onto a 400 VALIDATION_ERROR', async (status) => {
+    stubStatus(status);
+
+    const result = await call(listPath);
+
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The billing directory rejected the request',
+    });
+  });
+
+  it('reports an unmapped upstream status as 503 and logs it', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubStatus(500, { message: 'rpc exploded' });
+
+    const result = await call(listPath);
+
+    expect(result.status).toBe(503);
+    expect(result.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The billing directory is unavailable',
+    });
+    expect(JSON.parse(String(spy.mock.calls[0]?.[0]))).toEqual({
+      event: 'ops_rpc_failed',
+      rpc: 'list_receivables',
+      status: 500,
+    });
+    spy.mockRestore();
+  });
+
+  it('lets a transport failure through to the error handler', async () => {
+    stubTransportFailure();
+
+    const result = await call(listPath);
+
+    expect(result.status).toBe(500);
+    expect(result.body.code).toBe('INTERNAL_ERROR');
+  });
+});
+
+describe('列表筛选的其余取值', () => {
+  const listPath = path(OPS_ROUTES.listOpsReceivables.path);
+
+  function stubList() {
+    stubFetch({
+      rpc: { list_receivables: { status: 'ok', items: [], total: 0, summary } },
+    });
+  }
+
+  it.each([
+    ['1', true],
+    ['0', false],
+    ['', false],
+  ])('reads overdueOnly=%j as %s', async (raw, expected) => {
+    stubList();
+
+    const result = await call(listPath, { query: { overdueOnly: raw } });
+
+    expect(result.status).toBe(200);
+    // 缺省也必须是 false：契约的 overdueOnly 是「只看逾期」，不是「随便看看」。
+    expect(rpcBodies[0].body.p_overdue_only).toBe(expected);
+  });
+
+  it('coerces any other non-empty overdueOnly string to true', async () => {
+    stubList();
+
+    const result = await call(listPath, { query: { overdueOnly: 'yes' } });
+
+    expect(result.status).toBe(200);
+    // z.coerce.boolean 把任何非空字符串都当 true——包括拼错的 'yes'。
+    // 这里如实记录当前行为（不是理想行为），改契约时会先打红这一条。
+    expect(rpcBodies[0].body.p_overdue_only).toBe(true);
+  });
+
+  it('translates the amount sort and defaults the direction to ascending', async () => {
+    stubList();
+
+    const result = await call(listPath, { query: { sort: 'amount' } });
+
+    expect(result.status).toBe(200);
+    // 白名单值原样透传成 snake_case；不传 order 时是升序（p_sort_desc=false），
+    // 而不是把 undefined 交给库去猜。
+    expect(rpcBodies[0].body).toMatchObject({ p_sort: 'amount', p_sort_desc: false });
+  });
+});
+
+describe('计划创建的信封其余状态', () => {
+  const createPath = path(OPS_ROUTES.createOpsReceivablePlan.path);
+
+  function createPlan(
+    rpcBody: unknown,
+    body: unknown = {
+      contractId: CONTRACT_ID,
+      periods: [{ dueDate: '2026-11-30', amount: 12000 }],
+    },
+  ) {
+    stubFetch({ rpc: { create_receivable_plan: rpcBody } });
+    return call(createPath, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+  }
+
+  it('passes a per-period note through and omits it when absent', async () => {
+    const result = await createPlan(
+      { status: 'ok', items: [receivableRow()] },
+      {
+        contractId: CONTRACT_ID,
+        periods: [
+          { dueDate: '2026-11-30', amount: 12000, note: '首期' },
+          { dueDate: '2026-12-31', amount: 12000 },
+        ],
+      },
+    );
+
+    expect(result.status).toBe(201);
+    // 空 note 不该出现成 note: ''：库里的 note 是「有话说」，不是「说了空话」。
+    expect(rpcBodies[0].body.p_periods).toEqual([
+      { dueDate: '2026-11-30', amount: 12000, note: '首期' },
+      { dueDate: '2026-12-31', amount: 12000 },
+    ]);
+  });
+
+  it('reports empty periods as 400 with the field to fix', async () => {
+    const result = await createPlan({ status: 'periods_required' });
+
+    expect(result.status).toBe(400);
+    expect(result.body.details).toEqual({ reason: 'PERIODS_REQUIRED', field: 'periods' });
+  });
+
+  it('reports an existing plan as 409 STATE_CONFLICT', async () => {
+    const result = await createPlan({ status: 'plan_exists' });
+
+    expect(result.status).toBe(409);
+    expect(result.body).toMatchObject({ code: 'STATE_CONFLICT' });
+    expect(result.body.details).toEqual({ reason: 'PLAN_EXISTS' });
+  });
+
+  it.each([
+    ['due_date_required', 'DUE_DATE_REQUIRED'],
+    ['amount_invalid', 'AMOUNT_INVALID'],
+  ])('names the offending period for %s', async (status, reason) => {
+    const result = await createPlan({ status, period_no: 4 });
+
+    expect(result.status).toBe(400);
+    expect(result.body.details).toEqual({ reason, periodNo: 4 });
+  });
+});
+
+describe('GET /receivables/:id 的收款与冲销明细', () => {
+  it('maps allocations and reversals back to camelCase', async () => {
+    stubFetch({
+      rpc: {
+        get_receivable: {
+          status: 'ok',
+          receivable: receivableRow(),
+          allocations: [
+            {
+              id: '00000000-0000-4000-8000-000000000711',
+              receipt_id: '00000000-0000-4000-8000-000000000712',
+              receipt_no: 'SK-2026-0001',
+              receivable_id: RECEIVABLE_ID,
+              period_no: 1,
+              contract_id: CONTRACT_ID,
+              due_date: '2026-11-30',
+              amount: 12000,
+              reversed_amount: 2000,
+              allocated_by: { id: OPERATOR_ID, display_name: '财务' },
+              allocated_at: '2026-11-15T02:00:00+00:00',
+            },
+          ],
+          extensions: [],
+          reversals: [
+            {
+              id: '00000000-0000-4000-8000-000000000713',
+              allocation_id: '00000000-0000-4000-8000-000000000711',
+              receivable_id: RECEIVABLE_ID,
+              amount: 2000,
+              reason: '录错金额',
+              reversed_by: null,
+              created_at: '2026-11-16T02:00:00+00:00',
+            },
+          ],
+        },
+      },
+    });
+
+    const result = await call(path(OPS_ROUTES.getOpsReceivable.path));
+
+    expect(result.status).toBe(200);
+    expect(result.body.allocations).toEqual([
+      {
+        id: '00000000-0000-4000-8000-000000000711',
+        receiptId: '00000000-0000-4000-8000-000000000712',
+        receiptNo: 'SK-2026-0001',
+        receivableId: RECEIVABLE_ID,
+        periodNo: 1,
+        contractId: CONTRACT_ID,
+        dueDate: '2026-11-30',
+        amount: 12000,
+        reversedAmount: 2000,
+        allocatedBy: { id: OPERATOR_ID, displayName: '财务' },
+        allocatedAt: '2026-11-15T02:00:00+00:00',
+      },
+    ]);
+    expect(result.body.reversals).toEqual([
+      {
+        id: '00000000-0000-4000-8000-000000000713',
+        allocationId: '00000000-0000-4000-8000-000000000711',
+        receivableId: RECEIVABLE_ID,
+        amount: 2000,
+        reason: '录错金额',
+        reversedBy: null,
+        createdAt: '2026-11-16T02:00:00+00:00',
+      },
+    ]);
+  });
+});
+
+describe('延期端点的其余状态', () => {
+  const extendPath = path(OPS_ROUTES.createOpsReceivableExtension.path);
+
+  it('reports an unknown receivable as 404 with the resource name', async () => {
+    stubFetch({ rpc: { extend_receivable: { status: 'receivable_not_found' } } });
+
+    const result = await call(extendPath, {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { newDueDate: '2027-01-15', reason: '客户申请', version: 1 },
+    });
+
+    expect(result.status).toBe(404);
+    expect(result.body.details).toEqual({ resource: 'receivable' });
+  });
+
+  it('reports a missing reason from the database as 400', async () => {
+    stubFetch({ rpc: { extend_receivable: { status: 'reason_required' } } });
+
+    const result = await call(extendPath, {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { newDueDate: '2027-01-15', reason: '客户申请', version: 1 },
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body.details).toEqual({ reason: 'REASON_REQUIRED', field: 'reason' });
+  });
+});
+
+describe('出站转换的空值', () => {
+  it('延期人、收款人、冲销人为空时转成 null，有值时转成 camelCase 对象', async () => {
+    stubFetch({
+      rpc: {
+        get_receivable: {
+          status: 'ok',
+          receivable: receivableRow(),
+          allocations: [
+            {
+              id: '00000000-0000-4000-8000-000000000711',
+              receipt_id: '00000000-0000-4000-8000-000000000712',
+              receipt_no: 'SK-2026-0001',
+              receivable_id: RECEIVABLE_ID,
+              period_no: 1,
+              contract_id: CONTRACT_ID,
+              due_date: '2026-11-30',
+              amount: 12000,
+              reversed_amount: 2000,
+              allocated_by: null,
+              allocated_at: '2026-11-15T02:00:00+00:00',
+            },
+          ],
+          extensions: [extensionRow({ created_by: null })],
+          reversals: [
+            {
+              id: '00000000-0000-4000-8000-000000000713',
+              allocation_id: '00000000-0000-4000-8000-000000000711',
+              receivable_id: RECEIVABLE_ID,
+              amount: 2000,
+              reason: '录错金额',
+              reversed_by: { id: OPERATOR_ID, display_name: '财务主管' },
+              created_at: '2026-11-16T02:00:00+00:00',
+            },
+          ],
+        },
+      },
+    });
+
+    const result = await call(path(OPS_ROUTES.getOpsReceivable.path));
+
+    expect(result.status).toBe(200);
+    // 历史行可能没有操作人（导入数据 / 已删账号）：null 表示「不知道是谁」。
+    expect(result.body.extensions[0].createdBy).toBeNull();
+    expect(result.body.allocations[0].allocatedBy).toBeNull();
+    // 有值时只带 id 与 displayName 两个键，别把整行塞进响应。
+    expect(result.body.reversals[0].reversedBy).toEqual({
+      id: OPERATOR_ID,
+      displayName: '财务主管',
+    });
+  });
+});

@@ -56,7 +56,7 @@ describe('typed API client', () => {
     const fetcher = vi.fn();
     const api = client(fetcher);
 
-    await expect(api.call('createOrganization', { body: { name: '' } })).rejects.toBeInstanceOf(
+    await expect(api.call('markNotificationsRead', { body: { ids: [] } })).rejects.toBeInstanceOf(
       ContractViolationError,
     );
     expect(fetcher).not.toHaveBeenCalled();
@@ -119,18 +119,14 @@ describe('typed API client', () => {
   });
 
   it('sends one idempotency key per write call and reuses it across retries', async () => {
-    const createdOrg = {
-      organization: { id: 'org-new', name: 'New Org' },
-      membership: { organizationId: 'org-new', organizationName: 'New Org', role: 'admin' },
-    };
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(
         jsonResponse({ code: 'INTERNAL_ERROR', message: 'x', requestId: 'r' }, 500),
       )
-      .mockResolvedValueOnce(jsonResponse(createdOrg));
+      .mockResolvedValueOnce(jsonResponse({ updated: 1 }));
 
-    await client(fetcher).call('createOrganization', { body: { name: 'New Org' } });
+    await client(fetcher).call('markNotificationsRead', { body: { ids: ['n-1'] } });
 
     const first = (fetcher.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>;
     const second = (fetcher.mock.calls[1]?.[1] as RequestInit).headers as Record<string, string>;
@@ -139,16 +135,12 @@ describe('typed API client', () => {
   });
 
   it('uses a fresh idempotency key for each distinct write call', async () => {
-    const createdOrg = {
-      organization: { id: 'org-new', name: 'New Org' },
-      membership: { organizationId: 'org-new', organizationName: 'New Org', role: 'admin' },
-    };
     const fetcher = vi.fn<typeof fetch>();
-    fetcher.mockImplementation(() => Promise.resolve(jsonResponse(createdOrg)));
+    fetcher.mockImplementation(() => Promise.resolve(jsonResponse({ updated: 1 })));
     const api = client(fetcher);
 
-    await api.call('createOrganization', { body: { name: 'First' } });
-    await api.call('createOrganization', { body: { name: 'Second' } });
+    await api.call('markNotificationsRead', { body: { ids: ['n-1'] } });
+    await api.call('markNotificationsRead', { body: { ids: ['n-2'] } });
 
     const first = (fetcher.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>;
     const second = (fetcher.mock.calls[1]?.[1] as RequestInit).headers as Record<string, string>;

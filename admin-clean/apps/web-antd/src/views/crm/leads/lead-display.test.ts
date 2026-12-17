@@ -263,3 +263,11 @@ describe('闲置天数与回收', () => {
     expect(isStaleLead({ createdAt: '2026-03-02T00:00:00.000Z', lastFollowUpAt: null }, now)).toBe(true);
   });
 });
+describe('漏斗缺 stages 字段的兜底', () => {
+  it('六个阶段全补 0，未知键列表为空', () => {
+    expect(funnelRows({ total: 10 } as never)).toEqual(
+      LEAD_STAGES_ORDER.map((stage) => ({ count: 0, ratio: 0, stage })),
+    );
+    expect(unknownFunnelStages({ total: 10 } as never)).toEqual([]);
+  });
+});

@@ -253,6 +253,7 @@ export function isStreamValid(flow: unknown): FlowValidation {
 
 function explainFlowIssue(issues: readonly FlowIssueLike[]): string {
   const issue = issues[0];
+  /* v8 ignore next 2 -- zod safeParse 失败时必定至少带 1 条 issue，issues[0] 恒存在，这里只是防守写法 */
   if (!issue) return '审批配置不合法，请检查后再保存';
   const path = issue.path.map(String);
   if (path[0] === 'steps' && issue.message?.includes('streams.receipt.steps')) {

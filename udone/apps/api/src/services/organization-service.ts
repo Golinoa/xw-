@@ -1,6 +1,6 @@
 import type { AuthRole } from '@erp/contracts';
 import type { ApiEnvironment } from '../middleware/auth';
-import { RestConflictError, createRestClient } from '../lib/rest-client';
+import { createRestClient } from '../lib/rest-client';
 
 export interface OrganizationMembership {
   organizationId: string;
@@ -15,23 +15,10 @@ export interface OrganizationMember {
   status: 'active' | 'disabled';
 }
 
-export interface CreatedOrganization {
-  organization: { id: string; name: string };
-  membership: OrganizationMembership;
-}
-
 export interface OrganizationRepository {
   getMemberships(userId: string): Promise<OrganizationMembership[]>;
-  createWithOwner(input: { name: string; ownerId: string }): Promise<CreatedOrganization>;
   findMembership(userId: string, organizationId: string): Promise<OrganizationMembership | null>;
   listMembers(organizationId: string): Promise<OrganizationMember[]>;
-}
-
-export class OrganizationConflictError extends Error {
-  constructor() {
-    super('Organization membership conflict');
-    this.name = 'OrganizationConflictError';
-  }
 }
 
 type MembershipRow = {
@@ -63,35 +50,6 @@ export function createSupabaseOrganizationRepository(
       return rows.map(toMembership);
     },
 
-    async createWithOwner({ name }) {
-      // The RPC derives ownership from auth.uid(); clients cannot choose an owner.
-      try {
-        const rows = await client.rest<
-          Array<{
-            organization_id: string;
-            organization_name: string;
-            membership_role: AuthRole;
-          }>
-        >('rpc/create_organization_with_owner', {
-          method: 'POST',
-          body: { requested_name: name },
-        });
-        const created = rows[0];
-        if (!created) throw new Error('Organization creation returned no result');
-        return {
-          organization: { id: created.organization_id, name: created.organization_name },
-          membership: {
-            organizationId: created.organization_id,
-            organizationName: created.organization_name,
-            role: created.membership_role,
-          },
-        };
-      } catch (cause) {
-        if (cause instanceof RestConflictError) throw new OrganizationConflictError();
-        throw cause;
-      }
-    },
-
     async findMembership(userId, organizationId) {
       const rows = await client.rest<MembershipRow[]>(
         `organization_members?user_id=eq.${encodeURIComponent(userId)}&organization_id=eq.${encodeURIComponent(organizationId)}&status=eq.active&select=organization_id,role,organizations(name)&limit=1`,
@@ -116,7 +74,9 @@ export function createSupabaseOrganizationRepository(
         role: row.role,
         status: row.status,
         ...(displayNames.get(row.user_id)
-          ? { displayName: displayNames.get(row.user_id) ?? '' }
+          ? /* v8 ignore next -- displayNames 的值只有 string|null，真值分支已排除 null，?? 右侧运行期取不到 */ {
+              displayName: displayNames.get(row.user_id) ?? '',
+            }
           : {}),
       }));
     },

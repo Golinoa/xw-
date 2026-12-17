@@ -29,7 +29,8 @@ export function statusSlices(byStatus: DashboardStatusSlice[] | undefined): Stat
     .map((row) => ({ ...row, count: clampMoney(row.count) }))
     .filter((row) => row.count > 0);
   const total = rows.reduce((sum, row) => sum + row.count, 0);
-  return rows.map((row) => ({ ...row, ratio: total > 0 ? row.count / total : 0 }));
+  // rows 已按 count > 0 过滤，非空时 total 必然大于 0，故不再判零：页面只用 ratio 算 dash，NaN 也不会有行渲染
+  return rows.map((row) => ({ ...row, ratio: row.count / total }));
 }
 
 /** SVG 折线坐标：按日索引均匀铺开，金额最大值映射到图表上沿。 */
@@ -376,8 +377,8 @@ export function orderTableRows(rows: readonly OrderTableSourceRow[]): OrderTable
 export function shiftIso(iso: string, days: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match || !Number.isFinite(days)) return iso;
+  // 正则已限定四位年两位月两位日，Date.UTC 只会进位（13 月 40 日 → 次年 2 月），不会返回 NaN
   const base = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  if (Number.isNaN(base.getTime())) return iso;
   base.setUTCDate(base.getUTCDate() + Math.trunc(days));
   const pad = (value: number) => String(value).padStart(2, '0');
   return String(base.getUTCFullYear()) + '-' + pad(base.getUTCMonth() + 1) + '-' + pad(base.getUTCDate());

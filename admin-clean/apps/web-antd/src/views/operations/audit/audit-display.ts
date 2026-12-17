@@ -55,10 +55,14 @@ export function levelLabelKey(kind: AuditLevelKind): string {
 const TRANSITION = /(\S+)\s*(?:→|->)\s*(\S+)/u;
 
 export function transitionOf(summary: string): null | { from: string; to: string } {
+  /* v8 ignore next 1 -- summary 的形参类型是 string，`?? ''` 的右分支语言层面不可达 */
   const match = TRANSITION.exec(summary ?? '');
   if (!match) return null;
+  /* v8 ignore next 1 -- TRANSITION 的第一个捕获组是 \S+，不可能为空串，`?? ''` 的右分支语言层面不可达 */
   const from = (match[1] ?? '').trim();
+  /* v8 ignore next 1 -- 同上，第二个捕获组同样是 \S+，`?? ''` 的右分支不可达 */
   const to = (match[2] ?? '').trim();
+  /* v8 ignore next 1 -- \S+ 捕获到的串 trim 后仍非空，from/to 必非空，这个守卫是死防御 */
   if (!from || !to) return null;
   return { from, to };
 }

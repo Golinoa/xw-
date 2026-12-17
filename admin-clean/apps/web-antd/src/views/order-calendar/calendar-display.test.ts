@@ -251,3 +251,11 @@ describe('辅助校验', () => {
     expect(CALENDAR_ROW_LIMIT).toBe(500);
   });
 });
+describe('firstQuery 的数组形态', () => {
+  it('月份参数首元素不是字符串时回落到 now', () => {
+    expect(parseCalendarQuery({ month: ['2026-05'], monthKey: [1] }, { month: 3, year: 2026 })).toEqual({
+      month: 3,
+      year: 2026,
+    });
+  });
+});

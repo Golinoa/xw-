@@ -112,4 +112,103 @@ describe('company settings repository derived fields', () => {
     expect(calls[0]).toContain('rpc/update_company_settings');
     expect(calls[1]).toContain('rpc/get_company_settings');
   });
+
+  it('fills in the defaults when the row has null data and version columns', async () => {
+    stubFetch([
+      [
+        {
+          data: null,
+          organizationId: ORG,
+          routeTypeCounts: null,
+          storageUsedBytes: null,
+          updatedAt: null,
+          updatedBy: null,
+          version: null,
+        },
+      ],
+    ]);
+    const settings = await companySettingsRepository(env, 'token').get(ORG);
+    expect(settings).toMatchObject({
+      data: {},
+      routeTypeCounts: {},
+      storageUsedBytes: 0,
+      version: 0,
+    });
+  });
+
+  it('accepts the bare object PostgREST returns for a scalar jsonb function result', async () => {
+    stubFetch([
+      {
+        data: { fontSize: '18' },
+        organizationId: ORG,
+        routeTypeCounts: {},
+        storageUsedBytes: 0,
+        updatedAt: '2026-12-16T02:00:00Z',
+        updatedBy: null,
+        version: 5,
+      },
+    ]);
+    const settings = await companySettingsRepository(env, 'token').get(ORG);
+    expect(settings.version).toBe(5);
+    expect(settings.data).toEqual({ fontSize: '18' });
+  });
+});
+
+describe('company settings repository write outcomes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('maps the RPC version conflict to the VERSION_CONFLICT sentinel without re-reading', async () => {
+    const { calls } = stubFetch([[{ error_code: 'VERSION_CONFLICT', result: null }]]);
+    const result = await companySettingsRepository(env, 'token').update(ORG, { theme: 'dark' }, 1);
+    expect(result).toEqual({ error: 'VERSION_CONFLICT' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('rpc/update_company_settings');
+  });
+
+  it('maps an INVALID_DATA error code to the INVALID_DATA sentinel', async () => {
+    stubFetch([[{ error_code: 'INVALID_DATA', result: null }]]);
+    const result = await companySettingsRepository(env, 'token').update(ORG, { theme: 'dark' }, 1);
+    expect(result).toEqual({ error: 'INVALID_DATA' });
+  });
+
+  it('treats a successful code with no result payload as INVALID_DATA', async () => {
+    stubFetch([[{ error_code: null, result: null }]]);
+    const result = await companySettingsRepository(env, 'token').update(ORG, { theme: 'dark' }, 1);
+    expect(result).toEqual({ error: 'INVALID_DATA' });
+  });
+
+  it('treats an empty RPC result set as INVALID_DATA', async () => {
+    stubFetch([[]]);
+    const result = await companySettingsRepository(env, 'token').update(ORG, { theme: 'dark' }, 1);
+    expect(result).toEqual({ error: 'INVALID_DATA' });
+  });
+
+  it('returns the scalar count the auto lock RPC reports', async () => {
+    const { calls, fetchMock } = stubFetch([7]);
+    const locked = await companySettingsRepository(env, 'token').autoLock(ORG);
+    expect(locked).toBe(7);
+    expect(calls[0]).toContain('rpc/auto_lock_completed_orders');
+    const init = (fetchMock.mock.calls[0] as unknown as [unknown, RequestInit])[1];
+    expect(JSON.parse(String(init.body))).toEqual({ target_organization_id: ORG });
+  });
+
+  it('unwraps a single element array from the auto lock RPC', async () => {
+    stubFetch([[3]]);
+    const locked = await companySettingsRepository(env, 'token').autoLock(ORG);
+    expect(locked).toBe(3);
+  });
+
+  it('returns zero when the auto lock RPC answers null', async () => {
+    stubFetch([null]);
+    const locked = await companySettingsRepository(env, 'token').autoLock(ORG);
+    expect(locked).toBe(0);
+  });
+
+  it('returns zero when the auto lock RPC answers something that is not a number', async () => {
+    stubFetch([{ locked: 4 }]);
+    const locked = await companySettingsRepository(env, 'token').autoLock(ORG);
+    expect(locked).toBe(0);
+  });
 });

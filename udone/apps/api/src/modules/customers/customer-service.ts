@@ -579,6 +579,8 @@ export function createSupabaseCustomerRepository(
     customerIds: string[],
   ): Promise<Map<string, CustomerTag[]>> {
     const result = new Map<string, CustomerTag[]>();
+    // 唯一两个调用点（decorate 与 listDeleted）都在 rows 为空时提前返回，ids 不可能为空。
+    /* v8 ignore next 1 */
     if (customerIds.length === 0) return result;
 
     const links = await client.rest<Array<{ customer_id: string; tag_id: string }>>(
@@ -689,6 +691,8 @@ export function createSupabaseCustomerRepository(
     const row = rows[0];
     if (!row) return null;
     const [decorated] = await decorate(organizationId, [row]);
+    // decorate 对单行入参必然返回长度为 1 的数组，decorated 恒为定义值。
+    /* v8 ignore next 1 */
     return decorated ?? null;
   }
 
@@ -925,6 +929,8 @@ export function createSupabaseCustomerRepository(
       await replaceTags(organizationId, customerId, patch.tagIds);
     }
     const [decorated] = await decorate(organizationId, rows);
+    // rows 非空（上一行已判空）→ decorate 必返回同长度数组，decorated 恒为定义值。
+    /* v8 ignore next 1 */
     return decorated ?? null;
   }
 

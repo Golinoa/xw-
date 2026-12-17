@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext, RolePermissionEntry } from '@erp/contracts';
 import { app } from '../../index';
 import type { ApiEnvironment } from '../../middleware/auth';
@@ -133,5 +133,52 @@ describe('role permissions routes', () => {
     );
     expect(response.status).toBe(400);
     expect(update).not.toHaveBeenCalled();
+  });
+});
+describe('role permission routes without an injected repository', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to the Supabase repository when the environment injects none', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify([
+            { role: 'admin', permissions: ['organization.read'], data_scope: 'all' },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const testApp = new Hono<ApiEnvironment>();
+    testApp.route('/', app);
+    const env: ApiEnvironment['Bindings'] = {
+      AUTH_VERIFIER: {
+        verify: vi.fn().mockResolvedValue(admin),
+        hasPermission: vi.fn(async (context, permission) =>
+          context.permissions.includes(permission),
+        ),
+      },
+      SUPABASE_URL: 'https://db.test',
+      SUPABASE_PUBLISHABLE_KEY: 'anon-key',
+    };
+
+    const response = await testApp.request(
+      '/api/organizations/' + ORG + '/role-permissions',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(
+      'https://db.test/rest/v1/rpc/get_role_permissions',
+    );
+    expect(await response.json()).toEqual({
+      roles: [{ role: 'admin', permissions: ['organization.read'], dataScope: 'all' }],
+    });
   });
 });

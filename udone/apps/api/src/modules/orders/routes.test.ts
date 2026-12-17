@@ -4,7 +4,7 @@ import type { AuthContext } from '@erp/contracts';
 import { app } from '../../index';
 import type { ApiEnvironment } from '../../middleware/auth';
 import type { OrderRecord, OrderRepository } from './order-service';
-import { OrderCustomerInvalidError } from './order-service';
+import { OrderCustomerInvalidError, OrderGuideInvalidError } from './order-service';
 
 const adminIdentity: AuthContext = {
   userId: 'user-owner',
@@ -997,5 +997,433 @@ describe('order routes', () => {
 
     expect(response.status).toBe(403);
     expect(exportRows).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 详情读回、表单更新与失败映射。
+ *
+ * 这三块是「看起来能跑、出错就露馅」的部分：编辑保存走的是 PATCH 的另一条
+ * 捕获链（客户/导游非法各一个状态码，其他一律上行），资源安排与金额行的
+ * 乐观错误码又各自映射到固定文案。任何一条被吞掉，用户看到的都是
+ * 「保存失败但没有原因」或者更糟的「200 但其实没改」。
+ */
+describe('order detail, edits and failure mapping', () => {
+  const updateBody = { ...createBody, version: 2 };
+
+  function write(request: { method: string; path: string; body?: unknown }) {
+    return {
+      method: request.method,
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any;
+  }
+
+  it('returns the full detail, including the fields only the detail view shows', async () => {
+    const findById = vi
+      .fn()
+      .mockResolvedValue(
+        order({ previousStatus: 'booking', remark: '客户要求靠窗', statusReason: '已确认定金' }),
+      );
+    const { testApp, env } = setup(repositoryStub({ findById }));
+
+    const response = await testApp.request('/api/orders/order-1', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    expect(findById).toHaveBeenCalledWith('org-alpha', 'order-1');
+    const body = (await response.json()) as {
+      order: {
+        previousStatus: string;
+        remark: string;
+        statusReason: string;
+        version: number;
+        receivables: unknown[];
+        payables: unknown[];
+      };
+    };
+    expect(body.order).toMatchObject({
+      previousStatus: 'booking',
+      remark: '客户要求靠窗',
+      statusReason: '已确认定金',
+      version: 2,
+    });
+    // 详情必须带明细行，列表不带；两者共用 toListItem 的字段集，这里顺带守住这一点。
+    expect(body.order.receivables).toHaveLength(1);
+    expect(body.order.payables).toHaveLength(1);
+  });
+
+  it('reports a missing order as 404 instead of an empty detail', async () => {
+    const { testApp, env } = setup(repositoryStub({ findById: vi.fn().mockResolvedValue(null) }));
+
+    const response = await testApp.request('/api/orders/order-1', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Order not found',
+    });
+  });
+
+  it('passes the version and the amount lines through on update', async () => {
+    const update = vi.fn().mockResolvedValue({ ok: true, order: order({ version: 3 }) });
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1',
+      write({ method: 'PATCH', path: '/api/orders/order-1', body: updateBody }),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(update).toHaveBeenCalledWith(
+      'org-alpha',
+      'order-1',
+      2,
+      expect.objectContaining({
+        customerId: 'cust-1',
+        orderType: 'active',
+        adultCount: 2,
+        childCount: 1,
+        receivables: [{ name: '团费', amount: 12000.5 }],
+      }),
+    );
+    const body = (await response.json()) as { order: { version: number } };
+    expect(body.order.version).toBe(3);
+  });
+
+  it('maps a customer outside the organization on update to a validation error', async () => {
+    const update = vi.fn().mockRejectedValue(new OrderCustomerInvalidError());
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1',
+      write({ method: 'PATCH', path: '/api/orders/order-1', body: updateBody }),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The customer or supplier does not belong to this organization',
+    });
+  });
+
+  it('maps an inactive guide on update to GUIDE_INVALID', async () => {
+    const update = vi.fn().mockRejectedValue(new OrderGuideInvalidError());
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1',
+      write({ method: 'PATCH', path: '/api/orders/order-1', body: updateBody }),
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'GUIDE_INVALID',
+      message: 'The guide is inactive or does not belong to this organization',
+    });
+  });
+
+  it('lets an unexpected update failure surface as 500 instead of pretending success', async () => {
+    const update = vi.fn().mockRejectedValue(new Error('rpc exploded'));
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1',
+      write({ method: 'PATCH', path: '/api/orders/order-1', body: updateBody }),
+      env,
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'An unexpected error occurred',
+    });
+  });
+
+  it('tells the client which amount line id is unknown', async () => {
+    const update = vi.fn().mockResolvedValue({ ok: false, errorCode: 'LINE_NOT_FOUND' });
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1',
+      write({ method: 'PATCH', path: '/api/orders/order-1', body: updateBody }),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'One of the amount lines does not belong to this order',
+    });
+  });
+
+  it('names the duplicated amount line as the cause of a rejected edit', async () => {
+    const update = vi.fn().mockResolvedValue({ ok: false, errorCode: 'LINE_DUPLICATE' });
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1',
+      write({ method: 'PATCH', path: '/api/orders/order-1', body: updateBody }),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The same amount line appears twice in the request',
+    });
+  });
+
+  it('falls back to 404 for a mutation code it does not recognise', async () => {
+    const update = vi.fn().mockResolvedValue({ ok: false, errorCode: 'NOT_FOUND' });
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1',
+      write({ method: 'PATCH', path: '/api/orders/order-1', body: updateBody }),
+      env,
+    );
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'Order not found',
+    });
+  });
+
+  it('maps an inactive guide on create to GUIDE_INVALID', async () => {
+    const create = vi.fn().mockRejectedValue(new OrderGuideInvalidError());
+    const { testApp, env } = setup(repositoryStub({ create }));
+
+    const response = await testApp.request(
+      '/api/orders',
+      write({ method: 'POST', path: '/api/orders', body: createBody }),
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'GUIDE_INVALID',
+      message: 'The guide is inactive or does not belong to this organization',
+    });
+  });
+
+  it('lets an unexpected create failure surface as 500', async () => {
+    const create = vi.fn().mockRejectedValue(new Error('insert exploded'));
+    const { testApp, env } = setup(repositoryStub({ create }));
+
+    const response = await testApp.request(
+      '/api/orders',
+      write({ method: 'POST', path: '/api/orders', body: createBody }),
+      env,
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('reports a payable that is gone when saving a resource arrangement', async () => {
+    const upsertArrangement = vi
+      .fn()
+      .mockResolvedValue({ ok: false, errorCode: 'PAYABLE_NOT_FOUND' });
+    const { testApp, env } = setup(repositoryStub({ upsertArrangement }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1/arrangements',
+      write({
+        method: 'POST',
+        path: '/api/orders/order-1/arrangements',
+        body: { payableId: 'pay-1', status: 'arranged', type: 'hotel' },
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid resource arrangement',
+      details: { reason: 'PAYABLE_NOT_FOUND' },
+    });
+  });
+
+  it('returns the updated order after a successful transition', async () => {
+    const transition = vi
+      .fn()
+      .mockResolvedValue({ ok: true, order: order({ status: 'completed' }) });
+    const { testApp, env } = setup(repositoryStub({ transition }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1/transition',
+      write({
+        method: 'POST',
+        path: '/api/orders/order-1/transition',
+        body: { action: 'confirm', version: 2 },
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(transition).toHaveBeenCalledWith('org-alpha', 'order-1', 2, 'confirm', undefined);
+    const body = (await response.json()) as { order: { status: string } };
+    expect(body.order.status).toBe('completed');
+  });
+});
+
+/**
+ * 可选列的两条臂与导出筛选的透传。
+ *
+ * 列表/回收站/导出的响应字段大多是「有就带、没有就省略」，条件展开的两侧都
+ * 必须走过一遍：只测「有」会把「没有时漏字段」当成正常，只测「没有」又会
+ * 把「有值时整列消失」当成正常。导出筛选同理——少透传一个参数就是
+ * 「列表筛过、导出没筛」，导出的 CSV 拿去对账才发现。
+ */
+describe('optional response columns and export filters', () => {
+  it('carries every optional list column when the order has them', async () => {
+    const list = vi.fn().mockResolvedValue({
+      items: [
+        order({
+          routeName: '云南六日',
+          departureDate: '2026-12-20',
+          returnDate: '2026-12-25',
+          reconciledAt: '2026-12-26T02:00:00Z',
+          customerSource: '抖音',
+          creatorName: '王五',
+        }),
+      ],
+      total: 1,
+    });
+    const { testApp, env } = setup(repositoryStub({ list }));
+
+    const response = await testApp.request('/api/orders', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({
+      routeName: '云南六日',
+      departureDate: '2026-12-20',
+      returnDate: '2026-12-25',
+      reconciledAt: '2026-12-26T02:00:00Z',
+      customerSource: '抖音',
+      creatorName: '王五',
+    });
+  });
+
+  it('keeps the recycle-bin status trail and falls back to updatedAt when deleted_at is missing', async () => {
+    const listDeleted = vi.fn().mockResolvedValue({
+      items: [
+        order({
+          departureDate: '2026-12-20',
+          previousStatus: 'completed',
+          creatorName: '王五',
+          // 历史行：软删除语句没写 deleted_at。契约里它是必填的，不能给空串。
+          deletedAt: undefined,
+          updatedAt: '2026-12-02T09:30:00Z',
+        }),
+      ],
+      total: 1,
+    });
+    const { testApp, env } = setup(repositoryStub({ listDeleted }), restorerIdentity);
+
+    const response = await testApp.request(
+      '/api/orders/recycle-bin',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({
+      departureDate: '2026-12-20',
+      previousStatus: 'completed',
+      creatorName: '王五',
+      deletedAt: '2026-12-02T09:30:00Z',
+    });
+  });
+
+  it('exports the departure date and the remark when present', async () => {
+    const exportRows = vi.fn().mockResolvedValue({
+      items: [order({ departureDate: '2026-12-20', remark: '含机票' })],
+      total: 1,
+      truncated: false,
+    });
+    const { testApp, env } = setup(repositoryStub({ exportRows }));
+
+    const response = await testApp.request('/api/orders/export', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({ departureDate: '2026-12-20', remark: '含机票' });
+  });
+
+  it('omits the supplier cell when the only payable has no supplier name', async () => {
+    const payables = [{ ...order().payables[0]!, supplierName: undefined as unknown as string }];
+    const list = vi.fn().mockResolvedValue({ items: [order({ payables })], total: 1 });
+    const { testApp, env } = setup(repositoryStub({ list }));
+
+    const response = await testApp.request('/api/orders', { headers: authHeaders }, env);
+
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).not.toHaveProperty('supplierName');
+  });
+
+  it('names the departure owner when the tour-operator assignment is rejected', async () => {
+    const assignOwners = vi
+      .fn()
+      .mockResolvedValue({ ok: false, errorCode: 'DEPARTURE_OWNER_INVALID' });
+    const { testApp, env } = setup(repositoryStub({ assignOwners }));
+
+    const response = await testApp.request(
+      '/api/orders/order-1/owners',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ salesOwnerId: null, departureOwnerId: 'user-2', version: 2 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The tour operator must be an active member with a tour operations role',
+      details: { reason: 'DEPARTURE_OWNER_INVALID' },
+    });
+  });
+
+  it('forwards every export filter the list accepts, including the own-scope restriction', async () => {
+    const exportRows = vi.fn().mockResolvedValue({ items: [], total: 0, truncated: false });
+    const { testApp, env } = setup(repositoryStub({ exportRows }), operatorIdentity);
+
+    const response = await testApp.request(
+      '/api/orders/export?keyword=张三&status=active&orderType=booking&customerId=cust-1' +
+        '&departureFrom=2026-12-01&departureTo=2026-12-31&dateType=created_at' +
+        '&dateFrom=2026-11-01&dateTo=2026-11-30&supplierId=sup-1&creatorId=user-owner' +
+        '&customerSourceId=src-1&regionId=region-1&routeTypeId=type-1&reconciled=true',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(exportRows).toHaveBeenCalledWith('org-alpha', {
+      keyword: '张三',
+      status: 'active',
+      orderType: 'booking',
+      customerId: 'cust-1',
+      departureFrom: '2026-12-01',
+      departureTo: '2026-12-31',
+      dateType: 'created_at',
+      dateFrom: '2026-11-01',
+      dateTo: '2026-11-30',
+      supplierId: 'sup-1',
+      creatorId: 'user-owner',
+      customerSourceId: 'src-1',
+      regionId: 'region-1',
+      routeTypeId: 'type-1',
+      reconciled: 'true',
+      ownerUserId: 'user-owner',
+    });
   });
 });

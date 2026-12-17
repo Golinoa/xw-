@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext, Permission } from '@erp/contracts';
 import { app } from '../../index';
 import type { ApiEnvironment } from '../../middleware/auth';
 import type { RegionRecord, RegionRepository } from './region-service';
 import {
+  RegionCycleError,
   RegionNameConflictError,
   RegionParentNotFoundError,
   RegionReferencedError,
@@ -338,5 +339,99 @@ describe('DELETE /api/regions/:regionId', () => {
 
     expect(response.status).toBe(403);
     expect(repository.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('地区路由的上游错误映射', () => {
+  it('把地区挂到自己的后代下回 400 VALIDATION_ERROR，且不带 details', async () => {
+    const repository = repositoryStub({
+      update: vi.fn().mockRejectedValue(new RegionCycleError()),
+    });
+
+    const response = await testApp.request(
+      '/api/regions/region-asia',
+      {
+        method: 'PATCH',
+        headers: jsonHeaders,
+        body: JSON.stringify({ parentId: 'region-jp' }),
+      },
+      environment(adminIdentity, repository),
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { code: string; message: string; details?: unknown };
+    expect(body.code).toBe('VALIDATION_ERROR');
+    expect(body.message).toBe('A region cannot be moved under itself or one of its descendants');
+    expect(body.details).toBeUndefined();
+  });
+
+  it('仓储层抛未知错误时回 500 INTERNAL_ERROR，不吞状态', async () => {
+    const repository = repositoryStub({
+      create: vi.fn().mockRejectedValue(new Error('boom')),
+    });
+
+    const response = await testApp.request(
+      '/api/regions',
+      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ name: '亚洲' }) },
+      environment(adminIdentity, repository),
+    );
+
+    expect(response.status).toBe(500);
+    const body = (await response.json()) as { code: string; message: string };
+    expect(body.code).toBe('INTERNAL_ERROR');
+    expect(body.message).toBe('An unexpected error occurred');
+    expect(response.headers.get('X-Request-Id')).toBeTruthy();
+  });
+});
+
+describe('地区路由没有注入仓储时的 REST 回退', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('直接打 Supabase PostgREST，读地区与线路 region 两路', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        calls.push(url);
+        const rows = url.includes('/regions?') ? [] : [];
+        return new Response(JSON.stringify(rows), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json', 'Content-Range': '0-0/0' },
+        });
+      }),
+    );
+
+    const env = {
+      AUTH_VERIFIER: {
+        verify: vi.fn().mockResolvedValue(adminIdentity),
+        hasPermission: vi.fn(async (context: AuthContext, permission: Permission) =>
+          context.permissions.includes(permission),
+        ),
+      },
+      SUPABASE_URL: 'https://fixture.supabase.co',
+      SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
+    } as unknown as ApiEnvironment['Bindings'];
+
+    const response = await testApp.request('/api/regions', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ items: [], total: 0 });
+    expect(
+      calls.some(
+        (url) =>
+          url ===
+          'https://fixture.supabase.co/rest/v1/regions?organization_id=eq.org-alpha&select=id,name,parent_id,sort_order,created_at,updated_at&order=sort_order.asc,name.asc&limit=2000',
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (url) =>
+          url ===
+          'https://fixture.supabase.co/rest/v1/routes?organization_id=eq.org-alpha&region=not.is.null&select=region&limit=5000',
+      ),
+    ).toBe(true);
   });
 });

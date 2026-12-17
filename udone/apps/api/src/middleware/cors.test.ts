@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import type { ApiEnvironment } from './auth';
-import { corsMiddleware, parseAllowedOrigins } from './cors';
+import { allowedOrigin, corsMiddleware, parseAllowedOrigins } from './cors';
 
 const ALLOWED = 'https://ops.udone.example';
 const BLOCKED = 'https://evil.example';
@@ -131,5 +131,19 @@ describe('corsMiddleware', () => {
       (await get(ALLOWED, undefined)).headers.get('access-control-allow-credentials'),
     ).toBeNull();
     expect((await get(ALLOWED, '')).headers.get('access-control-allow-credentials')).toBeNull();
+  });
+});
+
+describe('allowedOrigin', () => {
+  it('treats an origin that normalises to nothing as absent', () => {
+    // Origin 头只由浏览器填，但同源请求会带斜杠之类的怪值；
+    // 归一化后为空必须当作「没有 Origin」，否则空串会与空 allowlist 里的项相等。
+    expect(allowedOrigin('/', ALLOWED)).toBeNull();
+    expect(allowedOrigin('  /  ', ALLOWED)).toBeNull();
+    expect(allowedOrigin(undefined, ALLOWED)).toBeNull();
+  });
+
+  it('matches a configured origin after removing the trailing slash', () => {
+    expect(allowedOrigin(ALLOWED + '/', ALLOWED)).toBe(ALLOWED);
   });
 });

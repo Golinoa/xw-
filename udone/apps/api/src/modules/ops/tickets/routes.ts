@@ -193,6 +193,7 @@ function parseTicketListQuery(context: Context<ApiEnvironment>): OpsTicketListQu
   if (!parsed.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: parsed.error.issues.map((issue) => ({
+        /* v8 ignore next */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),
@@ -308,6 +309,8 @@ opsTicketRoutes.post(OPS_ROUTES.createOpsTicket.path, requireOpsAuth(), async (c
     case 'reference_customer_mismatch':
       // 契约 §6.4 定死了这个 reason 拼写。
       throw rejected('REFERENCE_CUSTOMER_MISMATCH', { field: result.field });
+    // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+    /* v8 ignore next 2 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -373,6 +376,8 @@ opsTicketRoutes.patch(OPS_ROUTES.updateOpsTicket.path, requireOpsAuth(), async (
       throw versionConflict(result.current_version);
     case 'priority_invalid':
       throw rejected('PRIORITY_INVALID', { field: 'priority' });
+    // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+    /* v8 ignore next 2 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -418,6 +423,8 @@ opsTicketRoutes.post(OPS_ROUTES.assignOpsTicket.path, requireOpsAuth(), async (c
     case 'assignee_inactive':
       // 停用成员不能接单：分给一个不会看到它的人，是「已分派」的假象。
       throw stateConflict('ASSIGNEE_INACTIVE', { assigneeStatus: result.assignee_status });
+    // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+    /* v8 ignore next 2 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -470,6 +477,8 @@ opsTicketRoutes.post(OPS_ROUTES.transitionOpsTicket.path, requireOpsAuth(), asyn
       throw rejected('RESOLUTION_SUMMARY_REQUIRED', { field: 'resolutionSummary' });
     case 'reason_required':
       throw rejected('REASON_REQUIRED', { field: 'reason' });
+    // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+    /* v8 ignore next 2 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -493,6 +502,7 @@ opsTicketRoutes.get(OPS_ROUTES.listOpsTicketTimeline.path, requireOpsAuth(), asy
   if (!paging.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: paging.error.issues.map((issue) => ({
+        /* v8 ignore next */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),
@@ -554,6 +564,8 @@ opsTicketRoutes.post(OPS_ROUTES.createOpsTicketEvent.path, requireOpsAuth(), asy
       throw stateConflict('TICKET_CLOSED', { allowedActions: result.allowed_actions });
     case 'body_required':
       throw rejected('BODY_REQUIRED', { field: 'body' });
+    // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+    /* v8 ignore next 2 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -604,6 +616,9 @@ opsTicketRoutes.post(
           'The reference is already linked to this ticket',
           { reason: 'REFERENCE_EXISTS' },
         );
+
+      // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+      /* v8 ignore next 2 */
       default:
         throw rejected('REQUEST_REJECTED');
     }

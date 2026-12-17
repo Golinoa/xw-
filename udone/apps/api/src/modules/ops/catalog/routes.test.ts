@@ -1332,3 +1332,293 @@ describe('PATCH /api/v1/ops/features/{featureKey}', () => {
     expect(response.body).toMatchObject({ code: 'NOT_FOUND' });
   });
 });
+
+/**
+ * 上游给出指定状态码：只用来把 callOpsRpc 的 catch 分支走一遍。
+ *
+ * 生产里这些状态码来自 PostgREST 的 rpc 响应；这里的关键是「哪一种上游失败
+ * 该翻成哪一个契约错误码」，不是失败本身怎么产生。
+ */
+function stubStatus(status: number, body: unknown = { message: 'upstream failure' }) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+    if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+    return json(body, status);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+}
+
+/** 传输层直接炸（DNS、TLS、连接被重置）：不在 RestRequestError 谱系里。 */
+function stubTransportFailure() {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const rpcName = url.split('/rpc/')[1]?.split('?')[0];
+    if (rpcName === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+    throw new Error('socket hang up');
+  });
+  vi.stubGlobal('fetch', fetchMock);
+}
+
+describe('列表查询的空值归一', () => {
+  const productList = path(OPS_ROUTES.listOpsProducts.path);
+  const packageList = path(OPS_ROUTES.listOpsPackages.path);
+  const featureList = path(OPS_ROUTES.listOpsFeatures.path);
+
+  it('sends null for every unset product filter', async () => {
+    stubFetch({ rpc: { list_products: { status: 'ok', items: [productListRow()] } } });
+
+    const response = await call(productList);
+
+    expect(response.status).toBe(200);
+    // 缺省传 null 而不是 undefined：PostgREST 的 jsonb 入参里 undefined 会被丢掉，
+    // 库里看到的就成了「没这个键」而不是「这个筛选项为空」。
+    expect(rpcBodies[0]).toEqual({
+      name: 'list_products',
+      body: { p_keyword: null, p_lifecycle_status: null, p_sales_mode: null },
+    });
+  });
+
+  it('treats an empty keyword as no filter', async () => {
+    stubFetch({ rpc: { list_products: { status: 'ok', items: [productListRow()] } } });
+
+    const response = await call(productList, {
+      query: { keyword: '', lifecycleStatus: 'active', salesMode: 'saas' },
+    });
+
+    expect(response.status).toBe(200);
+    // 空串会让库走 ILIKE '%%'：结果一样但多一次全扫，所以入站就归一成 null。
+    expect(rpcBodies[0].body).toEqual({
+      p_keyword: null,
+      p_lifecycle_status: 'active',
+      p_sales_mode: 'saas',
+    });
+  });
+
+  it('passes package filters through and normalizes the empty keyword', async () => {
+    stubFetch({ rpc: { list_packages: { status: 'ok', items: [packageListRow()] } } });
+
+    const empty = await call(packageList);
+    expect(empty.status).toBe(200);
+    expect(rpcBodies[0].body).toEqual({
+      p_product_id: null,
+      p_sales_mode: null,
+      p_status: null,
+      p_keyword: null,
+    });
+
+    rpcBodies.length = 0;
+    const filtered = await call(packageList, {
+      query: { productId: PRODUCT_ID, salesMode: 'saas', status: 'draft', keyword: '' },
+    });
+    expect(filtered.status).toBe(200);
+    expect(rpcBodies[0].body).toEqual({
+      p_product_id: PRODUCT_ID,
+      p_sales_mode: 'saas',
+      p_status: 'draft',
+      p_keyword: null,
+    });
+  });
+
+  it('passes the feature active flag and keyword through', async () => {
+    stubFetch({ rpc: { list_features: { status: 'ok', items: [featureListRow()] } } });
+
+    const empty = await call(featureList);
+    expect(empty.status).toBe(200);
+    expect(rpcBodies[0].body).toEqual({ p_is_active: null, p_keyword: null });
+
+    rpcBodies.length = 0;
+    const filtered = await call(featureList, { query: { isActive: 'true', keyword: 'trip' } });
+    expect(filtered.status).toBe(200);
+    expect(rpcBodies[0].body).toEqual({ p_is_active: true, p_keyword: 'trip' });
+  });
+});
+
+describe('销售方式与权益键的取值细节', () => {
+  it('translates sales modes back to the jsonb column naming', async () => {
+    stubFetch({ rpc: { update_product: { status: 'ok', product: productRow() } } });
+
+    const response = await call(path(OPS_ROUTES.updateOpsProduct.path), {
+      method: 'PATCH',
+      body: { version: 3, salesModes: [{ mode: 'saas', isEnabled: false }] },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.product.salesModes).toEqual([
+      { mode: 'saas', isEnabled: true },
+      { mode: 'private', isEnabled: false },
+    ]);
+    // 入站 camelCase、库列 snake_case：映射反了就是「保存成功但开关没变」。
+    expect(rpcBodies[0].body.p_sales_modes).toEqual([{ mode: 'saas', is_enabled: false }]);
+  });
+
+  it('uses the mode key the database actually returns', async () => {
+    stubFetch({ rpc: { update_product: { status: 'invalid_sales_mode', mode: 'reseller' } } });
+
+    const response = await call(path(OPS_ROUTES.updateOpsProduct.path), {
+      method: 'PATCH',
+      body: { version: 3 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(response.body.message).toBe('The catalog request was rejected');
+    expect(response.body.details).toEqual({ reason: 'INVALID_SALES_MODE', salesMode: 'reseller' });
+  });
+
+  it('also reads the sales_mode spelling the contract text uses', async () => {
+    stubFetch({ rpc: { update_product: { status: 'invalid_sales_mode', sales_mode: 'legacy' } } });
+
+    const response = await call(path(OPS_ROUTES.updateOpsProduct.path), {
+      method: 'PATCH',
+      body: { version: 3 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'INVALID_SALES_MODE', salesMode: 'legacy' });
+  });
+
+  it('omits salesMode instead of reporting null when the value is not named', async () => {
+    stubFetch({ rpc: { create_product: { status: 'invalid_sales_mode', mode: null } } });
+
+    const response = await call(path(OPS_ROUTES.createOpsProduct.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { code: 'TRIP-CLOUD', name: '行程云', salesModes: [{ mode: 'saas' }] },
+    });
+
+    expect(response.status).toBe(400);
+    // details 里出现 salesMode: null 会让前端以为「值是 null」，而不是「没指出是哪一个」。
+    expect(response.body.details).toEqual({ reason: 'INVALID_SALES_MODE' });
+  });
+
+  it('omits featureKey when the package rejection does not name it', async () => {
+    stubFetch({ rpc: { create_package: { status: 'feature_not_found', feature_key: null } } });
+
+    const response = await call(path(OPS_ROUTES.createOpsPackage.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {
+        productId: PRODUCT_ID,
+        salesMode: 'saas',
+        billingType: 'periodic',
+        listPrice: 12800,
+        features: [{ featureKey: 'trip.quota', enabled: true, appliesTo: 'both' }],
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'FEATURE_NOT_FOUND' });
+  });
+
+  it('reports the feature key the database rejected', async () => {
+    stubFetch({
+      rpc: { create_package: { status: 'feature_not_found', feature_key: 'ghost.key' } },
+    });
+
+    const response = await call(path(OPS_ROUTES.createOpsPackage.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {
+        productId: PRODUCT_ID,
+        salesMode: 'saas',
+        billingType: 'periodic',
+        listPrice: 12800,
+      },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.details).toEqual({ reason: 'FEATURE_NOT_FOUND', featureKey: 'ghost.key' });
+  });
+});
+
+describe('callOpsRpc 的上游错误映射', () => {
+  const productList = path(OPS_ROUTES.listOpsProducts.path);
+
+  it('turns an upstream 409 into CONFLICT', async () => {
+    stubStatus(409);
+
+    const response = await call(productList);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The catalog reported a conflict',
+    });
+  });
+
+  it('turns an upstream 403 into FORBIDDEN', async () => {
+    stubStatus(403);
+
+    const response = await call(productList);
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The catalog refused this request',
+    });
+  });
+
+  it.each([400, 422])('maps an upstream %i onto a 400 VALIDATION_ERROR', async (status) => {
+    stubStatus(status);
+
+    const response = await call(productList);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The catalog rejected the request',
+    });
+  });
+
+  it('reports an unmapped upstream status as 503 and logs it', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubStatus(500, { message: 'rpc exploded' });
+
+    const response = await call(productList);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The catalog is unavailable',
+    });
+    expect(JSON.parse(String(spy.mock.calls[0]?.[0]))).toEqual({
+      event: 'ops_rpc_failed',
+      rpc: 'list_products',
+      status: 500,
+    });
+    spy.mockRestore();
+  });
+
+  it('lets a transport failure through to the error handler', async () => {
+    stubTransportFailure();
+
+    const response = await call(productList);
+
+    // 传输层失败不是「上游拒绝」：没有状态码可翻译，只能交回通用错误处理。
+    expect(response.status).toBe(500);
+    expect(response.body.code).toBe('INTERNAL_ERROR');
+  });
+
+  it('rejects a payload that does not match the envelope and logs the issues', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubStatus(200, { status: 'ok', items: 'not-an-array' });
+
+    const response = await call(productList);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The catalog returned an unexpected shape',
+    });
+    const logged = JSON.parse(String(spy.mock.calls[0]?.[0])) as {
+      event: string;
+      rpc: string;
+      issues: Array<{ path: string; code: string }>;
+    };
+    expect(logged.event).toBe('ops_rpc_shape_invalid');
+    expect(logged.rpc).toBe('list_products');
+    expect(logged.issues).toEqual([{ path: 'items', code: 'invalid_type' }]);
+    spy.mockRestore();
+  });
+});

@@ -24,6 +24,7 @@ type RestRoute = {
   match: string;
   rows: unknown;
   total?: number;
+  status?: number;
 };
 
 function auditRow(overrides: Record<string, unknown> = {}) {
@@ -55,7 +56,7 @@ function stubRest(rows: unknown[], routes: RestRoute[] = []): string[] {
       const list = Array.isArray(hit.rows) ? hit.rows : [hit.rows];
       const total = hit.total ?? list.length;
       return new Response(JSON.stringify(hit.rows), {
-        status: 200,
+        status: hit.status ?? 200,
         headers: {
           'Content-Type': 'application/json',
           'Content-Range': '0-' + Math.max(list.length - 1, 0) + '/' + total,
@@ -163,5 +164,147 @@ describe('auditRepository.list summaries', () => {
     );
 
     expect(page.items[0]?.summary).toBe('order.delete');
+  });
+
+  it('uses the free-text reason when the metadata only carries one', async () => {
+    stubRest([auditRow({ action: 'order.update', metadata: { reason: '客户临时改期' } })]);
+
+    const page = await auditRepository(environment, 'token').list(
+      { ...baseQuery },
+      ORGANIZATION_ID,
+    );
+
+    expect(page.items[0]?.summary).toBe('客户临时改期');
+  });
+
+  it('falls through when the change list carries nothing usable', async () => {
+    stubRest([
+      auditRow({
+        action: 'order.update',
+        metadata: { changes: ['', 42], orderNumber: 'SO-20261214-000001' },
+      }),
+    ]);
+
+    const page = await auditRepository(environment, 'token').list(
+      { ...baseQuery },
+      ORGANIZATION_ID,
+    );
+
+    expect(page.items[0]?.summary).toBe('订单 SO-20261214-000001');
+  });
+
+  it('treats a null metadata column as an empty object', async () => {
+    stubRest([auditRow({ action: 'order.create', metadata: null })]);
+
+    const page = await auditRepository(environment, 'token').list(
+      { ...baseQuery },
+      ORGANIZATION_ID,
+    );
+
+    expect(page.items[0]?.summary).toBe('order.create');
+  });
+});
+
+describe('auditRepository.list remaining filters', () => {
+  it('passes actor, action and the created_at window to PostgREST', async () => {
+    const urls = stubRest([auditRow()]);
+
+    await auditRepository(environment, 'token').list(
+      {
+        ...baseQuery,
+        actorId: 'a1000000-0000-4000-8000-000000000001',
+        action: 'order.update',
+        from: '2026-12-01',
+        to: '2026-12-31',
+      },
+      ORGANIZATION_ID,
+    );
+
+    const query = auditQuery(urls);
+    expect(query).toContain('actor_id=eq.a1000000-0000-4000-8000-000000000001');
+    expect(query).toContain('action=eq.order.update');
+    const created = new URL(urls.find((url) => url.includes('audit_events?')) as string)
+      .searchParams;
+    expect(created.getAll('created_at')).toEqual(['gte.2026-12-01', 'lte.2026-12-31']);
+  });
+
+  it('falls back to created_at when the sort key is not in the map', async () => {
+    const urls = stubRest([auditRow()]);
+
+    await auditRepository(environment, 'token').list(
+      { ...baseQuery, sort: 'weirdColumn' as never, order: 'asc' },
+      ORGANIZATION_ID,
+    );
+
+    const query = auditQuery(urls);
+    expect(query).toContain('order=created_at.asc');
+  });
+});
+
+describe('auditRepository.facets', () => {
+  it('returns sorted distinct actions and drops null entity types', async () => {
+    stubRest(
+      [],
+      [
+        {
+          match: 'audit_events?organization_id=eq.org-alpha&select=action,entity_type',
+          rows: [
+            { action: 'order.update', entity_type: 'order' },
+            { action: 'order.update', entity_type: null },
+            { action: 'auth.login', entity_type: 'session' },
+          ],
+        },
+      ],
+    );
+
+    const facets = await auditRepository(environment, 'token').facets(ORGANIZATION_ID);
+
+    expect(facets).toEqual({
+      actions: ['auth.login', 'order.update'],
+      entityTypes: ['order', 'session'],
+    });
+  });
+});
+
+describe('auditRepository.list actor names', () => {
+  it('resolves member names, falls back to the id prefix and ignores strangers', async () => {
+    stubRest(
+      [
+        auditRow({ id: 'audit-1', actor_id: 'a1000000-0000-4000-8000-000000000001' }),
+        auditRow({ id: 'audit-2', actor_id: 'a2000000-0000-4000-8000-000000000002' }),
+        auditRow({ id: 'audit-3', actor_id: 'a1000000-0000-4000-8000-000000000001' }),
+      ],
+      [
+        {
+          match: 'rpc/list_member_display_names',
+          rows: [
+            { user_id: 'a1000000-0000-4000-8000-000000000001', display_name: '马总' },
+            { user_id: 'a2000000-0000-4000-8000-000000000002', display_name: null },
+            { user_id: 'a9000000-0000-4000-8000-000000000009', display_name: '外人' },
+          ],
+        },
+      ],
+    );
+
+    const page = await auditRepository(environment, 'token').list(
+      { ...baseQuery },
+      ORGANIZATION_ID,
+    );
+
+    expect(page.items.map((item) => item.actorName)).toEqual(['马总', 'a2000000', '马总']);
+  });
+
+  it('falls back to 系统 when the member name lookup fails', async () => {
+    stubRest(
+      [auditRow({ actor_id: 'a1000000-0000-4000-8000-000000000001' })],
+      [{ match: 'rpc/list_member_display_names', rows: [], status: 500 }],
+    );
+
+    const page = await auditRepository(environment, 'token').list(
+      { ...baseQuery },
+      ORGANIZATION_ID,
+    );
+
+    expect(page.items[0]?.actorName).toBe('系统');
   });
 });

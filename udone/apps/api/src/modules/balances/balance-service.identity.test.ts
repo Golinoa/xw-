@@ -130,6 +130,35 @@ describe('balanceRepository.list 的账户身份字段', () => {
   });
 });
 
+describe('balanceRepository.list 的空串收敛', () => {
+  it('库里存成空串时也收敛成 null，不让空串溜到前端', async () => {
+    stubFetchQueue([
+      [
+        {
+          account_id: 'acc-4',
+          account_name: '微信',
+          account_number: '',
+          bank_name: '',
+          holder_name: '',
+          method: 'wechat',
+          opening_balance: 0,
+          confirmed_in: 0,
+          confirmed_out: 0,
+          adjustments: 0,
+          balance: 0,
+        },
+      ],
+    ]);
+
+    const result = await balanceRepository(env(), 'token').list(ORG);
+
+    expect(result.items[0]?.accountNumber).toBeNull();
+    expect(result.items[0]?.bankName).toBeNull();
+    expect(result.items[0]?.accountHolder).toBeNull();
+    expect(result.items[0]).toHaveProperty('accountNumber', null);
+  });
+});
+
 describe('balanceRepository.createAccount 的账户身份字段', () => {
   it('请求体带上三个 requested_* 键', async () => {
     const { bodies } = stubFetchQueue([[{ result_account_id: 'acc-9', error_code: null }]]);
@@ -179,6 +208,30 @@ describe('balanceRepository.createAccount 的账户身份字段', () => {
       method: 'bank',
       openingBalance: 0,
       accountNumber: '9'.repeat(65),
+    });
+
+    expect(created).toEqual({ error: 'INVALID_ACCOUNT' });
+  });
+
+  it('数据库既没报错也没回账号 id 时按 INVALID_ACCOUNT 失败', async () => {
+    stubFetchQueue([[{ result_account_id: null, error_code: null }]]);
+
+    const created = await balanceRepository(env(), 'token').createAccount(ORG, {
+      name: '建设银行',
+      method: 'bank',
+      openingBalance: 0,
+    });
+
+    expect(created).toEqual({ error: 'INVALID_ACCOUNT' });
+  });
+
+  it('RPC 回空数组（没建出账户）时同样按 INVALID_ACCOUNT 失败', async () => {
+    stubFetchQueue([[]]);
+
+    const created = await balanceRepository(env(), 'token').createAccount(ORG, {
+      name: '建设银行',
+      method: 'bank',
+      openingBalance: 0,
     });
 
     expect(created).toEqual({ error: 'INVALID_ACCOUNT' });

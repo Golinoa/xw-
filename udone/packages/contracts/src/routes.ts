@@ -454,11 +454,7 @@ import {
   memberUpdateResponseSchema,
   updateOrganizationMemberRequestSchema,
 } from './members';
-import {
-  createOrganizationRequestSchema,
-  createOrganizationResponseSchema,
-  meResponseSchema,
-} from './organizations';
+import { meResponseSchema } from './organizations';
 
 /**
  * 单个 HTTP 端点的契约定义。
@@ -493,12 +489,10 @@ export const ROUTES = {
     path: '/api/me',
     response: meResponseSchema,
   }),
-  createOrganization: defineRoute({
-    method: 'POST',
-    path: '/api/organizations',
-    request: createOrganizationRequestSchema,
-    response: createOrganizationResponseSchema,
-  }),
+  /**
+   * 公司由运营端开通（/api/v1/ops/*），租户侧没有自助建组织入口。
+   * 这条端点已于 2026-12-18 下线：任何登录用户都能无限建租户，既没有 UI 也没有配额。
+   */
   switchOrganization: defineRoute({
     method: 'POST',
     path: '/api/organizations/:id/switch',

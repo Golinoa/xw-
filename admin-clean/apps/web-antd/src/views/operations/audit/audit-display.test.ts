@@ -330,3 +330,29 @@ describe('auditQueryOf 的日期区间', () => {
     expect('to' in query).toBe(false);
   });
 });
+
+describe('契约字段缺省：服务端没给 action/summary/actorName', () => {
+  it('action 与 summary 都缺时级次归类 operation、来源文本为空', () => {
+    // 读侧用 `?? ''` 兜底这两列（auditEventSchema 声明是必填 string，实际库里有空值）。
+    const event = { ...eventFixture(), action: null, summary: null } as never;
+    expect(levelSourceOf(event)).toEqual({ kind: 'operation', text: '' });
+  });
+
+  it('actorName 缺时操作者收敛成空串，hasActor 判否', () => {
+    const event = { ...eventFixture(), actorName: null } as never;
+    expect(actorOf(event)).toBe('');
+    expect(hasActor(event)).toBe(false);
+  });
+
+  it('导出行的 action/summary 缺省落成空格子，级次走调用方传入的取值函数', () => {
+    const rows = toCsvRows(
+      [{ ...eventFixture(), action: null, summary: null } as never],
+      (event) => event.id,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.action).toBe('');
+    expect(rows[0]?.summary).toBe('');
+    expect(rows[0]?.level).toBe('audit-9');
+    expect(rows[0]?.object).toBe('finance_application app-9');
+  });
+});

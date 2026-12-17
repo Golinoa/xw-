@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS, type AuthContext, type ApiErrorBody } from '@erp/contracts';
 import { requireAuth, requirePermission, type ApiEnvironment } from './auth';
 import { errorHandler } from './error-handler';
@@ -153,3 +153,112 @@ describe('requirePermission', () => {
     expect(response.headers.get('X-Request-Id')).toBeTruthy();
   });
 });
+
+describe('authVerifier configuration', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('refuses to authenticate when neither Supabase setting exists', async () => {
+    const response = await createApp().request(
+      '/protected',
+      { headers: { Authorization: 'Bearer test-token' } },
+      {} as ApiEnvironment['Bindings'],
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'Authentication service is not configured',
+    });
+  });
+
+  it('refuses to authenticate when only the project URL is configured', async () => {
+    const response = await createApp().request(
+      '/protected',
+      { headers: { Authorization: 'Bearer test-token' } },
+      { SUPABASE_URL: 'https://fixture.supabase.co' },
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      message: 'Authentication service is not configured',
+    });
+  });
+
+  it('falls back to the Supabase verifier when the project is configured', async () => {
+    const token = makeToken({ sub: 'user-1', session_id: 'session-1' });
+    const fetcher = vi.fn<typeof fetch>();
+    fetcher.mockImplementationOnce(() => Promise.resolve(Response.json({ id: 'user-1' })));
+    fetcher.mockImplementationOnce(() =>
+      Promise.resolve(
+        Response.json([
+          {
+            organization_id: 'org-test-1',
+            role: 'operator',
+            permissions: ['organization.read'],
+            data_scope: 'all',
+          },
+        ]),
+      ),
+    );
+    vi.stubGlobal('fetch', fetcher);
+
+    const response = await createApp().request(
+      '/protected',
+      { headers: { Authorization: 'Bearer ' + token, 'X-Organization-ID': 'org-test-1' } },
+      { SUPABASE_URL: 'https://fixture.supabase.co/', SUPABASE_PUBLISHABLE_KEY: 'publishable-key' },
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ userId: 'user-1' });
+    expect(fetcher.mock.calls[0]?.[0]).toBe('https://fixture.supabase.co/auth/v1/user');
+    expect(fetcher.mock.calls[1]?.[0]).toBe(
+      'https://fixture.supabase.co/rest/v1/rpc/get_current_auth_context',
+    );
+    const init = fetcher.mock.calls[1]?.[1];
+    expect(new Headers(init?.headers).get('X-Organization-ID')).toBe('org-test-1');
+    expect(init?.body).toBe(JSON.stringify({ requested_organization_id: 'org-test-1' }));
+  });
+});
+
+describe('requirePermission reached without requireAuth', () => {
+  it('rejects the request because there is no verified identity on the context', async () => {
+    const app = new Hono<ApiEnvironment>();
+    app.onError(errorHandler);
+    app.get('/unguarded', requirePermission(PERMISSIONS.MEMBER_MANAGE), (context) =>
+      context.json({ ok: true }),
+    );
+
+    const response = await app.request(
+      '/unguarded',
+      {},
+      { AUTH_VERIFIER: { verify: vi.fn(), hasPermission: vi.fn().mockResolvedValue(true) } },
+    );
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ code: 'AUTH_REQUIRED' });
+  });
+
+  it('lets a permitted user through', async () => {
+    const hasPermission = vi.fn().mockResolvedValue(true);
+
+    const response = await createApp().request(
+      '/members',
+      { headers: { Authorization: 'Bearer test-token' } },
+      { AUTH_VERIFIER: { verify: vi.fn().mockResolvedValue(identity), hasPermission } },
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ organizationId: 'org-test-1' });
+    expect(hasPermission).toHaveBeenCalledWith(identity, PERMISSIONS.MEMBER_MANAGE);
+  });
+});
+
+function makeToken(claims: Record<string, unknown>): string {
+  const encode = (value: string) => Buffer.from(value, 'utf8').toString('base64url');
+  return (
+    encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })) +
+    '.' +
+    encode(JSON.stringify(claims)) +
+    '.signature'
+  );
+}

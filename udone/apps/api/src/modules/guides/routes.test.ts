@@ -522,4 +522,139 @@ describe('guide expenses', () => {
 
     expect(response.status).toBe(400);
   });
+
+  it('maps any other upstream refusal to 400 VALIDATION_ERROR', async () => {
+    const { testApp, env } = setup(
+      repositoryStub({
+        decideExpense: vi.fn().mockResolvedValue({ ok: false, errorCode: 'INSUFFICIENT_BALANCE' }),
+      }),
+    );
+
+    const response = await testApp.request(
+      '/api/guides/expenses/exp-1/decide',
+      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ decision: 'approve' }) },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The decision was rejected',
+    });
+  });
+
+  it('returns 404 when the expense insert finds no guide row', async () => {
+    const { testApp, env } = setup(
+      repositoryStub({ createExpense: vi.fn().mockResolvedValue(null) }),
+    );
+
+    const response = await testApp.request(
+      '/api/guides/guide-9/expenses',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ kind: 'advance', amount: 100, occurredOn: '2026-12-10' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'NOT_FOUND', message: 'Guide not found' });
+  });
+});
+
+describe('guide route error passthrough', () => {
+  it('lets an unexpected create failure reach the 500 handler instead of mapping it to 409', async () => {
+    const create = vi.fn().mockRejectedValue(new Error('connection reset'));
+    const { testApp, env } = setup(repositoryStub({ create }));
+
+    const response = await testApp.request(
+      '/api/guides',
+      { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ name: '李导' }) },
+      env,
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('lets an unexpected update failure reach the 500 handler instead of mapping it to 409', async () => {
+    const update = vi.fn().mockRejectedValue(new Error('connection reset'));
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/guides/guide-1',
+      { method: 'PATCH', headers: jsonHeaders, body: JSON.stringify({ name: '李导' }) },
+      env,
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('maps a name conflict raised by the update to 409', async () => {
+    const update = vi.fn().mockRejectedValue(new GuideNameConflictError('李导'));
+    const { testApp, env } = setup(repositoryStub({ update }));
+
+    const response = await testApp.request(
+      '/api/guides/guide-1',
+      { method: 'PATCH', headers: jsonHeaders, body: JSON.stringify({ name: '李导' }) },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'GUIDE_NAME_CONFLICT',
+      message: 'A guide with the same name already exists',
+    });
+  });
+});
+
+describe('guide list shapes that omit optional filters and fields', () => {
+  it('does not pass empty filters down to the expense query', async () => {
+    const listExpenses = vi.fn().mockResolvedValue({ items: [], total: 0 });
+    const { testApp, env } = setup(repositoryStub({ listExpenses }));
+
+    const response = await testApp.request(
+      '/api/guides/guide-1/expenses',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ items: [], page: 1, pageSize: 15, total: 0 });
+    expect(listExpenses).toHaveBeenCalledWith({
+      guideId: 'guide-1',
+      order: 'desc',
+      organizationId: 'org-alpha',
+      page: 1,
+      pageSize: 15,
+      sort: 'occurredOn',
+    });
+  });
+
+  it('omits the guide name and return date when the schedule row has neither', async () => {
+    const { testApp, env } = setup(
+      repositoryStub({
+        schedule: vi
+          .fn()
+          .mockResolvedValue([
+            scheduleItem({ guideName: undefined, returnDate: undefined, routeName: undefined }),
+          ]),
+      }),
+    );
+
+    const response = await testApp.request(
+      '/api/guides/schedule?from=2026-12-01&to=2026-12-31',
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).not.toHaveProperty('guideName');
+    expect(body.items[0]).not.toHaveProperty('returnDate');
+    expect(body.items[0]).not.toHaveProperty('routeName');
+    expect(body.items[0]).toMatchObject({ orderNumber: 'SO-20261210-000001' });
+  });
 });

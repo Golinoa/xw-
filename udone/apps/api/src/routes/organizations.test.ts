@@ -3,10 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS, type AuthContext } from '@erp/contracts';
 import { app } from '../index';
 import type { ApiEnvironment } from '../middleware/auth';
-import {
-  OrganizationConflictError,
-  type OrganizationRepository,
-} from '../services/organization-service';
+import type { OrganizationRepository } from '../services/organization-service';
 
 const current: AuthContext = {
   userId: 'user-owner',
@@ -41,7 +38,6 @@ describe('organization routes', () => {
         { organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'admin' },
         { organizationId: 'org-beta', organizationName: 'Beta Travel', role: 'operator' },
       ]),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn(),
       listMembers: vi.fn(),
     };
@@ -65,68 +61,9 @@ describe('organization routes', () => {
     expect(repository.getMemberships).toHaveBeenCalledWith('user-owner');
   });
 
-  it('creates an organization with its owner membership atomically', async () => {
-    const created = {
-      organization: { id: 'org-new', name: 'New Travel' },
-      membership: {
-        organizationId: 'org-new',
-        organizationName: 'New Travel',
-        role: 'admin' as const,
-      },
-    };
-    const repository: OrganizationRepository = {
-      getMemberships: vi.fn(),
-      createWithOwner: vi.fn().mockResolvedValue(created),
-      findMembership: vi.fn(),
-      listMembers: vi.fn(),
-    };
-    const { testApp, env } = setup(repository);
-
-    const response = await testApp.request(
-      '/api/organizations',
-      {
-        method: 'POST',
-        headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'New Travel' }),
-      },
-      env,
-    );
-
-    expect(response.status).toBe(201);
-    await expect(response.json()).resolves.toEqual(created);
-    expect(repository.createWithOwner).toHaveBeenCalledWith({
-      name: 'New Travel',
-      ownerId: 'user-owner',
-    });
-  });
-
-  it('returns CONFLICT when atomic owner membership creation hits a uniqueness conflict', async () => {
-    const repository: OrganizationRepository = {
-      getMemberships: vi.fn(),
-      createWithOwner: vi.fn().mockRejectedValue(new OrganizationConflictError()),
-      findMembership: vi.fn(),
-      listMembers: vi.fn(),
-    };
-    const { testApp, env } = setup(repository);
-
-    const response = await testApp.request(
-      '/api/organizations',
-      {
-        method: 'POST',
-        headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'New Travel' }),
-      },
-      env,
-    );
-
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({ code: 'CONFLICT' });
-  });
-
   it('rejects switching to an organization where the user has no membership', async () => {
     const repository: OrganizationRepository = {
       getMemberships: vi.fn(),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn().mockResolvedValue(null),
       listMembers: vi.fn(),
     };
@@ -152,7 +89,6 @@ describe('organization routes', () => {
   it('returns the selected membership context after validating membership', async () => {
     const repository: OrganizationRepository = {
       getMemberships: vi.fn(),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn().mockResolvedValue({
         organizationId: 'org-beta',
         organizationName: 'Beta Travel',
@@ -197,7 +133,6 @@ describe('organization routes', () => {
     const members = [{ userId: 'user-owner', role: 'admin', status: 'active' as const }];
     const repository: OrganizationRepository = {
       getMemberships: vi.fn(),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn(),
       listMembers: vi.fn().mockResolvedValue(members),
     };
@@ -219,7 +154,6 @@ describe('organization routes', () => {
   it('denies cross-organization member reads before querying the repository', async () => {
     const repository: OrganizationRepository = {
       getMemberships: vi.fn(),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn(),
       listMembers: vi.fn(),
     };
@@ -241,7 +175,6 @@ describe('organization routes', () => {
   it('denies member reads without an explicit selected organization header', async () => {
     const repository: OrganizationRepository = {
       getMemberships: vi.fn(),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn(),
       listMembers: vi.fn(),
     };
@@ -263,7 +196,6 @@ describe('organization routes', () => {
   it('requires at least one of the two allowed permissions for the member list', async () => {
     const repository: OrganizationRepository = {
       getMemberships: vi.fn(),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn(),
       listMembers: vi.fn(),
     };
@@ -286,7 +218,6 @@ describe('organization routes', () => {
   it('allows member reads with organization.read even without member.manage', async () => {
     const repository: OrganizationRepository = {
       getMemberships: vi.fn(),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn(),
       listMembers: vi.fn().mockResolvedValue([]),
     };
@@ -320,7 +251,6 @@ describe('organization routes', () => {
   it('rejects a malformed invitation email before calling Supabase', async () => {
     const repository: OrganizationRepository = {
       getMemberships: vi.fn(),
-      createWithOwner: vi.fn(),
       findMembership: vi.fn(),
       listMembers: vi.fn(),
     };
@@ -349,5 +279,27 @@ describe('organization routes', () => {
     await expect(response.json()).resolves.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(fetcher).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it('no longer exposes self-serve organization creation', async () => {
+    // 2026-12-18 下线：公司由运营端开通。这条断言防的是「有人照着旧计划文档又把端点加回来」。
+    const repository: OrganizationRepository = {
+      getMemberships: vi.fn(),
+      findMembership: vi.fn(),
+      listMembers: vi.fn(),
+    };
+    const { testApp, env } = setup(repository);
+
+    const response = await testApp.request(
+      '/api/organizations',
+      {
+        method: 'POST',
+        headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'New Travel' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(404);
   });
 });

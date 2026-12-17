@@ -226,3 +226,22 @@ describe('汇总条', () => {
     });
   });
 });
+describe('未知状态与缺省字段的兜底', () => {
+  it('未知报名状态回落为待确认文案与灰色徽章', () => {
+    expect(registrationStatusLabelKey('waitlist' as never)).toBe(
+      'business-orders.registrations.registrationStatusPending',
+    );
+    expect(registrationStatusBadgeClass('waitlist' as never)).toBe('bg-secondary');
+  });
+
+  it('明文与掩码都没有时电话返回空串，只有掩码时用掩码', () => {
+    expect(registrationPhoneText(registration({ phone: undefined, phoneMasked: undefined }))).toBe('');
+    expect(registrationPhoneText(registration({ phone: undefined, phoneMasked: ' 138****0101 ' }))).toBe(
+      '138****0101',
+    );
+  });
+
+  it('团期没有产品名快照时只显示出团日期', () => {
+    expect(departureOptionLabel(departure({ name: undefined }))).toBe('2026-12-20');
+  });
+});

@@ -99,7 +99,9 @@ function newDateMatcher(): RegExp {
 function toCount(raw: string | undefined): number | null {
   if (!raw) return null;
   const value = Number.parseInt(raw, 10);
+  /* v8 ignore start -- raw 只来自 (\d{1,3}) 捕获组，parseInt 必为 0..999 的整数，这个守卫在语言层面取不到假值 */
   if (!Number.isInteger(value) || value < 0 || value > 999) return null;
+  /* v8 ignore stop */
   return value;
 }
 
@@ -107,7 +109,9 @@ function toDateParts(year: string, month: string, day: string): string | null {
   const y = Number.parseInt(year, 10);
   const m = Number.parseInt(month, 10);
   const d = Number.parseInt(day, 10);
+  /* v8 ignore start -- 三个入参来自 DATE_SOURCE 的 (\d{4}) 与 (\d{1,2}) 捕获组，parseInt 永远是整数 */
   if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+  /* v8 ignore stop */
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
   // 只做「这个日期写得出来」的检查：2 月 30 日不在这里拦，交给保存时的业务校验。
   // 这里拦掉只会让用户看不出原文被改成了什么。
@@ -124,7 +128,9 @@ function toDateParts(year: string, month: string, day: string): string | null {
 function collectDates(rawText: string): string[] {
   const dates: string[] = [];
   for (const match of rawText.matchAll(newDateMatcher())) {
+    /* v8 ignore start -- DATE_SOURCE 的三个捕获组都是必选，匹配成功时 match[1..3] 必定存在 */
     const iso = toDateParts(match[1] ?? '', match[2] ?? '', match[3] ?? '');
+    /* v8 ignore stop */
     if (iso) dates.push(iso);
   }
   return dates;
@@ -137,7 +143,9 @@ function dateAfterLabel(rawText: string, label: RegExp): string | null {
   const rest = rawText.slice(at.index + at[0].length);
   const match = newDateMatcher().exec(rest);
   if (!match) return null;
+  /* v8 ignore start -- 同 collectDates：匹配成功时三个捕获组必定存在 */
   return toDateParts(match[1] ?? '', match[2] ?? '', match[3] ?? '');
+  /* v8 ignore stop */
 }
 
 function toAmount(raw: string | undefined): number | null {
@@ -155,7 +163,9 @@ function firstMatch(text: string, pattern: RegExp): string | null {
     const value = (group ?? '').trim();
     if (value !== '') return value;
   }
+  /* v8 ignore start -- 所有调用方的正则捕获组都是必选的非空模式（\d{1,3} / 汉字），不会出现「匹配到但每组都空」 */
   return null;
+  /* v8 ignore stop */
 }
 
 /**
@@ -169,8 +179,10 @@ export function parseOrderText(rawText: string): ParsedOrderText {
   let departureDate = dateAfterLabel(text, DEPARTURE_LABEL);
   let returnDate = dateAfterLabel(text, RETURN_LABEL);
   if (!departureDate && dates.length > 0) {
+    /* v8 ignore start -- 已由 dates.length > 0 保证下标存在，?? 的右臂在语言层面取不到 */
     departureDate = dates[0] ?? null;
     if (!returnDate && dates.length > 1) returnDate = dates[dates.length - 1] ?? null;
+    /* v8 ignore stop */
   }
   if (!returnDate && dates.length > 1) {
     returnDate = dates.find((value) => value !== departureDate) ?? null;

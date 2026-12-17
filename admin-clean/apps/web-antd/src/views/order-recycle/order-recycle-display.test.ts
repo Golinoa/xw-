@@ -154,3 +154,10 @@ describe('回收站金额汇总', () => {
     expect(summary.payableTotal).toBe(600);
   });
 });
+describe('firstQuery 的数组形态', () => {
+  it('重复参数取第一个字符串，首元素非字符串时回落默认页码', () => {
+    expect(
+      readRecycleState({ keyword: ['ORD-0002', 'ORD-0003'], page: [2], pageSize: ['50'] }),
+    ).toStrictEqual({ keyword: 'ORD-0002', page: 1, pageSize: 50 });
+  });
+});

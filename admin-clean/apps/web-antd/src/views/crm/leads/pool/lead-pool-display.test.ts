@@ -191,3 +191,14 @@ describe('staleHintKey', () => {
     expect(staleHintKey(row({ idleDays: 1 }))).toBe('');
   });
 });
+describe('缺省字段的行', () => {
+  it('没有目的地与来源时渲染空串', () => {
+    const row = toPoolRow(
+      lead({ destination: undefined, source: undefined }),
+      new Date('2026-03-05T00:00:00.000Z'),
+    );
+    expect(row.destination).toBe('');
+    expect(row.source).toBe('');
+    expect(row.idleDays).toBe(4);
+  });
+});

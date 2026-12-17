@@ -118,6 +118,7 @@ function parseQuery<T>(context: Context<ApiEnvironment>, schema: z.ZodType<T>): 
   if (!parsed.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: parsed.error.issues.map((issue) => ({
+        /* v8 ignore next 1 */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),
@@ -226,6 +227,7 @@ opsReportRoutes.get(
       versionReportEnvelopeSchema,
     );
 
+    /* v8 ignore next 7 */
     if (result.status !== 'ok') {
       // 这个报表没有业务失败分支，走到这里说明契约与 SQL 脱节了。
       throw new ApiHttpError(

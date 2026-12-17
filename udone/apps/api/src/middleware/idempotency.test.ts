@@ -1,9 +1,13 @@
-import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { Hono, type Context } from 'hono';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OPS_ROUTES } from '@erp/contracts';
 import { createMemoryIdempotencyStore } from '../lib/idempotency-store';
+import { requestFingerprint } from '../lib/idempotency-key';
 import type { ApiEnvironment } from './auth';
 import { errorHandler } from './error-handler';
 import { idempotency } from './idempotency';
+
+afterEach(() => vi.unstubAllGlobals());
 
 function buildApp(handler: (body: unknown) => Response | Promise<Response>) {
   const calls = vi.fn();
@@ -301,5 +305,194 @@ describe('caller identity across token refreshes', () => {
     });
 
     expect(calls).toHaveBeenCalledTimes(2);
+  });
+});
+
+function buildPlainApp(
+  path: string,
+  handler: (context: Context<ApiEnvironment>) => Response | Promise<Response>,
+  options: { store?: boolean } = {},
+) {
+  const calls = vi.fn();
+  const app = new Hono<ApiEnvironment>();
+  app.onError(errorHandler);
+  app.use(
+    '*',
+    options.store === false
+      ? idempotency()
+      : idempotency({ store: createMemoryIdempotencyStore() }),
+  );
+  app.post(path, async (context) => {
+    calls();
+    return handler(context);
+  });
+  return { app, calls };
+}
+
+function send(
+  app: Hono<ApiEnvironment>,
+  path: string,
+  options: { key?: string; body?: string; env?: ApiEnvironment['Bindings'] } = {},
+) {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (options.key) headers['Idempotency-Key'] = options.key;
+  return app.request(
+    path,
+    {
+      method: 'POST',
+      headers,
+      body: options.body ?? JSON.stringify({ email: 'invitee@example.com' }),
+    },
+    options.env,
+  );
+}
+
+describe('store selection', () => {
+  it('degrades to the in-memory store and warns exactly once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { app, calls } = buildPlainApp('/api/invitations', () => Response.json({ ok: true }), {
+      store: false,
+    });
+    const env = {} as ApiEnvironment['Bindings'];
+
+    const first = await send(app, '/api/invitations', { key: VALID_KEY, env });
+    const replay = await send(app, '/api/invitations', { key: VALID_KEY, env });
+    await send(app, '/api/invitations', { key: 'idem-key-0002', env });
+
+    expect(first.status).toBe(200);
+    expect(replay.headers.get('idempotent-replay')).toBe('true');
+    // 第一次执行 + 第二个 key 各跑一次；回放不执行。
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toEqual({
+      event: 'idempotency_store_degraded',
+      reason: 'SUPABASE_SERVICE_ROLE_KEY is not configured',
+      effect: 'replays are only deduplicated within this worker isolate',
+    });
+  });
+
+  it('writes replay records to the database when a service role key exists', async () => {
+    const { app, calls } = buildPlainApp(
+      '/api/receipts',
+      () => Response.json({ id: 'receipt-1' }, { status: 201 }),
+      { store: false },
+    );
+    const body = JSON.stringify({ amount: 100 });
+    const requestHash = await requestFingerprint(body);
+
+    let lookups = 0;
+    const fetcher = vi.fn<typeof fetch>();
+    fetcher.mockImplementation((_input, init) => {
+      if (init?.method === 'POST') {
+        return Promise.resolve(new Response(null, { status: 201 }));
+      }
+      lookups += 1;
+      if (lookups === 1) return Promise.resolve(new Response('[]', { status: 200 }));
+      return Promise.resolve(
+        new Response(
+          JSON.stringify([
+            {
+              response_status: 201,
+              response_body: { id: 'receipt-1' },
+              request_hash: requestHash,
+              expires_at: new Date(Date.now() + 60_000).toISOString(),
+            },
+          ]),
+          { status: 200 },
+        ),
+      );
+    });
+    vi.stubGlobal('fetch', fetcher);
+
+    const env = {
+      SUPABASE_URL: 'https://fixture.supabase.co',
+      SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+    } as ApiEnvironment['Bindings'];
+
+    const first = await send(app, '/api/receipts', { key: VALID_KEY, body, env });
+    const second = await send(app, '/api/receipts', { key: VALID_KEY, body, env });
+
+    expect(first.status).toBe(201);
+    expect(await first.json()).toEqual({ id: 'receipt-1' });
+    expect(calls).toHaveBeenCalledTimes(1);
+
+    expect(second.status).toBe(201);
+    expect(second.headers.get('idempotent-replay')).toBe('true');
+    expect(await second.json()).toEqual({ id: 'receipt-1' });
+
+    const urls = fetcher.mock.calls.map((call) => String(call[0]));
+    expect(urls[0]).toContain('https://fixture.supabase.co/rest/v1/idempotency_records?scope=eq.');
+    expect(urls[0]).toContain('&key=eq.idem-key-0001');
+    expect(urls[2]).toContain('&key=eq.idem-key-0001');
+
+    const stored = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
+    expect(stored).toMatchObject({
+      scope: 'anonymous:-:POST:/api/receipts',
+      key: VALID_KEY,
+      request_hash: requestHash,
+      response_status: 201,
+      response_body: { id: 'receipt-1' },
+      actor_user_id: null,
+    });
+    expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('Prefer')).toBe(
+      'return=minimal,resolution=ignore-duplicates',
+    );
+  });
+});
+
+describe('endpoints outside the idempotency contract', () => {
+  it('never replays the operations auth endpoints', async () => {
+    let sequence = 0;
+    const { app, calls } = buildPlainApp(OPS_ROUTES.postOpsLogin.path, () =>
+      Response.json({ accessToken: 'token-' + ++sequence }),
+    );
+
+    const first = await send(app, OPS_ROUTES.postOpsLogin.path, { key: VALID_KEY });
+    const second = await send(app, OPS_ROUTES.postOpsLogin.path, { key: VALID_KEY });
+
+    // 回放一个登录响应会把「那个时刻」的 access token 再发一次，它可能已经过期。
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(second.headers.get('idempotent-replay')).toBeNull();
+    expect(await first.json()).toEqual({ accessToken: 'token-1' });
+    expect(await second.json()).toEqual({ accessToken: 'token-2' });
+  });
+
+  it('still runs the handler when the request body cannot be re-read', async () => {
+    const { app, calls } = buildPlainApp('/api/invitations', () => Response.json({ ok: true }));
+
+    const broken = new ReadableStream({
+      start(controller) {
+        controller.error(new Error('body already consumed'));
+      },
+    });
+    const request = new Request('http://localhost/api/invitations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': VALID_KEY },
+      body: broken,
+      duplex: 'half',
+    } as RequestInit);
+
+    const response = await app.request(request);
+
+    // 指纹退化成空串不报错：宁可少一次幂等命中，也不要把一个正常请求变成 500。
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(calls).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not cache a 2xx response that is not JSON', async () => {
+    const { app, calls } = buildPlainApp(
+      '/api/exports',
+      () => new Response('created', { status: 201 }),
+    );
+
+    const first = await send(app, '/api/exports', { key: VALID_KEY });
+    const second = await send(app, '/api/exports', { key: VALID_KEY });
+
+    expect(first.status).toBe(201);
+    expect(await first.text()).toBe('created');
+    expect(calls).toHaveBeenCalledTimes(2);
+    expect(second.headers.get('idempotent-replay')).toBeNull();
   });
 });

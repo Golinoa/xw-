@@ -1,22 +1,37 @@
+import type {
+  AuditEvent,
+} from '@erp/contracts';
+
 import { auditEventSchema, reportResponseSchema } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
   activityObjectOf,
   buildKpiCards,
+  DASHBOARD_QUICK_ACTIONS,
   donutArcs,
   EMPTY_REPORT_KPI,
   flowPoints,
+  followUpBuckets,
+  formatCnDate,
   kpiFromReport,
   linePathOf,
   monthRangeOf,
+  orderTableRows,
+  outstandingOf,
+  overviewIsEmpty,
   RECENT_ACTIVITY_LIMIT,
   recentActivities,
+  riskItems,
+  shiftIso,
   statusSlices,
   sumTotals,
   todayIso,
+  todayValidOrders,
   TODO_LEAD_STAGES,
   todoRows,
+  VALID_ORDER_STATUSES,
+  validOrderCount,
 } from './workbench-display';
 
 /** 经营分析夹具沿用 §7 验收清单第 4 条：2 成人 1 儿童，应收 7500、应付 4800。 */
@@ -278,5 +293,280 @@ describe('dashboard chart helpers', () => {
   it('折线和甜甜圈弧段在没有数据时返回空', () => {
     expect(linePathOf([], 520, 140, 'received')).toBe('');
     expect(donutArcs([], 54)).toEqual([]);
+  });
+});
+
+describe('仪表盘图表与 KPI 的兜底口径', () => {
+  it('flowPoints：缺失为 0，负数与非法数值一律夹到 0（SVG 不能画负坐标）', () => {
+    expect(flowPoints(undefined)).toEqual([]);
+    expect(
+      flowPoints([
+        { date: '2026-12-01', paid: -5, received: Number.NaN } as never,
+        { date: '2026-12-02', paid: 120, received: 30 },
+      ]),
+    ).toEqual([
+      { date: '2026-12-01', paid: 0, received: 0 },
+      { date: '2026-12-02', paid: 120, received: 30 },
+    ]);
+  });
+
+  it('statusSlices：丢掉 0 单状态，占比按过滤后的总数算', () => {
+    expect(statusSlices(undefined)).toEqual([]);
+    const slices = statusSlices([
+      { count: 3, status: 'active' },
+      { count: 0, status: 'completed' },
+      { count: 1, status: 'booking' },
+    ] as never);
+    expect(slices.map((slice) => [slice.status, slice.ratio])).toEqual([
+      ['active', 0.75],
+      ['booking', 0.25],
+    ]);
+  });
+
+  it('linePathOf：空点集不出路径；单点固定在左侧；多点按宽度均分', () => {
+    expect(linePathOf([], 100, 40, 'paid')).toBe('');
+    expect(
+      linePathOf([{ date: '2026-12-01', paid: 0, received: 0 }], 100, 40, 'paid'),
+    ).toBe('M6.0,34.0');
+    expect(
+      linePathOf(
+        [
+          { date: '2026-12-01', paid: 0, received: 0 },
+          { date: '2026-12-02', paid: 100, received: 0 },
+        ],
+        100,
+        40,
+        'paid',
+      ),
+    ).toBe('M6.0,34.0 L106.0,6.0');
+    // 选已收时同一条曲线完全贴底（该日没有收款）
+    expect(
+      linePathOf(
+        [
+          { date: '2026-12-01', paid: 100, received: 0 },
+          { date: '2026-12-02', paid: 0, received: 0 },
+        ],
+        100,
+        40,
+        'received',
+      ),
+    ).toBe('M6.0,34.0 L106.0,34.0');
+  });
+
+  it('donutArcs：按占比切 dash，offset 逐段累加（负数表示顺时针推进）', () => {
+    const arcs = donutArcs(
+      [
+        { count: 3, ratio: 0.75, status: 'active' } as never,
+        { count: 1, ratio: 0.25, status: 'booking' } as never,
+      ],
+      10,
+    );
+    expect(arcs.map((arc) => arc.status)).toEqual(['active', 'booking']);
+    expect(arcs[0]!.dash).toBe('47.12 15.71');
+    expect(arcs[0]!.offset).toBe('0.00');
+    expect(arcs[1]!.offset).toBe('-47.12');
+  });
+
+  it('overviewIsEmpty：未加载算空，只有一侧有数据就不算空', () => {
+    expect(overviewIsEmpty(null)).toBe(true);
+    expect(overviewIsEmpty(undefined)).toBe(true);
+    expect(overviewIsEmpty({ byStatus: [], daily: [] } as never)).toBe(true);
+    expect(
+      overviewIsEmpty({ byStatus: [{ count: 1, status: 'active' }], daily: [] } as never),
+    ).toBe(false);
+    expect(
+      overviewIsEmpty({ byStatus: [], daily: [{ date: '2026-12-01', paid: 1, received: 0 }] } as never),
+    ).toBe(false);
+  });
+});
+
+describe('仪表盘表格与提醒的兜底', () => {
+  it('有效订单数只认进行中与已锁团，接口缺失时给 null 而不是 0', () => {
+    expect(validOrderCount(undefined)).toBeNull();
+    expect(todayValidOrders(undefined)).toBeNull();
+    expect(
+      validOrderCount([
+        { count: 2, status: 'active' },
+        { count: 3, status: 'completed' },
+        { count: 9, status: 'booking' },
+        { count: 4, status: 'cancelled' },
+      ] as never),
+    ).toBe(5);
+    expect(
+      validOrderCount([{ count: Number.NaN, status: 'active' }] as never),
+    ).toBe(0);
+  });
+
+  it('待收待付：应收/应付减去已确认与在途；报表缺失时 null', () => {
+    expect(outstandingOf(null)).toEqual({ payable: null, receivable: null });
+    const report = reportFixture({
+      finance: { confirmedIn: 100, confirmedOut: 40, pendingIn: 10, pendingOut: 5 },
+      overview: { orderCount: 1, payableTotal: 80, profit: 20, receivableTotal: 200 },
+    });
+    expect(outstandingOf(report)).toEqual({ payable: 35, receivable: 90 });
+  });
+
+  it('风险提醒：只留有数的项，负数与空值不提示', () => {
+    expect(riskItems({})).toEqual([]);
+    expect(riskItems({ pendingApplications: null, payable: -5, receivable: 0 })).toEqual([]);
+    const rows = riskItems({ pendingApplications: 2, payable: 30, receivable: 120 });
+    expect(rows.map((row) => [row.key, row.count, row.amount])).toEqual([
+      ['overdueReceivable', 120, 120],
+      ['payable', 30, 30],
+      ['pendingApproval', 2, undefined],
+    ]);
+  });
+
+  it('订单表格行：缺失金额补 0，文本 trim，非法金额也不出 NaN', () => {
+    const rows = orderTableRows([
+      {
+        customerName: ' 张三 ',
+        id: 'o1',
+        orderNumber: 'SO-1',
+        receivableTotal: Number.NaN,
+        routeName: null,
+      } as never,
+      {
+        customerName: '李四',
+        id: 'o2',
+        orderNumber: 'SO-2',
+        payableTotal: 20,
+        profit: -3,
+        receivableTotal: 100,
+        uncollectedAmount: 15,
+        unpaidAmount: -1,
+      } as never,
+    ]);
+    expect(rows[0]).toEqual({
+      creatorName: '',
+      customerName: '张三',
+      departureDate: '',
+      id: 'o1',
+      orderNumber: 'SO-1',
+      payableTotal: 0,
+      profit: 0,
+      receivableTotal: 0,
+      routeName: '',
+      uncollectedAmount: 0,
+      unpaidAmount: 0,
+    });
+    expect(rows[1]!.profit).toBe(-3);
+    expect(rows[1]!.unpaidAmount).toBe(-1);
+  });
+
+  it('日期平移：非法输入原样返回，跨月跨年按 UTC 计算', () => {
+    expect(shiftIso('2026-12-31', 1)).toBe('2027-01-01');
+    expect(shiftIso('2026-12-17', -17)).toBe('2026-11-30');
+    expect(shiftIso('2024-02-28', 1)).toBe('2024-02-29');
+    expect(shiftIso('2026-12-17', 0)).toBe('2026-12-17');
+    expect(shiftIso('2026-12-17', 2.9)).toBe('2026-12-19');
+    expect(shiftIso('2026/12/17', 1)).toBe('2026/12/17');
+    expect(shiftIso('2026-12-17', Number.NaN)).toBe('2026-12-17');
+    // 形状合法但月/日越界时 Date.UTC 会自己顺延（13 月 40 日 → 2027-02-09），函数不做日历校验。
+    expect(shiftIso('2026-13-40', 1)).toBe('2027-02-10');
+    // 偏移量大到把时间顶出 Date 的 ±8.64e15 ms 范围时，getUTC* 全是 NaN（见疑点：没有上下限校验）。
+    expect(shiftIso('2026-12-17', 1e15)).toBe('NaN-NaN-NaN');
+  });
+
+  it('线索跟进分桶：成交/流失不计，格式不对不计，逾期按字符串日期比较', () => {
+    expect(
+      followUpBuckets(
+        [
+          { nextFollowUpAt: '2026-12-17T09:00:00Z', stage: 'contacting' },
+          { nextFollowUpAt: '2026-12-10', stage: 'quoting' },
+          { nextFollowUpAt: '2026-12-20', stage: 'contacting' },
+          { nextFollowUpAt: '2026-12-10', stage: 'won' },
+          { nextFollowUpAt: '2026-12-10', stage: 'lost' },
+          { nextFollowUpAt: null, stage: 'new' },
+          { nextFollowUpAt: '下周', stage: 'new' },
+        ],
+        '2026-12-17',
+      ),
+    ).toEqual({ overdue: 1, today: 1 });
+  });
+
+  it('最近动态：limit 非法时回落到 8 条，0 条时直接空', () => {
+    const events = Array.from({ length: 10 }, (_, index) =>
+      auditEventSchema.parse({
+        action: 'order.read',
+        actorName: '张三',
+        createdAt: `2026-12-1${index % 10}T00:00:00.000Z`,
+        deviceSummary: null,
+        entityId: 'o1',
+        entityType: 'order',
+        id: `e${index}`,
+        ipSummary: null,
+        requestId: null,
+        summary: '',
+      }),
+    );
+    expect(recentActivities(events, Number.NaN)).toHaveLength(RECENT_ACTIVITY_LIMIT);
+    expect(recentActivities(events, 0)).toEqual([]);
+  });
+});
+
+describe('仪表盘文案与契约兜底', () => {
+  it('formatCnDate：YYYY-MM-DD 换成目标站的「2026年10月01日」', () => {
+    expect(formatCnDate('2026-10-01')).toBe('2026年10月01日');
+    expect(formatCnDate('2026-01-31')).toBe('2026年01月31日');
+  });
+
+  it('formatCnDate：形状不对就原样返回，页面不会显示半个日期', () => {
+    for (const bad of ['', '2026-10-1', '2026/10/01', '2026-10-01T00:00:00Z', '2026年10月01日']) {
+      expect(formatCnDate(bad)).toBe(bad);
+    }
+  });
+
+  it('DASHBOARD_QUICK_ACTIONS：五个入口按目标站首屏顺序，to 都是仓库里真实存在的路由', () => {
+    expect(DASHBOARD_QUICK_ACTIONS.map((action) => action.key)).toEqual([
+      'createOrder',
+      'createReceipt',
+      'createPayment',
+      'review',
+      'reports',
+    ]);
+    expect(DASHBOARD_QUICK_ACTIONS.map((action) => action.to)).toEqual([
+      '/orders/create',
+      '/customer-payments?kind=receipt',
+      '/supplier-payments?kind=payment',
+      '/review',
+      '/reports',
+    ]);
+    for (const action of DASHBOARD_QUICK_ACTIONS) expect(action.icon).toMatch(/^bi-/);
+  });
+
+  it('VALID_ORDER_STATUSES：有效订单只含进行中与已锁团', () => {
+    expect([...VALID_ORDER_STATUSES]).toEqual(['active', 'completed']);
+  });
+
+  it('最近动态：审计行缺 actorName / summary 时给空串，不把 null 插进模板', () => {
+    // 契约里这两个字段是非空字符串，但历史审计行 / 半截 mock 可能缺：缺了显示占位符而不是 "null"。
+    const broken = { ...eventFixture(), actorName: null, summary: null } as unknown as AuditEvent;
+    const [row] = recentActivities([broken]);
+    expect(row?.actor).toBe('');
+    expect(row?.summary).toBe('');
+  });
+
+  it('最近动态：首尾空格 trim 后再展示', () => {
+    const [row] = recentActivities([
+      eventFixture({ actorName: '  张三  ', summary: '  订单 SO1  ' }),
+    ]);
+    expect(row?.actor).toBe('张三');
+    expect(row?.summary).toBe('订单 SO1');
+  });
+
+  it('订单表格行：非字符串客户名与 NaN 金额兜底成空串 / 0', () => {
+    const [row] = orderTableRows([
+      {
+        customerName: null,
+        id: 'o3',
+        orderNumber: 'SO-3',
+        payableTotal: Number.NaN,
+        receivableTotal: 10,
+      } as never,
+    ]);
+    expect(row?.customerName).toBe('');
+    expect(row?.payableTotal).toBe(0);
+    expect(row?.receivableTotal).toBe(10);
   });
 });

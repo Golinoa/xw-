@@ -93,4 +93,35 @@ describe('createMemoryIdempotencyStore', () => {
       body: { id: 'first-operator' },
     });
   });
+
+  /**
+   * 过期记录在写入时顺手清掉（dropExpired），而不是只等 get 时惰性发现：
+   * 否则一个 isolate 里长期不读的键会一直占着容量，把活着的记录挤出去。
+   */
+  it('purges expired records when a new one is written', async () => {
+    const time = clock();
+    const store = createMemoryIdempotencyStore({ ttlMs: 1_000, maxEntries: 1, now: time.now });
+
+    await store.set(slot('stale'), { status: 200, body: 1, requestHash: 'h1' });
+    time.advance(1_000);
+    await store.set(slot('fresh'), { status: 200, body: 2, requestHash: 'h2' });
+
+    await expect(store.get(slot('stale'))).resolves.toBeNull();
+    await expect(store.get(slot('fresh'))).resolves.toMatchObject({ body: 2, requestHash: 'h2' });
+  });
+
+  /**
+   * maxEntries 为 0 时「一条都不留」是不可实现的（刚写的那条总在 Map 里），
+   * 实现的实际行为是只保留最新一条。这条把那个行为钉住，避免有人以为
+   * maxEntries=0 等于「关闭缓存」而依赖它——它并没有关闭任何东西。
+   */
+  it('keeps only the newest record when maxEntries is zero', async () => {
+    const store = createMemoryIdempotencyStore({ maxEntries: 0 });
+
+    await store.set(slot('first'), { status: 200, body: 1, requestHash: 'h1' });
+    await store.set(slot('second'), { status: 200, body: 2, requestHash: 'h2' });
+
+    await expect(store.get(slot('first'))).resolves.toBeNull();
+    await expect(store.get(slot('second'))).resolves.toMatchObject({ body: 2 });
+  });
 });

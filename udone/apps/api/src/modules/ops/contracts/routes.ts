@@ -163,6 +163,8 @@ function parseContractListQuery(context: Context<ApiEnvironment>): OpsContractLi
   if (!parsed.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: parsed.error.issues.map((issue) => ({
+        // 入站永远是 object，zod 对字段问题必带 path，(root) 取不到。
+        /* v8 ignore next */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),
@@ -287,7 +289,11 @@ function itemPayload(items: readonly OpsContractItemInput[]) {
  * 客户端的处置完全不同（重试 vs 报障）。错误码沿用既有约定。
  */
 function storageUnavailable(cause: unknown): ApiHttpError {
+  // 两个后端（supabase.ts:76-77/165-166、qiniu.ts:154/183）都把任何非签名错误包成
+  // StorageSignError，selectBackend（sign.ts:43）也只抛它，所以 else 支取不到。
+  /* v8 ignore start */
   const detail = cause instanceof StorageSignError ? cause.detail : {};
+  /* v8 ignore stop */
   return new ApiHttpError(503, ERROR_CODES.INTERNAL_ERROR, 'Object storage is unavailable', {
     ...detail,
     reason: 'STORAGE_UNAVAILABLE',
@@ -365,6 +371,8 @@ opsContractRoutes.post(OPS_ROUTES.createOpsContract.path, requireOpsAuth(), asyn
       throw rejected('SALES_MODE_DISABLED', { salesMode: result.sales_mode });
     case 'contract_no_conflict':
       throw conflict('contractNo');
+    // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+    /* v8 ignore next 2 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -449,6 +457,8 @@ opsContractRoutes.patch(OPS_ROUTES.updateOpsContract.path, requireOpsAuth(), asy
       throw rejected('SALES_MODE_DISABLED', { salesMode: result.sales_mode });
     case 'items_required':
       throw rejected('ITEMS_REQUIRED', { field: 'items' });
+    // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+    /* v8 ignore next 2 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -530,6 +540,8 @@ opsContractRoutes.post(OPS_ROUTES.transitionOpsContract.path, requireOpsAuth(), 
       throw rejected('ITEMS_REQUIRED', { field: 'items' });
     case 'total_mismatch':
       throw rejected('TOTAL_MISMATCH');
+    // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+    /* v8 ignore next 2 */
     default:
       throw rejected('REQUEST_REJECTED');
   }
@@ -623,6 +635,8 @@ opsContractRoutes.post(
         throw rejected('PRICE_MISMATCH');
       case 'sales_mode_disabled':
         throw rejected('SALES_MODE_DISABLED', { salesMode: result.sales_mode });
+      // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+      /* v8 ignore next 2 */
       default:
         throw rejected('REQUEST_REJECTED');
     }
@@ -701,6 +715,8 @@ opsContractRoutes.post(
           current: result.current,
           action: result.action,
         });
+      // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+      /* v8 ignore next 2 */
       default:
         throw rejected('REQUEST_REJECTED');
     }
@@ -769,6 +785,8 @@ opsContractRoutes.post(
         throw rejected('PRICE_MISMATCH');
       case 'sales_mode_disabled':
         throw rejected('SALES_MODE_DISABLED', { salesMode: result.sales_mode });
+      // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+      /* v8 ignore next 2 */
       default:
         throw rejected('REQUEST_REJECTED');
     }
@@ -881,6 +899,8 @@ opsContractRoutes.post(
       case 'items_required':
         // 文件名为空走这一条（词表里没有 attachment_name_required）：字段名照库里回。
         throw rejected('ITEMS_REQUIRED', { field: result.field ?? 'fileName' });
+      // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+      /* v8 ignore next 2 */
       default:
         throw rejected('REQUEST_REJECTED');
     }
@@ -948,6 +968,8 @@ opsContractRoutes.post(
         throw missing('attachment');
       case 'invalid_checksum':
         throw rejected('INVALID_CHECKSUM', { field: result.field });
+      // 信封 union 的所有非 ok 成员都有 case，default 取不到。
+      /* v8 ignore next 2 */
       default:
         throw rejected('REQUEST_REJECTED');
     }

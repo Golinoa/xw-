@@ -206,6 +206,8 @@ function parseListQuery<T>(context: Context<ApiEnvironment>, schema: z.ZodType<T
   if (!parsed.success) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'The query parameters are invalid', {
       issues: parsed.error.issues.map((issue) => ({
+        // 入站永远是 object，zod 对字段问题必带 path，(root) 取不到。
+        /* v8 ignore next -- 同上：path 一定非空 */
         path: issue.path.join('.') || '(root)',
         code: issue.code,
       })),

@@ -1511,3 +1511,632 @@ describe('GET /api/v1/ops/contract-attachments/{attachmentId}/access', () => {
     expect(response.body).toMatchObject({ code: 'NOT_FOUND', details: { resource: 'attachment' } });
   });
 });
+
+/**
+ * 上游失败原样回 Response 的桩：只替换业务 RPC，运营上下文照常。
+ *
+ * 与 `stubFetch` 的区别是它不预设「这条 RPC 一定成功」——错误映射与形状违约
+ * 本来就是本层要测的三类例外之一。
+ */
+function stubRaw(responder: (name: string) => Response) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const name = url.split('/rpc/')[1]?.split('?')[0] ?? '';
+      if (name === 'get_current_ops_context') return json([opsContextRow(ALL_PERMISSIONS)]);
+      return responder(name);
+    }),
+  );
+}
+
+describe('callOpsRpc 把上游失败翻成契约错误码', () => {
+  const listUrl = OPS_ROUTES.listOpsContracts.path;
+
+  it('maps a PostgREST conflict to 409 CONFLICT', async () => {
+    stubRaw(() => json({ code: '23505', message: 'duplicate key value' }, 409));
+
+    const response = await call(listUrl);
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The contract directory reported a conflict',
+    });
+  });
+
+  it('maps 403 to FORBIDDEN', async () => {
+    stubRaw(() => json({ code: '42501', message: 'permission denied' }, 403));
+
+    const response = await call(listUrl);
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'The contract directory refused this request',
+    });
+  });
+
+  it.each([400, 422])('maps %i to VALIDATION_ERROR', async (status) => {
+    stubRaw(() => json({ code: '22023', message: 'invalid parameter' }, status));
+
+    const response = await call(listUrl);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: 'The contract directory rejected the request',
+    });
+  });
+
+  it('maps an upstream 500 to 503 and logs the rpc and status', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubRaw(() => json({ message: 'boom' }, 500));
+
+    const response = await call(listUrl);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The contract directory is unavailable',
+    });
+    expect(JSON.parse(String(logged.mock.calls[0]?.[0]))).toMatchObject({
+      event: 'ops_rpc_failed',
+      rpc: 'list_contracts',
+      status: 500,
+    });
+    logged.mockRestore();
+  });
+
+  it('rethrows a transport failure as 500', async () => {
+    stubRaw(() => {
+      throw new Error('socket hang up');
+    });
+
+    const response = await call(listUrl);
+
+    expect(response.status).toBe(500);
+    expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('rejects an envelope that does not match the contract with 503 and logs the issues', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubRaw(() => json({ status: 'ok' }));
+
+    const response = await call(listUrl);
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'The contract directory returned an unexpected shape',
+    });
+    const payload = JSON.parse(String(logged.mock.calls[0]?.[0]));
+    expect(payload).toMatchObject({ event: 'ops_rpc_shape_invalid', rpc: 'list_contracts' });
+    expect(payload.issues.map((issue: { path: string }) => issue.path)).toEqual(['items', 'total']);
+    logged.mockRestore();
+  });
+});
+
+describe('PATCH /api/v1/ops/contracts/{contractId} 的其余拒绝理由', () => {
+  const url = path(OPS_ROUTES.updateOpsContract.path);
+
+  it('maps contract_not_found to 404', async () => {
+    stubFetch({ rpc: { update_contract: { status: 'contract_not_found' } } });
+
+    const response = await call(url, {
+      method: 'PATCH',
+      headers: IDEMPOTENCY_KEY,
+      body: { businessNote: 'x', version: 1 },
+    });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'The contract does not exist',
+      details: { resource: 'contract' },
+    });
+  });
+
+  it('maps price_mismatch to 400 PRICE_MISMATCH', async () => {
+    stubFetch({ rpc: { update_contract: { status: 'price_mismatch' } } });
+
+    const response = await call(url, {
+      method: 'PATCH',
+      headers: IDEMPOTENCY_KEY,
+      body: { businessNote: 'x', version: 1 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { reason: 'PRICE_MISMATCH' },
+    });
+  });
+
+  it('passes the disabled sales mode through on 400', async () => {
+    stubFetch({ rpc: { update_contract: { status: 'sales_mode_disabled', sales_mode: 'saas' } } });
+
+    const response = await call(url, {
+      method: 'PATCH',
+      headers: IDEMPOTENCY_KEY,
+      body: { businessNote: 'x', version: 1 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { reason: 'SALES_MODE_DISABLED', salesMode: 'saas' },
+    });
+  });
+});
+
+describe('POST /api/v1/ops/contracts/{contractId}/transition 的其余拒绝理由', () => {
+  it('passes the disabled sales mode through on 400', async () => {
+    stubFetch({
+      rpc: {
+        transition_contract: { status: 'sales_mode_disabled', sales_mode: 'private' },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsContract.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'submit', reason: '条目已确认', version: 1 },
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { reason: 'SALES_MODE_DISABLED', salesMode: 'private' },
+    });
+  });
+});
+
+describe('POST /amendments 的其余拒绝理由', () => {
+  const url = path(OPS_ROUTES.createOpsContractAmendment.path);
+  const body = { reason: '客户追加额度' };
+
+  it('omits the status when the upstream reports no current status', async () => {
+    stubFetch({ rpc: { create_contract_amendment: { status: 'contract_immutable' } } });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      message: 'The contract state does not allow this',
+      details: { reason: 'CONTRACT_IMMUTABLE' },
+    });
+  });
+
+  it('reports current_status when the upstream uses that key', async () => {
+    stubFetch({
+      rpc: {
+        create_contract_amendment: { status: 'contract_immutable', current_status: 'signed' },
+      },
+    });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: { reason: 'CONTRACT_IMMUTABLE', status: 'signed' },
+    });
+  });
+
+  it.each([
+    [{ status: 'items_required' }, { reason: 'ITEMS_REQUIRED', field: 'items' }],
+    [{ status: 'price_mismatch' }, { reason: 'PRICE_MISMATCH' }],
+    [
+      { status: 'sales_mode_disabled', sales_mode: 'saas' },
+      { reason: 'SALES_MODE_DISABLED', salesMode: 'saas' },
+    ],
+  ])('maps %o to 400', async (envelope, details) => {
+    stubFetch({ rpc: { create_contract_amendment: envelope } });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ code: 'VALIDATION_ERROR', details });
+  });
+});
+
+describe('POST /amendments/{amendmentId}/transition 的其余拒绝理由', () => {
+  const url = path(OPS_ROUTES.transitionOpsContractAmendment.path);
+  const body = { action: 'approve', reason: '条款已核对', version: 1 };
+
+  it('maps contract_not_found to 404', async () => {
+    stubFetch({
+      rpc: { transition_contract_amendment: { status: 'contract_not_found' } },
+    });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      code: 'NOT_FOUND',
+      details: { resource: 'contract' },
+    });
+  });
+
+  it('maps invalid_transition to 409 with the current status and the action', async () => {
+    stubFetch({
+      rpc: {
+        transition_contract_amendment: {
+          status: 'invalid_transition',
+          current: 'pending_approval',
+          action: 'approve',
+        },
+      },
+    });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: { reason: 'INVALID_TRANSITION', current: 'pending_approval', action: 'approve' },
+    });
+  });
+});
+
+describe('POST /renewals 的其余拒绝理由', () => {
+  const url = path(OPS_ROUTES.createOpsContractRenewal.path);
+  const body = { effectiveOn: '2027-11-01', expiresOn: '2028-10-31', reason: '年度续约' };
+
+  it.each([
+    [{ status: 'contract_not_found' }, 404, { resource: 'contract' }],
+    [{ status: 'customer_not_found' }, 404, { resource: 'customer' }],
+    [{ status: 'contract_no_conflict' }, 409, { field: 'contractNo' }],
+    [{ status: 'customer_not_eligible' }, 400, { reason: 'CUSTOMER_NOT_ELIGIBLE' }],
+    [{ status: 'items_required' }, 400, { reason: 'ITEMS_REQUIRED', field: 'items' }],
+    [{ status: 'price_mismatch' }, 400, { reason: 'PRICE_MISMATCH' }],
+    [
+      { status: 'sales_mode_disabled', sales_mode: 'saas' },
+      400,
+      { reason: 'SALES_MODE_DISABLED', salesMode: 'saas' },
+    ],
+  ])('maps %o to %i', async (envelope, status, details) => {
+    stubFetch({ rpc: { renew_contract: envelope } });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+
+    expect(response.status).toBe(status);
+    expect(response.body).toMatchObject({ details });
+  });
+});
+
+describe('POST /contracts/{contractId}/attachments 的其余拒绝理由', () => {
+  const url = path(OPS_ROUTES.createOpsContractAttachment.path);
+  const body = { fileName: '合同扫描件.pdf', contentType: 'application/pdf', byteSize: 2048 };
+
+  it('falls back to fileName when the upstream omits the field', async () => {
+    stubFetch({
+      rpc: { create_contract_attachment: { status: 'items_required', field: null } },
+    });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { reason: 'ITEMS_REQUIRED', field: 'fileName' },
+    });
+  });
+
+  it('echoes the field name the upstream reported', async () => {
+    stubFetch({
+      rpc: { create_contract_attachment: { status: 'items_required', field: 'file_name' } },
+    });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ details: { field: 'file_name' } });
+  });
+});
+
+const LOCATION_ENVELOPE = {
+  status: 'ok',
+  storage_path: `contracts/${CONTRACT_ID}/${ATTACHMENT_ID}/合同扫描件.pdf`,
+  file_name: '合同扫描件.pdf',
+  byte_size: 2048,
+  attachment_status: 'pending',
+};
+
+describe('POST /contract-attachments/{attachmentId}/complete 的其余分支', () => {
+  const url = path(OPS_ROUTES.completeOpsContractAttachment.path);
+
+  it('maps a failing object store to 503 STORAGE_UNAVAILABLE', async () => {
+    stubFetch({
+      storage: 'fail',
+      rpc: { contract_attachment_location: LOCATION_ENVELOPE },
+    });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body: {} });
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'Object storage is unavailable',
+      details: { reason: 'STORAGE_UNAVAILABLE' },
+    });
+  });
+
+  it.each([
+    [{ status: 'attachment_not_found' }, 404, { resource: 'attachment' }],
+    [
+      { status: 'invalid_checksum', field: 'checksumSha256' },
+      400,
+      { reason: 'INVALID_CHECKSUM', field: 'checksumSha256' },
+    ],
+  ])('maps %o to %i', async (envelope, status, details) => {
+    stubFetch({
+      rpc: {
+        contract_attachment_location: LOCATION_ENVELOPE,
+        complete_contract_attachment: envelope,
+      },
+    });
+
+    const response = await call(url, { method: 'POST', headers: IDEMPOTENCY_KEY, body: {} });
+
+    expect(response.status).toBe(status);
+    expect(response.body).toMatchObject({ details });
+  });
+});
+
+describe('GET /contract-attachments/{attachmentId}/access 的存储失败', () => {
+  it('maps a failing signer to 503 STORAGE_UNAVAILABLE', async () => {
+    stubFetch({
+      storage: 'fail',
+      rpc: {
+        contract_attachment_access: {
+          status: 'ok',
+          attachment: attachmentRow({ status: 'stored' }),
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.accessOpsContractAttachment.path));
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      message: 'Object storage is unavailable',
+      details: { reason: 'STORAGE_UNAVAILABLE' },
+    });
+  });
+});
+
+describe('POST /api/v1/ops/contracts 的条目空值透传', () => {
+  it('sends every omitted item field as null and currency as null', async () => {
+    stubFetch({ rpc: { create_contract: { status: 'ok', contract: contractRow() } } });
+
+    const response = await call(OPS_ROUTES.createOpsContract.path, {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {
+        customerId: CUSTOMER_ID,
+        salesMode: 'saas',
+        items: [{ packageId: PACKAGE_ID }, { priceVersionId: PRICE_VERSION_ID }],
+      },
+    });
+
+    expect(response.status).toBe(201);
+    expect(rpcBodies[0]?.body).toMatchObject({
+      p_currency: null,
+      p_items: [
+        {
+          productId: null,
+          packageId: PACKAGE_ID,
+          priceVersionId: null,
+          quantity: null,
+          unitPrice: null,
+          termMonths: null,
+        },
+        {
+          productId: null,
+          packageId: null,
+          priceVersionId: PRICE_VERSION_ID,
+          quantity: null,
+          unitPrice: null,
+          termMonths: null,
+        },
+      ],
+    });
+  });
+});
+
+describe('PATCH 合同不可改且上游没回当前状态', () => {
+  it('omits status from details', async () => {
+    stubFetch({ rpc: { update_contract: { status: 'contract_immutable' } } });
+
+    const response = await call(path(OPS_ROUTES.updateOpsContract.path), {
+      method: 'PATCH',
+      headers: IDEMPOTENCY_KEY,
+      body: { businessNote: 'x', version: 1 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'STATE_CONFLICT',
+      details: { reason: 'CONTRACT_IMMUTABLE' },
+    });
+    expect(response.body.details).not.toHaveProperty('status');
+  });
+});
+
+describe('transition 写了新版本快照', () => {
+  it('reports createdVersionNo when the upstream returns one', async () => {
+    stubFetch({
+      rpc: {
+        transition_contract: {
+          status: 'ok',
+          contract: { status: 'active', version: 3 },
+          impact: { receivables: 0, entitlements: 0, tenant_commands: 0 },
+          created_version_no: 2,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsContract.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'activate', reason: '条款已核对', version: 1, confirmImpact: true },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ createdVersionNo: 2 });
+  });
+});
+
+describe('POST /amendments 的头字段与条目各自缺省', () => {
+  it('sends the missing header fields as null and marks items as provided', async () => {
+    stubFetch({ rpc: { create_contract_amendment: { status: 'ok', amendment: amendmentRow() } } });
+
+    const response = await call(path(OPS_ROUTES.createOpsContractAmendment.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {
+        reason: '客户改月结',
+        header: { paymentTerms: '月结 30 日' },
+        items: [{ packageId: PACKAGE_ID }],
+      },
+    });
+
+    expect(response.status).toBe(201);
+    expect(rpcBodies[0]?.body).toMatchObject({
+      p_header: {
+        paymentTerms: '月结 30 日',
+        taxNote: null,
+        businessNote: null,
+        expiresOn: null,
+      },
+      p_header_provided: true,
+      p_items_provided: true,
+    });
+  });
+});
+
+describe('POST /amendments/{amendmentId}/transition 的写侧动作', () => {
+  it('checks contract.write for submit and reports createdVersionNo', async () => {
+    stubFetch({
+      rpc: {
+        transition_contract_amendment: {
+          status: 'ok',
+          amendment: { status: 'pending_approval', version: 2 },
+          created_version_no: 3,
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsContractAmendment.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'submit', reason: '提交审批', version: 1 },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      amendment: { status: 'pending_approval', version: 2 },
+      createdVersionNo: 3,
+    });
+  });
+
+  it('omits the reason when the upstream reports a plain amendment conflict', async () => {
+    stubFetch({
+      rpc: { transition_contract_amendment: { status: 'amendment_conflict', field: 'amendment' } },
+    });
+
+    const response = await call(path(OPS_ROUTES.transitionOpsContractAmendment.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: { action: 'approve', reason: '条款已核对', version: 1 },
+    });
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      code: 'CONFLICT',
+      message: 'The amendment conflicts',
+      details: { field: 'amendment' },
+    });
+    expect(response.body.details).not.toHaveProperty('reason');
+  });
+});
+
+describe('POST /renewals 带上新条目', () => {
+  it('sends items as camelCase jsonb when provided', async () => {
+    stubFetch({ rpc: { renew_contract: { status: 'ok', contract: contractRow() } } });
+
+    const response = await call(path(OPS_ROUTES.createOpsContractRenewal.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {
+        effectiveOn: '2027-11-01',
+        expiresOn: '2028-10-31',
+        reason: '年度续约',
+        items: [{ packageId: PACKAGE_ID, quantity: 1 }],
+      },
+    });
+
+    expect(response.status).toBe(201);
+    expect(rpcBodies[0]?.body).toMatchObject({
+      p_items: [
+        {
+          productId: null,
+          packageId: PACKAGE_ID,
+          priceVersionId: null,
+          quantity: 1,
+          unitPrice: null,
+          termMonths: null,
+        },
+      ],
+      p_force: false,
+    });
+  });
+});
+
+describe('存储后端配置错误', () => {
+  it('surfaces the sign error detail as 503 STORAGE_UNAVAILABLE', async () => {
+    stubFetch({ rpc: { contract_attachment_location: LOCATION_ENVELOPE } });
+
+    const response = await call(path(OPS_ROUTES.completeOpsContractAttachment.path), {
+      method: 'POST',
+      headers: IDEMPOTENCY_KEY,
+      body: {},
+      bindings: { STORAGE_BACKEND: 'minio' } as unknown as CallOptions['bindings'],
+    });
+
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: 'INTERNAL_ERROR',
+      details: { reason: 'STORAGE_UNAVAILABLE', bucket: 'tenant-files', key: '<config>' },
+    });
+  });
+});
+
+describe('出站转换的空值', () => {
+  it('keeps a missing sales owner as null', async () => {
+    stubFetch({
+      rpc: {
+        get_contract: {
+          status: 'ok',
+          contract: contractRow({ sales_owner: null }),
+          items: [contractItemRow()],
+          receivable_summary: null,
+          receivables: [],
+          subscriptions: [],
+          licenses: [],
+          attachments: [],
+        },
+      },
+    });
+
+    const response = await call(path(OPS_ROUTES.getOpsContract.path));
+
+    expect(response.status).toBe(200);
+    expect(response.body.contract.salesOwner).toBeNull();
+    expect(response.body.contract.salesMode).toBe('saas');
+  });
+});

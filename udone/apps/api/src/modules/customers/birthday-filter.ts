@@ -55,6 +55,9 @@ export function customerBirthdayRanges(
     const from =
       year === today.getUTCFullYear() && month === monthOf(today) ? today.getUTCDate() : 1;
     const to = year === end.getUTCFullYear() && month === monthOf(end) ? end.getUTCDate() : lastDay;
+    // from 只在本月那一段取「今天几号」，而 to 在跨月场景下恒为该月末日（≥ 今天的日）；
+    // 其余月份 from 恒为 1，to 恒 ≥ 1。同月情形已在第 46 行提前返回，故 to < from 不可达。
+    /* v8 ignore next 1 */
     if (to >= from) ranges.push({ from: month * 100 + from, to: month * 100 + to });
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
     // 跨年时月份回绕，用「已越过 end」判断收尾，避免死循环。
