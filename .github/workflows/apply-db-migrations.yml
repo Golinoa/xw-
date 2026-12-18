@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs / reload-pgrst / count-auto-lock / probe-refund / reconcile-holds"
+        description: "dry-run / apply / probe / history / history-apply / verify / cleanup-probes / storage / storage-apply / inspect-order-rpcs / reload-pgrst / count-auto-lock / probe-refund / probe-role-split / reconcile-holds"
         required: true
         default: "dry-run"
         type: choice
@@ -39,6 +39,7 @@ on:
           - reload-pgrst
           - count-auto-lock
           - probe-refund
+          - probe-role-split
           - reconcile-holds
 
 permissions:
@@ -81,6 +82,7 @@ jobs:
             inspect-order-rpcs) node scripts/db/inspect-order-rpcs.mjs ;;
             count-auto-lock) node scripts/db/count-auto-lock-candidates.mjs ;;
             probe-refund) node scripts/db/probe-refund-sql.mjs ;;
+            probe-role-split) node scripts/db/probe-role-split.mjs --apply ;;
             reconcile-holds) node scripts/db/reconcile-line-holds.mjs --apply ;;
             reload-pgrst) node scripts/db/reload-postgrest-schema.mjs ;;
             *) node scripts/db/apply-migrations.mjs --dry-run ;;
