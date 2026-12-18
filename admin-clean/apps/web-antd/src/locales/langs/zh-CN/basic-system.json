@@ -101,6 +101,7 @@
     "disable": "停用",
     "enable": "启用",
     "manageReadOnly": "当前账号没有成员管理权限，只能查看。",
+    "memberNoName": "未命名成员",
     "lastAdminHint": "这是公司里唯一的管理员。要改岗或停用，请先在成员里把另一位成员设为管理员。",
     "lastAdminBlocked": "这是公司里唯一的管理员：请先把另一位成员设为管理员，再改岗或停用。",
     "lastAdminDisableBlocked": "唯一的管理员不能停用：请先把另一位成员设为管理员。",

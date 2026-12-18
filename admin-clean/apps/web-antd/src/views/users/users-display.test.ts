@@ -100,14 +100,16 @@ describe('memberName', () => {
     expect(memberName(makeMember())).toBe('马总');
   });
 
-  it('没有显示名时退回用户 ID 前 8 位加省略号，不伪造姓名', () => {
-    expect(memberName(makeMember({ displayName: undefined, userId: 'abcdefghijklmn' }))).toBe(
-      'abcdefgh…',
-    );
+  it('没有显示名时返回空串，列表渲染「未命名成员」而不是用户 ID 片段', () => {
+    expect(memberName(makeMember({ displayName: undefined, userId: 'abcdefghijklmn' }))).toBe('');
   });
 
-  it('用户 ID 很短时原样返回', () => {
-    expect(memberName(makeMember({ displayName: '   ', userId: 'abc' }))).toBe('abc');
+  it('显示名只有空格时同样视为没有显示名', () => {
+    expect(memberName(makeMember({ displayName: '   ', userId: 'abc' }))).toBe('');
+  });
+
+  it('显示名两端空白被裁掉', () => {
+    expect(memberName(makeMember({ displayName: '  马总  ' }))).toBe('马总');
   });
 });
 

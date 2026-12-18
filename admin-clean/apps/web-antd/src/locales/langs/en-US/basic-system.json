@@ -101,6 +101,7 @@
     "disable": "Disable",
     "enable": "Enable",
     "manageReadOnly": "This account can view members but not manage them.",
+    "memberNoName": "Unnamed member",
     "lastAdminHint": "This is the only administrator. Promote another member to administrator before changing this role or disabling it.",
     "lastAdminBlocked": "This is the only administrator: promote another member to administrator first.",
     "lastAdminDisableBlocked": "The only administrator cannot be disabled: promote another member to administrator first.",

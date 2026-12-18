@@ -53,13 +53,12 @@ export function countMembers(members: readonly OrganizationMember[]): MemberCoun
 /**
  * 成员展示名。
  *
- * `displayName` 是可选的：没有显示名时退回用户 ID 的前 8 位并加省略号，
- * 既不伪造姓名，也不让表格出现空白单元格。
+ * `displayName` 是可选的。没有显示名时返回空串，由表格渲染成「未命名成员」：
+ * 以前退回用户 ID 前 8 位，线上看到的是 `fd6a4bad…` 这种像乱码的东西，
+ * 既不能辨认是谁，也让人以为是系统坏了。ID 只留在详情与接口里，不进列表。
  */
 export function memberName(member: OrganizationMember): string {
-  const name = (member.displayName ?? '').trim();
-  if (name) return name;
-  return member.userId.length > 8 ? `${member.userId.slice(0, 8)}…` : member.userId;
+  return (member.displayName ?? '').trim();
 }
 
 /** 角色展示：优先走 shell.role.* 语言包（与左侧菜单同一套文案），缺失时退回角色代码。 */

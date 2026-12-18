@@ -507,7 +507,7 @@ onMounted(load);
               </thead>
               <tbody>
                 <tr v-for="record in visibleMembers" :key="record.userId">
-                  <td>{{ memberName(record) }}</td>
+                  <td>{{ memberName(record) || $t('basic-system.users.memberNoName') }}</td>
                   <td>{{ memberCompanyLabel(companyName, organizationId) }}</td>
                   <td>{{ record.userId }}</td>
                   <td>{{ $t(memberRoleLabelKey(record.role)) }}</td>
@@ -713,7 +713,11 @@ onMounted(load);
       v-model:open="editOpen"
       :confirm-loading="busy"
       :ok-text="$t('basic-system.users.editSubmit')"
-      :title="$t('basic-system.users.editTitle', { name: editing ? memberName(editing) : '' })"
+      :title="
+        $t('basic-system.users.editTitle', {
+          name: editing ? memberName(editing) || $t('basic-system.users.memberNoName') : '',
+        })
+      "
       @ok="submitEdit"
     >
       <div v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</div>
