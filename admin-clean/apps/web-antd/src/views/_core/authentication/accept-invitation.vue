@@ -62,11 +62,8 @@ async function submitLogin() {
   }
   submitting.value = true;
   try {
-    // 传空回调是为了不让 authLogin 自己跳首页：这里下一步是设密码，跳走邀请就接不上了。
-    await authStore.authLogin(
-      { password: temporaryPassword.value, username: email.value.trim() },
-      () => undefined,
-    );
+    // 只换会话、不拉 /api/me：人还不是成员，me 会 401（见 store 里 signInInvitee 的注释）。
+    await authStore.signInInvitee(email.value.trim(), temporaryPassword.value);
     stage.value = 'password';
   } catch (error_) {
     errorText.value =

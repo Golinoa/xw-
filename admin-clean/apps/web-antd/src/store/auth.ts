@@ -309,6 +309,38 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /**
+   * 被邀请人用临时密码换一个会话，**不拉 `/api/me`**。
+   *
+   * 不能用 authLogin：它走 applySession → loadMemberships → `/api/me`，
+   * 而这时候人还不是任何组织的成员，me 直接 401，整条接受邀请的流程会断在第一步。
+   * 这里只把 Supabase 会话与 accessToken 落进 store，后面的 setInitialPassword /
+   * acceptInvitation 都靠这个 token；接受成功后再 loadMemberships 就正常了。
+   */
+  async function signInInvitee(email: string, password: string) {
+    if (!authClient) {
+      throw new ApiClientError(
+        'AUTH_REQUIRED',
+        '登录服务尚未配置：缺少 VITE_SUPABASE_URL 或 VITE_SUPABASE_PUBLISHABLE_KEY',
+        500,
+      );
+    }
+    const result = await authClient.auth.signInWithPassword({
+      email: normalizeIdentifier(email),
+      password,
+    });
+    if (result.error) {
+      // Supabase 把「密码错」「邮箱未确认」都放在同一个 error 里，统一归成凭据问题。
+      throw new ApiClientError('INVALID_CREDENTIALS', '账号或密码错误，或账号暂不可用', 401);
+    }
+    if (!result.data.session) {
+      throw new ApiClientError('AUTH_REQUIRED', '登录服务未返回会话', 500);
+    }
+    session.value = result.data.session;
+    accessStore.setAccessToken(result.data.session.access_token);
+    return result.data.session;
+  }
+
+  /**
    * 登录。失败时抛出带 `code`/`status` 的错误，由登录页内联呈现，
    * 这里不弹全局 toast——否则会遮挡表单并丢失已填内容。
    */
@@ -679,6 +711,7 @@ export const useAuthStore = defineStore('auth', () => {
     session,
     setInitialPassword,
     sessionState,
+    signInInvitee,
     switchOrganization,
     updateMember,
     updatePassword,
