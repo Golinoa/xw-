@@ -50,7 +50,7 @@ describe('member service', () => {
       expiresAt: '2026-10-12T00:00:00Z',
       created: true,
       delivery: 'email',
-      acceptUrl: 'https://app.example.test/login?invitationId=invite-1',
+      acceptUrl: 'https://app.example.test/accept-invitation?invitationId=invite-1',
       temporaryPassword: null,
     });
 
@@ -65,7 +65,7 @@ describe('member service', () => {
     expect(String(fetcher.mock.calls[1]?.[0])).toContain('/auth/v1/invite?redirect_to=');
     const inviteUrl = new URL(String(fetcher.mock.calls[1]?.[0]));
     expect(inviteUrl.searchParams.get('redirect_to')).toBe(
-      'https://app.example.test/login?invitationId=invite-1',
+      'https://app.example.test/accept-invitation?invitationId=invite-1',
     );
   });
 
@@ -200,7 +200,9 @@ describe('member service', () => {
     );
 
     expect(invitation.delivery).toBe('manual');
-    expect(invitation.acceptUrl).toBe('https://app.example.test/login?invitationId=invite-3');
+    expect(invitation.acceptUrl).toBe(
+      'https://app.example.test/accept-invitation?invitationId=invite-3',
+    );
     expect(invitation.temporaryPassword).toMatch(/^Ud[0-9a-f]{18}!9$/);
     const provisionUrl = String(fetcher.mock.calls[2]?.[0]);
     expect(provisionUrl).toContain('/auth/v1/admin/users');
@@ -262,7 +264,9 @@ describe('member service', () => {
 
     expect(invitation.delivery).toBe('manual');
     expect(invitation.temporaryPassword).toBeNull();
-    expect(invitation.acceptUrl).toBe('https://app.example.test/login?invitationId=invite-5');
+    expect(invitation.acceptUrl).toBe(
+      'https://app.example.test/accept-invitation?invitationId=invite-5',
+    );
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
@@ -913,7 +917,7 @@ describe('member service 的邀请历史与善后', () => {
       status: 'pending',
       expiresAt: '2026-11-01T00:00:00Z',
       created: false,
-      acceptUrl: 'https://app.example.test/login?invitationId=invite-9',
+      acceptUrl: 'https://app.example.test/accept-invitation?invitationId=invite-9',
       delivery: 'email',
       temporaryPassword: null,
     });
@@ -967,7 +971,9 @@ describe('member service 的邀请历史与善后', () => {
 
     expect(invitation.delivery).toBe('manual');
     expect(invitation.temporaryPassword).toMatch(/^Ud[0-9a-f]{18}!9$/);
-    expect(invitation.acceptUrl).toBe('https://app.example.test/login?invitationId=invite-9');
+    expect(invitation.acceptUrl).toBe(
+      'https://app.example.test/accept-invitation?invitationId=invite-9',
+    );
     expect(String(fetcher.mock.calls[2]?.[0])).toContain('/auth/v1/admin/users');
     // 邮件失败必须留日志，否则线上只知道「没收到信」，不知道是哪一步被拒。
     expect(String(warn.mock.calls.at(-1)?.[0] ?? '')).toContain('[invite] email delivery');
@@ -990,7 +996,7 @@ describe('member service 的邀请历史与善后', () => {
     expect(JSON.parse(String(fetcher.mock.calls[3]?.[1]?.body))).toEqual({
       type: 'magiclink',
       email: 'staff@example.test',
-      options: { redirect_to: 'https://app.example.test/login?invitationId=invite-9' },
+      options: { redirect_to: 'https://app.example.test/accept-invitation?invitationId=invite-9' },
     });
     warn.mockRestore();
   });
@@ -1015,7 +1021,9 @@ describe('member service 的邀请历史与善后', () => {
     const invitation = await resendInvitation(environment, 'admin-user-jwt', 'org-1', 'invite-9');
 
     // 非字符串一律当没拿到：把它拼进 href 只会得到一个坏的跳转。
-    expect(invitation.acceptUrl).toBe('https://app.example.test/login?invitationId=invite-9');
+    expect(invitation.acceptUrl).toBe(
+      'https://app.example.test/accept-invitation?invitationId=invite-9',
+    );
     expect(invitation.temporaryPassword).toBeNull();
     warn.mockRestore();
   });
@@ -1032,7 +1040,7 @@ describe('member service 的邀请历史与善后', () => {
     expect(invitation).toMatchObject({
       delivery: 'manual',
       temporaryPassword: null,
-      acceptUrl: 'https://app.example.test/login?invitationId=invite-9',
+      acceptUrl: 'https://app.example.test/accept-invitation?invitationId=invite-9',
     });
     expect(String(warn.mock.calls.at(-1)?.[0] ?? '')).toContain(
       '[invite] login link body unreadable',
@@ -1047,7 +1055,9 @@ describe('member service 的邀请历史与善后', () => {
 
     const invitation = await resendInvitation(environment, 'admin-user-jwt', 'org-1', 'invite-9');
 
-    expect(invitation.acceptUrl).toBe('https://app.example.test/login?invitationId=invite-9');
+    expect(invitation.acceptUrl).toBe(
+      'https://app.example.test/accept-invitation?invitationId=invite-9',
+    );
     const line = String(warn.mock.calls.at(-1)?.[0] ?? '');
     expect(line).toContain('[invite] login link unavailable');
     expect(line).toContain('status=500');
@@ -1070,7 +1080,7 @@ describe('member service 的邀请历史与善后', () => {
     expect(invitation).toMatchObject({
       delivery: 'manual',
       temporaryPassword: null,
-      acceptUrl: 'https://app.example.test/login?invitationId=invite-9',
+      acceptUrl: 'https://app.example.test/accept-invitation?invitationId=invite-9',
     });
     expect(fetcher).toHaveBeenCalledOnce();
   });

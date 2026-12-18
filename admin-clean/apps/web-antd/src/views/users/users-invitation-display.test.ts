@@ -11,6 +11,7 @@ import {
   canRevoke,
   invitationAcceptedText,
   invitationExpiryText,
+  invitationShareText,
   invitationStatusClass,
   invitationStatusLabelKey,
   isInvitationConflict,
@@ -175,5 +176,73 @@ describe('isInvitationConflict', () => {
   it('根本不是 ApiClientError 时不算冲突', () => {
     expect(isInvitationConflict(new Error('boom'))).toBe(false);
     expect(isInvitationConflict('boom')).toBe(false);
+  });
+});
+describe('invitationShareText', () => {
+  const labels = {
+    email: '邮箱',
+    expiresAt: '有效期至',
+    hint: '请打开链接登录后设置密码',
+    link: '链接',
+    password: '初始密码',
+  };
+
+  function makeInvitation(overrides: Record<string, unknown> = {}) {
+    return {
+      acceptUrl: 'https://app.example.test/accept-invitation?invitationId=inv-1',
+      delivery: 'manual' as const,
+      expiresAt: '2026-03-08T08:00:00.000Z',
+      id: 'inv-1',
+      status: 'pending' as const,
+      temporaryPassword: 'Ud7a1d33a0da074de2be!9',
+      ...overrides,
+    } as never;
+  }
+
+  it('把提示、邮箱、链接、密码、有效期按顺序拼成一段', () => {
+    const text = invitationShareText(makeInvitation(), 'guest@example.com', labels);
+    const lines = text.split('\n');
+    expect(lines[0]).toBe('请打开链接登录后设置密码');
+    expect(lines[1]).toBe('');
+    expect(lines).toContain('邮箱: guest@example.com');
+    expect(lines).toContain('链接: https://app.example.test/accept-invitation?invitationId=inv-1');
+    expect(lines).toContain('初始密码: Ud7a1d33a0da074de2be!9');
+    expect(lines.at(-1)).toBe('有效期至: ' + formatDateTime('2026-03-08T08:00:00.000Z'));
+  });
+
+  it('没有链接时整行跳过，不留空标签', () => {
+    const text = invitationShareText(makeInvitation({ acceptUrl: null }), 'guest@example.com', labels);
+    // 断言标签行而不是「链接」两个字：提示语里本来就有「链接」这个词。
+    expect(text).not.toContain('链接: ');
+    expect(text).toContain('初始密码:');
+  });
+
+  it('没有临时密码时同样整行跳过（邮箱已有账号的情况）', () => {
+    const text = invitationShareText(
+      makeInvitation({ temporaryPassword: null, delivery: 'reused' }),
+      'guest@example.com',
+      labels,
+    );
+    expect(text).not.toContain('初始密码');
+    expect(text).toContain('邮箱: guest@example.com');
+  });
+});
+
+describe('invitationShareText 的邮箱缺省', () => {
+  it('没有邮箱时跳过邮箱行（重发的列表行拿不到地址也不会留空标签）', () => {
+    const text = invitationShareText(
+      {
+        acceptUrl: 'https://app.example.test/accept-invitation?invitationId=inv-2',
+        delivery: 'manual',
+        expiresAt: '2026-03-08T08:00:00.000Z',
+        id: 'inv-2',
+        status: 'pending',
+        temporaryPassword: 'Ud7a1d33a0da074de2be!9',
+      } as never,
+      '   ',
+      { email: '邮箱', expiresAt: '有效期至', hint: '提示', link: '链接', password: '初始密码' },
+    );
+    expect(text).not.toContain('邮箱: ');
+    expect(text).toContain('链接: ');
   });
 });

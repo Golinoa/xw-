@@ -89,6 +89,21 @@ const coreRoutes: RouteRecordRaw[] = [
     },
   },
   /**
+   * 接受邀请：被邀请人凭管理员转达的临时密码登录 → 设置自己的密码 → 接受邀请。
+   *
+   * 放在 core 路由里是因为未登录也要能进来（守卫对 core 路由直接放行）；
+   * 它不是业务页面，所以不进左侧菜单、不进标签页。
+   */
+  {
+    name: 'AcceptInvitation',
+    path: '/accept-invitation',
+    component: () => import('#/views/_core/authentication/accept-invitation.vue'),
+    meta: {
+      hideInTab: true,
+      title: '接受邀请 - 有单·旅游管理系统',
+    },
+  },
+  /**
    * 403 拒绝页。
    *
    * 本阶段无权限一律走 404（见 `fallbackNotFoundRoute` 注释），

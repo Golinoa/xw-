@@ -37,6 +37,7 @@ import {
   canRevoke,
   invitationAcceptedText,
   invitationExpiryText,
+  invitationShareText,
   invitationStatusClass,
   invitationStatusLabelKey,
   isInvitationConflict,
@@ -69,6 +70,8 @@ const filters = reactive<{
 const inviteOpen = ref(false);
 /** 邮件通道不可用时的降级结果：链接 + 一次性密码，只能在这里展示一次。 */
 const inviteResult = ref<null | OrganizationInvitation>(null);
+/** 回执弹框里要一起转发出去的邮箱：新建时取输入框，重发时取列表行。 */
+const inviteResultEmail = ref('');
 /** 结果弹框的标题：新建邀请与重发邀请的结论不同，不能说成同一件事。 */
 const inviteResultTitleKey = ref('basic-system.users.inviteManualTitle');
 const inviteEmail = ref('');
@@ -271,6 +274,7 @@ async function submitInvite() {
     } else {
       inviteResultTitleKey.value = 'basic-system.users.inviteManualTitle';
       inviteResult.value = invitation;
+      inviteResultEmail.value = inviteEmail.value.trim();
     }
     await load();
   } catch (error) {
@@ -298,6 +302,7 @@ async function resendInvitation(invitation: OrganizationInvitationRecord) {
     } else {
       inviteResultTitleKey.value = 'basic-system.users.inviteResendResultTitle';
       inviteResult.value = result.invitation;
+      inviteResultEmail.value = invitation.email;
     }
     await loadInvitations();
   } catch (error) {
@@ -331,6 +336,25 @@ async function revokeInvitation(invitation: OrganizationInvitationRecord) {
     invitationBusyId.value = '';
     await loadInvitations();
   }
+}
+
+/**
+ * 把「链接 + 临时密码 + 有效期」拼成一段话复制走。
+ *
+ * 单独复制链接和单独复制密码，转发时很容易只发出一半；拼好的一段粘进微信
+ * 就是完整的一次通知，对方照着做就能完成首次登录并设置自己的密码。
+ */
+function copyFullInvitation() {
+  if (!inviteResult.value) return;
+  void copyInvite(
+    invitationShareText(inviteResult.value, inviteResultEmail.value, {
+      email: $t('basic-system.users.inviteShareEmail'),
+      expiresAt: $t('basic-system.users.inviteShareExpiresAt'),
+      hint: $t('basic-system.users.inviteShareHint'),
+      link: $t('basic-system.users.inviteShareLink'),
+      password: $t('basic-system.users.inviteSharePassword'),
+    }),
+  );
 }
 
 async function copyInvite(text: string) {
@@ -702,7 +726,11 @@ onMounted(load);
         <p class="text-muted small mb-0">
           {{ $t('basic-system.users.inviteExpiresAt', { expiresAt: inviteResult.expiresAt }) }}
         </p>
-        <div class="d-flex justify-content-end mt-3">
+        <p class="text-muted small mb-0">{{ $t('basic-system.users.inviteShareHint') }}</p>
+        <div class="d-flex justify-content-between mt-3">
+          <Button data-testid="invite-copy-all" @click="copyFullInvitation">
+            {{ $t('basic-system.users.inviteShare') }}
+          </Button>
           <Button type="primary" @click="closeInviteResult">
             {{ $t('basic-system.users.inviteClose') }}
           </Button>

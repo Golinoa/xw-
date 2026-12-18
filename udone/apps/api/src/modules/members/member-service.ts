@@ -100,14 +100,20 @@ async function rpc<T>(
   }
 }
 
-/** 邀请接受链接；没配 APP_BASE_URL 时为空，前端只展示邀请信息不展示链接。 */
+/**
+ * 邀请接受链接；没配 APP_BASE_URL 时为空，前端只展示邀请信息不展示链接。
+ *
+ * 指向 /accept-invitation 而不是登录页：被邀请人手里只有临时密码，
+ * 登录页只会把人送进系统，没有设置自己密码的地方。接受页把
+ * 「临时密码换会话 → 设置自己的密码 → 接受邀请」串成一条路。
+ */
 function invitationRedirect(
   environment: ApiEnvironment['Bindings'],
   invitationId: string,
 ): null | string {
   const base = environment.APP_BASE_URL;
   if (!base) return null;
-  return `${base.replace(/\/$/, '')}/login?invitationId=${encodeURIComponent(invitationId)}`;
+  return `${base.replace(/\/$/, '')}/accept-invitation?invitationId=${encodeURIComponent(invitationId)}`;
 }
 
 /**

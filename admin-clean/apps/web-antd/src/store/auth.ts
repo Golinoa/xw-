@@ -486,6 +486,34 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * 接受邀请时设置自己的密码。
+   *
+   * 与 updatePassword 的区别：那个是「改密码」，改完必须 signOut 逼用户用新密码重登；
+   * 这里刚用临时密码换到会话，紧接着还要用同一个会话去接受邀请，一旦登出 invitationId 就丢了。
+   * 所以只更新、不登出，让调用方接着走 acceptInvitation。
+   */
+  async function setInitialPassword(password: string) {
+    if (!authClient) {
+      notice.value = '密码设置暂不可用';
+      return false;
+    }
+    loginLoading.value = true;
+    try {
+      const result = await authClient.auth.updateUser({ password });
+      if (result.error) {
+        throw result.error;
+      }
+      notice.value = '密码已设置，下次请用新密码登录。';
+      return true;
+    } catch {
+      notice.value = '密码设置失败，请重试或联系管理员重新邀请';
+      return false;
+    } finally {
+      loginLoading.value = false;
+    }
+  }
+
   async function acceptInvitation(invitationId: string) {
     try {
       await api.call('acceptInvitation', { params: { invitationId } });
@@ -649,6 +677,7 @@ export const useAuthStore = defineStore('auth', () => {
     recoveryMode,
     resetPassword,
     session,
+    setInitialPassword,
     sessionState,
     switchOrganization,
     updateMember,

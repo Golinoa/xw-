@@ -1,4 +1,4 @@
-import type { OrganizationInvitationRecord } from '@erp/contracts';
+import type { OrganizationInvitation, OrganizationInvitationRecord } from '@erp/contracts';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime } from '#/lib/format';
@@ -120,4 +120,40 @@ export function sortInvitations(
 export function isInvitationConflict(error: unknown): boolean {
   if (!(error instanceof ApiClientError)) return false;
   return error.code === 'CONFLICT' || error.status === 409;
+}
+/** 一次复制过去的信息，管理员直接粘到微信/邮件里，不要求对方拼字段。 */
+export interface InvitationShareLabels {
+  email: string;
+  expiresAt: string;
+  hint: string;
+  link: string;
+  password: string;
+}
+
+/**
+ * 拼一段可直接转发的邀请信息。
+ *
+ * 缺链接或缺临时密码时**跳过整行**而不是留空：手抄一条不存在的链接，
+ * 比明确缺少更难排查。标签由调用方传入，函数本身不碰 i18n，
+ * 这样中文、英文、以后加的第三种语言都只是不同的 labels。
+ */
+export function invitationShareText(
+  invitation: OrganizationInvitation,
+  address: string,
+  labels: InvitationShareLabels,
+): string {
+  // 邀请回执里只有链接与一次性密码，邮箱要由调用方带上（新建邀请用输入框、重发用列表行）。
+  const lines = [labels.hint, ''];
+  const email = address.trim();
+  if (email) {
+    lines.push(`${labels.email}: ${email}`);
+  }
+  if (invitation.acceptUrl) {
+    lines.push(`${labels.link}: ${invitation.acceptUrl}`);
+  }
+  if (invitation.temporaryPassword) {
+    lines.push(`${labels.password}: ${invitation.temporaryPassword}`);
+  }
+  lines.push(`${labels.expiresAt}: ${formatDateTime(invitation.expiresAt)}`);
+  return lines.join('\n');
 }
