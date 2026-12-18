@@ -35,5 +35,9 @@ export function rewriteSharedLink(
   );
   if (!target) return null;
   // 查询串要搬进 hash：hash 路由只从 `#` 之后解析 path 与 query。
-  return `${location.origin}${location.pathname}${location.search}#${target}${location.search}`;
+  // 部署前缀 = 匹配到的页面路径之前的部分（根部署是空串，/ops/ 这类子目录部署是 `/ops`）。
+  const base = path.slice(0, path.length - target.length);
+  // 查询串要搬进 hash：hash 路由只从 `#` 之后解析 path 与 query。
+  // 路径必须回到站点根：留在 /accept-invitation 上，浏览器会当目录解析相对资源，落地页白屏。
+  return `${location.origin}${base}/#${target}${location.search}`;
 }

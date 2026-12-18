@@ -20,7 +20,7 @@ describe('rewriteSharedLink', () => {
         },
         true,
       ),
-    ).toBe('https://oms.example.test/accept-invitation?invitationId=abc#/accept-invitation?invitationId=abc');
+    ).toBe('https://oms.example.test/#/accept-invitation?invitationId=abc');
   });
 
   it('带 VITE_BASE 前缀的子目录部署同样能认出来', () => {
@@ -34,7 +34,7 @@ describe('rewriteSharedLink', () => {
         },
         true,
       ),
-    ).toBe('https://oms.example.test/ops/accept-invitation/?invitationId=abc#/accept-invitation?invitationId=abc');
+    ).toBe('https://oms.example.test/ops/#/accept-invitation?invitationId=abc');
   });
 
   it('web history 部署（开发环境）不改写', () => {
