@@ -44,17 +44,30 @@ where version like '${prefix}%'
 order by version`;
 }
 
+export function buildColumnSql() {
+  return `select column_name, data_type
+from information_schema.columns
+where table_schema = 'public' and table_name = 'organization_invitations'
+order by ordinal_position`;
+}
+
+/**
+ * 探针邀请按「整行文本包含前缀」匹配：organization_invitations 到底把邮箱存成哪一列
+ * 没有契约保证（线上实测没有 email 列），按行匹配不必猜列名，也不会误伤别的行。
+ */
 export function buildProbeListSql(prefix = PROBE_EMAIL_PREFIX) {
-  return `select id, email, requested_role, status, created_at
-from public.organization_invitations
-where email like '${prefix}%'
-order by created_at`;
+  return `select to_jsonb(i) as row
+from public.organization_invitations i
+where to_jsonb(i)::text like '%${prefix}%'
+order by to_jsonb(i)::text`;
 }
 
 export function buildProbeDeleteSql(prefix = PROBE_EMAIL_PREFIX) {
   return [
-    `delete from public.organization_invitations where email like '${prefix}%' returning id, email`,
-    `delete from auth.users where email like '${prefix}%' returning id, email`,
+    `delete from public.organization_invitations i
+where to_jsonb(i)::text like '%${prefix}%'
+returning to_jsonb(i) as row`,
+    `delete from auth.users u where u.email like '${prefix}%' returning u.id, u.email`,
   ];
 }
 
@@ -94,6 +107,7 @@ export async function probeRoleSplit({
 
   const functions = await run(buildFunctionSql());
   log('functions ' + JSON.stringify(functions));
+  log('invitation_columns ' + JSON.stringify(await run(buildColumnSql())));
   const constraints = await run(buildConstraintSql());
   const roleCheck = constraints.filter((row) => String(row.definition).includes('role'));
   log('role_constraints ' + JSON.stringify(roleCheck));
