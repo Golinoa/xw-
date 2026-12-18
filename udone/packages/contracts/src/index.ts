@@ -30,6 +30,7 @@ export * from './ops';
 export * from './organizations';
 export * from './pagination';
 export * from './permissions';
+export * from './profile';
 export * from './role-permissions';
 export * from './regions';
 export * from './reports';

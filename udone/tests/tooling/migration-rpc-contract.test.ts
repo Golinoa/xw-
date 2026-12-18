@@ -545,7 +545,10 @@ function collectCallSites(relativePath: string, source: string): CallSite[] {
       });
       continue;
     }
-    if (shape.unreadable || shape.keys.length === 0) {
+    // body: {} 是能读懂的实参：键集为空，只和无入参函数对得上。
+    // 早先把它一并当成动态 body，等于放过了一个可以真比对的机会，
+    // 结果每个无参 RPC 都得往白名单里塞一条（get_my_profile 就是这么冒出来的）。
+    if (shape.unreadable) {
       sites.push({
         kind: 'skipped',
         file: relativePath,

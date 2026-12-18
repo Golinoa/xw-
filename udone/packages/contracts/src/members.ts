@@ -15,6 +15,14 @@ export const createOrganizationInvitationRequestSchema = z.object({
 export const updateOrganizationMemberRequestSchema = z.object({
   role: memberRoleSchema,
   status: memberStatusSchema,
+  /**
+   * 显示名（昵称）。以前这里只有角色和状态，管理员改了人却改不了名，列表里没填过资料的人
+   * 只能显示用户 ID 前 8 位。
+   *
+   * 传空串表示清空，回到「没有昵称」的状态；上限 40 与 public.profiles.display_name 的
+   * 约束、set_member_display_name 的校验保持一致，别在三处写三个数。
+   */
+  displayName: z.string().trim().max(40).optional(),
 });
 
 /** 单条成员记录。列表与更新响应共用同一结构。 */
@@ -62,6 +70,43 @@ export const invitationParamsSchema = z.object({
   invitationId: z.string().trim().min(1).max(128),
 });
 
+/** 邀请在库里的真实状态。列表要展示历史，所以不再是单一 literal。 */
+export const invitationRecordStatusSchema = z.enum(['pending', 'accepted', 'revoked', 'expired']);
+
+/**
+ * 邀请列表里的一行。
+ *
+ * 与 organizationInvitationSchema 的区别：那一个是「刚刚创建邀请」的投递回执（带一次性密码），
+ * 这一个是「现在还有哪些邀请」，所以带创建人、创建时间与接受时间，不带密码。
+ */
+export const organizationInvitationRecordSchema = z.object({
+  id: z.string().min(1),
+  email: z.string().min(1),
+  role: memberRoleSchema,
+  status: invitationRecordStatusSchema,
+  expiresAt: z.string().min(1),
+  createdAt: z.string().min(1),
+  acceptedAt: z.string().nullable(),
+  /** 邀请人的显示名；未填资料时为 null。 */
+  invitedByName: z.string().nullable(),
+  /**
+   * 服务端按 now() 判出来的过期标记。status 还是 pending 但已过有效期时这里为 true——
+   * 数据库里没有定时任务把 pending 改成 expired，界面不能靠 status 猜。
+   */
+  expired: z.boolean(),
+});
+
+export const organizationInvitationListResponseSchema = z.object({
+  invitations: z.array(organizationInvitationRecordSchema),
+});
+
+export const revokeInvitationResponseSchema = z.object({
+  invitation: z.object({
+    id: z.string().min(1),
+    status: invitationRecordStatusSchema,
+  }),
+});
+
 export const membershipSchema = z.object({
   organizationId: z.string().min(1),
   role: memberRoleSchema,
@@ -74,4 +119,8 @@ export type OrganizationMember = z.infer<typeof organizationMemberSchema>;
 export type OrganizationInvitation = z.infer<typeof organizationInvitationSchema>;
 export type OrganizationInvitationResponse = z.infer<typeof invitationResponseSchema>;
 export type OrganizationMemberUpdateResponse = z.infer<typeof memberUpdateResponseSchema>;
+export type OrganizationInvitationRecord = z.infer<typeof organizationInvitationRecordSchema>;
+export type OrganizationInvitationListResponse = z.infer<
+  typeof organizationInvitationListResponseSchema
+>;
 export type Membership = z.infer<typeof membershipSchema>;

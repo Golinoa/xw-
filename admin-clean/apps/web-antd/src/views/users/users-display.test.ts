@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMemberUpdate,
   countMembers,
+  displayNamePatch,
   filterMembers,
   isInviteEmailValid,
   isLastActiveAdmin,
@@ -12,6 +13,8 @@ import {
   memberCompanyLabel,
   memberName,
   memberRoleLabelKey,
+  memberStatusClass,
+  memberStatusLabelKey,
   memberUpdateBlock,
   needsDisableConfirm,
   normalizeInviteEmail,
@@ -115,6 +118,26 @@ describe('memberRoleLabelKey', () => {
   });
 });
 
+describe('memberStatusLabelKey / memberStatusClass', () => {
+  it('启用与停用各有自己的文案键', () => {
+    expect(memberStatusLabelKey(makeMember({ status: 'active' }))).toBe(
+      'basic-system.users.statusActive',
+    );
+    expect(memberStatusLabelKey(makeMember({ status: 'disabled' }))).toBe(
+      'basic-system.users.statusDisabled',
+    );
+  });
+
+  it('启用用成功色、停用用次要色，列表与弹窗共用同一套', () => {
+    expect(memberStatusClass(makeMember({ status: 'active' }))).toBe(
+      'badge bg-success-subtle text-success',
+    );
+    expect(memberStatusClass(makeMember({ status: 'disabled' }))).toBe(
+      'badge bg-secondary-subtle text-secondary',
+    );
+  });
+});
+
 describe('邀请邮箱校验', () => {
   it('trim 并转小写，与契约一致', () => {
     expect(normalizeInviteEmail('  Foo@Bar.COM ')).toBe('foo@bar.com');
@@ -135,10 +158,59 @@ describe('邀请邮箱校验', () => {
 describe('buildMemberUpdate', () => {
   it('角色与状态同时给出，满足 PATCH 契约要求', () => {
     const member = makeMember({ role: 'sales', status: 'disabled' });
-    expect(buildMemberUpdate(member, 'finance', 'active')).toEqual({
+    expect(buildMemberUpdate(member, { role: 'finance', status: 'active' })).toEqual({
       role: 'finance',
       status: 'active',
     });
+  });
+
+  it('没动昵称输入框（displayName 为 undefined）时请求体里没有这个字段', () => {
+    const body = buildMemberUpdate(makeMember({ displayName: '马总' }), {
+      role: 'sales',
+      status: 'active',
+    });
+    expect('displayName' in body).toBe(false);
+    // 契约靠「字段不存在」区分「没改」与「清空」，序列化后也必须真的不见
+    expect(JSON.stringify(body)).not.toContain('displayName');
+  });
+
+  it('改成新昵称时按 trim 后的值提交', () => {
+    expect(
+      buildMemberUpdate(makeMember(), {
+        role: 'admin',
+        status: 'active',
+        displayName: '  马小总  ',
+      }),
+    ).toEqual({ role: 'admin', status: 'active', displayName: '马小总' });
+  });
+
+  it('把已有昵称删空时真的传空串，清空不会被当成「没改」', () => {
+    const body = buildMemberUpdate(makeMember({ displayName: '马总' }), {
+      role: 'admin',
+      status: 'active',
+      displayName: '',
+    });
+    expect('displayName' in body).toBe(true);
+    expect(body.displayName).toBe('');
+    expect(JSON.stringify(body)).toContain('"displayName":""');
+  });
+});
+
+describe('displayNamePatch', () => {
+  it('输入框内容与当前昵称一致（含前后空格）时不提交', () => {
+    expect(displayNamePatch(makeMember({ displayName: '马总' }), ' 马总 ')).toBeUndefined();
+  });
+
+  it('原本没有昵称、输入框也是空时不提交', () => {
+    expect(displayNamePatch(makeMember({ displayName: undefined }), '   ')).toBeUndefined();
+  });
+
+  it('改成新昵称时提交 trim 后的值', () => {
+    expect(displayNamePatch(makeMember({ displayName: '马总' }), ' 小马 ')).toBe('小马');
+  });
+
+  it('把已有昵称删空时提交空串', () => {
+    expect(displayNamePatch(makeMember({ displayName: '马总' }), '')).toBe('');
   });
 });
 
@@ -212,11 +284,14 @@ describe('唯一管理员守卫', () => {
 });
 describe('成员字段的兜底', () => {
   it('未给新状态时沿用成员当前状态', () => {
-    expect(buildMemberUpdate(makeMember({ status: 'disabled' }), 'sales', undefined as never)).toEqual({
+    expect(buildMemberUpdate(makeMember({ status: 'disabled' }), { role: 'sales' })).toEqual({
       role: 'sales',
       status: 'disabled',
     });
-    expect(buildMemberUpdate(makeMember(), 'finance', 'disabled')).toEqual({ role: 'finance', status: 'disabled' });
+    expect(buildMemberUpdate(makeMember(), { role: 'finance', status: 'disabled' })).toEqual({
+      role: 'finance',
+      status: 'disabled',
+    });
   });
 
   it('公司名为空退回组织 ID：超过 8 位截断，8 位以内原样，都没有时给空串', () => {

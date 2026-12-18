@@ -8,6 +8,7 @@ import type { ApiEnvironment } from './middleware/auth';
 import { healthRoutes } from './routes/health';
 import { organizationRoutes } from './routes/organizations';
 import { memberRoutes } from './modules/members/routes';
+import { profileRoutes } from './modules/profile/routes';
 import { rolePermissionsRoutes } from './modules/role-permissions/routes';
 import { companySettingsRoutes } from './modules/company-settings/routes';
 import { approvalRoutes } from './modules/approvals/routes';
@@ -67,6 +68,8 @@ app.onError(errorHandler);
 app.route('/', healthRoutes);
 app.route('/', organizationRoutes);
 app.route('/', memberRoutes);
+// 个人资料接在成员之后：它读的是同一个人在不同组织里的身份，与成员管理共用一套组织上下文。
+app.route('/', profileRoutes);
 app.route('/', rolePermissionsRoutes);
 app.route('/', companySettingsRoutes);
 app.route('/', approvalRoutes);

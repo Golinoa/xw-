@@ -108,6 +108,14 @@ const routes: RouteRecordRaw[] = [
         path: '/settings/password',
       },
       {
+        /* 个人资料与修改密码同层：都不进侧栏（账号下拉是入口），但保留独立 URL，
+           这样侧栏「个人资料」和右上角账号菜单指向同一页，刷新也不会丢。 */
+        component: () => import('#/views/profile/index.vue'),
+        meta: { hideInMenu: true, icon: 'lucide:user-round', order: 19, title: $t('shell.menu.profile') },
+        name: 'Profile',
+        path: '/profile',
+      },
+      {
         component: () => import('#/views/docs/index.vue'),
         meta: { hideInMenu: true, icon: 'lucide:book-open', order: 21, title: $t('shell.menu.docs') },
         name: 'Docs',

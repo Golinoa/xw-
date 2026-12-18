@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 104
+- Migration sources scanned: 105
 - Tables discovered: 83
-- Functions discovered: 364
+- Functions discovered: 370
 - Indexes discovered: 130
 - RLS policies discovered: 110
 - Triggers discovered: 16
@@ -116,3 +116,4 @@
 | `20261216100006_customer_birthday_filter.sql` | — | — | `customers_org_birthday_md_idx` | — | — |
 | `20261216100007_role_permission_catalog.sql` | — | `public.set_role_permissions` | — | — | — |
 | `20261216100008_open_line_views.sql` | — | — | — | — | — |
+| `20261218000001_member_profile_and_invitation_admin.sql` | — | `public.set_self_display_name`, `public.set_member_display_name`, `public.list_organization_invitations`, `public.revoke_organization_invitation`, `public.invitation_resend_target`, `public.get_my_profile` | — | — | — |

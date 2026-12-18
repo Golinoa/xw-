@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 
-import { authContextSchema, meResponseSchema } from '@erp/contracts';
+import { authContextSchema, meResponseSchema, profileResponseSchema } from '@erp/contracts';
 
 /**
  * 认证相关的最小夹具。
@@ -47,7 +47,25 @@ export const fixtureAuthContext = authContextSchema.parse({
 });
 
 /**
- * 装一套认证桩：登录、登出、成员信息、未读通知数。
+ * `/api/profile`：侧栏页脚的服务有效期与右上角的显示名都从这里取。
+ *
+ * 有效期刻意给固定日期：它以前是侧栏里写死的常量，现在成了真实数据，
+ * 用例必须钉住「接口给什么就显示什么」，否则退回硬编码也测不出来。
+ */
+export const fixtureProfile = profileResponseSchema.parse({
+  profile: {
+    userId: 'user-fixture',
+    displayName: '系统管理员',
+    organizationId: 'org-alpha',
+    organizationName: 'Alpha Travel',
+    role: 'admin',
+    serviceEndsOn: '2026-12-14',
+    serviceStatus: 'active',
+  },
+});
+
+/**
+ * 装一套认证桩：登录、登出、成员信息、未读通知数、个人资料。
  *
  * 不覆盖 `/api/*` 的业务端点——那些由各用例自己按需回放，
  * 免得不相关的用例被一张「万能桩」养出假绿。唯一的例外是未读数：它由顶栏
@@ -81,6 +99,8 @@ export async function installAuthStub(
   await page.route('**/api/notifications/unread-count', (route) =>
     fulfillJson(route, { count: 0 }),
   );
+
+  await page.route('**/api/profile', (route) => fulfillJson(route, fixtureProfile));
 
 }
 

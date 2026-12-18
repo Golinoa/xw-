@@ -11,6 +11,7 @@ import { activeNavTarget } from '#/layouts/nav-active';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
+import { expiryBadge } from '#/views/profile/profile-display';
 
 defineOptions({ name: 'TargetShell' });
 
@@ -139,8 +140,25 @@ const roleLabel = computed(() => {
 const displayName = computed(
   () => userStore.userInfo?.realName?.trim() || '管理员',
 );
-/* 目标站把服务有效期放在侧栏页脚第三行，顶栏只有铃铛/标签/账号。 */
-const EXPIRY_DATE = '2026-12-14';
+/* 目标站把服务有效期放在侧栏页脚第三行，顶栏只有铃铛/标签/账号。
+   日期来自 getProfile 的 serviceEndsOn：写死的日期在续费或停服之后会继续说谎。 */
+const serviceEndsOn = ref<null | string>(null);
+const serviceLoading = ref(true);
+/* 失败原因留在这里而不是弹错：侧栏一次读取失败不该打断用户手上的事，
+   但「读失败」和「没设置」必须在 title 上分得清，否则排障只能靠猜。 */
+const serviceError = ref('');
+const expiryText = computed(() => {
+  if (serviceLoading.value) {
+    return '—';
+  }
+  const badge = expiryBadge(serviceEndsOn.value);
+  return badge.date ? $t(badge.key, { date: badge.date }) : $t(badge.key);
+});
+const expiryTitle = computed(() =>
+  serviceError.value
+    ? `${$t('shell.profile.expiryLoadFailed')}: ${serviceError.value}`
+    : expiryText.value,
+);
 
 /* 标签页模式：目标站顶栏「标签」按钮（page.html:148-182 #tabModeToggle → #tabBar/#tabList）。
    目标站用 iframe 承载每个标签；这里是 SPA，标签只负责导航与记忆，内容仍走 RouterView。 */
@@ -235,12 +253,29 @@ async function loadUnread() {
     unreadCount.value = 0;
   }
 }
+/**
+ * 侧栏页脚的有效期。只为一行数据新增全局 store 不划算，组件挂载时拉一次即可；
+ * 失败保持静默：通知红点、菜单、当前页都不该因为这一次读取失败停下来。
+ */
+async function loadServiceExpiry() {
+  try {
+    const result = await authStore.api.call('getProfile');
+    serviceEndsOn.value = result.profile.serviceEndsOn;
+    serviceError.value = '';
+  } catch (error) {
+    serviceEndsOn.value = null;
+    serviceError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    serviceLoading.value = false;
+  }
+}
 function onRead(count: number) {
   unreadCount.value = Math.max(0, count);
 }
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
   void loadUnread();
+  void loadServiceExpiry();
   try {
     tabMode.value = localStorage.getItem(TAB_MODE_KEY) === '1';
   } catch {
@@ -255,6 +290,15 @@ onMounted(() => {
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 
+/* 账号下拉三个入口都先收起浮层：留着展开的菜单会挡住刚打开的页面标题。 */
+function goProfile() {
+  accountMenuOpen.value = false;
+  void router.push('/profile');
+}
+function goPassword() {
+  accountMenuOpen.value = false;
+  void router.push('/settings/password');
+}
 function navTo(to: string) {
   if (to) void router.push(to);
 }
@@ -312,7 +356,7 @@ async function logoutFromMenu() {
       <div class="sidebar-footer">
         <div class="sidebar-version">有单OMS v3.8.18 © 2026</div>
         <div class="sidebar-slogan">今天的努力，是明天成功的基石。</div>
-        <div class="sidebar-expiry">有效期至 {{ EXPIRY_DATE }}</div>
+        <div class="sidebar-expiry" :title="expiryTitle">{{ expiryText }}</div>
         <div class="sidebar-links">
           <a href="/docs" target="_blank" rel="noopener noreferrer"
             >帮助文档</a
@@ -382,9 +426,20 @@ async function logoutFromMenu() {
               <li>
                 <a
                   class="dropdown-item"
+                  data-testid="account-profile"
                   href="javascript:void(0)"
-                  @click="accountMenuOpen = false"
-                  ><i class="bi bi-key"></i> 修改密码</a
+                  @click="goProfile"
+                  ><i class="bi bi-person-badge"></i>
+                  {{ $t('shell.menu.profile') }}</a
+                >
+              </li>
+              <li>
+                <a
+                  class="dropdown-item"
+                  data-testid="account-password"
+                  href="javascript:void(0)"
+                  @click="goPassword"
+                  ><i class="bi bi-key"></i> {{ $t('shell.menu.password') }}</a
                 >
               </li>
               <li><hr class="dropdown-divider" /></li>

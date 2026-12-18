@@ -13,7 +13,14 @@ import { parseJson, parseParams, respond } from '../../lib/contract';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
-import { acceptInvitation, createInvitation, updateMember } from './member-service';
+import {
+  acceptInvitation,
+  createInvitation,
+  listInvitations,
+  resendInvitation,
+  revokeInvitation,
+  updateMember,
+} from './member-service';
 
 export const memberRoutes = new Hono<ApiEnvironment>();
 memberRoutes.use('/api/organizations/*', requireAuth());
@@ -73,7 +80,10 @@ memberRoutes.patch(
   async (context) => {
     const { id: organizationId, userId } = parseParams(context, memberParamsSchema);
     selectedOrganization(context, organizationId);
-    const { role, status } = await parseJson(context, updateOrganizationMemberRequestSchema);
+    const { role, status, displayName } = await parseJson(
+      context,
+      updateOrganizationMemberRequestSchema,
+    );
     const member = await updateMember(
       context.env,
       context.get('authToken'),
@@ -81,6 +91,7 @@ memberRoutes.patch(
       userId,
       role,
       status,
+      displayName,
     );
     return respond(context, 'updateMember', { member });
   },
@@ -93,3 +104,56 @@ memberRoutes.post(ROUTES.acceptInvitation.path, async (context) => {
   const membership = await acceptInvitation(context.env, bearer[1], invitationId);
   return respond(context, 'acceptInvitation', { membership }, 201);
 });
+
+/**
+ * 邀请历史与善后。三条路由都要求 member.manage，且组织上下文必须与路径一致——
+ * 与 inviteMember 同一套判定，不多写一遍别处也能读懂的注释。
+ */
+memberRoutes.get(
+  ROUTES.listInvitations.path,
+  requirePermission(PERMISSIONS.MEMBER_MANAGE),
+  async (context) => {
+    const { id: organizationId } = parseParams(context, memberParamsSchema.pick({ id: true }));
+    selectedOrganization(context, organizationId);
+    const invitations = await listInvitations(
+      context.env,
+      context.get('authToken'),
+      organizationId,
+    );
+    return respond(context, 'listInvitations', { invitations });
+  },
+);
+
+memberRoutes.delete(
+  ROUTES.revokeInvitation.path,
+  requirePermission(PERMISSIONS.MEMBER_MANAGE),
+  async (context) => {
+    const { id: organizationId } = parseParams(context, memberParamsSchema.pick({ id: true }));
+    const { invitationId } = parseParams(context, invitationParamsSchema);
+    selectedOrganization(context, organizationId);
+    const invitation = await revokeInvitation(
+      context.env,
+      context.get('authToken'),
+      organizationId,
+      invitationId,
+    );
+    return respond(context, 'revokeInvitation', { invitation });
+  },
+);
+
+memberRoutes.post(
+  ROUTES.resendInvitation.path,
+  requirePermission(PERMISSIONS.MEMBER_MANAGE),
+  async (context) => {
+    const { id: organizationId } = parseParams(context, memberParamsSchema.pick({ id: true }));
+    const { invitationId } = parseParams(context, invitationParamsSchema);
+    selectedOrganization(context, organizationId);
+    const invitation = await resendInvitation(
+      context.env,
+      context.get('authToken'),
+      organizationId,
+      invitationId,
+    );
+    return respond(context, 'resendInvitation', { invitation });
+  },
+);

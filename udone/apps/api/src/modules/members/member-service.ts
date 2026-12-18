@@ -53,6 +53,10 @@ async function rpc<T>(
           'The organization must keep an active admin',
         );
       }
+      if (upstreamCode === '23514' && /already accepted/i.test(upstreamMessage)) {
+        // 撤销一条已被接受的邀请：人在成员表里了，撤邀请撤不掉人，只能如实告诉管理员。
+        throw new ApiHttpError(409, ERROR_CODES.CONFLICT, 'The invitation was already accepted');
+      }
       if (upstreamCode === '23514' || upstreamCode === '22023') {
         // 走到这里说明契约里合法的岗位被数据库拒了：
         //   - 23514：organization_members.role 的 CHECK 还没放宽；
@@ -236,6 +240,7 @@ export async function updateMember(
   userId: string,
   role: AuthRole,
   status: MemberStatus,
+  displayName?: string,
 ) {
   const rows = await rpc<
     Array<{ user_id: string; member_role: AuthRole; member_status: MemberStatus }>
@@ -253,7 +258,222 @@ export async function updateMember(
   );
   const row = rows[0];
   if (!row) throw new ApiHttpError(404, ERROR_CODES.VALIDATION_ERROR, 'Member was not found');
-  return { userId: row.user_id, role: row.member_role, status: row.member_status };
+  const member: { userId: string; role: AuthRole; status: MemberStatus; displayName?: string } = {
+    userId: row.user_id,
+    role: row.member_role,
+    status: row.member_status,
+  };
+  // 昵称走单独一次 RPC：它写在 profiles 上，和成员表不是同一张表；也允许只改名不改岗。
+  // 没传 displayName 就完全不碰它——「没勾选」与「清空」是两件事，前者不该抹掉别人的名字。
+  if (displayName !== undefined) {
+    const renamed = await setMemberDisplayName(
+      environment,
+      token,
+      organizationId,
+      userId,
+      displayName,
+    );
+    if (renamed) member.displayName = renamed;
+  }
+  return member;
+}
+
+/**
+ * 改成员的显示名。空串表示清空（库里存 NULL），此时返回 null：前端不显示昵称、
+ * 成员列表退回显示用户 ID 前 8 位——那是「没有名字」，不是「名字是空字符串」。
+ */
+export async function setMemberDisplayName(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+  organizationId: string,
+  userId: string,
+  displayName: string,
+): Promise<null | string> {
+  const rows = await rpc<Array<{ user_id: string; display_name: null | string }>>(
+    environment,
+    token,
+    'set_member_display_name',
+    {
+      requested_organization_id: organizationId,
+      requested_user_id: userId,
+      requested_display_name: displayName,
+    },
+    organizationId,
+  );
+  return rows[0]?.display_name ?? null;
+}
+
+/** 库里的列名与对外的字段名只在这一层对齐，调用方看不到 normalized_email 这种命名。 */
+type InvitationRow = {
+  invitation_id: string;
+  invitation_email: string;
+  invitation_role: AuthRole;
+  invitation_status: 'accepted' | 'expired' | 'pending' | 'revoked';
+  invitation_expires_at: string;
+  invitation_created_at: string;
+  invitation_accepted_at: null | string;
+  invited_by_name: null | string;
+};
+
+export type InvitationRecord = {
+  id: string;
+  email: string;
+  role: AuthRole;
+  status: InvitationRow['invitation_status'];
+  expiresAt: string;
+  createdAt: string;
+  acceptedAt: null | string;
+  invitedByName: null | string;
+  expired: boolean;
+};
+
+/**
+ * 邀请历史。
+ *
+ * expired 在这里算，而不是靠库里的 status：没有定时任务会把 pending 刷成 expired，
+ * 界面不能因为 status 还是 pending，就把一条早就过期的邀请显示成「正在等对方接受」。
+ */
+export async function listInvitations(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+  organizationId: string,
+): Promise<InvitationRecord[]> {
+  const rows = await rpc<InvitationRow[]>(
+    environment,
+    token,
+    'list_organization_invitations',
+    { requested_organization_id: organizationId },
+    organizationId,
+  );
+  const now = Date.now();
+  return rows.map((row) => {
+    const expiresAt = Date.parse(row.invitation_expires_at);
+    return {
+      id: row.invitation_id,
+      email: row.invitation_email,
+      role: row.invitation_role,
+      status: row.invitation_status,
+      expiresAt: row.invitation_expires_at,
+      createdAt: row.invitation_created_at,
+      acceptedAt: row.invitation_accepted_at,
+      invitedByName: row.invited_by_name,
+      // 解析不出时间（库里的值不是 ISO）时按未过期处理：宁可多留一条，也别把能用的邀请标死。
+      expired: row.invitation_status === 'pending' && !Number.isNaN(expiresAt) && expiresAt <= now,
+    };
+  });
+}
+
+export async function revokeInvitation(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+  organizationId: string,
+  invitationId: string,
+): Promise<{ id: string; status: InvitationRow['invitation_status'] }> {
+  const rows = await rpc<
+    Array<{ invitation_id: string; invitation_status: InvitationRow['invitation_status'] }>
+  >(
+    environment,
+    token,
+    'revoke_organization_invitation',
+    { requested_invitation_id: invitationId },
+    organizationId,
+  );
+  const row = rows[0];
+  if (!row)
+    throw new ApiHttpError(500, ERROR_CODES.INTERNAL_ERROR, 'Invitation could not be revoked');
+  return { id: row.invitation_id, status: row.invitation_status };
+}
+
+/**
+ * 重发邀请。
+ *
+ * 顺序是有讲究的：先试邮件（配了 SMTP 就一步到位），发不出去再建账号给一次性密码，
+ * 账号本来就存在时给一条可转发的登录链接。三条路都不依赖邮件服务，
+ * 所以「提示成功但对方进不来」不会再发生——回执里一定有能转达的东西。
+ */
+export async function resendInvitation(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+  organizationId: string,
+  invitationId: string,
+): Promise<Invitation> {
+  const rows = await rpc<
+    Array<{ invitation_email: string; invitation_status: string; invitation_expires_at: string }>
+  >(
+    environment,
+    token,
+    'invitation_resend_target',
+    { requested_invitation_id: invitationId },
+    organizationId,
+  );
+  const row = rows[0];
+  if (!row) throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Invitation was not found');
+  if (row.invitation_status !== 'pending') {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.CONFLICT,
+      `The invitation is ${row.invitation_status} and cannot be resent`,
+    );
+  }
+  const acceptUrl = invitationRedirect(environment, invitationId);
+  const base = {
+    id: invitationId,
+    status: 'pending' as const,
+    expiresAt: row.invitation_expires_at,
+    created: false,
+    acceptUrl,
+  };
+  if (await sendInvitationEmail(environment, row.invitation_email, invitationId)) {
+    return { ...base, delivery: 'email', temporaryPassword: null };
+  }
+  const temporaryPassword = await provisionAccount(environment, row.invitation_email);
+  if (temporaryPassword) return { ...base, delivery: 'manual', temporaryPassword };
+  const link = await loginLink(environment, row.invitation_email, invitationId);
+  return { ...base, acceptUrl: link ?? acceptUrl, delivery: 'manual', temporaryPassword: null };
+}
+
+/**
+ * 给已有账号发一条一次性登录链接（GoTrue 的 magiclink）。
+ * 账号已存在时 provisionAccount 不会改密码，光有邀请页对方还是登不进来，
+ * 这条链接才是他真正需要的东西。
+ */
+async function loginLink(
+  environment: ApiEnvironment['Bindings'],
+  email: string,
+  invitationId: string,
+): Promise<null | string> {
+  const serviceKey = environment.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey) return null;
+  const redirect = invitationRedirect(environment, invitationId);
+  const client = createRestClient(environment, '');
+  const response = await client.auth('/auth/v1/admin/generate_link', {
+    method: 'POST',
+    apiKey: serviceKey,
+    bearer: serviceKey,
+    body: {
+      type: 'magiclink',
+      email,
+      ...(redirect ? { options: { redirect_to: redirect } } : {}),
+    },
+  });
+  if (!response.ok) {
+    console.warn(
+      `[invite] login link unavailable email=${email} invitation=${invitationId} status=${response.status}`,
+    );
+    return null;
+  }
+  let payload: { action_link?: unknown; properties?: { action_link?: unknown } };
+  try {
+    payload = (await response.json()) as typeof payload;
+  } catch {
+    // 200 但 body 不是 JSON（网关截断、代理插了 HTML 页）不该把整条重发请求打成 500：
+    // 和「action_link 不是字符串」一样，退回 APP_BASE_URL 的邀请地址。
+    console.warn(`[invite] login link body unreadable email=${email} invitation=${invitationId}`);
+    return null;
+  }
+  const link =
+    typeof payload.action_link === 'string' ? payload.action_link : payload.properties?.action_link;
+  return typeof link === 'string' ? link : null;
 }
 
 export async function acceptInvitation(

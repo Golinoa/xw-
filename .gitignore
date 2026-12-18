@@ -40,3 +40,7 @@ admin-clean/apps/web-antd/e2e/.*.e2e.ts
 admin-clean/apps/web-antd/e2e/zz-*
 admin-clean/apps/web-antd/e2e/prod-*
 admin-clean/apps/web-antd/e2e/live-*
+
+# 覆盖率报告（vitest/v8 生成，不入库）
+udone/coverage/
+admin-clean/apps/web-antd/coverage/

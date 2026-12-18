@@ -118,7 +118,10 @@ describe('目标壳 · 侧栏顺序与账号区对齐目标站', () => {
     expect(shellSource).not.toContain('成功没有捷径，唯有坚持不懈。');
     expect(shellSource).toContain('今天的努力，是明天成功的基石。');
     const footer = shellSource.slice(shellSource.indexOf('sidebar-footer'));
-    expect(footer).toContain('有效期至');
+    // 有效期不再是写死日期：文案走 shell.profile.expiry / notSet 语言包，
+    // 日期来自 getProfile 的 serviceEndsOn，所以这里只钉住位置与「不许再写死日期」。
+    expect(footer).toContain('sidebar-expiry');
+    expect(footer).not.toContain('2026-12-14');
   });
 });
 

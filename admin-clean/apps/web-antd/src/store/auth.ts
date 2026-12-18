@@ -214,6 +214,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     userStore.setUserInfo(buildUserInfo());
+    await syncDisplayName();
 
     /**
      * 无组织归属时**保留会话**，只把状态标成 `no_membership`。
@@ -379,6 +380,25 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * 把昵称从 `public.profiles` 同步到右上角。
+   *
+   * Supabase 的会话里只有邮箱，昵称是业务数据（本人能在个人资料页改、管理员能在成员管理里改）。
+   * 不主动读一次的话，刷新页面后 `realName` 又退回邮箱，用户会以为「昵称没改成功」。
+   * 读失败不抛：名字只是展示，读不到就保持邮箱，不能因此挡住登录。
+   */
+  async function syncDisplayName() {
+    if (!currentOrganization.value) {
+      return;
+    }
+    try {
+      const { profile } = await api.call('getProfile');
+      applyDisplayName(profile.displayName);
+    } catch (error) {
+      console.warn('profile display name unavailable', error);
+    }
+  }
+
   /** 拉取当前用户信息（守卫在 token 存在但 userInfo 缺失时调用）。 */
   async function fetchUserInfo() {
     if (!session.value) {
@@ -387,6 +407,7 @@ export const useAuthStore = defineStore('auth', () => {
     await loadMemberships();
     const userInfo = buildUserInfo();
     userStore.setUserInfo(userInfo);
+    await syncDisplayName();
     return userInfo;
   }
 
@@ -470,6 +491,7 @@ export const useAuthStore = defineStore('auth', () => {
       await api.call('acceptInvitation', { params: { invitationId } });
       await loadMemberships();
       userStore.setUserInfo(buildUserInfo());
+      await syncDisplayName();
       return true;
     } catch (error) {
       lastSessionError.value = toSessionError(error);
@@ -497,20 +519,32 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** 调整成员角色 / 启停。失败原因写进 `lastSessionError`，由调用页面就地展示。 */
+  /**
+   * 调整成员角色 / 启停 / 昵称。失败原因写进 `lastSessionError`，由调用页面就地展示。
+   *
+   * `displayName` 的三态必须写清：不传（undefined）＝这次不动昵称，空串＝清空，
+   * 有值＝改成它。后端按「字段是否存在」区分，所以这里不能把 undefined 抹成空串，
+   * 否则在弹窗里只改岗位的人会被顺手清掉昵称。
+   */
   async function updateMember(
     userId: string,
     role: AuthRole,
     status: 'active' | 'disabled',
+    displayName?: string,
   ): Promise<boolean> {
     const organizationId = currentOrganization.value?.organizationId;
     if (!organizationId) {
       lastSessionError.value = new ApiClientError('ORG_CONTEXT_REQUIRED', '请先选择公司', 400);
       return false;
     }
+    const body: { displayName?: string; role: AuthRole; status: 'active' | 'disabled' } = {
+      role,
+      status,
+    };
+    if (displayName !== undefined) body.displayName = displayName;
     try {
       await api.call('updateMember', {
-        body: { role, status },
+        body,
         params: { id: organizationId, userId },
       });
       return true;
@@ -546,6 +580,7 @@ export const useAuthStore = defineStore('auth', () => {
       currentOrganization.value = target;
       await loadMemberships();
       userStore.setUserInfo(buildUserInfo());
+      await syncDisplayName();
       return true;
     } catch (error) {
       lastSessionError.value = toSessionError(error);
@@ -576,10 +611,27 @@ export const useAuthStore = defineStore('auth', () => {
     subscription = undefined;
   }
 
+  /**
+   * 把资料页读到的显示名回写到右上角。
+   *
+   * userInfo.realName 平时由 buildUserInfo 用登录邮箱填——它是「资料页数据还没到」时
+   * 唯一能显示的字段。改了显示名却不回写，右上角会一直显示邮箱，用户会以为没保存成功。
+   * 这里只覆盖 realName、不新增字段：刷新页面后仍回落到邮箱，下次进资料页会再写一次。
+   */
+  function applyDisplayName(displayName: null | string) {
+    const current = userStore.userInfo;
+    const name = (displayName ?? '').trim();
+    if (!current || !name) {
+      return;
+    }
+    userStore.setUserInfo({ ...current, realName: name });
+  }
+
   return {
     $reset,
     acceptInvitation,
     api,
+    applyDisplayName,
     authLogin,
     createInvitation,
     currentOrganization,

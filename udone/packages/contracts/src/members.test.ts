@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import {
+  invitationParamsSchema,
+  organizationInvitationListResponseSchema,
+  organizationInvitationRecordSchema,
+  revokeInvitationResponseSchema,
+  updateOrganizationMemberRequestSchema,
+} from './members';
+
+const record = {
+  id: 'f3000000-0000-4000-8000-000000000001',
+  email: 'invite@example.test',
+  role: 'sales' as const,
+  status: 'pending' as const,
+  expiresAt: '2026-12-25T00:00:00.000Z',
+  createdAt: '2026-12-18T00:00:00.000Z',
+  acceptedAt: null,
+  invitedByName: null,
+  expired: false,
+};
+
+describe('updateOrganizationMemberRequestSchema', () => {
+  it('把昵称两端的空白去掉再落库', () => {
+    const parsed = updateOrganizationMemberRequestSchema.parse({
+      role: 'sales',
+      status: 'active',
+      displayName: '  李四  ',
+    });
+    expect(parsed.displayName).toBe('李四');
+  });
+
+  it('空串表示清空昵称，仍然合法', () => {
+    const parsed = updateOrganizationMemberRequestSchema.parse({
+      role: 'admin',
+      status: 'active',
+      displayName: '',
+    });
+    expect(parsed.displayName).toBe('');
+  });
+
+  it('不传昵称等于「不改名字」，与传空串是两种意图', () => {
+    const parsed = updateOrganizationMemberRequestSchema.parse({
+      role: 'admin',
+      status: 'disabled',
+    });
+    expect(parsed.displayName).toBeUndefined();
+  });
+
+  it('超过 40 字拒绝，和 profiles.display_name 的约束同一个数', () => {
+    expect(
+      updateOrganizationMemberRequestSchema.safeParse({
+        role: 'admin',
+        status: 'active',
+        displayName: 'a'.repeat(40),
+      }).success,
+    ).toBe(true);
+    expect(
+      updateOrganizationMemberRequestSchema.safeParse({
+        role: 'admin',
+        status: 'active',
+        displayName: 'a'.repeat(41),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('角色还是那五个，别的值进不来', () => {
+    expect(
+      updateOrganizationMemberRequestSchema.safeParse({ role: 'guide', status: 'active' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('organizationInvitationRecordSchema', () => {
+  it('接受过的邀请带接受时间与邀请人显示名', () => {
+    const parsed = organizationInvitationRecordSchema.parse({
+      ...record,
+      status: 'accepted',
+      acceptedAt: '2026-12-19T00:00:00.000Z',
+      invitedByName: '张经理',
+    });
+    expect(parsed.acceptedAt).toBe('2026-12-19T00:00:00.000Z');
+    expect(parsed.invitedByName).toBe('张经理');
+  });
+
+  it('pending 但已过期靠 expired 表达，而不是改 status', () => {
+    const parsed = organizationInvitationRecordSchema.parse({ ...record, expired: true });
+    expect(parsed.status).toBe('pending');
+    expect(parsed.expired).toBe(true);
+  });
+
+  it('库外状态（比如 sent）不算合法记录', () => {
+    expect(
+      organizationInvitationRecordSchema.safeParse({ ...record, status: 'sent' }).success,
+    ).toBe(false);
+  });
+
+  it('列表响应就是 invitations 数组', () => {
+    const parsed = organizationInvitationListResponseSchema.parse({ invitations: [record] });
+    expect(parsed.invitations).toHaveLength(1);
+  });
+
+  it('撤销回执只回 id 与新状态', () => {
+    const parsed = revokeInvitationResponseSchema.parse({
+      invitation: { id: record.id, status: 'revoked' },
+    });
+    expect(parsed.invitation.status).toBe('revoked');
+    expect(
+      revokeInvitationResponseSchema.safeParse({ invitation: { id: record.id } }).success,
+    ).toBe(false);
+  });
+});
+
+describe('invitationParamsSchema', () => {
+  it('去掉两端的空白', () => {
+    expect(invitationParamsSchema.parse({ invitationId: '  abc  ' }).invitationId).toBe('abc');
+  });
+
+  it('空 id 与超长 id 都拒绝', () => {
+    expect(invitationParamsSchema.safeParse({ invitationId: '   ' }).success).toBe(false);
+    expect(invitationParamsSchema.safeParse({ invitationId: 'a'.repeat(129) }).success).toBe(false);
+  });
+});

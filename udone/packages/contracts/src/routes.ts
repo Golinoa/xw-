@@ -449,12 +449,20 @@ import {
 import {
   acceptInvitationResponseSchema,
   createOrganizationInvitationRequestSchema,
+  invitationParamsSchema,
   invitationResponseSchema,
   memberListResponseSchema,
   memberUpdateResponseSchema,
+  organizationInvitationListResponseSchema,
+  revokeInvitationResponseSchema,
   updateOrganizationMemberRequestSchema,
 } from './members';
 import { meResponseSchema } from './organizations';
+import {
+  profileResponseSchema,
+  updateMyProfileRequestSchema,
+  updateMyProfileResponseSchema,
+} from './profile';
 
 /**
  * 单个 HTTP 端点的契约定义。
@@ -697,6 +705,44 @@ export const ROUTES = {
     method: 'POST',
     path: '/api/invitations/:invitationId/accept',
     response: acceptInvitationResponseSchema,
+  }),
+  /**
+   * 邀请历史。没有这个端点时邀请建完就等于消失：管理员看不到自己在等谁接受，
+   * 被邀请人说没收到邮件也无从核对。
+   */
+  listInvitations: defineRoute({
+    method: 'GET',
+    path: '/api/organizations/:id/invitations',
+    response: organizationInvitationListResponseSchema,
+  }),
+  /** 撤销邀请：只对 pending 有效，已接受的在数据库层就会被拒（23514）。 */
+  revokeInvitation: defineRoute({
+    method: 'DELETE',
+    path: '/api/organizations/:id/invitations/:invitationId',
+    request: invitationParamsSchema,
+    response: revokeInvitationResponseSchema,
+  }),
+  /**
+   * 重发邀请。账号不存在就现建一个并回一次性密码；已存在则回一条可转发的登录链接。
+   * 两种情况都不依赖 SMTP，也就不再受「生产没配邮件」影响。
+   */
+  resendInvitation: defineRoute({
+    method: 'POST',
+    path: '/api/organizations/:id/invitations/:invitationId/resend',
+    request: invitationParamsSchema,
+    response: invitationResponseSchema,
+  }),
+  /** 当前用户资料 + 服务有效期（有效期来自运营侧订阅，见 profile 契约注释）。 */
+  getProfile: defineRoute({
+    method: 'GET',
+    path: '/api/profile',
+    response: profileResponseSchema,
+  }),
+  updateProfile: defineRoute({
+    method: 'PATCH',
+    path: '/api/profile',
+    request: updateMyProfileRequestSchema,
+    response: updateMyProfileResponseSchema,
   }),
   listCustomers: defineRoute({
     method: 'GET',

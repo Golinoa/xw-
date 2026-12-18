@@ -67,6 +67,27 @@ export function memberRoleLabelKey(role: OrganizationMember['role']): string {
   return `shell.role.${role}`;
 }
 
+const MEMBER_STATUS_LABEL_KEYS: Record<OrganizationMember['status'], string> = {
+  active: 'basic-system.users.statusActive',
+  disabled: 'basic-system.users.statusDisabled',
+};
+
+export function memberStatusLabelKey(member: OrganizationMember): string {
+  return MEMBER_STATUS_LABEL_KEYS[member.status];
+}
+
+/**
+ * 状态徽章的配色。
+ *
+ * 放在这里而不是模板里，是为了让「启用=成功色、停用=次要色」这条规则只写一次：
+ * 列表和弹窗都要显示状态，两处各写一份三元表达式迟早会有一处忘记改。
+ */
+export function memberStatusClass(member: OrganizationMember): string {
+  return member.status === 'active'
+    ? 'badge bg-success-subtle text-success'
+    : 'badge bg-secondary-subtle text-secondary';
+}
+
 /**
  * 邀请邮箱的最小校验。
  *
@@ -83,13 +104,60 @@ export function isInviteEmailValid(raw: string): boolean {
   return /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email);
 }
 
-/** 更新成员时契约要求 role 与 status 同时给出，缺一不可。 */
+/** 「调整成员」弹窗的当前草稿。 */
+export interface MemberUpdateDraft {
+  role: OrganizationMember['role'];
+  /** 未给出时沿用成员当前状态；契约要求 role 与 status 同时出现在请求体里。 */
+  status?: OrganizationMember['status'];
+  /**
+   * 昵称。`undefined` = 用户没碰这个输入框：请求体里**不带**这个字段；
+   * `''` = 明确清空；其余按 trim 后的值提交。
+   */
+  displayName?: string;
+}
+
+/** PATCH /api/organizations/:id/members/:userId 的请求体。 */
+export interface MemberUpdateBody {
+  role: OrganizationMember['role'];
+  status: OrganizationMember['status'];
+  displayName?: string;
+}
+
+/**
+ * 组装成员更新请求体。
+ *
+ * `displayName` 只有在用户真的动过输入框时才写进请求体：契约里它是 optional，
+ * 省略 = 不改昵称，空串 = 清空昵称。两种意图在 JSON 里必须长得不一样，
+ * 否则「只改角色」会顺手把人家填过的昵称清掉。
+ */
 export function buildMemberUpdate(
   member: OrganizationMember,
-  role: OrganizationMember['role'],
-  status: OrganizationMember['status'],
-): { role: OrganizationMember['role']; status: OrganizationMember['status'] } {
-  return { role, status: status ?? member.status };
+  next: MemberUpdateDraft,
+): MemberUpdateBody {
+  const body: MemberUpdateBody = {
+    role: next.role,
+    status: next.status ?? member.status,
+  };
+  if (next.displayName !== undefined) {
+    body.displayName = next.displayName.trim();
+  }
+  return body;
+}
+
+/**
+ * 昵称输入框的内容 → 请求体里的 `displayName`。
+ *
+ * 与当前值相同（两边都 trim）视为「没改」，返回 undefined 让请求体省略该字段；
+ * 不同才提交。用户把已有昵称删空时返回空串——那是一次真正的清空，必须发出去，
+ * 不能和「没改」混成同一个值。
+ */
+export function displayNamePatch(
+  member: OrganizationMember,
+  input: string,
+): string | undefined {
+  const next = input.trim();
+  const current = (member.displayName ?? '').trim();
+  return next === current ? undefined : next;
 }
 
 /**

@@ -5,7 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../index';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
-import { acceptInvitation, createInvitation, updateMember } from './member-service';
+import {
+  acceptInvitation,
+  createInvitation,
+  listInvitations,
+  resendInvitation,
+  revokeInvitation,
+  updateMember,
+} from './member-service';
 
 vi.mock('./member-service', async () => {
   const actual = await vi.importActual<typeof import('./member-service')>('./member-service');
@@ -14,6 +21,9 @@ vi.mock('./member-service', async () => {
     createInvitation: vi.fn(),
     updateMember: vi.fn(),
     acceptInvitation: vi.fn(),
+    listInvitations: vi.fn(),
+    revokeInvitation: vi.fn(),
+    resendInvitation: vi.fn(),
   };
 });
 
@@ -70,6 +80,9 @@ beforeEach(() => {
   vi.mocked(createInvitation).mockReset();
   vi.mocked(updateMember).mockReset();
   vi.mocked(acceptInvitation).mockReset();
+  vi.mocked(listInvitations).mockReset();
+  vi.mocked(revokeInvitation).mockReset();
+  vi.mocked(resendInvitation).mockReset();
 });
 
 describe('member routes', () => {
@@ -262,6 +275,9 @@ describe('member routes', () => {
       'user-2',
       'finance',
       'disabled',
+      // 第七个实参是 displayName：没传时必须是 undefined，不能是空串，
+      // 否则「只改岗」会顺手把别人的昵称清掉。
+      undefined,
     );
   });
 
@@ -346,5 +362,168 @@ describe('member routes', () => {
       code: ERROR_CODES.FORBIDDEN,
       message: 'Invitation is unavailable',
     });
+  });
+});
+
+describe('member routes 的邀请历史', () => {
+  const record = {
+    id: 'invite-1',
+    email: 'staff@example.test',
+    role: 'operator' as const,
+    status: 'pending' as const,
+    expiresAt: '2026-12-01T00:00:00Z',
+    createdAt: '2026-11-01T00:00:00Z',
+    acceptedAt: null,
+    invitedByName: '王小明',
+    expired: false,
+  };
+
+  it('lists the organization invitations under the member.manage permission', async () => {
+    vi.mocked(listInvitations).mockResolvedValue([record]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations`,
+      { method: 'GET', headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ invitations: [record] });
+    expect(listInvitations).toHaveBeenCalledWith(env, 'valid-token', ORG);
+  });
+
+  it('refuses the invitation history to a role without member.manage', async () => {
+    const { testApp, env } = setup(operator);
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations`,
+      { method: 'GET', headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+    expect(listInvitations).not.toHaveBeenCalled();
+  });
+
+  it('refuses the invitation history for another organization', async () => {
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations`,
+      { method: 'GET', headers: { ...authHeaders, 'X-Organization-ID': OTHER_ORG } },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      message: 'You cannot manage members in this organization',
+    });
+    expect(listInvitations).not.toHaveBeenCalled();
+  });
+
+  it('revokes an invitation and answers with its identifier and status', async () => {
+    vi.mocked(revokeInvitation).mockResolvedValue({ id: 'invite-1', status: 'revoked' });
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations/invite-1`,
+      { method: 'DELETE', headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      invitation: { id: 'invite-1', status: 'revoked' },
+    });
+    expect(revokeInvitation).toHaveBeenCalledWith(env, 'valid-token', ORG, 'invite-1');
+  });
+
+  it('surfaces the 409 when the invitation was already accepted', async () => {
+    // 服务层用 409 区分「已被接受」与「已撤销」，路由不能把它压成 500：
+    // 前端按 409 提示刷新列表，按 500 只会提示重试。
+    vi.mocked(revokeInvitation).mockRejectedValue(
+      new ApiHttpError(409, ERROR_CODES.CONFLICT, 'The invitation was already accepted'),
+    );
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations/invite-1`,
+      { method: 'DELETE', headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: ERROR_CODES.CONFLICT,
+      message: 'The invitation was already accepted',
+    });
+  });
+
+  it('resends an invitation and returns the delivery channel', async () => {
+    vi.mocked(resendInvitation).mockResolvedValue({
+      ...invitation,
+      delivery: 'manual',
+      temporaryPassword: 'Ud0123456789abcdefgh!9',
+    });
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/invitations/invite-1/resend`,
+      { method: 'POST', headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      invitation: {
+        id: 'invite-1',
+        delivery: 'manual',
+        temporaryPassword: 'Ud0123456789abcdefgh!9',
+      },
+    });
+    expect(resendInvitation).toHaveBeenCalledWith(env, 'valid-token', ORG, 'invite-1');
+  });
+
+  it('forwards the display name when the update asks for one', async () => {
+    // 改名与改岗是同一次 PATCH：漏传这个实参，昵称输入框就永远存不进去。
+    vi.mocked(updateMember).mockResolvedValue({
+      userId: 'user-2',
+      role: 'finance',
+      status: 'disabled',
+      displayName: '王小明',
+    });
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2`,
+      {
+        method: 'PATCH',
+        headers: jsonHeaders,
+        body: JSON.stringify({ role: 'finance', status: 'disabled', displayName: ' 王小明 ' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      member: {
+        userId: 'user-2',
+        role: 'finance',
+        status: 'disabled',
+        displayName: '王小明',
+      },
+    });
+    // 契约里 displayName 会 trim，路由不该把带空格的原样传给 RPC。
+    expect(updateMember).toHaveBeenCalledWith(
+      env,
+      'valid-token',
+      ORG,
+      'user-2',
+      'finance',
+      'disabled',
+      '王小明',
+    );
   });
 });

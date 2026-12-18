@@ -76,6 +76,8 @@ export const DOC_NAV: readonly DocNavItem[] = [
   { menuKey: 'shell.menu.users', path: '/users', readPermission: PERMISSIONS.ORGANIZATION_READ, writePermission: PERMISSIONS.MEMBER_MANAGE },
   { menuKey: 'shell.menu.roles', path: '/roles', readPermission: PERMISSIONS.ORGANIZATION_READ },
   { menuKey: 'shell.menu.password', path: '/settings/password' },
+  // 个人资料页从右上角头像进入，不在左侧菜单里，但它是真实页面，帮助页要能搜到。
+  { menuKey: 'shell.menu.profile', path: '/profile' },
   { menuKey: 'shell.menu.docs', path: '/docs' },
   { menuKey: 'shell.menu.changelog', path: '/docs/changelog' },
 ];
