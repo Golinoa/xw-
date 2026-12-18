@@ -21,7 +21,8 @@ export function buildMappingSql(organizationId) {
   m.mapping_status,
   m.udone_organization_id,
   m.created_at,
-  c.company_name,
+  c.customer_no,
+  c.name as customer_name,
   c.status as customer_status
 from ops.tenant_mappings as m
 left join ops.customers as c on c.id = m.customer_id
