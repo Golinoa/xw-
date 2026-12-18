@@ -67,6 +67,12 @@ export function buildProbeDeleteSql(prefix = PROBE_EMAIL_PREFIX) {
     `delete from public.organization_invitations i
 where to_jsonb(i)::text like '%${prefix}%'
 returning to_jsonb(i) as row`,
+    // organization_members.user_id 是 NO ACTION（不是 CASCADE）：探针账号一旦接受过邀请，
+    // 直接删 auth.users 会被 23503 挡住，账号和成员行一起留在线上。先删成员行再删账号。
+    `delete from public.organization_members m
+using auth.users u
+where u.id = m.user_id and u.email like '${prefix}%'
+returning m.user_id, m.role`,
     `delete from auth.users u where u.email like '${prefix}%' returning u.id, u.email`,
   ];
 }
