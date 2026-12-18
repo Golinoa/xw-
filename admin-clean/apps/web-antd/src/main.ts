@@ -1,6 +1,7 @@
 import { initPreferences } from '@vben/preferences';
 import { unmountGlobalLoading } from '@vben/utils';
 
+import { rewriteSharedLink } from './lib/shared-link';
 import { overridesPreferences, preferencesExtension } from './preferences';
 
 /**
@@ -19,6 +20,17 @@ async function initApplication() {
     namespace,
     overrides: overridesPreferences,
   });
+
+  // 路径形式的对外链接（邀请/接受邀请）要在路由实例创建前换成当前模式认识的地址，
+  // 否则 hash 路由会先停在 "/" 被守卫踢去登录页。
+  const sharedLink = rewriteSharedLink(
+    window.location,
+    import.meta.env.VITE_ROUTER_HISTORY === 'hash',
+  );
+  if (sharedLink) {
+    window.location.replace(sharedLink);
+    return;
+  }
 
   // 启动应用并挂载
   // vue应用主要逻辑及视图
