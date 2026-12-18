@@ -58,8 +58,9 @@ test('没有回跳目标时落到首页', async ({ page }) => {
   await expect(page).toHaveURL('/');
   // 工作台已换成目标站 1:1 页面。
   await expect(page.locator('.ov-page-title h5')).toHaveText('仪表盘');
-  // 账号区显示真实登录用户（夹具 users_metadata 为空，故显示邮箱）
-  await expect(page.locator('.oms-navbar-user-name')).toHaveText('staff@example.test');
+  // 账号区优先显示 /api/profile 的显示名（夹具 fixtureProfile 给了「系统管理员」），
+  // 只有拿不到显示名时才回退登录邮箱——这条断言因此覆盖了「显示名生效」这条链路。
+  await expect(page.locator('.oms-navbar-user-name')).toHaveText('系统管理员');
 });
 
 test('刷新后会话仍有效，访问登录页会被送回首页', async ({ page }) => {

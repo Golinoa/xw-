@@ -14,9 +14,9 @@ test('管理员登录后工作台显示目标页账户徽标与业务身份', as
   await signIn(page);
 
   await expect(page).toHaveURL('/');
-  // 夹具的 user_metadata 为空（e2e/support/session.ts：email=staff@example.test），
-  // 账户区回退显示登录邮箱，不是目标站样例账号的「温」。
-  await expect(page.locator('.oms-navbar-user-name')).toHaveText('staff@example.test');
+  // 账号区优先显示 /api/profile 的显示名（夹具 fixtureProfile 给了「系统管理员」），
+  // 只有拿不到显示名时才回退登录邮箱——这条断言因此覆盖了「显示名生效」这条链路。
+  await expect(page.locator('.oms-navbar-user-name')).toHaveText('系统管理员');
   await expect(page.locator('.oms-navbar-account .badge')).toHaveText('管理员');
   await expect(page.getByTestId('workbench-role')).toHaveAttribute('data-role', 'admin');
   await expect(page.getByTestId('workbench-account')).toHaveAttribute(
