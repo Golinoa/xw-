@@ -1,0 +1,8 @@
+# 接口契约覆盖门禁白名单（scripts/api-coverage.mjs 读取）。
+# 每行：<契约 key>  <原因>；原因必填。死端点不在本文件 → 门禁红。
+# 只登记「确实没有前端调用方、且是有意保留」的端点；新增死端点必须先修代码或在此写明理由。
+
+health  探活端点：前端页面不调用，供运维 workflow（configure-worker-secrets / tail-worker-logs）、tests/smoke 与本地 e2e-stack 的 /api/health 轮询使用，保留。
+getLead  线索详情接口：admin-clean 线索列表页只用 listLeads / getLeadFunnel / claimLead / convertLead，列表行已带全部展示字段；接口保留供后续详情页与外部集成。
+getSettlement  结算批次详情接口：admin-clean 结算页在 createSettlement 的响应里已拿到完整批次明细，不单独回查；接口保留供对账/外部集成。
+listOpsTicketAssignableOperators  运营工单可指派客服独立查询端点：详情接口已内联 assignableOperators（前端读内联字段），本端点保留用于按 keyword 搜索候选人；契约与后端 handler 已注释标注冗余保留。
