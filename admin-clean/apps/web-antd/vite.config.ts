@@ -28,12 +28,25 @@ export default defineConfig(async () => {
         exclude: ['zod'],
       },
       server: {
+        // 真链路 E2E 整页跳转到 /review、/orders/create 时，Vite 首次转换路由模块
+        // 会同时触发依赖预构建，模块请求可能挂起十几秒（页面停在加载态）。
+        // 启动时预热这些路由，避免测试偶发超时。
+        warmup: {
+          clientFiles: [
+            './src/views/_core/authentication/login.vue',
+            './src/views/orders/create/index.vue',
+            './src/views/trade/order/index.vue',
+            './src/views/trade/order/order-detail-drawer.vue',
+            './src/views/finance/applications/index.vue',
+            './src/views/finance/finance-application-form-modal.vue',
+          ],
+        },
         proxy: {
           '/api': {
             changeOrigin: true,
             rewrite: (path) => path.replace(/^\/api/, ''),
-            // mock代理目标地址
-            target: 'http://localhost:5320/api',
+            // 默认指向本地契约桩（scripts/dev-api.mjs）；真链路 E2E 用 VITE_API_PROXY_TARGET 指向本地 API。
+            target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:5320/api',
             ws: true,
           },
         },

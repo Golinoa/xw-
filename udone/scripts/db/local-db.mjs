@@ -28,6 +28,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { createStorageServer } from './local-storage.mjs';
+import { createAuthHandler, LOCAL_AUTH_PASSWORD } from './local-auth.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const WORK_DIR = process.env.UDONE_LOCAL_PG_HOME ?? join(homedir(), '.udone-local-pg');
@@ -497,9 +498,24 @@ function startGateway() {
     { prefix: '/rest/v1', port: Number(REST_PORT) + 1 },
     { prefix: '/storage/v1', port: storageService ? storageService.port : 0 },
   ];
+  // 本地 Auth 替身：只服务浏览器登录（signInWithPassword / refresh / user / logout /
+  // health）与 API 的 /auth/v1/user 校验，账号取自与 auth.users 一致的夹具。
+  const authUsers = [
+    { id: USER_IDS.admin, email: 'admin@integration.test' },
+    { id: USER_IDS.operator, email: 'operator@integration.test' },
+    { id: USER_IDS.finance, email: 'finance@integration.test' },
+  ];
+  const handleAuth = createAuthHandler({ jwtSecret: JWT_SECRET, users: authUsers });
 
   const server = createServer((request, response) => {
     const url = request.url ?? '/';
+    if (url.startsWith('/auth/v1')) {
+      void handleAuth(request, response, url).catch((cause) => {
+        response.writeHead(500, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ message: 'local auth failed: ' + cause.message }));
+      });
+      return;
+    }
     const upstream = upstreams.find((candidate) => url.startsWith(candidate.prefix));
 
     if (!upstream) {
@@ -527,6 +543,10 @@ function startGateway() {
       upstreamResponse.pipe(response);
     });
     forwarded.on('error', (cause) => {
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
       response.writeHead(502, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify({ message: `upstream failed: ${cause.message}` }));
     });
@@ -545,6 +565,7 @@ function startGateway() {
 function stopGateway() {
   if (!gatewayServer) return;
   gatewayServer.close();
+  gatewayServer.closeAllConnections?.();
   gatewayServer = null;
 }
 
@@ -833,6 +854,15 @@ if (invokedDirectly) {
 }
 
 export {
+  ensureServer,
+  replay,
+  seedFixture,
+  startPostgrest,
+  stopPostgrest,
+  stopStorage,
+  stopGateway,
+  stop,
+  LOCAL_AUTH_PASSWORD,
   ORG_ID,
   USER_IDS,
   OPS_USER_ID,

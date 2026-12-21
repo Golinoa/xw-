@@ -41,7 +41,7 @@ export function signToken(secret, payload) {
  * 返回 `{ ok: true, payload }` 或 `{ ok: false, status, message }`——把 HTTP
  * 状态码放进返回值而不是直接写响应，是为了让它能被单测直接调，不必起端口。
  */
-function verifyToken(secret, token, now = Date.now()) {
+export function verifyToken(secret, token, now = Date.now()) {
   if (typeof token !== 'string' || token.split('.').length !== 3) {
     return { ok: false, status: 400, message: 'Invalid JWT: malformed' };
   }
@@ -439,7 +439,11 @@ export function createStorageServer({ root, jwtSecret, buckets = DEFAULT_BUCKETS
       });
     },
     close() {
-      return new Promise((resolvePromise) => server.close(() => resolvePromise()));
+      return new Promise((resolvePromise) => {
+        // 浏览器和 Vite 代理会留下 keep-alive 连接，不主动断开会一直等到超时。
+        server.close(() => resolvePromise());
+        server.closeAllConnections?.();
+      });
     },
   };
 }
