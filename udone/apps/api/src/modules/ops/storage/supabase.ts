@@ -190,11 +190,17 @@ export const supabaseBackend: StorageBackend = {
       headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
     });
     if (!response.ok && response.status !== 404) {
-      throw new StorageSignError(`storage answered ${response.status}`, {
-        status: response.status,
-        bucket,
-        key,
-      });
+      // Supabase Storage 对不存在的对象返回 400 + { statusCode: '404', error: 'not_found' }，
+      // 与 404 同义：对象本来就不在，删除是幂等的。其他 400（鉴权、路径非法）照常抛错。
+      const absent =
+        response.status === 400 && /not[ _-]?found/i.test(await response.text().catch(() => ''));
+      if (!absent) {
+        throw new StorageSignError(`storage answered ${response.status}`, {
+          status: response.status,
+          bucket,
+          key,
+        });
+      }
     }
   },
   putObject(uploadUrl, body, contentType, detail) {

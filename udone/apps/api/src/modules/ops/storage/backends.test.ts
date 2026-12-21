@@ -523,12 +523,28 @@ describe('supabase 后端的对象操作', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('treats a 400 not_found delete as already gone', async () => {
+    stubFetch(json({ statusCode: '404', error: 'not_found', message: 'Object not found' }, 400));
+
+    await expect(
+      supabaseBackend.deleteObject(SUPABASE_ENV, 'a.csv', 'ops-exports'),
+    ).resolves.toBeUndefined();
+  });
+
   it('reports a refused delete with its status', async () => {
     stubFetch(new Response(null, { status: 500 }));
 
     const error = await failure(supabaseBackend.deleteObject(SUPABASE_ENV, 'a.csv', 'ops-exports'));
 
     expect(error?.message).toBe('storage answered 500');
+  });
+
+  it('still reports a 400 that is not an absent object', async () => {
+    stubFetch(json({ statusCode: '400', error: 'InvalidKey', message: 'Invalid key' }, 400));
+
+    const error = await failure(supabaseBackend.deleteObject(SUPABASE_ENV, 'a.csv', 'ops-exports'));
+
+    expect(error?.message).toBe('storage answered 400');
   });
 
   it('refuses to delete without a service_role key', async () => {

@@ -32,8 +32,18 @@ interface FunnelBody {
   convertedOrders: number;
 }
 
+/**
+ * 本地日期的 YYYY-MM-DD。
+ *
+ * 不能用 toISOString()：那是 UTC 日期。本机 UTC+8 时，凌晨 0–8 点跑测试会算出
+ * 「昨天」，而库里按 timestamptz 存的是今天，漏斗的 [from, to+1) 窗口就把刚建的
+ * 线索排除在外，断言随机在夜间变红。
+ */
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 /** 建一条线索并推进到 won：转换的前置条件必须由真实业务动作满足，不能直接改库。 */

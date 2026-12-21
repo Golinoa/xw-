@@ -239,6 +239,10 @@ opsTicketRoutes.get(OPS_ROUTES.listOpsTickets.path, requireOpsAuth(), async (con
  * `GET /api/v1/ops/tickets/assignable-operators`
  *
  * 排在 `/:ticketId` 之前（见文件头第 1 条）。
+ *
+ * 冗余保留：工单详情已内联 `assignableOperators`（见本文件详情 handler），
+ * 运营后台指派弹窗读的是详情内联字段；本独立端点保留用于按 keyword 搜索候选人，
+ * 不随详情字段一起删除。若将来确认无人调用，再连同契约与测试一起移除。
  */
 opsTicketRoutes.get(
   OPS_ROUTES.listOpsTicketAssignableOperators.path,

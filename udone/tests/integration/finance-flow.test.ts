@@ -170,9 +170,11 @@ describe('收付款申请走真实 PostgREST', () => {
   });
 
   it('列表分页：total 来自 Content-Range 而不是数组长度', async () => {
+    // 按本文件的订单过滤：集成套件是并行跑的，同组织里还有别的 spec 建的
+    // pending 申请，不隔离就会读到 2 条，把这条断言变成随机红。
     const response = await call<ApplicationList>('/api/finance-applications', {
       actor: 'admin',
-      query: { status: 'pending', page: '2', pageSize: '10' },
+      query: { orderId, status: 'pending', page: '2', pageSize: '10' },
     });
 
     expectStatus(response, 200);

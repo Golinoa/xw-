@@ -1855,6 +1855,10 @@ export const OPS_ROUTES = {
    * 契约 §5.6 的脚注专门点了这一条：Hono 按注册顺序匹配，若 `:ticketId` 先注册，
    * `assignable-operators` 会被当成一个 ticketId，而它不是 uuid——用户看到的是
    * 「工单不存在」，不是「路由写错了」。
+   *
+   * 冗余保留：工单详情（`getOpsTicket`）已内联 `assignableOperators`，运营后台
+   * 指派弹窗读的是详情内联字段，不再单独调用本端点。本端点保留给需要独立搜索
+   * 候选人的场景（`keyword` 过滤），不随详情字段一起删除。
    */
   listOpsTicketAssignableOperators: defineRoute({
     method: 'GET',

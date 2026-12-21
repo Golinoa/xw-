@@ -675,7 +675,7 @@ describe('attachment delete', () => {
     });
   });
 
-  it('turns an object removal failure into 503 after the row is gone', async () => {
+  it('still reports success when the object removal fails after the row is gone', async () => {
     const repository = repositoryStub({
       delete: vi
         .fn()
@@ -685,6 +685,7 @@ describe('attachment delete', () => {
     adapter.deleteObject.mockRejectedValue(
       new StorageSignError('delete failed', { bucket: 'attachments', key: 'x.png' }),
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { testApp, env } = setup({ repository, adapter });
 
     const response = await testApp.request(
@@ -693,10 +694,41 @@ describe('attachment delete', () => {
       env,
     );
 
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toMatchObject({
-      details: { bucket: 'attachments', key: 'x.png', reason: 'STORAGE_UNAVAILABLE' },
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ attachmentId: ATTACHMENT });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('tenant_attachment_object_delete_failed'),
+    );
+    warn.mockRestore();
+  });
+
+  it('does not touch the object store for a pending attachment that was never uploaded', async () => {
+    const repository = repositoryStub({
+      get: vi.fn().mockResolvedValue({
+        entity_type: 'order_itinerary',
+        attachment_id: ATTACHMENT,
+        storage_path: 'org/x/order_itinerary/o/x.png',
+        file_name: 'file.png',
+        content_type: 'image/png',
+        byte_size: 5,
+        status: 'pending',
+      }),
+      delete: vi
+        .fn()
+        .mockResolvedValue({ status: 'deleted', storage_path: 'org/x/order_itinerary/o/x.png' }),
     });
+    const adapter = adapterStub();
+    const { testApp, env } = setup({ repository, adapter });
+
+    const response = await testApp.request(
+      `/api/attachments/${ATTACHMENT}`,
+      { method: 'DELETE', headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(repository.delete).toHaveBeenCalledWith(ATTACHMENT);
+    expect(adapter.deleteObject).not.toHaveBeenCalled();
   });
 
   it('refuses a member without order.write', async () => {

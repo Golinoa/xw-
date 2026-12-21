@@ -546,7 +546,10 @@ orderRoutes.post(
     const { orderId } = parseParams(context, orderParamsSchema);
     const body = await parseJson(context, transitionOrderRequestSchema);
     if (['confirm', 'lock'].includes(body.action)) {
-      const ready = await repository(context).itineraryReady(orderId);
+      const ready = await repository(context).itineraryReady(
+        context.get('auth').organizationId,
+        orderId,
+      );
       if (!ready) throw mutationError('ITINERARY_REQUIRED');
     }
     const result = await repository(context).transition(

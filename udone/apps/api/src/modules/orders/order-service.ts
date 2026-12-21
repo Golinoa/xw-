@@ -345,8 +345,14 @@ export interface OrderRepository {
     version: number,
     input: OrderWriteInput,
   ): Promise<OrderMutationResult>;
-  /** confirm/lock 前置校验：行程文字与已上传图片都齐才返回 true。 */
-  itineraryReady(orderId: string): Promise<boolean>;
+  /**
+   * confirm/lock 前置校验：行程文字与已上传图片都齐才返回 true。
+   *
+   * organizationId 必须显式传：库函数按 current_organization_id()（读请求头
+   * X-Organization-ID）判组织，缺这层作用域时它恒返回 false，
+   * 所有 confirm/lock 都会被误判成 ITINERARY_REQUIRED。
+   */
+  itineraryReady(organizationId: string, orderId: string): Promise<boolean>;
   /** 保存一条应付行的资源安排状态与对接记录。 */
   upsertArrangement(
     organizationId: string,
@@ -1131,9 +1137,10 @@ export function createSupabaseOrderRepository(
   }
 
   return {
-    async itineraryReady(orderId) {
+    async itineraryReady(organizationId, orderId) {
       const ready = await client.rest<boolean | boolean[]>('rpc/order_itinerary_ready', {
         method: 'POST',
+        organizationId,
         body: { requested_order_id: orderId },
       });
       return rpcBoolean(ready);

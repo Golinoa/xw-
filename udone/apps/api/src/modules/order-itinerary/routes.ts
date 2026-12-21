@@ -29,8 +29,11 @@ orderItineraryRoutes.get(
   requirePermission(PERMISSIONS.ORDER_READ),
   async (context) => {
     const { orderId } = parseParams(context, orderIdSchema);
+    // 逐日行程是组织级资源：不带 X-Organization-ID 时 current_organization_id() 为 null，
+    // RLS 会把这张表读成空数组——页面看到的是「没有行程」，而不是「你没权限」。
     const rows = await client(context).rest<Array<Record<string, unknown>>>(
       `order_itinerary_days?order_id=eq.${encodeURIComponent(orderId)}&select=id,day_index,travel_date,description,accommodation,meals,note&order=day_index.asc`,
+      { organizationId: context.get('auth').organizationId },
     );
     return respond(context, 'listOrderItinerary', {
       days: rows.map((row) => ({
@@ -57,6 +60,9 @@ orderItineraryRoutes.put(
       Array<{ inserted_count: number; error_code: string | null }>
     >('rpc/replace_order_itinerary', {
       method: 'POST',
+      // 库函数按 current_organization_id() 校验组织，缺这个头会返回 ORGANIZATION_REQUIRED，
+      // 接口再把它翻成 403「Itinerary cannot be changed」——症状像权限不足，实际是没带组织。
+      organizationId: context.get('auth').organizationId,
       body: {
         requested_order_id: orderId,
         requested_days: body.days,

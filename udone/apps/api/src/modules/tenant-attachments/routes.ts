@@ -303,12 +303,23 @@ tenantAttachmentRoutes.delete(
     // 顺序颠倒的代价只是多留一个孤儿对象，比用户点开附件 404 好排查。
     const result = await repository(context).delete(params.attachmentId);
     if (!result || result.status !== 'deleted') throw rejected(result?.status ?? 'unknown');
-    if (result.storage_path) {
-      await adapter(context)
-        .deleteObject(result.storage_path)
-        .catch((cause: unknown) => {
-          throw storageUnavailable(cause);
-        });
+    // 只有已上传（stored）的附件才有真实对象；pending 行从没上传过，去删对象只会换来
+    // Storage 的 400（对象不存在），把一次成功的删除报成 503。行已删，对象清理失败
+    // 也只记日志：留孤儿对象比让用户对着已消失的附件反复重试 404 好排查。
+    const storagePath = result.storage_path;
+    if (current.status === 'stored' && storagePath) {
+      try {
+        await adapter(context).deleteObject(storagePath);
+      } catch (cause: unknown) {
+        console.warn(
+          JSON.stringify({
+            event: 'tenant_attachment_object_delete_failed',
+            attachmentId: params.attachmentId,
+            storagePath,
+            message: cause instanceof Error ? cause.message : String(cause),
+          }),
+        );
+      }
     }
     return respond(context, 'deleteTenantAttachment', { attachmentId: params.attachmentId });
   },

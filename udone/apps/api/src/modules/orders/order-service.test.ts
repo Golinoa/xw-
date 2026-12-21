@@ -411,7 +411,7 @@ describe('order create fee categories', () => {
     stubRest(baseRoutes([{ match: 'rpc/order_itinerary_ready', rows: true }]));
 
     await expect(
-      createSupabaseOrderRepository(environment, 'token').itineraryReady('order-1'),
+      createSupabaseOrderRepository(environment, 'token').itineraryReady('org-1', 'order-1'),
     ).resolves.toBe(true);
   });
 });
