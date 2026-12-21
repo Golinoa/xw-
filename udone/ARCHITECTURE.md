@@ -36,7 +36,7 @@ packages/contracts/src/<domain>.ts   zod schema
 - 服务端出站数据与 schema 不符时 fail closed（`500 INTERNAL_ERROR` + `response_contract_violation` 日志），
   多出的字段被剥离，不会泄漏内部字段；浏览器侧解析失败抛 `ContractViolationError` 并带字段路径。
 - `ROUTES` 与 Hono 实际路由做双向对账，任一端多出条目即测试失败。
-- 前端只能通过 `apps/web/src/lib/api-client.ts` 调后端；组件内禁止裸 `fetch`。
+- 租户前端（`admin-clean/apps/web-antd`）只能通过 `src/lib/api-client.ts` 调后端；组件内禁止裸 `fetch`。
 
 完整约束、字段约定与方案评估见 [`.harness/CONTRACTS.md`](.harness/CONTRACTS.md)。
 

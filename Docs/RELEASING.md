@@ -65,9 +65,7 @@ git push origin udone-v1.0.0
 
 ```
 artifacts/
-  udone-1.0.0.tar.gz          # apps/web/dist
-  udone-1.0.0.tar.gz.sha256
-  udone-1.0.0.json            # 组件/版本/tag/commit/构建时间/sha256
+  udone-1.0.0.json            # 组件/版本/tag/commit/构建时间（旧前端 apps/web 已删除，不再归档前端 tar）
 ```
 
 Worker 没有独立 bundle（`wrangler deploy` 时现场打包），部署时需从对应 tag 检出仓库再执行
@@ -93,7 +91,7 @@ admin 发布刻意不跑 `quality:check`：它内含 `quality:dependencies`，�
 1. 在仓库「流水线」页面确认三条流水线已被识别（Gitee Go 读取 `.workflow/`，需要有权限的账号先开通 Gitee Go）。
 2. 手动触发一次 `release-udone`，或推一个真实 tag，确认能跑通。
 3. 验证隔离性：推一个 `udone-v*` tag 后，确认**只有** `release-udone` 被执行，`release-admin` 与 `ci` 未被误触发。若 `ci` 也被触发，说明 tag 推送同样命中了 `branches` 规则，需要在 `ci.yml` 的 `triggers.push` 下补 `tags` 排除项。
-4. 确认产物在构建页可下载，且 `artifacts/*.json` 里的 `sha256` 与压缩包一致。
+4. 确认产物在构建页可下载，且 `artifacts/*.json` 里的 component/version/tag/commit 与实际一致。
 
 在这些验证完成前，`udone/.github/workflows/ci.yml`（从未执行过的 GitHub 工作流）不要删除，也不要声称 CI 已生效。
 
@@ -135,5 +133,5 @@ admin 发布刻意不跑 `quality:check`：它内含 `quality:dependencies`，�
 
 - **没有自动部署**。发布只做构建与归档，部署仍是手动动作。
 - **`deps:audit` / `licenses:check` 未纳入发布门禁**，原因见第 6 节与 `.harness/CONTRACTS.md`。
-- **产物没有签名**，只有 sha256 校验和。
+- **产物没有签名**。旧前端 tar 包已随 udone/apps/web 删除，udone 只留发布元数据 JSON；租户前端产物由 admin-clean 的构建流水线负责。
 - **流水线未在本机验证过**：Gitee Go 只能在平台执行，本地验证覆盖的是 tag 解析、版本一致性、格式与语法。

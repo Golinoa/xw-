@@ -68,12 +68,10 @@ stages:
             cd ..
 
             mkdir -p artifacts
-            ARCHIVE="artifacts/udone-$VERSION.tar.gz"
-            tar -czf "$ARCHIVE" -C udone/apps/web dist
-            SHA=$(sha256sum "$ARCHIVE" | cut -d' ' -f1)
-            printf '%s  %s\n' "$SHA" "$ARCHIVE" > "$ARCHIVE.sha256"
 
-            # 发布元数据：把 tag 与实际产物绑定，事后可反查。
+            # 旧前端 udone/apps/web 已删除：udone 现在只产出 Worker 源码，
+            # 前端产物由 admin-clean（web-antd-build / web-antd-deploy）独立构建发布，
+            # 因此这里不再打前端 tar 包，只留发布元数据。
             # Worker 不含独立 bundle（wrangler 部署时现场打包），
             # 因此部署时请从本 tag 检出仓库后执行 wrangler deploy。
             printf '{\n' > "artifacts/udone-$VERSION.json"
@@ -81,9 +79,7 @@ stages:
             printf '  "version": "%s",\n' "$VERSION" >> "artifacts/udone-$VERSION.json"
             printf '  "tag": "%s",\n' "$TAG" >> "artifacts/udone-$VERSION.json"
             printf '  "commit": "%s",\n' "$(git rev-parse HEAD)" >> "artifacts/udone-$VERSION.json"
-            printf '  "builtAt": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "artifacts/udone-$VERSION.json"
-            printf '  "archive": "%s",\n' "$ARCHIVE" >> "artifacts/udone-$VERSION.json"
-            printf '  "sha256": "%s"\n' "$SHA" >> "artifacts/udone-$VERSION.json"
+            printf '  "builtAt": "%s"\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "artifacts/udone-$VERSION.json"
             printf '}\n' >> "artifacts/udone-$VERSION.json"
 
             ls -lh artifacts

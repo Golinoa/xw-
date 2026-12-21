@@ -16,6 +16,8 @@ describe('repository engineering gates', () => {
     expect(scripts['licenses:check']).toBeTruthy();
     expect(scripts['secrets:check']).toBeTruthy();
     expect(scripts['schema:check']).toBeTruthy();
+    expect(scripts['api:coverage']).toBeTruthy();
+    expect(scripts['contract:coverage']).toBeTruthy();
     expect(read('.node-version').trim()).toMatch(/^24\.\d+\.\d+$/);
     expect(JSON.parse(read('package.json')).packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/);
   });
@@ -94,7 +96,8 @@ describe('repository engineering gates', () => {
       'pnpm secrets:check',
       'pnpm secrets:canary:check',
       'pnpm schema:check',
-      'pnpm e2e',
+      'pnpm api:coverage',
+      'pnpm contract:coverage',
     ]) {
       expect(workflow).toContain(command);
     }
@@ -178,6 +181,34 @@ describe('repository engineering gates', () => {
     );
 
     expect(result.status, result.stderr).toBe(0);
+  });
+
+  it('keeps every contract endpoint wired to a caller or a reasoned known-unused entry', () => {
+    const result = spawnSync(process.execPath, ['scripts/api-coverage.mjs'], {
+      cwd: new URL('../../', import.meta.url),
+      encoding: 'utf8',
+    });
+
+    // 死端点（前端无调用方）必须全部写进 scripts/known-unused.txt 且每条带原因；
+    // 新增一个没人调的端点而不登记，这条会红。
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toContain('前端无调用方（死端点）');
+
+    const selfTest = spawnSync(process.execPath, ['scripts/api-coverage.mjs', '--self-test'], {
+      cwd: new URL('../../', import.meta.url),
+      encoding: 'utf8',
+    });
+    expect(selfTest.status, selfTest.stderr).toBe(0);
+  });
+
+  it('requires every contract endpoint to be asserted by a test or the baseline', () => {
+    const result = spawnSync(process.execPath, ['scripts/contract-test-coverage.mjs'], {
+      cwd: new URL('../../', import.meta.url),
+      encoding: 'utf8',
+    });
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/契约测试覆盖：\d+\/\d+/);
   });
 
   it('rejects synthetic hard-coded CSS colors to enforce design tokens', () => {

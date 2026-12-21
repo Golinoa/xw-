@@ -19,7 +19,6 @@ describe('workspace scaffold', () => {
 
   it('declares the expected pnpm workspace packages', async () => {
     await expect(readPackageName('package.json')).resolves.toBe('erp');
-    await expect(readPackageName('apps/web/package.json')).resolves.toBe('@erp/web');
     await expect(readPackageName('apps/api/package.json')).resolves.toBe('@erp/api');
     await expect(readPackageName('packages/contracts/package.json')).resolves.toBe(
       '@erp/contracts',

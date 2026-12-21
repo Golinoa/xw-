@@ -1,16 +1,6 @@
 import { defineConfig } from 'vitest/config';
-import vue from '@vitejs/plugin-vue';
-import { resolve } from 'node:path';
 
 export default defineConfig({
-  plugins: [vue()],
-  resolve: {
-    alias: {
-      vue: resolve('apps/web/node_modules/vue'),
-      'vue-router': resolve('apps/web/node_modules/vue-router'),
-      '@supabase/supabase-js': resolve('apps/web/node_modules/@supabase/supabase-js'),
-    },
-  },
   test: {
     include: [
       'apps/**/*.test.ts',
@@ -47,7 +37,7 @@ export default defineConfig({
     /**
      * 覆盖率只统计「会被接口消耗的业务代码」：契约层与 API 模块。
      *
-     * 不把 apps/web 的 .vue 和 scripts/ 的 CLI 算进分母，理由与 admin-clean
+     * 不把前端工程和 scripts/ 的 CLI 算进分母，理由与 admin-clean
      * 的 vitest.config.ts 相同——挂载整页要装好 router/pinia/supabase，
      * CLI 脚本要真连线上数据库；把它们算进来会让「覆盖率」变成一个
      * 与实际风险无关的数字，而真正的风险在契约校验、金额计算、状态机与

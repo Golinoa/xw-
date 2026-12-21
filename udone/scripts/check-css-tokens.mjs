@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,39 +27,26 @@ function sourceFiles(directory) {
   });
 }
 
-const legacyRawColorAllowance = {
-  'apps/web/src/layouts/AppLayout.vue': {
-    '#f5f7fa': 1,
-    '#263445': 1,
-    '#e5eaf0': 1,
-  },
-  'apps/web/src/views/HomeView.vue': { '#e5eaf0': 1 },
-  'apps/web/src/views/LoginView.vue': {
-    '#f5f7fa': 1,
-    '#e5eaf0': 1,
-  },
-};
-
 if (process.argv[2] === '--self-test') {
   assert.equal(findRawColorValues('/* #000 ignored */\n.card { color: #abc; }').length, 1);
   assert.equal(findRawColorValues('.card { color: var(--color-text); }').length, 0);
   console.log('CSS token check rejects a synthetic raw color and allows a design token.');
 } else {
   const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
+  // 旧前端 udone/apps/web 已删除，租户端是独立工程 admin-clean/apps/web-antd
+  // （它自带 Vben 的样式规范与 lint）。这里只检查本仓内残留的 .vue/.css。
   const sourceRoot = resolve(repositoryRoot, 'apps/web/src');
+  if (!existsSync(sourceRoot)) {
+    console.log('CSS token check passed: no .vue/.css sources remain under udone/apps.');
+    process.exit(0);
+  }
   const violations = [];
   for (const file of sourceFiles(sourceRoot)) {
     const relativePath = relative(repositoryRoot, file).replace(/\\/g, '/');
-    const remainingAllowance = { ...(legacyRawColorAllowance[relativePath] ?? {}) };
     const source = readFileSync(file, 'utf8');
     for (const style of sourceStyles(file, source)) {
       for (const match of findRawColorValues(style)) {
-        const color = match.value.toLowerCase();
-        if (remainingAllowance[color]) {
-          remainingAllowance[color] -= 1;
-        } else {
-          violations.push(`${relativePath}:${match.line} (${match.value})`);
-        }
+        violations.push(`${relativePath}:${match.line} (${match.value})`);
       }
     }
   }

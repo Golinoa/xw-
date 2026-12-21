@@ -106,8 +106,19 @@ jobs:
         working-directory: udone
         run: pnpm secrets:canary:check
 
+      # 审计计划阶段 1：契约 → 前端调用方（死端点 ∉ scripts/known-unused.txt 即红）
+      # 与 契约 → 测试覆盖（contract-test-coverage 基线豁免）。两条都只读仓库文件。
+      - name: 接口契约覆盖（死端点门禁）
+        working-directory: udone
+        run: pnpm api:coverage
+      - name: 接口契约测试覆盖
+        working-directory: udone
+        run: pnpm contract:coverage
+
   e2e:
     name: 前端 E2E（Playwright）
+    # 旧前端 udone/apps/web 已删除，前端 E2E 只跑 admin-clean（租户端）的契约桩 parity 用例；
+    # 真链路用例在 e2e-real job。
     # admin-clean 的 Playwright 1.60.0 不支持 ubuntu26.04-x64；固定在 24.04。
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -120,39 +131,7 @@ jobs:
         with:
           node-version: "24.20.0"
           cache: pnpm
-          cache-dependency-path: udone/pnpm-lock.yaml
-      - name: 安装依赖
-        working-directory: udone
-        run: pnpm install --frozen-lockfile
-
-      # 单独成一个 job（而不是 quality 里的一个 step）：浏览器约 150 MB 加系统依赖，
-      # 耗时远超静态门禁，混在一起会让「红的是哪一类」难判断。
-      - name: 安装 Chromium
-        working-directory: udone
-        # 只装一套浏览器：本套用例没有跨浏览器断言。
-        # --with-deps 装系统库；GitHub 托管 runner 的 sudo 可用，这里不该失败。
-        # 真失败时要在镜像里预装依赖，不要靠删掉这行让用例假装通过。
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: 运行 E2E
-        working-directory: udone
-        shell: bash
-        run: |
-          set -o pipefail
-          timeout --signal=INT 15m pnpm e2e 2>&1 | tee e2e.log
-          code=${PIPESTATUS[0]}
-          # 本机复用外部 dev server 时，Playwright 跑完用例后收尾不退出（退出码 124）。
-          # CI 下 reuseExistingServer=false，正常不会走这条分支；
-          # 万一仍发生，只有「日志里有通过汇总、且没有失败」才当作通过。
-          if [ "$code" -eq 124 ]; then
-            echo "::warning::Playwright 收尾未退出（124），按日志判定测试结果"
-            if grep -Eq '[0-9]+ passed' e2e.log && ! grep -Eq '[1-9][0-9]* failed' e2e.log; then
-              echo "用例已全部通过，忽略收尾挂起"
-              exit 0
-            fi
-            exit 1
-          fi
-          exit "$code"
+          cache-dependency-path: admin-clean/pnpm-lock.yaml
 
       # admin-clean 的 1:1 parity 用例验证登录/仪表盘目标 DOM 与截图，不能只在本地跑：
       # admin-clean 锁文件由 pnpm 10.33.4 管理（与 web-antd-deploy.yml 一致），
@@ -212,7 +191,6 @@ jobs:
         with:
           name: playwright-results
           path: |
-            udone/test-results/
             admin-clean/apps/web-antd/test-results/
           retention-days: 7
 
@@ -285,4 +263,85 @@ jobs:
         with:
           name: local-db-logs
           path: ${{ runner.temp }}/udone-local-pg/*.log
+          retention-days: 7
+
+  # 真链路 E2E：浏览器 → Vite 代理 → 本地 Hono API → 本地 PostgREST/Postgres，只由本地网关应答 /auth/v1。
+  # 与上面 e2e job 的契约桩用例分开：那条链路不模拟 RLS/事务，这条链路跑的是真 SQL RPC。
+  e2e-real:
+    name: 真链路 E2E（本地栈）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: pnpm/action-setup@7088e561eb65bb68695d245aa206f005ef30921d # v4.1.0
+        with:
+          version: 11.24.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.20.0"
+          cache: pnpm
+          cache-dependency-path: udone/pnpm-lock.yaml
+      - name: 设置本地 PG 路径
+        run: |
+          echo "UDONE_LOCAL_PG_HOME=$RUNNER_TEMP/udone-local-pg" >> "$GITHUB_ENV"
+          echo "UDONE_PG_REST_BIN=$RUNNER_TEMP/postgrest/postgrest" >> "$GITHUB_ENV"
+      - name: 安装 udone 依赖
+        working-directory: udone
+        run: pnpm install --frozen-lockfile
+      - name: 准备 PostgREST 静态二进制
+        env:
+          POSTGREST_VERSION: v16.7
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$UDONE_PG_REST_BIN")"
+          ASSET="https://github.com/PostgREST/postgrest/releases/download/${POSTGREST_VERSION}/postgrest-${POSTGREST_VERSION}-linux-static-x86-64.tar.xz"
+          curl -fsSL --retry 3 "$ASSET" -o "${RUNNER_TEMP}/postgrest.tar.xz"
+          tar -xJf "${RUNNER_TEMP}/postgrest.tar.xz" -C "$(dirname "$UDONE_PG_REST_BIN")"
+          test -x "$UDONE_PG_REST_BIN"
+          "$UDONE_PG_REST_BIN" --version
+      - name: 探测 PostgreSQL 二进制目录
+        run: |
+          set -euo pipefail
+          PG_BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1)
+          test -x "$PG_BIN/initdb"
+          echo "UDONE_PG_BIN=$PG_BIN" >> "$GITHUB_ENV"
+      - name: 初始化本地数据库
+        working-directory: udone
+        run: node scripts/db/local-db.mjs setup
+      - name: 安装 admin-clean 依赖
+        working-directory: admin-clean
+        shell: bash
+        run: |
+          set +e
+          npm_config_engine_strict=false npx --yes pnpm@10.33.4 install --frozen-lockfile > admin-install.log 2>&1
+          ir=$?
+          if [ "$ir" -ne 0 ]; then
+            echo "::error::admin-clean pnpm install 失败：$(grep -iE 'ERR_|error|failed|unsupported' admin-install.log | tail -n 20 | tr '\n' '|')"
+            exit "$ir"
+          fi
+      - name: 安装 admin-clean 浏览器
+        working-directory: admin-clean/apps/web-antd
+        run: pnpm exec playwright install --with-deps chromium
+      - name: 运行真链路 E2E
+        working-directory: udone
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout --signal=INT 20m node scripts/db/e2e-stack.mjs 2>&1 | tee e2e-real.log
+          exit "${PIPESTATUS[0]}"
+      - name: 打印本地数据库日志
+        if: failure()
+        run: |
+          echo '--- postgres.log ---'
+          cat "$UDONE_LOCAL_PG_HOME/postgres.log" 2>/dev/null || true
+          echo '--- postgrest.log ---'
+          cat "$UDONE_LOCAL_PG_HOME/postgrest.log" 2>/dev/null || true
+      - name: 上传失败现场
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-real-results
+          path: |
+            admin-clean/apps/web-antd/test-results/
+            udone/e2e-real.log
           retention-days: 7

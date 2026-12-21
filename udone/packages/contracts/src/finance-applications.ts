@@ -275,7 +275,7 @@ export const financeApplicationListQuerySchema = listQuerySchema(
    */
   // optional 必须在 transform **之后**：zod 的 optional 修饰的是「键可以缺席」，
   // 放在 transform 之前只会让输入可省、输出仍是必填的 boolean | undefined，
-  // 既有调用方（apps/web 的 FinanceApplicationListView）照样编译不过。
+  // 既有调用方（租户前端的回收站列表）照样编译不过。
   trashed: z
     .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
     .transform((value) => value === true || value === 'true' || value === '1')
