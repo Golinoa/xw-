@@ -15,7 +15,7 @@ import type {
   CustomerTransitionInput,
   CustomerTransitionResult,
   CustomerUpdateInput,
-} from './index';
+} from './types';
 
 /**
  * customer 域开发态桩（仅 `VITE_OPS_MOCK=true`）。

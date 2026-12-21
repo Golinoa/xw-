@@ -39,6 +39,10 @@ overrides:
   # 共享」的绕过要 1.16.2，所以区间上界从 1.16.1 抬到 1.16.2。
   follow-redirects@>=1.16.0 <1.16.2: 1.16.2
   glob@>=10.2.0 <10.5.0: 10.5.0
+  # @intlify/unplugin-vue-i18n 把 @intlify/shared 钉在 ~11.4.15，锁文件里停在
+  # 11.4.16 —— 与 core-base/vue-i18n 同一条 GHSA-9qc3-h48f-7h96（修复版
+  # >=11.4.19）。抬到 11.4.19 让三条包走同一修复线。
+  '@intlify/shared@<11.4.19': 11.4.19
   # node-forge 装的是 1.4.0，6 条 high 里 5 条写的是 patched >=1.4.1 —— 也就是
   # **有修复版，只是没装**。上一轮把它们记成「上游没有修复版本」是错的：只有
   # GHSA 那条「RSA PKCS#1 v1.5 签名验签」写成 patched <0.0.0（真的没有修复版）。
@@ -72,10 +76,11 @@ catalog:
   '@iconify/json': ^2.2.476
   '@iconify/tailwind4': ^1.2.3
   '@iconify/vue': ^5.0.1
-  # 下限抬到 11.4.14：GHSA-83rm-6c8r-g728（escapeParameter 通过 srcdoc 绕过，
-  # 影响 >=11.1.10 <11.4.14）。只抬下限、不锁死，是为了让锁文件回滚时也不会
-  # 退回受影响区间——^11.4.4 的下限本身就允许装到有洞的版本。
-  '@intlify/core-base': ^11.4.14
+  # 下限抬到 11.4.19：GHSA-83rm-6c8r-g728（escapeParameter 通过 srcdoc 绕过，
+  # 影响 >=11.1.10 <11.4.14）与 GHSA-9qc3-h48f-7h96（sanitizeTranslatedHtml 遇到
+  # 未闭合属性值被绕过，影响 <11.4.19）。只抬下限、不锁死，是为了让锁文件回滚时
+  # 也不会退回受影响区间——^11.4.4 的下限本身就允许装到有洞的版本。
+  '@intlify/core-base': ^11.4.19
   # 11.2.3 把 @intlify/shared 钉在 ~11.4.4，落在同一条 advisory 的受影响区间；
   # 11.2.8 改为 ~11.4.15，与上面的 core-base 下限一致。
   '@intlify/unplugin-vue-i18n': ^11.2.8
@@ -238,7 +243,8 @@ catalog:
   # 因此保留 3.5.34，把该 advisory 记为「已评估、暂接受」，等 vben 上游修泛型再动。
   vue: 3.5.34
   vue-eslint-parser: ^10.4.0
-  vue-i18n: ^11.4.14
+  # 与 @intlify/core-base 同一条 GHSA-9qc3-h48f-7h96：修复版 >=11.4.19。
+  vue-i18n: ^11.4.19
   vue-json-pretty: ^2.6.0
   vue-router: ^5.0.7
   vue-tippy: ^6.7.1

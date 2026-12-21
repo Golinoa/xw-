@@ -21,7 +21,7 @@ import type {
   ProductListQuery,
   ProductPage,
   ProductUpdateInput,
-} from './index';
+} from './types';
 
 /**
  * catalog 域开发态桩（仅 `VITE_OPS_MOCK=true`）。

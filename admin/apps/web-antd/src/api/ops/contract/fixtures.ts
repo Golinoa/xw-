@@ -9,7 +9,7 @@ import type {
   ContractEntity,
   ContractItem,
   ContractReceivableRow,
-} from './index';
+} from './types';
 
 export interface FixtureContractRecord {
   contract: ContractEntity;

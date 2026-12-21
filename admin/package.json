@@ -68,11 +68,12 @@
     "quality:secret-scan": "secretlint \"**/*\" \".*\" \"**/.*\" --no-terminalLink",
     "quality:negative": "node scripts/quality/verify-quality-gates.mjs",
     "quality:bundle-secrets": "node scripts/quality/check-bundle-secrets.mjs",
-    "quality:check": "pnpm run quality:toolchain && pnpm run format:check && pnpm run lint:check && pnpm run check:type && pnpm run test:unit && pnpm run build:antd && pnpm run quality:licenses && pnpm run quality:secret-scan && pnpm run quality:bundle-secrets && pnpm run quality:negative && pnpm run quality:dependencies",
+    "quality:check": "pnpm run quality:toolchain && pnpm run format:check && pnpm run lint:check && pnpm run check:type && pnpm run test:unit && pnpm run build:antd && pnpm run quality:licenses && pnpm run quality:secret-scan && pnpm run quality:bundle-secrets && pnpm run quality:ops-mock && pnpm run quality:negative && pnpm run quality:dependencies",
     "test:e2e": "turbo run test:e2e",
     "update:deps": "npx taze -r -w",
     "version": "pnpm exec changeset version && pnpm install --no-frozen-lockfile",
-    "catalog": "pnpx codemod pnpm/catalog"
+    "catalog": "pnpx codemod pnpm/catalog",
+    "quality:ops-mock": "node scripts/quality/check-ops-mock.mjs"
   },
   "devDependencies": {
     "@changesets/changelog-github": "catalog:",

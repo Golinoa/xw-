@@ -1,4 +1,4 @@
-/// <reference types="node" />
+// / <reference types="node" />
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cwd } from 'node:process';
@@ -42,9 +42,7 @@ function readSupportSource(relative: string): string {
       }
     }
   }
-  throw new Error(
-    `找不到 support 域源文件：${relative}（cwd=${cwd()}）`,
-  );
+  throw new Error(`找不到 support 域源文件：${relative}（cwd=${cwd()}）`);
 }
 
 async function mountBadge(ticket: { dueAt?: string; isOverdue?: boolean }) {

@@ -1,7 +1,6 @@
 # support 域（已实现，开发态走契约桩）
 
-契约：`Docs/ops-api-contract.md` §3.8（表/状态机/约束）、§5.8 后半（`/api/v1/ops/tickets*`）、§6（错误码）。
-交付记录与推导项：`.harness/journal/2026-10-29-task7-support.md`。
+契约：`Docs/ops-api-contract.md` §3.8（表/状态机/约束）、§5.8 后半（`/api/v1/ops/tickets*`）、§6（错误码）。交付记录与推导项：`.harness/journal/2026-10-29-task7-support.md`。
 
 已实现端点（`endpoints.ts` 是路径唯一出处）：
 

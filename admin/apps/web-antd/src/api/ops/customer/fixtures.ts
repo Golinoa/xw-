@@ -6,7 +6,7 @@
  * 2. 不是 mock 服务、不代表后端已集成；页面必须显示「开发态数据」提示；
  * 3. 生产构建中该文件随 `./mock` 一起被 tree-shake（调用点是字面量环境判断）。
  */
-import type { Customer, CustomerContact } from './index';
+import type { Customer, CustomerContact } from './types';
 
 /** 虚构运营成员（用于 `owner` 展示；真实值应来自 `GET /operators`）。 */
 export const FIXTURE_OPERATORS = [

@@ -7,34 +7,32 @@
 | 目录 | 契约 | 状态 |
 | --- | --- | --- |
 | `identity/` | §5.1 meta / session / permissions | ✅ 已实现（会话与权限目录） |
-| `customer/` | §5.2 | ⬜ 待实现（见 README） |
-| `catalog/` | §5.3 | ⬜ 待实现 |
-| `contract/` | §5.4 | ⬜ 待实现 |
-| `billing/` | §5.5 | ⬜ 待实现 |
-| `entitlement/` | §5.6 | ⬜ 待实现 |
-| `tenant/` | §5.7（tenant-integration） | ⬜ 待实现 |
-| `deployment/` | §5.8 前半 | ⬜ 待实现 |
-| `support/` | §5.8 后半 | ⬜ 待实现 |
-| `__stub__/` | — | 开发态契约桩（仅 `VITE_OPS_MOCK=true`） |
+| `customer/` | §5.2 | ✅ 已实现（`endpoints.ts` / `types.ts` / `operations.ts`） |
+| `catalog/` | §5.3 | ✅ 已实现（`endpoints.ts` / `types.ts` / `operations.ts`） |
+| `contract/` | §5.4 | ✅ 已实现（`endpoints.ts` / `types.ts` / `operations.ts`） |
+| `billing/` | §5.5 | ✅ 已实现 |
+| `entitlement/` | §5.6 | ✅ 已实现 |
+| `tenant/` | §5.7（tenant-integration） | ✅ 已实现 |
+| `deployment/` | §5.8 前半 | ✅ 已实现 |
+| `support/` | §5.8 后半 | ✅ 已实现 |
+| `reports/` | 运营报表（应收 / 临期权益 / 租户同步失败 / 部署版本） | ✅ 已实现 |
+| `__stub__/` | — | 开发态契约桩（仅 `VITE_OPS_MOCK=true`，禁止进入生产） |
 
-每个域 `index.ts` 只导出「请求函数 + 类型」，错误处理、提示、跳转一律不在这里做。
+每个域 `index.ts` 只做 re-export（`endpoints` / `types` / `operations`），错误处理、提示、跳转一律不在这里做；页面只从 `#/api/ops/<domain>` 引入，不直接引用子文件。
 
-## 开发态契约桩（`__stub__/`）
+## 假数据层退场门禁（阶段 5）
 
-**作用**：后端 ops 模块当前**完全不存在**（由另一会话实现）。为了让前端能开发与联调前自测，桩在本地返回**虚构**的会话数据，让登录、权限码、会话状态机能跑通。
+1. **目录同构**：`catalog` / `contract` / `customer` 已与 `billing` / `deployment` 等域同构，拆出 `endpoints.ts`、`types.ts`、`operations.ts`，`index.ts` 只 re-export。
+2. **ESLint**：`admin/eslint.config.mjs` 对 `apps/web-antd/src/views/**`（测试文件除外）禁止直接 import `api/ops/**/{fixtures,mock,dev-stub,__stub__}`，必须经 `#/api/ops/<domain>` 调用。
+3. **CI 门禁**：`scripts/quality/check-ops-mock.mjs`（`pnpm run quality:ops-mock`）在进程环境 `VITE_OPS_MOCK=true` 或任一 `.env*`（`.env.e2e` 除外，契约桩 e2e 专用）开启 `VITE_OPS_MOCK` 时直接退出 1；已串进 `quality:check`，并在 `verify-quality-gates.mjs` 中做反向自检。
 
-**它不是什么**：不是 mock 服务、不是假后端、不代表后端已集成。
+## 开发态契约桩（`__stub__/` 与各域 `dev-stub`/`mock`）
 
-- 桩数据全部虚构：邮箱为保留域名 `stub.operator@example.invalid`，名称带「（虚构）」后缀；
-- 桩账号固定 `stub / stub`，其它口令返回 401，用来验证登录失败分支；
-- 桩授予 `constants/permissions.ts` 的全部动作码，便于走通所有页面；
-- 只要桩生效，页面顶部会出现黄色条幅「开发态契约桩 · 数据全部虚构 · 后端未接入」，由 `__stub__/banner.ts` 挂载（不依赖任何页面组件，因此不可能被漏掉）。
-
-**如何关闭**：`apps/web-antd/.env.development` 里设 `VITE_OPS_MOCK=false`（默认值）。
-
-**生产构建**：`resolveOpsEnv()` 在 `mode=production` 且 `VITE_OPS_MOCK=true` 时直接抛错；即便误配置，所有调用点都是 `import.meta.env.VITE_OPS_MOCK === 'true'` 的字面量比较，整个 `__stub__` 目录与动态 import 会被 tree-shake，不会进入产物。
-
-**真实 API 就绪后如何切换**：把 `VITE_OPS_MOCK` 置为 `false`（或直接删除该变量）即可，调用点无需改动 —— 每个域函数都是「桩分支 + 真实 `requestClient` 分支」二选一。联调时建议先用 `VITE_OPS_MOCK=false` 跑一遍登录/会话，确认后端端点路径。
+- 仅 `VITE_OPS_MOCK=true` 时由 API 层函数内部动态 import，页面/组件不得直接引用；
+- 桩数据全部虚构（邮箱为保留域名 `*.example.invalid`，名称带「（虚构）」后缀）；
+- 桩生效时页面顶部出现黄色条幅「开发态契约桩 · 数据全部虚构 · 后端未接入」；
+- 生产构建：`resolveOpsEnv()` 在 `mode=production` 且 `VITE_OPS_MOCK=true` 时直接抛错；CI 门禁再兜一层；
+- 真实 API 就绪后把 `VITE_OPS_MOCK` 置为 `false`（默认值）即可，调用点无需改动。
 
 ## 契约推导、待后端确认（不要擅自改）
 

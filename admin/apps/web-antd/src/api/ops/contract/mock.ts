@@ -18,7 +18,7 @@ import type {
   ContractTransitionResult,
   ContractUpdateInput,
   ContractVersionEntry,
-} from './index';
+} from './types';
 
 /**
  * contract 域开发态桩（仅 `VITE_OPS_MOCK=true`）。

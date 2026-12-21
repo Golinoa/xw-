@@ -10,7 +10,7 @@ import type {
   PackageFeature,
   PackagePriceVersionRef,
   ProductListItem,
-} from './index';
+} from './types';
 
 export interface FixturePackageRecord {
   package: PackageEntity;

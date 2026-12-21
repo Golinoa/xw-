@@ -14,7 +14,8 @@
     "deployment": "Private Deployments",
     "support": "Support Tickets",
     "governance": "Operations Settings",
-    "audit": "Audit & Integration"
+    "audit": "Audit & Integration",
+    "reports": "Operations Reports"
   },
   "menu": {
     "overview": "Overview",
@@ -32,7 +33,11 @@
     "governanceOperators": "Operators & Roles",
     "governanceSettings": "System Settings",
     "auditEvents": "Audit Events",
-    "auditExports": "Export Tasks"
+    "auditExports": "Export Tasks",
+    "reportsReceivables": "Receivable Report",
+    "reportsExpiringEntitlements": "Expiring Entitlements",
+    "reportsTenantSyncFailures": "Tenant Sync Failures",
+    "reportsDeploymentVersions": "Deployment Versions"
   },
   "login": {
     "title": "Ops Console Sign In",

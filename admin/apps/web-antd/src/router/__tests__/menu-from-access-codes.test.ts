@@ -51,7 +51,7 @@ describe('菜单由 accessCodes 派生', () => {
     expect(await buildMenus([])).toHaveLength(0);
   });
 
-  it('全量动作码时一级菜单 11 项且按 order 排序', async () => {
+  it('全量动作码时一级菜单 12 项且按 order 排序', async () => {
     const menus = await buildMenus([...OPS_PERMISSION_CODES]);
 
     expect(menus.map((menu) => menu.path)).toEqual([
@@ -66,6 +66,7 @@ describe('菜单由 accessCodes 派生', () => {
       '/support',
       '/governance',
       '/audit',
+      '/reports',
     ]);
   });
 

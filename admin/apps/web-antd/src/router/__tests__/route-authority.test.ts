@@ -85,7 +85,7 @@ describe('路由动作码授权', () => {
     }
   });
 
-  it('全部动作码授予时 11 个一级模块全部可见', async () => {
+  it('全部动作码授予时 12 个一级模块全部可见', async () => {
     const result: RouteRecordRaw[] = await generateRoutesByFrontend(
       cloneRoutes(domainRoutes),
       [...OPS_PERMISSION_CODES],
@@ -95,7 +95,7 @@ describe('路由动作码授权', () => {
     const topLevel = result
       .map((route) => route.path)
       .filter((path) => path !== '/profile');
-    expect(topLevel).toHaveLength(11);
+    expect(topLevel).toHaveLength(12);
     expect(topLevel).toEqual(
       expect.arrayContaining([
         '/overview',
@@ -109,6 +109,7 @@ describe('路由动作码授权', () => {
         '/support',
         '/governance',
         '/audit',
+        '/reports',
       ]),
     );
   });

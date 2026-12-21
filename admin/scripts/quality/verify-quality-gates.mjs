@@ -157,6 +157,24 @@ try {
     'Dependency audit gate rejected all 11 synthetic canaries and is wired into quality:dependencies.',
   );
 
+  const opsMock = runNode('scripts/quality/check-ops-mock.mjs', [
+    '--self-test',
+  ]);
+  assert.equal(
+    opsMock.status,
+    0,
+    `VITE_OPS_MOCK gate self-test failed:\n${opsMock.stdout ?? ''}${opsMock.stderr ?? ''}`,
+  );
+  const qualityCheck = JSON.parse(manifest).scripts?.['quality:check'];
+  assert.match(
+    qualityCheck ?? '',
+    /quality:ops-mock/,
+    'quality:check 必须串上 quality:ops-mock（VITE_OPS_MOCK=true 门禁）',
+  );
+  console.log(
+    'VITE_OPS_MOCK gate rejected its synthetic canaries and is wired into quality:check.',
+  );
+
   const workflow = await readFile(
     new URL('../../.github/workflows/frontend-quality.yml', import.meta.url),
     'utf8',

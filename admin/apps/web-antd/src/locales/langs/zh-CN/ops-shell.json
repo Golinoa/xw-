@@ -14,7 +14,8 @@
     "deployment": "私有化部署",
     "support": "售后工单",
     "governance": "运营配置",
-    "audit": "审计与集成"
+    "audit": "审计与集成",
+    "reports": "运营报表"
   },
   "menu": {
     "overview": "运营总览",
@@ -32,7 +33,11 @@
     "governanceOperators": "账号与角色",
     "governanceSettings": "系统设置",
     "auditEvents": "审计日志",
-    "auditExports": "导出任务"
+    "auditExports": "导出任务",
+    "reportsReceivables": "应收报表",
+    "reportsExpiringEntitlements": "临期权益",
+    "reportsTenantSyncFailures": "租户同步失败",
+    "reportsDeploymentVersions": "部署版本分布"
   },
   "login": {
     "title": "运营后台登录",
