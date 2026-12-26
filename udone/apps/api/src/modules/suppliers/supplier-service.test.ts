@@ -112,7 +112,7 @@ describe('supplier repository list', () => {
     expect(params.get('organization_id')).toBe('eq.' + ORG);
     expect(params.get('deleted_at')).toBe('is.null');
     expect(params.get('select')).toBe(
-      'id,name,type,contact_name,phone,settlement,is_active,remark,created_by,created_at,updated_at',
+      'id,name,type,sub_type,contact_name,phone,settlement,is_active,remark,created_by,created_at,updated_at',
     );
     expect(params.get('order')).toBe('created_at.desc');
     expect(params.get('limit')).toBe('20');
@@ -216,6 +216,7 @@ describe('supplier repository create', () => {
       organization_id: ORG,
       name: '北京地接社',
       type: 'transport',
+      sub_type: null,
       contact_name: '王经理',
       phone: '13800138000',
       settlement: 'monthly',
@@ -240,6 +241,7 @@ describe('supplier repository create', () => {
       organization_id: ORG,
       name: '北京地接社',
       type: 'other',
+      sub_type: null,
       contact_name: null,
       phone: null,
       settlement: 'per_trip',

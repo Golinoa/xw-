@@ -27,9 +27,9 @@ import {
  * 少了它，导出的创建人只能靠猜或者逐单再查一次。
  */
 const LIST_COLUMNS =
-  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,guide_id,route_name,tour_code,product_details,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,created_by,created_at,updated_at';
+  'id,order_number,order_type,status,customer_id,sales_owner_id,departure_owner_id,guide_id,route_name,tour_code,product_details,departure_date,return_date,country_code,product_category_code,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,created_by,created_at,updated_at';
 const DETAIL_COLUMNS =
-  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,guide_id,route_name,tour_code,product_details,departure_date,return_date,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,status_reason,remark,version,created_by,created_at,updated_at';
+  'id,order_number,order_type,status,previous_status,customer_id,sales_owner_id,departure_owner_id,guide_id,route_name,tour_code,product_details,departure_date,return_date,country_code,product_category_code,adult_count,child_count,person_count,receivable_total,payable_total,profit,reconciled_at,status_reason,remark,version,created_by,created_at,updated_at';
 
 /**
  * 回收站列集：比列表多 `deleted_at`（回收站唯一关心的排序键）与 `previous_status`，
@@ -114,6 +114,9 @@ type OrderRow = {
    */
   tour_code?: string | null;
   product_details?: string | null;
+  /** 团号来源：国家代码与类别代码。同样只有列表/详情 select 带。 */
+  country_code?: string | null;
+  product_category_code?: string | null;
   version: number;
   reconciled_at: string | null;
   /** 只有 RECYCLE_BIN_COLUMNS 会带它，正常列表的 select 里没有这一列。 */
@@ -224,6 +227,9 @@ export interface OrderRecord {
   /** 团号 / 产品详情：导出第 3 列与第 17 列，来自 orders 上的同名列。 */
   tourCode?: string;
   productDetails?: string;
+  /** 团号来源：国家代码与类别代码。列表/详情展示用。 */
+  countryCode?: string;
+  productCategoryCode?: string;
   /** 创建人显示名：走 list_member_display_names，只有导出与回收站会查。 */
   creatorName?: string;
   receivables: OrderReceivableRecord[];
@@ -295,6 +301,9 @@ export interface OrderWriteInput {
   routeName?: string | null;
   departureDate?: string | null;
   returnDate?: string | null;
+  /** 团号来源：国家代码与类别代码。三者齐备时由创建函数自动生成团号。 */
+  countryCode?: string | null;
+  productCategoryCode?: string | null;
   adultCount: number;
   childCount: number;
   receivables: OrderLineInput[];
@@ -804,6 +813,8 @@ export function createSupabaseOrderRepository(
           : {}),
         tourCode: toOptional(row.tour_code ?? null),
         productDetails: toOptional(row.product_details ?? null),
+        countryCode: toOptional(row.country_code ?? null),
+        productCategoryCode: toOptional(row.product_category_code ?? null),
         departureDate: toOptional(row.departure_date),
         returnDate: toOptional(row.return_date),
         adultCount: row.adult_count,
@@ -910,6 +921,10 @@ export function createSupabaseOrderRepository(
       // 新 RPC 签名要求参数齐全，传 null 让函数里的 coalesce 保留原值。
       requested_tour_code: null,
       requested_product_details: null,
+      // 团号来源：出团日 + 国家 + 类别齐备时，创建函数会自动生成团号。
+      // 这里传调用方给的值（可为 null）——null 表示「不生成」。
+      requested_country_code: input.countryCode ?? null,
+      requested_product_category_code: input.productCategoryCode ?? null,
     };
   }
 
@@ -1045,9 +1060,27 @@ export function createSupabaseOrderRepository(
     if (dateFrom) query.set(dateColumn, `gte.${dateFrom}`);
     if (dateTo) query.append(dateColumn, `lte.${dateTo}`);
 
-    // 创建人：own 数据范围先写 created_by，creatorId 再写会覆盖它。两个都给了却指向
-    // 不同的人时，正确答案是「空集」，而不是悄悄按后者筛出别人的单。
-    if (filter.ownerUserId) query.set('created_by', `eq.${filter.ownerUserId}`);
+    // 负责人（own 数据范围）：按「谁负责这张单」收窄，与 20261219000003 的 RLS 同口径。
+    //
+    // 判断列从 `created_by` 改成 `sales_owner_id`：订单支持转派，而「我的单」在客户口径里
+    // 是「我负责的单」而不是「我建的单」。若这里仍按 created_by 收窄，会出现
+    // RLS 放行、应用层却把它筛掉的撕裂——表现得就像「转给我的单我看不见」。
+    //
+    // `sales_owner_id IS NULL` 必须回流到 created_by，否则回填前建的、或后来被显式置空的
+    // 单会同时被 RLS 和应用层判给两种人，最终谁都看不到。
+    //
+    // PostgREST 没有 coalesce，只能用 or= 组合表达：
+    //   sales_owner_id = X  OR  (sales_owner_id IS NULL AND created_by = X)
+    if (filter.ownerUserId) {
+      const owner = encodeURIComponent(filter.ownerUserId);
+      query.set(
+        'or',
+        `(sales_owner_id.eq.${owner},and(sales_owner_id.is.null,created_by.eq.${owner}))`,
+      );
+    }
+    // creatorId 是「按创建人筛」，与负责人无关，仍落在 created_by 上。
+    // 两者都给了却指向不同的人时，正确答案是「空集」——「我负责的」与「某人建的」
+    // 没有交集时不该悄悄退回按后者筛出别人的单。
     if (filter.creatorId) {
       const conflicts = Boolean(filter.ownerUserId) && filter.ownerUserId !== filter.creatorId;
       query.set('created_by', conflicts ? inList([NO_MATCH_ID]) : `eq.${filter.creatorId}`);

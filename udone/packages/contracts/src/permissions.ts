@@ -132,7 +132,16 @@ export const ROLE_AUTHORIZATION = {
     ],
     dataScope: 'own',
   },
-  /** 计调岗：供应商与资源安排归计调，不改客人资料、不审批资金。 */
+  /**
+   * 计调岗：供应商与资源安排归计调，不改客人资料、不审批资金。
+   *
+   * `dataScope: 'all'` 的依据是 2026-12-18 客户确认稿：「计调和财务看全部销售订单」。
+   * 计调原先与销售同为 `own`，于是「所有销售订单数」这类指标对计调实际只能算出自己那部分。
+   *
+   * 放宽的只是**能看多少行**，权限码一个没加：计调仍然没有 `finance.approve`、
+   * `member.manage`、`settings.manage`。改这个值时必须同时确认这一点——
+   * 把 `own` 改成 `all` 的同时补权限码，才是真的越权。
+   */
   departure: {
     permissions: [
       PERMISSIONS.ORGANIZATION_READ,
@@ -147,7 +156,7 @@ export const ROLE_AUTHORIZATION = {
       PERMISSIONS.GUIDE_WRITE,
       PERMISSIONS.FINANCE_WRITE,
     ],
-    dataScope: 'own',
+    dataScope: 'all',
   },
 } as const satisfies Record<string, { permissions: readonly Permission[]; dataScope: DataScope }>;
 

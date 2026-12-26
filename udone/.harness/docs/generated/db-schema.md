@@ -3,12 +3,12 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 106
-- Tables discovered: 83
-- Functions discovered: 372
-- Indexes discovered: 130
-- RLS policies discovered: 110
-- Triggers discovered: 16
+- Migration sources scanned: 127
+- Tables discovered: 86
+- Functions discovered: 389
+- Indexes discovered: 138
+- RLS policies discovered: 123
+- Triggers discovered: 17
 
 | Migration | Tables | Functions | Indexes | Policies | Triggers |
 |---|---|---|---|---|---|
@@ -118,3 +118,24 @@
 | `20261216100008_open_line_views.sql` | — | — | — | — | — |
 | `20261218000001_member_profile_and_invitation_admin.sql` | — | `public.set_self_display_name`, `public.set_member_display_name`, `public.list_organization_invitations`, `public.revoke_organization_invitation`, `public.invitation_resend_target`, `public.get_my_profile` | — | — | — |
 | `20261218000002_invitation_accepted_at.sql` | — | `public.accept_organization_invitation`, `public.list_organization_invitations` | — | — | — |
+| `20261219000001_order_owner_scope_add.sql` | — | — | — | `orders_select_owner_scope` | — |
+| `20261219000002_order_owner_backfill.sql` | — | — | — | — | — |
+| `20261219000003_order_owner_scope_flip.sql` | — | — | — | `orders_select_scoped`, `orders_update_writer` | — |
+| `20261219000004_departure_scope_all.sql` | — | — | — | — | — |
+| `20261219000005_order_trip_stage.sql` | — | `public.order_trip_stage` | — | — | — |
+| `20261219000006_fix_login_phone_country_code.sql` | — | `public.resolve_login_identifier` | — | — | — |
+| `20261219000007_product_categories.sql` | `public.product_categories` | `public.product_categories_guard_code` | `product_categories_organization_idx` | `product_categories_select_reader`, `product_categories_insert_writer`, `product_categories_update_writer`, `product_categories_delete_writer` | `product_categories_guard_code_trigger` |
+| `20261219000008_region_country_code.sql` | — | — | `regions_country_code_key`, `regions_organization_country_code_idx` | — | — |
+| `20261219000009_tour_code_fields.sql` | `public.order_tour_sequences` | `public.next_tour_seq`, `public.tour_code_for` | `orders_organization_tour_code_key` | `order_tour_sequences_select_reader`, `order_tour_sequences_insert_writer`, `order_tour_sequences_update_writer` | — |
+| `20261219000010_tour_code_generation.sql` | — | `public.create_order_with_items` | — | — | — |
+| `20261219000011_tour_code_update_params.sql` | — | `public.update_order_with_items` | — | — | — |
+| `20261219000012_role_metrics.sql` | — | `public.tenant_role_metrics` | — | — | — |
+| `20261219000013_customer_kind.sql` | — | — | `customers_organization_kind_idx` | — | — |
+| `20261219000014_supplier_sub_type.sql` | — | — | `suppliers_organization_type_sub_type_idx` | — | — |
+| `20261219000015_guide_classification.sql` | — | — | `guides_organization_scope_role_idx` | — | — |
+| `20261219000016_attachment_rules.sql` | — | `public.create_tenant_attachment` | — | — | — |
+| `20261219000017_home_reminders.sql` | — | `public.tenant_home_reminders` | — | — | — |
+| `20261219000018_notify_home_reminders.sql` | — | `public.notify_home_reminders` | — | — | — |
+| `20261219000019_order_modify_requests.sql` | `public.order_modify_requests` | `public.request_order_modify`, `public.decide_order_modify`, `public.order_modify_approved`, `public.consume_order_modify` | `order_modify_requests_org_status_idx` | `order_modify_requests_select_reader`, `order_modify_requests_insert_writer`, `order_modify_requests_update_admin` | — |
+| `20261219000020_order_modify_approval.sql` | — | `public.update_order_with_items` | — | — | — |
+| `20261219000021_ops_contract_attachment_rules.sql` | — | `ops.create_contract_attachment` | — | — | — |

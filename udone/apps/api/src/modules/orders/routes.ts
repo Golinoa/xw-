@@ -11,10 +11,13 @@ import {
   orderDeleteRequestSchema,
   orderExportQuerySchema,
   orderListQuerySchema,
+  orderModifyParamsSchema,
   orderParamsSchema,
   orderReconcileRequestSchema,
   orderRecycleBinQuerySchema,
   summarizeAmountLines,
+  createOrderModifyRequestSchema,
+  decideOrderModifyRequestSchema,
   transitionOrderRequestSchema,
   updateOrderRequestSchema,
 } from '@erp/contracts';
@@ -35,6 +38,7 @@ import {
   OrderGuideInvalidError,
   orderRepository,
 } from './order-service';
+import { orderModifyRepository } from './order-modify-service';
 
 export const orderRoutes = new Hono<ApiEnvironment>();
 
@@ -42,6 +46,40 @@ type ApiContext = Context<ApiEnvironment>;
 
 function repository(context: ApiContext): OrderRepository {
   return orderRepository(context.env, context.get('authToken'));
+}
+
+/** 封团后修改申请的仓储。 */
+function modifyRepository(context: ApiContext) {
+  return (
+    context.env.ORDER_MODIFY_REPOSITORY ??
+    orderModifyRepository(context.env, context.get('authToken'))
+  );
+}
+
+/**
+ * 修改申请的 SQL 错误 → HTTP。
+ *
+ * 四个可预期的失败：
+ * - `order_not_locked`（22023）：订单没封团，不需要申请；
+ * - `modify_request_already_pending`（23505）：已经有待审申请；
+ * - `request_not_pending`（22023）：已经批过/被拒过，不能再审；
+ * - `request_not_found`（P0002）：找不到。
+ */
+function modifyError(cause: unknown): never {
+  const message = cause instanceof Error ? cause.message : '';
+  if (message.includes('order_not_locked')) {
+    throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Order is not locked');
+  }
+  if (message.includes('modify_request_already_pending')) {
+    throw new ApiHttpError(409, ERROR_CODES.CONFLICT, 'A pending modify request already exists');
+  }
+  if (message.includes('request_not_pending')) {
+    throw new ApiHttpError(409, ERROR_CODES.CONFLICT, 'The modify request is not pending');
+  }
+  if (message.includes('request_not_found') || message.includes('order_not_found')) {
+    throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'The modify request was not found');
+  }
+  throw cause;
 }
 
 /**
@@ -333,6 +371,9 @@ orderRoutes.post(
         routeName: input.routeName,
         departureDate: input.departureDate,
         returnDate: input.returnDate,
+        // 团号来源：三者齐备时创建函数自动生成团号。
+        countryCode: input.countryCode,
+        productCategoryCode: input.productCategoryCode,
         adultCount: input.adultCount,
         childCount: input.childCount,
         receivables: input.receivables,
@@ -510,6 +551,8 @@ orderRoutes.patch(
         routeName: body.routeName,
         departureDate: body.departureDate,
         returnDate: body.returnDate,
+        countryCode: body.countryCode,
+        productCategoryCode: body.productCategoryCode,
         adultCount: body.adultCount,
         childCount: body.childCount,
         receivables: body.receivables,
@@ -561,5 +604,51 @@ orderRoutes.post(
     );
     if (!result.ok) throw mutationError(result.errorCode);
     return respond(context, 'transitionOrder', { order: toDetail(result.order) });
+  },
+);
+
+/**
+ * 封团后修改申请（客户确认稿 订单管理 第 101 行）。
+ *
+ * 销售提交申请（order.write）→ 老板审批（settings.manage，在仓储里的
+ * `decide_order_modify` 判）。批准后放行一次修改（update_order_with_items
+ * 的封团判定会查 `order_modify_approved`）。
+ */
+orderRoutes.post(
+  ROUTES.createOrderModifyRequest.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_WRITE),
+  async (context) => {
+    const { orderId } = parseParams(context, orderParamsSchema);
+    const body = await parseJson(context, createOrderModifyRequestSchema);
+    const request = await modifyRepository(context)
+      .request(context.get('auth').organizationId, orderId, body.reason)
+      .catch((cause) => modifyError(cause));
+    return respond(context, 'createOrderModifyRequest', { request }, 201);
+  },
+);
+
+orderRoutes.get(
+  ROUTES.listOrderModifyRequests.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_READ),
+  async (context) => {
+    const { orderId } = parseParams(context, orderParamsSchema);
+    const items = await modifyRepository(context).list(context.get('auth').organizationId, orderId);
+    return respond(context, 'listOrderModifyRequests', { items });
+  },
+);
+
+orderRoutes.post(
+  ROUTES.decideOrderModifyRequest.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.SETTINGS_MANAGE),
+  async (context) => {
+    const { requestId } = parseParams(context, orderModifyParamsSchema);
+    const body = await parseJson(context, decideOrderModifyRequestSchema);
+    const request = await modifyRepository(context)
+      .decide(context.get('auth').organizationId, requestId, body.decision)
+      .catch((cause) => modifyError(cause));
+    return respond(context, 'decideOrderModifyRequest', { request });
   },
 );

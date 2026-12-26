@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+﻿import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthContext, ReportResponse } from '@erp/contracts';
 import { app } from '../../index';
@@ -33,6 +33,31 @@ function repositoryStub(overrides: Partial<ReportRepository> = {}): ReportReposi
     daily: vi.fn().mockResolvedValue([]),
     tenant: vi.fn().mockResolvedValue(report),
     suppliers: vi.fn().mockResolvedValue({ items: [] }),
+    homeReminders: vi.fn().mockResolvedValue({
+      today: '2026-12-18',
+      weekStart: '2026-12-14',
+      weekEnd: '2026-12-20',
+      departingCount: 0,
+      returningCount: 0,
+      paidAmount: 0,
+      unpaidAmount: 0,
+      payableTotal: 0,
+    }),
+    roleMetrics: vi.fn().mockResolvedValue({
+      scope: 'all',
+      orderCount: 0,
+      cancelledCount: 0,
+      receivedAmount: 0,
+      uncollectedAmount: 0,
+      paidAmount: 0,
+      unpaidAmount: 0,
+      sealedCount: 0,
+      unsealedCount: 0,
+      notDepartedCount: 0,
+      inTripCount: 0,
+      returnedCount: 0,
+      weekDepartingCount: 0,
+    }),
     ...overrides,
   };
 }

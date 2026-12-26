@@ -23,6 +23,19 @@ export const regionSchema = z.object({
   name: z.string(),
   /** 顶级地区没有父级。空值一律不出现在响应里，避免前端写 `=== null || === undefined`。 */
   parentId: z.string().min(1).optional(),
+  /**
+   * 国家代码（两位大写字母，如 GB / FR / MU 多国占位）。
+   *
+   * 它进团号（`1207-GB01-1` 的 GB 段）。只有国家级节点才填，大区/省份没有——
+   * 所以这是 optional 而不是必填。
+   *
+   * 为什么放在地区上而不是新建国家表：`regions` 已经是「大区 → 国家/省份」的树，
+   * 再建一张 countries 就是同一概念两份主数据（见 20261219000008 的迁移注释）。
+   */
+  countryCode: z
+    .string()
+    .regex(/^[A-Z]{2}$/, 'countryCode must be two uppercase letters')
+    .optional(),
   /** 从根到自身的名称路径，如 `亚洲/日本`。 */
   path: z.string(),
   sortOrder: z.number().int(),
@@ -43,6 +56,16 @@ export const createRegionRequestSchema = z.object({
   name: z.string().trim().min(1).max(50),
   parentId: z.string().min(1).max(64).nullable().optional(),
   sortOrder: z.number().int().min(0).max(100000).optional(),
+  /**
+   * 国家代码。建国家级地区时填（如 GB、FR）；大区 / 省份不填。
+   * 传 null 可以清空（与其它可空字段「undefined=不改，null=清空」同一口径）。
+   */
+  countryCode: z
+    .string()
+    .trim()
+    .regex(/^[A-Z]{2}$/, 'countryCode must be two uppercase letters')
+    .nullable()
+    .optional(),
 });
 export type CreateRegionRequest = z.infer<typeof createRegionRequestSchema>;
 
@@ -57,6 +80,13 @@ export const updateRegionRequestSchema = z
     name: z.string().trim().min(1).max(50).optional(),
     parentId: z.string().min(1).max(64).nullable().optional(),
     sortOrder: z.number().int().min(0).max(100000).optional(),
+    /** 国家代码：undefined=不改，null=清空，字符串=改为该值。 */
+    countryCode: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{2}$/, 'countryCode must be two uppercase letters')
+      .nullable()
+      .optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
     message: 'at least one field is required',

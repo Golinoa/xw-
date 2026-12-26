@@ -1,4 +1,4 @@
-import type { SortOrder, SupplierSettlement, SupplierType } from '@erp/contracts';
+﻿import type { SortOrder, SupplierSettlement, SupplierSubType, SupplierType } from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { RestConflictError, createRestClient } from '../../lib/rest-client';
 import { loadMemberDisplayNames, toNumber } from '../../lib/member-names';
@@ -12,7 +12,7 @@ import { loadMemberDisplayNames, toNumber } from '../../lib/member-names';
  */
 
 const COLUMNS =
-  'id,name,type,contact_name,phone,settlement,is_active,remark,created_by,created_at,updated_at';
+  'id,name,type,sub_type,contact_name,phone,settlement,is_active,remark,created_by,created_at,updated_at';
 
 /** 回收站列：只带列表要展示的字段，不带联系人手机号——已删记录不需要展示联系方式。 */
 const RECYCLE_BIN_COLUMNS = 'id,name,type,settlement,deleted_at';
@@ -26,6 +26,7 @@ type SupplierRow = {
   id: string;
   name: string;
   type: SupplierType;
+  sub_type?: SupplierSubType | null;
   contact_name: string | null;
   phone: string | null;
   settlement: SupplierSettlement;
@@ -40,6 +41,8 @@ export interface SupplierRecord {
   id: string;
   name: string;
   type: SupplierType;
+  /** 视图内细分（地接四类 / 门票三渠道）。 */
+  subType?: SupplierSubType | null;
   contactName?: string;
   phone?: string;
   settlement: SupplierSettlement;
@@ -59,6 +62,10 @@ export interface SupplierListFilter {
   organizationId: string;
   keyword?: string;
   settlement?: SupplierSettlement;
+  /** 资源类型筛选：供应商管理左侧「机票/地接/酒店/门票」四个视图靠它。 */
+  type?: SupplierType;
+  /** 视图内细分筛选（地接四类 / 门票三渠道）。 */
+  subType?: SupplierSubType;
   activeOnly: boolean;
   page: number;
   pageSize: number;
@@ -93,6 +100,8 @@ type SupplierRecycleBinRow = {
 export interface SupplierCreateInput {
   name: string;
   type: SupplierType;
+  /** 视图内细分（地接四类 / 门票三渠道）。 */
+  subType?: SupplierSubType | null;
   contactName?: string | null;
   phone?: string | null;
   settlement: SupplierSettlement;
@@ -102,6 +111,8 @@ export interface SupplierCreateInput {
 export interface SupplierUpdateInput {
   name?: string;
   type?: SupplierType;
+  /** 视图内细分。undefined = 不改，null = 清空。 */
+  subType?: SupplierSubType | null;
   contactName?: string | null;
   phone?: string | null;
   settlement?: SupplierSettlement;
@@ -163,6 +174,7 @@ function toRecord(
     id: row.id,
     name: row.name,
     type: row.type,
+    subType: row.sub_type ?? null,
     contactName: optional(row.contact_name),
     phone: optional(row.phone),
     settlement: row.settlement,
@@ -251,6 +263,12 @@ export function createSupabaseSupplierRepository(
       query.set('offset', String((filter.page - 1) * filter.pageSize));
       if (filter.activeOnly) query.set('is_active', 'eq.true');
       if (filter.settlement) query.set('settlement', `eq.${filter.settlement}`);
+      // 资源类型：供应商管理左侧「机票/地接/酒店/门票」四个视图靠它。
+      // 用 eq 精确匹配而不是 ilike——类型是公司配置里的短码，模糊匹配会把
+      // 「名字里带酒店」的餐饮供应商误筛进来（keyword 就是这么做的）。
+      if (filter.type) query.set('type', `eq.${filter.type}`);
+      // 视图内细分筛选：地接页按四类、门票页按三渠道。
+      if (filter.subType) query.set('sub_type', `eq.${filter.subType}`);
       if (filter.keyword) {
         const cleaned = sanitizeSupplierKeyword(filter.keyword);
         if (cleaned) query.set('name', `ilike.*${cleaned}*`);
@@ -273,6 +291,7 @@ export function createSupabaseSupplierRepository(
             organization_id: organizationId,
             name: input.name,
             type: input.type,
+            sub_type: input.subType ?? null,
             contact_name: input.contactName ?? null,
             phone: input.phone ?? null,
             settlement: input.settlement,
@@ -300,6 +319,7 @@ export function createSupabaseSupplierRepository(
       const body: Record<string, unknown> = {};
       if (input.name !== undefined) body.name = input.name;
       if (input.type !== undefined) body.type = input.type;
+      if (input.subType !== undefined) body.sub_type = input.subType;
       if (input.contactName !== undefined) body.contact_name = input.contactName;
       if (input.phone !== undefined) body.phone = input.phone;
       if (input.settlement !== undefined) body.settlement = input.settlement;

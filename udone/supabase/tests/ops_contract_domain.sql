@@ -2,7 +2,7 @@ BEGIN;
 
 
 SELECT
-  plan (148);
+  plan (149);
 
 
 -- ── 夹具 ────────────────────────────────────────────────────────────────────
@@ -2819,7 +2819,7 @@ SELECT
       ),
       p_file_name => '超大文件.pdf',
       p_content_type => 'application/pdf',
-      p_byte_size => 26214401
+      p_byte_size => 15728641
     ) ->> 'status',
     'attachment_too_large',
     'an attachment above the size cap is refused'
@@ -3149,6 +3149,28 @@ SELECT
         event.action = 'contract.renewed'
     ),
     'contract.renewed is written to the audit trail'
+  );
+
+
+-- 白名单补了 .doc/.xls 两种旧格式（与租户附件一致）：xls 放行。
+-- 放在断言链末尾：上面「附件列表」断言要求列表里恰好 1 条，提前插会多出一行。
+SELECT
+  IS (
+    ops.create_contract_attachment (
+      p_contract_id => (
+        SELECT
+          id
+        FROM
+          ops.contracts
+        WHERE
+          business_note = '主合同'
+      ),
+      p_file_name => '报价.xls',
+      p_content_type => 'application/vnd.ms-excel',
+      p_byte_size => 1024
+    ) ->> 'status',
+    'ok',
+    'an xls attachment is accepted'
   );
 
 

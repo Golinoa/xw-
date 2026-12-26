@@ -17,7 +17,7 @@ import { RestConflictError, createRestClient } from '../../lib/rest-client';
  *    根本没有外键，只靠数据库不可能挡住删除。
  */
 
-const REGION_COLUMNS = 'id,name,parent_id,sort_order,created_at,updated_at';
+const REGION_COLUMNS = 'id,name,parent_id,sort_order,country_code,created_at,updated_at';
 
 /** 一个组织的地区树撑不到 2000 行；上限只防止某次查询写错把全表拉出来。 */
 const REGION_ROW_LIMIT = 2000;
@@ -33,6 +33,7 @@ interface RegionRow {
   name: string;
   parent_id: string | null;
   sort_order: number;
+  country_code?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -46,6 +47,11 @@ export interface RegionRecord {
   name: string;
   /** 顶级地区不带这个字段（契约里 parentId 是可选，不写 null）。 */
   parentId?: string;
+  /**
+   * 国家代码（两位大写字母）。只有国家级节点才有；
+   * 大区/省份不填，所以是 optional 而不是必填。
+   */
+  countryCode?: string;
   /** 从根到自身的名称路径，如 `亚洲/日本`。 */
   path: string;
   sortOrder: number;
@@ -59,12 +65,15 @@ export interface RegionCreateInput {
   name: string;
   parentId?: string | null;
   sortOrder?: number;
+  countryCode?: string | null;
 }
 
 export interface RegionUpdateInput {
   name?: string;
   parentId?: string | null;
   sortOrder?: number;
+  /** undefined=不改，null=清空，字符串=改为该值。 */
+  countryCode?: string | null;
 }
 
 export interface RegionListFilter {
@@ -207,6 +216,8 @@ export function buildRegionRecords(
       id: row.id,
       name: row.name,
       ...(row.parent_id ? { parentId: row.parent_id } : {}),
+      // 国家代码只给国家级节点填；大区/省份没有这个值。
+      ...(row.country_code ? { countryCode: row.country_code } : {}),
       path: segments.join('/'),
       sortOrder: row.sort_order,
       childCount: childCounts.get(row.id) ?? 0,
@@ -307,6 +318,8 @@ export function createSupabaseRegionRepository(
             name: input.name,
             parent_id: parentId,
             sort_order: input.sortOrder ?? 0,
+            // 国家代码：只有国家级节点填；大区/省份传 null 即可（列本身可空）。
+            country_code: input.countryCode ?? null,
           },
         });
         created = rows?.[0];
@@ -349,6 +362,8 @@ export function createSupabaseRegionRepository(
       if (input.name !== undefined) body.name = input.name;
       if (input.parentId !== undefined) body.parent_id = input.parentId;
       if (input.sortOrder !== undefined) body.sort_order = input.sortOrder;
+      // undefined=不改，null=清空（与其它可空字段同一口径）。
+      if (input.countryCode !== undefined) body.country_code = input.countryCode;
 
       try {
         await client.rest<RegionRow[]>(

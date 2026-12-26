@@ -18,6 +18,7 @@ export const TENANT_ATTACHMENT_ENTITY_TYPES = [
 ] as const;
 
 export const tenantAttachmentEntityTypeSchema = z.enum(TENANT_ATTACHMENT_ENTITY_TYPES);
+export type TenantAttachmentEntityType = z.infer<typeof tenantAttachmentEntityTypeSchema>;
 
 export const TENANT_ATTACHMENT_MAX_BYTES = 26_214_400;
 
@@ -37,8 +38,8 @@ export const ORDER_CONTRACT_ATTACHMENT_POLICY = {
     'application/msword',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ],
-  maxBytes: 20 * 1024 * 1024,
-  maxPerEntity: 20,
+  maxBytes: 15 * 1024 * 1024,
+  maxPerEntity: 10,
 } as const;
 
 /**
@@ -49,8 +50,8 @@ export const ORDER_CONTRACT_ATTACHMENT_POLICY = {
  */
 export const SETTLEMENT_VOUCHER_ATTACHMENT_POLICY = {
   allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
-  maxBytes: 20 * 1024 * 1024,
-  maxPerEntity: 20,
+  maxBytes: 15 * 1024 * 1024,
+  maxPerEntity: 10,
 } as const;
 
 /**
@@ -61,8 +62,8 @@ export const SETTLEMENT_VOUCHER_ATTACHMENT_POLICY = {
  */
 export const FINANCE_VOUCHER_ATTACHMENT_POLICY = {
   allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
-  maxBytes: 20 * 1024 * 1024,
-  maxPerEntity: 20,
+  maxBytes: 15 * 1024 * 1024,
+  maxPerEntity: 10,
 } as const;
 
 /**
@@ -72,8 +73,8 @@ export const FINANCE_VOUCHER_ATTACHMENT_POLICY = {
  */
 export const CUSTOMER_ATTACHMENT_POLICY = {
   allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
-  maxBytes: 20 * 1024 * 1024,
-  maxPerEntity: 20,
+  maxBytes: 15 * 1024 * 1024,
+  maxPerEntity: 10,
 } as const;
 
 export const TENANT_ATTACHMENT_CONTENT_TYPES = [
@@ -83,6 +84,8 @@ export const TENANT_ATTACHMENT_CONTENT_TYPES = [
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ] as const;
 
 export const tenantAttachmentStatusSchema = z.enum(['pending', 'stored']);

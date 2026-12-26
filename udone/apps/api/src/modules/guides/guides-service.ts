@@ -1,6 +1,8 @@
 import type {
   GuideExpenseKind,
   GuideExpenseStatus,
+  GuideRole,
+  GuideScope,
   GuideStatus,
   OrderStatus,
 } from '@erp/contracts';
@@ -20,7 +22,8 @@ import { RestConflictError, createRestClient } from '../../lib/rest-client';
  *   否则一份去年十二月的报账单会突然变成空白。
  */
 
-const GUIDE_COLUMNS = 'id,name,phone,id_card_masked,languages,status,remark,created_at,updated_at';
+const GUIDE_COLUMNS =
+  'id,name,phone,id_card_masked,languages,status,scope,role,remark,created_at,updated_at';
 const EXPENSE_COLUMNS =
   'id,guide_id,order_id,kind,amount,occurred_on,status,remark,decided_at,decided_by,created_at';
 
@@ -52,6 +55,8 @@ interface GuideRow {
   id_card_masked: string | null;
   languages: string[] | null;
   status: string;
+  scope?: string | null;
+  role?: string | null;
   remark: string | null;
   created_at: string;
   updated_at: string;
@@ -91,6 +96,8 @@ export interface GuideRecord {
   idCardMasked?: string;
   languages: string[];
   status: GuideStatus;
+  scope?: GuideScope;
+  role?: GuideRole;
   remark?: string;
   createdAt: string;
   updatedAt: string;
@@ -101,6 +108,10 @@ export interface GuideCreateInput {
   phone?: string | null;
   idCardMasked?: string | null;
   languages?: string[];
+  /** 第一步：属地（境内 / 境外）。 */
+  scope?: string | null;
+  /** 第二步：职能（地接导游 / 地陪人员 / 领队人员）。 */
+  role?: string | null;
   remark?: string | null;
 }
 
@@ -111,6 +122,10 @@ export interface GuideUpdateInput {
   phone?: string | null;
   idCardMasked?: string | null;
   languages?: string[];
+  /** 第一步：属地（境内 / 境外）。 */
+  scope?: string | null;
+  /** 第二步：职能（地接导游 / 地陪人员 / 领队人员）。 */
+  role?: string | null;
   remark?: string | null;
 }
 
@@ -118,6 +133,10 @@ export interface GuideListFilter {
   organizationId: string;
   keyword?: string;
   status?: GuideStatus;
+  /** 属地筛选（境内 / 境外）。 */
+  scope?: GuideScope;
+  /** 职能筛选（地接导游 / 地陪人员 / 领队人员）。 */
+  role?: GuideRole;
   page: number;
   pageSize: number;
   sort: GuideSortField;
@@ -232,6 +251,8 @@ function toGuide(row: GuideRow): GuideRecord {
     ...(row.id_card_masked ? { idCardMasked: row.id_card_masked } : {}),
     languages: row.languages ?? [],
     status: row.status as GuideStatus,
+    ...(row.scope ? { scope: row.scope as GuideScope } : {}),
+    ...(row.role ? { role: row.role as GuideRole } : {}),
     ...(row.remark ? { remark: row.remark } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -384,6 +405,9 @@ export function createSupabaseGuideRepository(
       ];
 
       if (filter.status) params.push('status=eq.' + filter.status);
+      // 两步分类的筛选：属地（境内/境外）与职能（地接/地陪/领队）。
+      if (filter.scope) params.push('scope=eq.' + filter.scope);
+      if (filter.role) params.push('role=eq.' + filter.role);
       if (filter.keyword) {
         // 关键词同时打名字与手机号：计调找人多半是按「记得叫什么」或「翻通话记录」。
         const like = '*' + encode(filter.keyword) + '*';
@@ -409,6 +433,8 @@ export function createSupabaseGuideRepository(
             phone: input.phone ?? null,
             id_card_masked: input.idCardMasked ?? null,
             languages: input.languages ?? [],
+            scope: input.scope ?? null,
+            role: input.role ?? null,
             remark: input.remark ?? null,
           },
         });
@@ -430,6 +456,8 @@ export function createSupabaseGuideRepository(
       if (input.phone !== undefined) body.phone = input.phone;
       if (input.idCardMasked !== undefined) body.id_card_masked = input.idCardMasked;
       if (input.languages !== undefined) body.languages = input.languages;
+      if (input.scope !== undefined) body.scope = input.scope;
+      if (input.role !== undefined) body.role = input.role;
       if (input.remark !== undefined) body.remark = input.remark;
 
       try {

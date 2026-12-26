@@ -1390,6 +1390,28 @@ describe('list filter assembly', () => {
     expect(listQuery(urls)).toContain(`created_by=in.(${EMPTY_ID})`);
   });
 
+  /**
+   * 「我的单」= 我负责的单，不是我建的单。
+   *
+   * 订单支持转派，但可见范围与应用层过滤长期都按 `created_by` 判，于是
+   * 「A 建的单转给 B」之后 B 在自己列表里看不到它——客户口径是「谁的订单算谁的」。
+   * 这一条锁的是修好之后的行为：过滤条件必须落在 `sales_owner_id` 上，
+   * 并且 `sales_owner_id IS NULL` 时要回流到 `created_by`。
+   */
+  it('scopes the owner filter to the assignee instead of the creator', async () => {
+    const urls = stubRest(baseRoutes());
+
+    await repo().list({ ...baseFilter, ownerUserId: 'user-a' });
+
+    const query = listQuery(urls);
+    // PostgREST 没有 coalesce，用 or= 表达「负责人是我，或者还没指派时创建人是我」。
+    expect(query).toContain('sales_owner_id.eq.user-a');
+    expect(query).toContain('and(sales_owner_id.is.null,created_by.eq.user-a)');
+    // 不能再单独按 created_by 收窄：那会把转给别人的单也算进来，
+    // 与 RLS 的判定分叉成两种人。
+    expect(query).not.toMatch(/(^|&)created_by=eq\./);
+  });
+
   it('keeps the owner filter when it agrees with the creator filter', async () => {
     const urls = stubRest(baseRoutes());
 

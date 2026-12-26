@@ -25,11 +25,12 @@ import { loadMemberDisplayNames, toNumber } from '../../lib/member-names';
  * 关系推断不稳定；显式的 `in.(...)` 批量查询结果可预期，也不会产生 N+1。
  */
 
-const LIST_COLUMNS = 'id,name,phone,email,source_id,gender,created_by,created_at,updated_at';
+const LIST_COLUMNS =
+  'id,name,phone,email,source_id,gender,customer_kind,created_by,created_at,updated_at';
 // 回收站要显示证件号（截断后），因此比原来多取 id_type / id_number 两列。
 const RECYCLE_BIN_COLUMNS = 'id,name,phone,email,source_id,id_type,id_number,created_at,deleted_at';
 const DETAIL_COLUMNS =
-  'id,name,phone,email,id_type,id_number,birthday,source_id,remark,version,created_by,created_at,updated_at';
+  'id,name,phone,email,id_type,id_number,birthday,source_id,customer_kind,remark,version,created_by,created_at,updated_at';
 
 const SORT_COLUMNS: Record<string, string> = {
   createdAt: 'created_at',
@@ -57,6 +58,8 @@ type CustomerRow = {
   birthday: string | null;
   source_id: string | null;
   gender: CustomerGender | null;
+  /** 客户类型：同业 / 直客。老数据默认 retail。 */
+  customer_kind?: 'peer' | 'retail';
   remark: string | null;
   version: number;
   created_by: string;
@@ -112,6 +115,8 @@ export interface CustomerRecord {
   birthday?: string;
   sourceId?: string;
   sourceName?: string;
+  /** 客户类型：同业 / 直客。 */
+  customerKind?: 'peer' | 'retail';
   tags: CustomerTag[];
   remark?: string;
   gender?: CustomerGender;
@@ -132,6 +137,8 @@ export interface CustomerListFilter {
   keyword?: string;
   sourceId?: string;
   tagId?: string;
+  /** 客户类型筛选：同业/直客各自的入口按它过滤。 */
+  customerKind?: 'peer' | 'retail';
   page: number;
   pageSize: number;
   sort: string;
@@ -219,6 +226,7 @@ export interface CustomerCreateInput {
   idNumber?: string | null;
   birthday?: string | null;
   sourceId?: string | null;
+  customerKind?: 'peer' | 'retail' | null;
   tagIds?: string[];
   remark?: string | null;
   gender?: CustomerGender | null;
@@ -235,6 +243,7 @@ export interface CustomerCreateInput {
   idNumber?: string | null;
   birthday?: string | null;
   sourceId?: string | null;
+  customerKind?: 'peer' | 'retail' | null;
   tagIds?: string[];
   remark?: string | null;
   gender?: CustomerGender | null;
@@ -466,6 +475,7 @@ function toRecord(
     birthday: optional(row.birthday),
     sourceId: row.source_id ?? undefined,
     sourceName,
+    customerKind: row.customer_kind ?? undefined,
     tags,
     remark: optional(row.remark),
     gender: row.gender ?? undefined,
@@ -711,12 +721,15 @@ export function createSupabaseCustomerRepository(
     customerIds?: string[];
     ownerUserId?: string;
     birthday?: CustomerBirthdayWindow;
+    customerKind?: 'peer' | 'retail';
   }): Promise<{ query: URLSearchParams; empty: boolean }> {
     const query = new URLSearchParams();
     query.set('organization_id', `eq.${filter.organizationId}`);
     query.set('deleted_at', 'is.null');
     if (filter.ownerUserId) query.set('created_by', `eq.${filter.ownerUserId}`);
     if (filter.sourceId) query.set('source_id', `eq.${filter.sourceId}`);
+    // 客户类型：同业/直客各自的入口按它过滤。
+    if (filter.customerKind) query.set('customer_kind', `eq.${filter.customerKind}`);
 
     // 关键词与生日窗口都是「或组」：PostgREST 的一个 `or=` 只能表达一组并列条件，
     // 两组同时存在时必须收进 `and=(or(...),or(...))`，否则后者会覆盖前者（静默丢筛选）。
@@ -888,6 +901,19 @@ export function createSupabaseCustomerRepository(
         },
       );
     }
+    // 同理：客户类型（customer_kind）也不在 create_customer_with_tags 的参数里，
+    // 用一次定向 PATCH 补上。表上有默认值 retail，所以只有显式传了 peer 才写。
+    if (input.customerKind !== undefined && input.customerKind !== null) {
+      await client.rest<void>(
+        `customers?organization_id=eq.${encodeURIComponent(input.organizationId)}&id=eq.${encodeURIComponent(newId)}`,
+        {
+          method: 'PATCH',
+          organizationId: input.organizationId,
+          headers: { Prefer: 'return=minimal' },
+          body: { customer_kind: input.customerKind },
+        },
+      );
+    }
     const created = await findById(input.organizationId, newId);
     if (!created) throw new Error('Created customer could not be read back');
     return created;
@@ -910,6 +936,7 @@ export function createSupabaseCustomerRepository(
     if (patch.idNumber !== undefined) body.id_number = patch.idNumber;
     if (patch.birthday !== undefined) body.birthday = patch.birthday;
     if (patch.sourceId !== undefined) body.source_id = patch.sourceId;
+    if (patch.customerKind !== undefined) body.customer_kind = patch.customerKind;
     if (patch.remark !== undefined) body.remark = patch.remark;
     if (patch.gender !== undefined) body.gender = patch.gender;
 

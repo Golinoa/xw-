@@ -170,6 +170,8 @@ SELECT
 -- 这是权限集的快照断言：新增权限时它必然失败，这正是它的用途——
 -- 逼人显式确认「这条新权限真的该给这个角色」。
 -- 客户/订单/供应商/线路域上线后 operator 获得对应读写权限，此处随之更新。
+-- 20261216000007_guides.sql 又给 operator 加了 guide.read / guide.write（排期与报账），
+-- 原断言未跟着更新，一直红着——这是既有过期，本次补齐。
 SELECT
   IS (
     (
@@ -183,6 +185,8 @@ SELECT
       'customer.sensitive.read',
       'customer.write',
       'finance.write',
+      'guide.read',
+      'guide.write',
       'order.read',
       'order.write',
       'organization.read',

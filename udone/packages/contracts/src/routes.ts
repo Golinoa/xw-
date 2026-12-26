@@ -30,7 +30,16 @@ import {
   updateRolePermissionsRequestSchema,
 } from './role-permissions';
 import { reportQuerySchema, reportResponseSchema, supplierReportResponseSchema } from './reports';
+import {
+  createOrderModifyRequestSchema,
+  createOrderModifyRequestResponseSchema,
+  decideOrderModifyRequestSchema,
+  decideOrderModifyRequestResponseSchema,
+  orderModifyRequestListResponseSchema,
+} from './order-modify-requests';
 import { dashboardOverviewQuerySchema, dashboardOverviewResponseSchema } from './dashboard';
+import { dashboardRolesQuerySchema, dashboardRolesResponseSchema } from './dashboard-roles';
+import { homeRemindersQuerySchema, homeRemindersResponseSchema } from './home-reminders';
 import {
   createRegionRequestSchema,
   regionDeletedResponseSchema,
@@ -40,6 +49,15 @@ import {
   regionResponseSchema,
   updateRegionRequestSchema,
 } from './regions';
+import {
+  createProductCategoryRequestSchema,
+  productCategoryDeletedResponseSchema,
+  productCategoryListQuerySchema,
+  productCategoryListResponseSchema,
+  productCategoryParamsSchema,
+  productCategoryResponseSchema,
+  updateProductCategoryRequestSchema,
+} from './product-categories';
 import {
   accountBalanceListResponseSchema,
   adjustBalanceRequestSchema,
@@ -585,6 +603,30 @@ export const ROUTES = {
     request: dashboardOverviewQuerySchema,
     response: dashboardOverviewResponseSchema,
   }),
+  /**
+   * 首页岗位视图指标（销售/计调/财务各自的卡片数字）。
+   *
+   * 与 overview 分开：那个是图表数据（按日收支 + 状态分布），这个是岗位指标
+   * （订单数、收付款、已封团/未封团、行程阶段）。两者共用同一套口径函数。
+   */
+  getDashboardRoles: defineRoute({
+    method: 'GET',
+    path: '/api/dashboard/roles',
+    request: dashboardRolesQuerySchema,
+    response: dashboardRolesResponseSchema,
+  }),
+  /**
+   * 首页提醒（当周出团/下团、已付/未付）。
+   *
+   * 与 `getDashboardRoles` 同一套统计（都是按岗位/数据范围），
+   * 但它是「今天该看什么」的现算值，日期一翻就变。
+   */
+  getHomeReminders: defineRoute({
+    method: 'GET',
+    path: '/api/dashboard/reminders',
+    request: homeRemindersQuerySchema,
+    response: homeRemindersResponseSchema,
+  }),
   getSupplierReport: defineRoute({
     method: 'GET',
     path: '/api/reports/suppliers',
@@ -1032,6 +1074,31 @@ export const ROUTES = {
     response: orderResponseSchema,
   }),
   /**
+   * 封团后修改申请（客户确认稿 订单管理 第 101 行）。
+   *
+   * 销售提交申请、老板审批；批准后放行一次修改（改完即 consumed）。
+   * 与 `transitionOrder` 分开：那是状态机迁移（lock/unlock/...），
+   * 这是「封团后能不能改」的授权流程——两者不该混在一个动作里。
+   */
+  createOrderModifyRequest: defineRoute({
+    method: 'POST',
+    path: '/api/orders/:orderId/modify-requests',
+    request: createOrderModifyRequestSchema,
+    response: createOrderModifyRequestResponseSchema,
+  }),
+  listOrderModifyRequests: defineRoute({
+    method: 'GET',
+    path: '/api/orders/:orderId/modify-requests',
+    request: z.object({}),
+    response: orderModifyRequestListResponseSchema,
+  }),
+  decideOrderModifyRequest: defineRoute({
+    method: 'POST',
+    path: '/api/orders/:orderId/modify-requests/:requestId/decide',
+    request: decideOrderModifyRequestSchema,
+    response: decideOrderModifyRequestResponseSchema,
+  }),
+  /**
    * AI 辅助下单：只产出建议，不写库（`order-ai.ts` 头注释解释了为什么不照搬目标站
    * 的「解析即建档案」）。
    *
@@ -1299,6 +1366,38 @@ export const ROUTES = {
     path: '/api/regions/:regionId',
     request: regionParamsSchema,
     response: regionDeletedResponseSchema,
+  }),
+  /**
+   * 产品类别主数据。团号规则（§三 表 4）的「类别代码」就存在这里。
+   *
+   * 静态段 `/api/product-categories` 与 `/:categoryId` 分开注册；列表与新建同在
+   * 集合上，改与删在单条上。与 regions 同构。
+   */
+  listProductCategories: defineRoute({
+    method: 'GET',
+    path: '/api/product-categories',
+    request: productCategoryListQuerySchema,
+    response: productCategoryListResponseSchema,
+  }),
+  createProductCategory: defineRoute({
+    method: 'POST',
+    path: '/api/product-categories',
+    request: createProductCategoryRequestSchema,
+    response: productCategoryResponseSchema,
+  }),
+  updateProductCategory: defineRoute({
+    method: 'PATCH',
+    path: '/api/product-categories/:categoryId',
+    request: updateProductCategoryRequestSchema,
+    response: productCategoryResponseSchema,
+  }),
+  /** 删除走软删（is_active=false）？不——这里删的是「还没被用过」的类别。
+   *  已停用的类别用 PATCH isActive=false；DELETE 给误建的、无引用的类别。 */
+  deleteProductCategory: defineRoute({
+    method: 'DELETE',
+    path: '/api/product-categories/:categoryId',
+    request: productCategoryParamsSchema,
+    response: productCategoryDeletedResponseSchema,
   }),
   /**
    * 批量结算（R-SETTLE-01）。

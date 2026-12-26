@@ -1,4 +1,9 @@
-import type { ReportResponse, SupplierReportResponse } from '@erp/contracts';
+import type {
+  DashboardRoleMetrics,
+  HomeRemindersResponse,
+  ReportResponse,
+  SupplierReportResponse,
+} from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { createRestClient } from '../../lib/rest-client';
 
@@ -42,6 +47,13 @@ export interface ReportRepository {
     },
     organizationId: string,
   ): Promise<SupplierReportResponse>;
+  /** 首页岗位视图指标（按岗位数据范围由 RLS 收窄）。 */
+  roleMetrics(
+    input: { from: string; to: string },
+    organizationId: string,
+  ): Promise<DashboardRoleMetrics>;
+  /** 首页提醒（当周出团/下团、已付/未付）。 */
+  homeReminders(organizationId: string): Promise<HomeRemindersResponse>;
 }
 
 export function reportRepository(
@@ -94,6 +106,43 @@ export function reportRepository(
           confirmedAmount: row.confirmed_amount,
         })),
       };
+    },
+
+    /**
+     * 首页岗位视图指标。
+     *
+     * 与 `tenant` 同一份口径函数家族（都读 `orders` + `order_receivables`/`payables`
+     * 的 confirmed_amount），但它是「按岗位维度」的另一组聚合——不复用
+     * `tenant_report` 是因为那个没有出团阶段、没有已封团/未封团。
+     *
+     * 函数是 SECURITY INVOKER，靠 orders 的 RLS 按岗位数据范围自动收窄：
+     * 销售（own）只看自己的单，财务/计调（all）看全部——不需要在这里再判一次。
+     */
+    async roleMetrics(input, organizationId) {
+      const payload = await client.rest<Record<string, unknown>[]>('rpc/tenant_role_metrics', {
+        method: 'POST',
+        organizationId,
+        body: { requested_from: input.from, requested_to: input.to },
+      });
+      const row = Array.isArray(payload) ? payload[0] : payload;
+      return row as unknown as DashboardRoleMetrics;
+    },
+
+    /**
+     * 首页提醒（当周出团/下团、已付/未付）。
+     *
+     * 现算不落库：`tenant_home_reminders()` 是 STABLE 函数，按当前日期算，
+     * 时区 Asia/Shanghai、本周周一到周日。数据范围仍靠 orders 的 RLS 收窄
+     * （函数是 SECURITY INVOKER，与 roleMetrics 同一套）。
+     */
+    async homeReminders(organizationId) {
+      const payload = await client.rest<Record<string, unknown>[]>('rpc/tenant_home_reminders', {
+        method: 'POST',
+        organizationId,
+        body: {},
+      });
+      const row = Array.isArray(payload) ? payload[0] : payload;
+      return row as unknown as HomeRemindersResponse;
     },
   };
 }

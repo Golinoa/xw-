@@ -25,6 +25,7 @@ import { orderAiRoutes } from './modules/order-ai/routes';
 import { supplierRoutes } from './modules/suppliers/routes';
 import { routeRoutes } from './modules/routes/routes';
 import { regionRoutes } from './modules/regions/routes';
+import { productCategoryRoutes } from './modules/product-categories/routes';
 import { settlementRoutes } from './modules/settlements/routes';
 import { touristRoutes } from './modules/tourists/routes';
 import { guideRoutes } from './modules/guides/routes';
@@ -51,6 +52,7 @@ import { opsExportsRoutes } from './modules/ops/exports/routes';
 import { opsEntitlementRoutes } from './modules/ops/entitlements/routes';
 import { opsTenantIntegrationRoutes } from './modules/ops/tenant-integration/routes';
 import { runScheduledDispatch } from './modules/ops/tenant-integration/dispatch';
+import { runHomeReminders } from './modules/notifications/home-reminders-job';
 import { opsTicketRoutes } from './modules/ops/tickets/routes';
 
 export const app = new Hono<ApiEnvironment>();
@@ -93,6 +95,10 @@ app.route('/', routeRoutes);
 // 挂载顺序与依赖顺序一致。它的路径只有 /api/regions 与 /api/regions/:regionId，
 // 没有固定子路径，所以不存在被 :regionId 吃掉的注册顺序问题。
 app.route('/', regionRoutes);
+// 产品类别接在地区之后：两者都是线路的基础资料（线路有 region 列、团号里有类别代码），
+// 读顺序与依赖顺序一致。它的路径只有 /api/product-categories 与
+// /api/product-categories/:categoryId，没有会与 :categoryId 抢占的固定子路径。
+app.route('/', productCategoryRoutes);
 // 游客接在订单之后：它的路径全部挂在 `/api/orders/:orderId/` 下，
 // 放在订单路由之后读起来才是「订单 → 订单下的名单」。
 app.route('/', touristRoutes);
@@ -162,6 +168,8 @@ const worker: typeof app & {
 } = Object.assign(app, {
   scheduled: async (_controller: unknown, env: ApiEnvironment['Bindings']) => {
     await runScheduledDispatch(env);
+    // 每日首页提醒：按岗位写站内通知（函数内部按天幂等，多跑几次不会重复）。
+    await runHomeReminders(env);
   },
 });
 

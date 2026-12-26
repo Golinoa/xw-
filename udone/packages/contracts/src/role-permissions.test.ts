@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROUTES, rolePermissionsResponseSchema, updateRolePermissionsRequestSchema } from './index';
+import { PERMISSIONS } from './permissions';
 import { ROLE_CODES, defaultRolePermissionEntries } from './role-permissions';
 
 describe('role permissions contracts', () => {
@@ -67,13 +68,34 @@ describe('defaultRolePermissionEntries', () => {
     }
   });
 
-  it('数据域与 ROLE_AUTHORIZATION 一致：财务与管理员看全量，其余只看自己', () => {
+  it('数据域与 ROLE_AUTHORIZATION 一致：管理/财务/计调看全量，销售与操作员只看自己', () => {
     const byRole = new Map(defaultRolePermissionEntries().map((entry) => [entry.role, entry]));
     expect(byRole.get('admin')?.dataScope).toBe('all');
     // finance 也必须是 all：对账要看全公司的收付款，只看自己录入的单永远对不上。
     expect(byRole.get('finance')?.dataScope).toBe('all');
-    for (const role of ['operator', 'sales', 'departure'] as const) {
+    // departure（计调）于 2026-12-18 客户确认稿起改为 all：「计调和财务看全部销售订单」。
+    // 原先与 sales 同为 own，导致「所有销售订单数」这类指标对计调只能算出自己那部分。
+    expect(byRole.get('departure')?.dataScope).toBe('all');
+    // 销售与操作员仍按自己看：这两类的「自己」语义不同——sales 是我负责的单，
+    // operator 是通用业务员，客户口径没有把它扩到全量。
+    for (const role of ['operator', 'sales'] as const) {
       expect(byRole.get(role)?.dataScope).toBe('own');
+    }
+  });
+
+  it('放宽计调的可见范围没有同时放宽它的写权限', () => {
+    // 这条守的是「改 dataScope 时顺手补权限码」这个错：计调能看全公司订单，
+    // 但不能审批资金、不能管成员、不能改公司设置。
+    const departure = defaultRolePermissionEntries().find((entry) => entry.role === 'departure');
+    expect(departure).toBeDefined();
+    const granted = new Set(departure?.permissions ?? []);
+    for (const forbidden of [
+      PERMISSIONS.FINANCE_APPROVE,
+      PERMISSIONS.MEMBER_MANAGE,
+      PERMISSIONS.SETTINGS_MANAGE,
+      PERMISSIONS.CUSTOMER_WRITE,
+    ]) {
+      expect(granted.has(forbidden), `departure must not hold ${forbidden}`).toBe(false);
     }
   });
 

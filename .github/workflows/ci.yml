@@ -14,9 +14,11 @@ name: udone-ci
 # 只要仓库推上去就会跑。两边各跑一遍，互不依赖。
 #
 # 刻意不纳入的门禁（不是漏了）：
-#   - `format:sql:check`：存量 25 个已提交迁移与 sql-formatter 输出不一致，
-#     而 formatter 的输出更差（`count(*)` → `count (*)`、单行 CHECK 被拆成 4 行）。
+#   - `format:sql:check`：已提交迁移与 sql-formatter 输出不一致（复测时为 74 个，
+#     随迁移增加而增长）。而 formatter 的输出更差——实测它会删掉注释块后的空行
+#     （注释与 SQL 粘在一起）、去掉文件末尾换行、把多行 GRANT 合成两行。
 #     批量格式化等于重排历史迁移，不划算。理由见 backlog D2 卡片。
+#     注：新增迁移仍应自己跑一遍 format:sql:check，别让债继续涨。
 #   - `db:test`（pgTAP）/ `db:local:verify`：需要 Docker + Supabase CLI，
 #     本机没有这两样 ⇒ 这条路径从未被验证过，加进流水线只会得到一个没跑过的绿或一条
 #     无法复现的红。数据库行为由本地 pgTAP 与 HTTP 集成测试负责。

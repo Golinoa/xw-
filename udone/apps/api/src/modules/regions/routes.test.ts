@@ -423,7 +423,7 @@ describe('地区路由没有注入仓储时的 REST 回退', () => {
       calls.some(
         (url) =>
           url ===
-          'https://fixture.supabase.co/rest/v1/regions?organization_id=eq.org-alpha&select=id,name,parent_id,sort_order,created_at,updated_at&order=sort_order.asc,name.asc&limit=2000',
+          'https://fixture.supabase.co/rest/v1/regions?organization_id=eq.org-alpha&select=id,name,parent_id,sort_order,country_code,created_at,updated_at&order=sort_order.asc,name.asc&limit=2000',
       ),
     ).toBe(true);
     expect(

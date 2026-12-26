@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+﻿import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiEnvironment } from '../../middleware/auth';
 import {
   CustomerBatchScopeError,
@@ -168,7 +168,7 @@ describe('createSupabaseCustomerRepository list', () => {
     expect(list.url.searchParams.get('organization_id')).toBe('eq.org-alpha');
     expect(list.url.searchParams.get('deleted_at')).toBe('is.null');
     expect(list.url.searchParams.get('select')).toBe(
-      'id,name,phone,email,source_id,gender,created_by,created_at,updated_at',
+      'id,name,phone,email,source_id,gender,customer_kind,created_by,created_at,updated_at',
     );
     expect(list.url.searchParams.get('order')).toBe('created_at.desc');
     expect(list.url.searchParams.get('limit')).toBe('20');
@@ -546,7 +546,7 @@ describe('createSupabaseCustomerRepository findById', () => {
     expect(params.get('deleted_at')).toBe('is.null');
     expect(params.get('limit')).toBe('1');
     expect(params.get('select')).toBe(
-      'id,name,phone,email,id_type,id_number,birthday,source_id,remark,version,created_by,created_at,updated_at',
+      'id,name,phone,email,id_type,id_number,birthday,source_id,customer_kind,remark,version,created_by,created_at,updated_at',
     );
     expect(record).toMatchObject({ id: 'c-1', name: '张三', version: 3, tags: [] });
   });

@@ -27,6 +27,8 @@ supplierRoutes.get(
       organizationId: context.get('auth').organizationId,
       keyword: query.keyword,
       settlement: query.settlement,
+      type: query.type,
+      subType: query.subType,
       activeOnly: query.activeOnly !== 'false',
       page: query.page,
       pageSize: query.pageSize,

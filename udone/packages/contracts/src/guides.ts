@@ -23,6 +23,33 @@ export const GUIDE_STATUSES = ['active', 'inactive'] as const;
 export const guideStatusSchema = z.enum(GUIDE_STATUSES);
 export type GuideStatus = z.infer<typeof guideStatusSchema>;
 
+/**
+ * 导游两步分类（客户确认稿 §一（五）表 6）。
+ *
+ * 客户原话：「填信息时用下拉框分两步选：第一步，境内 / 境外；
+ * 第二步，地接导游 / 地陪人员 / 领队人员。」
+ *
+ * **为什么是两个正交字段而不是一个合并枚举**：
+ * 「属地」与「职能」是两个维度——「境外领队」与「境外地接导游」是同一属地不同职能。
+ * 合成一列就要展开成 6 个值，每加一个维度再乘一次。
+ */
+export const guideScopeSchema = z.enum(['domestic', 'overseas']);
+export type GuideScope = z.infer<typeof guideScopeSchema>;
+
+export const GUIDE_SCOPE_LABELS: Record<GuideScope, string> = {
+  domestic: '境内',
+  overseas: '境外',
+};
+
+export const guideRoleSchema = z.enum(['ground_guide', 'local_guide', 'tour_leader']);
+export type GuideRole = z.infer<typeof guideRoleSchema>;
+
+export const GUIDE_ROLE_LABELS: Record<GuideRole, string> = {
+  ground_guide: '地接导游',
+  local_guide: '地陪人员',
+  tour_leader: '领队人员',
+};
+
 /** 导游主数据一行。`idCardMasked` 只存掩码，原值不进系统。 */
 export const guideSchema = z.object({
   id: z.string().min(1),
@@ -32,16 +59,37 @@ export const guideSchema = z.object({
   languages: z.array(z.string()),
   status: guideStatusSchema,
   remark: z.string().optional(),
+  /** 第一步：属地（境内 / 境外）。存量导游可能没有，所以可选。 */
+  scope: guideScopeSchema.optional(),
+  /** 第二步：职能（地接导游 / 地陪人员 / 领队人员）。 */
+  role: guideRoleSchema.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type Guide = z.infer<typeof guideSchema>;
+
+/** 两步分类的下拉选项（前端直接拿去用，避免两处各写一份）。 */
+export const GUIDE_SCOPE_OPTIONS = (['domestic', 'overseas'] as const).map((value) => ({
+  value,
+  label: GUIDE_SCOPE_LABELS[value],
+}));
+
+export const GUIDE_ROLE_OPTIONS = (['ground_guide', 'local_guide', 'tour_leader'] as const).map(
+  (value) => ({
+    value,
+    label: GUIDE_ROLE_LABELS[value],
+  }),
+);
 
 export const guideFieldsShape = {
   phone: z.string().trim().min(1).max(32).nullable().optional(),
   idCardMasked: z.string().trim().min(1).max(64).nullable().optional(),
   languages: z.array(z.string().trim().min(1).max(20)).max(10).optional(),
   remark: z.string().max(1000).nullable().optional(),
+  /** 第一步：属地（境内 / 境外）。 */
+  scope: guideScopeSchema.nullable().optional(),
+  /** 第二步：职能（地接导游 / 地陪人员 / 领队人员）。 */
+  role: guideRoleSchema.nullable().optional(),
 };
 
 export const createGuideRequestSchema = z.object({
@@ -70,6 +118,10 @@ export type UpdateGuideRequest = z.infer<typeof updateGuideRequestSchema>;
 export const guideListQuerySchema = listQuerySchema(GUIDE_SORT_FIELDS).extend({
   keyword: z.string().trim().max(100).optional(),
   status: guideStatusSchema.optional(),
+  /** 按属地筛选（境内 / 境外）。 */
+  scope: guideScopeSchema.optional(),
+  /** 按职能筛选（地接导游 / 地陪人员 / 领队人员）。 */
+  role: guideRoleSchema.optional(),
 });
 export type GuideListQuery = z.infer<typeof guideListQuerySchema>;
 

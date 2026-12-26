@@ -59,12 +59,26 @@ SELECT
     'an admin can rename another member'
   );
 
+-- 读回别人的昵称也得跳出 RLS：`profiles` 只让自己看自己那一行。
+-- 和本文件后面「another user profile stays untouched」是同一个坑 ——
+-- 断言要证明的是「数据被写对了」，不是「我能不能看见别人」。
+-- 用 service_role 读（能看见）而不用改产品策略（那才是真放水）。
+RESET ROLE;
+
+SET
+  local role service_role;
+
 SELECT
   is (
     (SELECT display_name FROM public.profiles WHERE id = 'f1000000-0000-4000-8000-000000000002'),
     '李销售',
     'the member rename is stored'
   );
+
+RESET ROLE;
+
+SET
+  LOCAL ROLE authenticated;
 
 -- 5：超长昵称
 SELECT
@@ -99,9 +113,25 @@ SELECT
     'a pending invitation can be revoked'
   );
 
+-- 撤销后的状态经 RPC 回读，不直接查基表。
+--
+-- `organization_invitations` 刻意只 GRANT 给 service_role、且不建 RLS 策略
+-- （见 20261003000004:94 的唯一一条授权）——邀请记录含被邀请人邮箱与临时凭证，
+-- 不该让前端直连。原写法用 authenticated 身份直接 SELECT 基表，必然
+-- `permission denied`：测试绕过了它自己产品的访问边界。
+--
+-- 改读 `revoke_organization_invitation` 的返回值：它显式回
+-- `(invitation_id, invitation_status)`，状态是函数自己回显的——
+-- 比读基表更直接，也顺带证明「撤销」这个动作真的把状态改掉了。
+--
+-- 不能用 `list_organization_invitations`：它只返回 pending / accepted
+-- （20261218000002 的 WHERE 条件），撤销后的记录按设计就不在列表里。
 SELECT
   is (
-    (SELECT status FROM public.organization_invitations WHERE id = 'f3000000-0000-4000-8000-000000000001'),
+    (
+      SELECT invitation_status
+      FROM public.revoke_organization_invitation('f3000000-0000-4000-8000-000000000001')
+    ),
     'revoked',
     'the revoked invitation is no longer pending'
   );

@@ -280,6 +280,21 @@ SELECT
   );
 
 
+-- 「别人的资料没被改」这条必须在能看见它的人的身份下验。
+--
+-- 原写法在 `authenticated` 角色下直接 count profiles：
+--   SELECT count(*) FROM public.profiles WHERE id = '...b5' AND username = 'taken_name'
+-- 而 profiles 的 RLS 只让用户看见自己那一行（这是对的：资料互相不可见）。
+-- 所以 b2 视角下 b5 恒为 0 行，断言从设计上就不可能通过——
+-- 它测的不是「数据有没有被改」，而是「我能不能看见别人的行」。
+--
+-- 改成切到 service_role 看：绕开的是**可见性**，验证的仍然是**数据本身**。
+-- 这不是放水，是让断言语义回到它想表达的那件事。
+RESET ROLE;
+
+SET
+  local role service_role;
+
 SELECT
   IS (
     (

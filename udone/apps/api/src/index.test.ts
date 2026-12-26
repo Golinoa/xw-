@@ -35,6 +35,10 @@ describe('scheduled handler', () => {
       if (url === 'https://fixture.supabase.co/rest/v1/rpc/complete_tenant_command') {
         return Promise.resolve(Response.json({ status: 'ok' }));
       }
+      // scheduled 现在还会顺带跑一次「每日首页提醒」（按天幂等，函数自己判重）。
+      if (url === 'https://fixture.supabase.co/rest/v1/rpc/notify_home_reminders') {
+        return Promise.resolve(Response.json(0));
+      }
       return Promise.reject(new Error('unexpected request ' + url));
     });
     vi.stubGlobal('fetch', fetcher);
@@ -45,6 +49,7 @@ describe('scheduled handler', () => {
       'https://fixture.supabase.co/rest/v1/rpc/claim_tenant_commands',
       'https://tenant.example/activate',
       'https://fixture.supabase.co/rest/v1/rpc/complete_tenant_command',
+      'https://fixture.supabase.co/rest/v1/rpc/notify_home_reminders',
     ]);
 
     const claim = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));

@@ -71,6 +71,8 @@ guideRoutes.get(
       organizationId,
       ...(query.keyword ? { keyword: query.keyword } : {}),
       ...(query.status ? { status: query.status } : {}),
+      ...(query.scope ? { scope: query.scope } : {}),
+      ...(query.role ? { role: query.role } : {}),
       page: query.page,
       pageSize: query.pageSize,
       sort: query.sort,

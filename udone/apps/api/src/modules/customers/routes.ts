@@ -173,6 +173,7 @@ customerRoutes.get(
       sourceId: query.sourceId,
       tagId: query.tagId,
       birthday: query.birthday,
+      customerKind: query.customerKind,
       page: query.page,
       pageSize: query.pageSize,
       sort: query.sort,
@@ -403,6 +404,7 @@ customerRoutes.patch(
       idNumber: body.idNumber,
       birthday: body.birthday,
       sourceId: body.sourceId,
+      customerKind: body.customerKind,
       tagIds: body.tagIds,
       remark: body.remark,
     };

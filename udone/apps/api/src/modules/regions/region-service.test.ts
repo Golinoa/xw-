@@ -698,3 +698,132 @@ describe('update 的父级校验与冲突映射', () => {
     );
   });
 });
+
+/**
+ * 国家代码（20261219000008 加的列）。
+ *
+ * 两件事：它要能从行里读出来（`countryCode`），写的时候要落成 `country_code`。
+ * 尤其「不传 countryCode」时不能把它写成 null——大区 / 省份本来就没有代码，
+ * 空写会把已有值抹掉。
+ */
+describe('region country code', () => {
+  it('reads country_code from the row as countryCode', async () => {
+    stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-uk', name: '英国', country_code: 'GB' })],
+      },
+      { match: 'rest/v1/routes?', method: 'GET', rows: [] },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    const result = await repository.list({ organizationId: ORGANIZATION_ID });
+
+    expect(result.items[0]?.countryCode).toBe('GB');
+  });
+
+  it('omits countryCode when the region has none (大区/省份)', async () => {
+    stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-eu', name: '欧洲', country_code: null })],
+      },
+      { match: 'rest/v1/routes?', method: 'GET', rows: [] },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    const result = await repository.list({ organizationId: ORGANIZATION_ID });
+
+    // 契约里 countryCode 是可选；不该出现 `countryCode: null`
+    expect(result.items[0]).not.toHaveProperty('countryCode');
+  });
+
+  it('sends country_code when creating a region with one', async () => {
+    const captured = stubRest([
+      {
+        match: 'rest/v1/regions',
+        method: 'POST',
+        rows: [regionRow({ id: 'r-uk', name: '英国', country_code: 'GB' })],
+      },
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-uk', name: '英国', country_code: 'GB' })],
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await repository.create(ORGANIZATION_ID, { name: '英国', countryCode: 'GB' });
+
+    const post = captured.find((call) => call.method === 'POST');
+    expect((post?.body as Record<string, unknown>)?.country_code).toBe('GB');
+  });
+
+  it('does not send country_code when the caller omits it', async () => {
+    const captured = stubRest([
+      {
+        match: 'rest/v1/regions',
+        method: 'POST',
+        rows: [regionRow({ id: 'r-eu', name: '欧洲' })],
+      },
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-eu', name: '欧洲' })],
+      },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await repository.create(ORGANIZATION_ID, { name: '欧洲' });
+
+    const post = captured.find((call) => call.method === 'POST');
+    // 不传就是 null（DB 列可空），而不是漏字段——避免把已有的值留在原地造成误读
+    expect((post?.body as Record<string, unknown>)?.country_code).toBeNull();
+  });
+
+  it('PATCH carries country_code only when countryCode is provided', async () => {
+    const captured = stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-uk', name: '英国', country_code: 'GB' })],
+      },
+      {
+        match: 'rest/v1/regions?organization_id=eq.org-alpha&id=eq.r-uk',
+        method: 'PATCH',
+        rows: [regionRow({ id: 'r-uk', name: '英国', country_code: 'FR' })],
+      },
+      { match: 'rest/v1/routes?', method: 'GET', rows: [] },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await repository.update(ORGANIZATION_ID, 'r-uk', { countryCode: 'FR' });
+
+    const patch = captured.find((call) => call.method === 'PATCH');
+    expect((patch?.body as Record<string, unknown>)?.country_code).toBe('FR');
+  });
+
+  it('PATCH without countryCode never touches the column', async () => {
+    const captured = stubRest([
+      {
+        match: 'regions?organization_id=eq.org-alpha',
+        method: 'GET',
+        rows: [regionRow({ id: 'r-uk', name: '英国', country_code: 'GB' })],
+      },
+      {
+        match: 'rest/v1/regions?organization_id=eq.org-alpha&id=eq.r-uk',
+        method: 'PATCH',
+        rows: [regionRow({ id: 'r-uk', name: '英国', country_code: 'GB' })],
+      },
+      { match: 'rest/v1/routes?', method: 'GET', rows: [] },
+    ]);
+
+    const repository = createSupabaseRegionRepository(environment, 'caller-token');
+    await repository.update(ORGANIZATION_ID, 'r-uk', { name: '大英帝国' });
+
+    const patch = captured.find((call) => call.method === 'PATCH');
+    expect(patch?.body).not.toHaveProperty('country_code');
+  });
+});

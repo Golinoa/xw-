@@ -3,7 +3,7 @@
 BEGIN;
 
 SELECT
-  plan (12);
+  plan (14);
 
 INSERT INTO
   auth.users (
@@ -113,18 +113,30 @@ SELECT
     'unknown roles are still rejected by the CHECK'
   );
 
+-- sales 的权限数：需求矩阵原本是 8 个，20261216000007_guides.sql:128 为销售加了
+-- guide.read（排期要能看带团导游），此后是 9 个。原断言写死 8 并带「from the requirement
+-- matrix」的说法，guide 域落地后就一直红着——这是既有过期，不是新问题。
+-- 改成按具体权限集合断言，避免下次加权限又要回来改数字：
+-- 这样「多了什么」是显式的，而不是靠一个总数去猜。
 SELECT
   is (
     (
-      SELECT
-        count(*)
-      FROM
-        public.organization_role_permissions
-      WHERE
-        role = 'sales'
+      SELECT array_agg(permission ORDER BY permission)
+      FROM public.organization_role_permissions
+      WHERE role = 'sales'
     ),
-    8::bigint,
-    'sales has the eight permissions from the requirement matrix'
+    ARRAY[
+      'customer.read',
+      'customer.sensitive.read',
+      'customer.write',
+      'finance.write',
+      'guide.read',
+      'order.read',
+      'order.write',
+      'organization.read',
+      'route.read'
+    ]::text[],
+    'sales holds exactly the expected permission set'
   );
 
 SELECT
@@ -159,14 +171,45 @@ SELECT
   ok (
     (
       SELECT
-        count(*) = 2
+        count(*) = 1
       FROM
         public.organization_role_data_scopes
       WHERE
-        role IN ('sales', 'departure')
+        role = 'sales'
         AND data_scope = 'own'
     ) IS TRUE,
-    'both new roles keep the own-data scope'
+    'sales keeps the own-data scope'
+  );
+
+-- 计调于 20261219000004 起改为 all：客户 2026-12-18 确认稿「计调和财务看全部销售订单」。
+-- 这条断言原先与 sales 合在一起数「两个都是 own」，改动后必须拆开——
+-- 把它们写在一起会让「放宽计调」变成「必须同时放宽销售」，那是错的约束。
+SELECT
+  ok (
+    (
+      SELECT
+        data_scope = 'all'
+      FROM
+        public.organization_role_data_scopes
+      WHERE
+        role = 'departure'
+    ) IS TRUE,
+    'departure can see all sales orders (20261219000004)'
+  );
+
+-- 放宽可见范围不许顺带放宽写权限：这条是改 dataScope 时最容易被顺手破坏的边界。
+SELECT
+  ok (
+    (
+      SELECT
+        count(*) = 0
+      FROM
+        public.organization_role_permissions
+      WHERE
+        role = 'departure'
+        AND permission IN ('member.manage', 'settings.manage', 'finance.approve', 'customer.write')
+    ) IS TRUE,
+    'departure scope widening did not grant extra write permissions'
   );
 
 -- 表级 CHECK 放宽了，但真正被前端调用的是这两个 RPC：它们各自还有一份岗位白名单。

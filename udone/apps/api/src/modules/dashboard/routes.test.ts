@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+﻿import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthContext, DashboardOverviewResponse, ReportResponse } from '@erp/contracts';
 import { app } from '../../index';
@@ -34,7 +34,36 @@ function repositoryStub(
   tenant: ReportRepository['tenant'],
   daily: ReportRepository['daily'] = vi.fn().mockResolvedValue([]),
 ): ReportRepository {
-  return { daily, tenant, suppliers: vi.fn().mockResolvedValue({ items: [] }) };
+  return {
+    daily,
+    tenant,
+    suppliers: vi.fn().mockResolvedValue({ items: [] }),
+    homeReminders: vi.fn().mockResolvedValue({
+      today: '2026-12-18',
+      weekStart: '2026-12-14',
+      weekEnd: '2026-12-20',
+      departingCount: 0,
+      returningCount: 0,
+      paidAmount: 0,
+      unpaidAmount: 0,
+      payableTotal: 0,
+    }),
+    roleMetrics: vi.fn().mockResolvedValue({
+      scope: 'all',
+      orderCount: 0,
+      cancelledCount: 0,
+      receivedAmount: 0,
+      uncollectedAmount: 0,
+      paidAmount: 0,
+      unpaidAmount: 0,
+      sealedCount: 0,
+      unsealedCount: 0,
+      notDepartedCount: 0,
+      inTripCount: 0,
+      returnedCount: 0,
+      weekDepartingCount: 0,
+    }),
+  };
 }
 
 function setup(repository: ReportRepository, identity: AuthContext = admin) {
@@ -138,5 +167,141 @@ describe('dashboard overview routes', () => {
     );
     expect(response.status).toBe(403);
     expect(tenant).not.toHaveBeenCalled();
+  });
+});
+
+describe('dashboard roles routes', () => {
+  it('返回当前用户的岗位指标与统计区间', async () => {
+    const { testApp, env } = setup(repositoryStub(vi.fn()));
+    const response = await testApp.request(
+      '/api/dashboard/roles?from=2026-12-01&to=2026-12-31',
+      { headers },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      role: string;
+      from: string;
+      to: string;
+      metrics: { orderCount: number };
+    };
+    expect(body.role).toBe('admin');
+    expect(body.from).toBe('2026-12-01');
+    expect(body.to).toBe('2026-12-31');
+    expect(body.metrics.orderCount).toBe(0);
+  });
+
+  it('把查询区间原样传给仓储', async () => {
+    const roleMetrics = vi.fn().mockResolvedValue({
+      scope: 'all',
+      orderCount: 1,
+      cancelledCount: 0,
+      receivedAmount: 0,
+      uncollectedAmount: 0,
+      paidAmount: 0,
+      unpaidAmount: 0,
+      sealedCount: 0,
+      unsealedCount: 1,
+      notDepartedCount: 1,
+      inTripCount: 0,
+      returnedCount: 0,
+      weekDepartingCount: 1,
+    });
+    const repository = { ...repositoryStub(vi.fn()), roleMetrics };
+    const { testApp, env } = setup(repository as never);
+    await testApp.request('/api/dashboard/roles?from=2026-12-01&to=2026-12-31', { headers }, env);
+
+    expect(roleMetrics).toHaveBeenCalledWith(
+      { from: '2026-12-01', to: '2026-12-31' },
+      expect.any(String),
+    );
+  });
+
+  it('没有 order.read 时返回 403', async () => {
+    const { testApp, env } = setup(repositoryStub(vi.fn()), noPermission);
+    const response = await testApp.request(
+      '/api/dashboard/roles?from=2026-12-01&to=2026-12-31',
+      { headers },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+  });
+});
+
+describe('dashboard reminders routes', () => {
+  it('返回当周提醒与已付/未付占比', async () => {
+    const { testApp, env } = setup(repositoryStub(vi.fn()));
+    const response = await testApp.request('/api/dashboard/reminders', { headers }, env);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      today: string;
+      weekStart: string;
+      weekEnd: string;
+      departingCount: number;
+      paidAmount: number;
+      paidPercent: number;
+      unpaidPercent: number;
+    };
+    expect(body.today).toBe('2026-12-18');
+    expect(body.weekStart).toBe('2026-12-14');
+    expect(body.weekEnd).toBe('2026-12-20');
+    expect(typeof body.departingCount).toBe('number');
+  });
+
+  it('应付为 0 时占比归零（不做除零）', async () => {
+    const stub = repositoryStub(vi.fn());
+    const repository = {
+      ...stub,
+      homeReminders: vi.fn().mockResolvedValue({
+        today: '2026-12-18',
+        weekStart: '2026-12-14',
+        weekEnd: '2026-12-20',
+        departingCount: 0,
+        returningCount: 0,
+        paidAmount: 0,
+        unpaidAmount: 0,
+        payableTotal: 0,
+      }),
+    };
+    const { testApp, env } = setup(repository as never);
+    const response = await testApp.request('/api/dashboard/reminders', { headers }, env);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { paidPercent: number; unpaidPercent: number };
+    expect(body.paidPercent).toBe(0);
+    expect(body.unpaidPercent).toBe(0);
+  });
+
+  it('占比按应付合计算（已付 1000 / 应付 4000 = 25%）', async () => {
+    const stub = repositoryStub(vi.fn());
+    const repository = {
+      ...stub,
+      homeReminders: vi.fn().mockResolvedValue({
+        today: '2026-12-18',
+        weekStart: '2026-12-14',
+        weekEnd: '2026-12-20',
+        departingCount: 2,
+        returningCount: 1,
+        paidAmount: 1000,
+        unpaidAmount: 3000,
+        payableTotal: 4000,
+      }),
+    };
+    const { testApp, env } = setup(repository as never);
+    const response = await testApp.request('/api/dashboard/reminders', { headers }, env);
+
+    const body = (await response.json()) as { paidPercent: number; unpaidPercent: number };
+    expect(body.paidPercent).toBe(25);
+    expect(body.unpaidPercent).toBe(75);
+  });
+
+  it('没有 order.read 时返回 403', async () => {
+    const { testApp, env } = setup(repositoryStub(vi.fn()), noPermission);
+    const response = await testApp.request('/api/dashboard/reminders', { headers }, env);
+
+    expect(response.status).toBe(403);
   });
 });

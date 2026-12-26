@@ -21,6 +21,54 @@ export const SUPPLIER_SORT_FIELDS = ['createdAt', 'name'] as const;
 export const supplierTypeSchema = z.string().trim().min(1).max(40);
 export type SupplierType = z.infer<typeof supplierTypeSchema>;
 
+/**
+ * 供应商细分（客户确认稿 §一（五）表 6）。
+ *
+ * **不是**「类型」的另一组取值——`type` 决定这一行落在哪个菜单视图
+ * （机票/地接/酒店/门票），`subType` 是**视图内部的再分**：
+ *
+ * - 地接四类：车辆（个人司导）/ 车队（有境外公司的司导或大车）/ 餐饮 / 地接社
+ * - 门票三渠道：官网 / 其他平台 / 公司
+ *
+ * 客户给的是封闭清单（点名了四类与三渠道），所以做成固定枚举而不是租户字典——
+ * 与 `settlement`（月结/单团）同一处理。
+ *
+ * 只有 `type = 'ground'` 与 `type = 'ticket'` 这两个视图才有细分；其他类型为 null。
+ */
+export const supplierSubTypeSchema = z.enum([
+  'ground_vehicle',
+  'ground_fleet',
+  'ground_catering',
+  'ground_agency',
+  'ticket_official',
+  'ticket_platform',
+  'ticket_company',
+]);
+export type SupplierSubType = z.infer<typeof supplierSubTypeSchema>;
+
+/** 细分 → 展示名。分「地接四类」与「门票三渠道」两组给前端选。 */
+export const SUPPLIER_SUB_TYPES: Record<
+  SupplierSubType,
+  { label: string; view: 'ground' | 'ticket' }
+> = {
+  ground_vehicle: { label: '车辆（个人司导）', view: 'ground' },
+  ground_fleet: { label: '车队（境外司导或大车）', view: 'ground' },
+  ground_catering: { label: '餐饮', view: 'ground' },
+  ground_agency: { label: '地接社', view: 'ground' },
+  ticket_official: { label: '官网', view: 'ticket' },
+  ticket_platform: { label: '其他平台', view: 'ticket' },
+  ticket_company: { label: '公司', view: 'ticket' },
+};
+
+/** 某个视图（type）下可选的细分数值。返回值是「值 + 展示名」的列表。 */
+export function supplierSubTypesFor(view: string): { value: SupplierSubType; label: string }[] {
+  return (
+    Object.entries(SUPPLIER_SUB_TYPES) as [SupplierSubType, { label: string; view: string }][]
+  )
+    .filter(([, meta]) => meta.view === view)
+    .map(([value, meta]) => ({ value, label: meta.label }));
+}
+
 /** 月结与非月结参与结算筛选（R-SUPPLIER-01）。 */
 export const supplierSettlementSchema = z.enum(['monthly', 'per_trip']);
 export type SupplierSettlement = z.infer<typeof supplierSettlementSchema>;
@@ -29,6 +77,8 @@ export const supplierSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
   type: supplierTypeSchema,
+  /** 视图内细分（地接四类 / 门票三渠道）。其他类型没有细分，为 null。 */
+  subType: supplierSubTypeSchema.nullable().optional(),
   contactName: z.string().optional(),
   phone: z.string().optional(),
   settlement: supplierSettlementSchema,
@@ -51,6 +101,8 @@ export type Supplier = z.infer<typeof supplierSchema>;
 export const createSupplierRequestSchema = z.object({
   name: z.string().trim().min(1).max(100),
   type: supplierTypeSchema,
+  /** 视图内细分：地接四类 / 门票三渠道。其他类型不填。 */
+  subType: supplierSubTypeSchema.nullable().optional(),
   contactName: z.string().trim().max(50).nullable().optional(),
   phone: z.string().trim().max(32).nullable().optional(),
   settlement: supplierSettlementSchema.default('per_trip'),
@@ -62,6 +114,18 @@ export const supplierListQuerySchema = listQuerySchema(SUPPLIER_SORT_FIELDS).ext
   keyword: z.string().trim().max(100).optional(),
   settlement: supplierSettlementSchema.optional(),
   activeOnly: z.enum(['true', 'false']).optional(),
+  /**
+   * 按资源类型筛选（供应商管理左侧的 机票/地接/酒店/门票 四个视图就靠它）。
+   *
+   * 为什么不复用 `keyword`：keyword 同时匹配名称与联系人，拿它冒充类型筛选会
+   * 把「名字里带『酒店』的餐饮供应商」也筛出来。类型是精确匹配的字段。
+   *
+   * 值的集合不由契约枚举——`suppliers.type` 是租户可编辑的自由字符串
+   * （见 `supplierTypeSchema`），枚举会随公司设置变化。
+   */
+  type: supplierTypeSchema.optional(),
+  /** 视图内细分筛选：地接页按四类分、门票页按三渠道分。 */
+  subType: supplierSubTypeSchema.optional(),
 });
 
 export const supplierListResponseSchema = z.object({
@@ -83,6 +147,7 @@ export const updateSupplierRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
     type: supplierTypeSchema.optional(),
+    subType: supplierSubTypeSchema.nullable().optional(),
     contactName: z.string().trim().max(50).nullable().optional(),
     phone: z.string().trim().max(32).nullable().optional(),
     settlement: supplierSettlementSchema.optional(),

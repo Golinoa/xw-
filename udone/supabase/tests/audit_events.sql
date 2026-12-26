@@ -6,7 +6,7 @@ BEGIN;
 
 
 SELECT
-  plan (7);
+  plan (9);
 
 
 INSERT INTO
@@ -76,7 +76,7 @@ SET
 SELECT
   set_config(
     'request.headers',
-    '{"x-organization-id":"c2000000-0000-4000-8000-000000000001","x-forwarded-for":"203.0.113.42, 10.0.0.1","user-agent":"Mozilla/5.0 (Windows NT 10.0) Chrome/120.0"}',
+    '{"x-organization-id":"c2000000-0000-4000-8000-000000000001","x-forwarded-for":"203.0.113.42, 10.0.0.1","user-agent":"Mozilla/5.0 (Windows NT 10.0) Chrome/120.0","x-request-id":"req-audit-test-001"}',
     TRUE
   );
 
@@ -258,6 +258,9 @@ SELECT
   );
 
 
+-- request_id 来自请求头的 x-request-id / sb-request-id（见 20261209000003 的
+-- public.audit_request_id()）。原夹具没给这个头，于是恒为 NULL、断言恒红。
+-- 补上之后把断言从「非空」强化为等值：同时证明「取到了」与「取对了」。
 SELECT
   ok (
     (
@@ -269,6 +272,36 @@ SELECT
         request_id IS NOT NULL
     ),
     'request id is recorded so one operation can be traced end to end'
+  );
+
+
+-- 同一条请求产生的审计必须共用一个 request_id，否则「串起来」只是有值而已。
+SELECT
+  ok (
+    (
+      SELECT
+        COUNT(DISTINCT request_id) = 1
+      FROM
+        public.audit_events
+      WHERE
+        request_id IS NOT NULL
+    ),
+    'all audit rows of one request share the same request id'
+  );
+
+
+-- 这个头必须原值落库，不能被替换成别的东西。
+SELECT
+  ok (
+    (
+      SELECT
+        COUNT(*) > 0
+      FROM
+        public.audit_events
+      WHERE
+        request_id = 'req-audit-test-001'
+    ),
+    'the request id is taken from the x-request-id header verbatim'
   );
 
 

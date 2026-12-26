@@ -2,8 +2,10 @@
 -- 最关键：跨组织拿别人的 attachment_id 必须拿不到任何元数据，也不能 complete。
 BEGIN;
 
+
 SELECT
   plan (10);
+
 
 INSERT INTO
   auth.users (
@@ -44,6 +46,7 @@ VALUES
     now()
   );
 
+
 INSERT INTO
   public.organizations (id, name, created_by)
 VALUES
@@ -57,6 +60,7 @@ VALUES
     'other attachments org',
     'a1000000-0000-4000-8000-000000000002'
   );
+
 
 INSERT INTO
   public.organization_members (organization_id, user_id, role)
@@ -72,6 +76,7 @@ VALUES
     'admin'
   );
 
+
 INSERT INTO
   public.customers (organization_id, name, created_by)
 VALUES
@@ -86,8 +91,16 @@ VALUES
     'a1000000-0000-4000-8000-000000000002'
   );
 
+
 INSERT INTO
-  public.orders (organization_id, order_number, order_type, status, customer_id, created_by)
+  public.orders (
+    organization_id,
+    order_number,
+    order_type,
+    status,
+    customer_id,
+    created_by
+  )
 VALUES
   (
     'a2000000-0000-4000-8000-000000000001',
@@ -120,8 +133,10 @@ VALUES
     'a1000000-0000-4000-8000-000000000002'
   );
 
+
 SET
   local role authenticated;
+
 
 SELECT
   set_config(
@@ -130,6 +145,7 @@ SELECT
     TRUE
   );
 
+
 SELECT
   set_config(
     'request.jwt.claims',
@@ -137,24 +153,25 @@ SELECT
     TRUE
   );
 
+
 SELECT
-  is (
+  IS (
     (
       SELECT
         (
           public.create_tenant_attachment (
-          'order_itinerary',
-          (
-            SELECT
-              id
-            FROM
-              public.orders
-            WHERE
-              order_number = 'ATT-1'
-          ),
-          '行程单.png',
-          'image/png',
-          1024
+            'order_itinerary',
+            (
+              SELECT
+                id
+              FROM
+                public.orders
+              WHERE
+                order_number = 'ATT-1'
+            ),
+            '行程单.png',
+            'image/png',
+            1024
           )
         ) ->> 'status'
     ),
@@ -162,8 +179,9 @@ SELECT
     'a member creates a pending attachment'
   );
 
+
 SELECT
-  is (
+  IS (
     (
       SELECT
         count(*)
@@ -176,6 +194,7 @@ SELECT
     'the row starts as pending'
   );
 
+
 SELECT
   ok (
     (
@@ -183,29 +202,31 @@ SELECT
         storage_path LIKE 'org/a2000000-0000-4000-8000-000000000001/order_itinerary/%'
       FROM
         public.tenant_attachments
-      LIMIT 1
+      LIMIT
+        1
     ) IS TRUE,
     'object key starts with the current organization id'
   );
 
+
 SELECT
-  is (
+  IS (
     (
       SELECT
         (
           public.create_tenant_attachment (
-          'order_itinerary',
-          (
-            SELECT
-              id
-            FROM
-              public.orders
-            WHERE
-              order_number = 'ATT-2'
-          ),
-          'steal.png',
-          'image/png',
-          1024
+            'order_itinerary',
+            (
+              SELECT
+                id
+              FROM
+                public.orders
+              WHERE
+                order_number = 'ATT-2'
+            ),
+            'steal.png',
+            'image/png',
+            1024
           )
         ) ->> 'status'
     ),
@@ -213,60 +234,66 @@ SELECT
     'an order from another organization cannot be used as host'
   );
 
+
 SELECT
-  is (
+  IS (
     public.complete_tenant_attachment (
       (
         SELECT
           id
-      FROM
-        public.tenant_attachments
-      LIMIT 1
+        FROM
+          public.tenant_attachments
+        LIMIT
+          1
       )
     ) ->> 'status',
     'stored',
     'complete moves the row to stored'
   );
 
+
 SELECT
-  is (
+  IS (
     public.complete_tenant_attachment (
       (
         SELECT
           id
-      FROM
-        public.tenant_attachments
-      LIMIT 1
+        FROM
+          public.tenant_attachments
+        LIMIT
+          1
       )
     ) ->> 'status',
     'stored',
     'a second complete is idempotent'
   );
 
+
 SELECT
-  is (
+  IS (
     (
       SELECT
         (
           public.create_tenant_attachment (
-          'order_itinerary',
-          (
-            SELECT
-              id
-            FROM
-              public.orders
-            WHERE
-              order_number = 'ATT-1'
-          ),
-          'too-big.png',
-          'image/png',
-          26214401
+            'order_itinerary',
+            (
+              SELECT
+                id
+              FROM
+                public.orders
+              WHERE
+                order_number = 'ATT-1'
+            ),
+            'too-big.png',
+            'image/png',
+            15728641
           )
         ) ->> 'status'
     ),
     'attachment_too_large',
-    'a file over 25 MiB is rejected'
+    'a file over 15 MiB is rejected'
   );
+
 
 -- 跨组织：换到另一个组织上下文，原附件必须完全不可见、不可改。
 SELECT
@@ -276,6 +303,7 @@ SELECT
     TRUE
   );
 
+
 SELECT
   set_config(
     'request.jwt.claims',
@@ -283,8 +311,9 @@ SELECT
     TRUE
   );
 
+
 SELECT
-  is (
+  IS (
     (
       SELECT
         count(*)
@@ -295,34 +324,39 @@ SELECT
     'the other organization sees no attachment rows'
   );
 
+
 SELECT
-  is (
+  IS (
     public.get_tenant_attachment (
       (
         SELECT
           id
-      FROM
-        public.tenant_attachments
-      LIMIT 1
+        FROM
+          public.tenant_attachments
+        LIMIT
+          1
       )
     ),
     NULL,
     'cross-organization metadata lookup returns nothing'
   );
 
+
 SELECT
-  is (
+  IS (
     public.complete_tenant_attachment (
       (
         SELECT
           id
-      FROM
-        public.tenant_attachments
-      LIMIT 1
+        FROM
+          public.tenant_attachments
+        LIMIT
+          1
       )
     ) ->> 'status',
     'attachment_not_found',
     'cross-organization complete is refused'
   );
+
 
 ROLLBACK;

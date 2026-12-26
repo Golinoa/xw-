@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createOrderRequestSchema,
+  orderExportRowSchema,
   orderListItemSchema,
   orderListQuerySchema,
   updateOrderRequestSchema,
@@ -209,5 +210,101 @@ describe('orderListQuerySchema list filters', () => {
     if (!parsed.success) return;
     expect(parsed.data.regionId).toBeUndefined();
     expect(parsed.data.routeTypeId).toBeUndefined();
+  });
+});
+
+/**
+ * 导出列序快照。
+ *
+ * 为什么需要它：导出是唯一的「离开系统」的产物，客户拿它去和供应商、税务对账。
+ * 列序一旦错位（少一列、多一列、换位置），后面所有列全部平移，而 `respond()`
+ * 的出站校验**发现不了**——它只校验字段的类型与多余字段，`optional` 字段缺失是合法的。
+ * 库里曾长期只有「逐字段断言值」的测试（`routes.test.ts` 的 31-column 用例），
+ * 那种用例在列序被调换时依然全绿。
+ *
+ * 所以这里锁死 **键序本身**。改这个数组就是在改对外契约，必须是有意识的决定，
+ * 而不是某次重构顺手挪了一行。
+ */
+describe('orderExportRowSchema column order', () => {
+  /**
+   * 目标站导出 31 列的顺序（证据：Docs/replica/evidence/target-probe-2026-12-07.md）。
+   *
+   * 只列契约里真实承载的字段；目标站有而我们不存的内部字段不在此列，
+   * 这是既有裁定（见 orderExportRowSchema 头注释）。
+   */
+  const EXPECTED_COLUMN_ORDER = [
+    'orderNumber',
+    'status',
+    'tourCode',
+    'customerName',
+    'contactMasked',
+    'customerEmail',
+    'idNumberMasked',
+    'customerSource',
+    'routeName',
+    'routeType',
+    'departureCity',
+    'days',
+    'departureDate',
+    'adultCount',
+    'childCount',
+    'personCount',
+    'productDetails',
+    'receivableTotal',
+    'confirmedIn',
+    'uncollectedAmount',
+    'supplierPayable',
+    'supplierPaid',
+    'supplierUnpaid',
+    'receiptCount',
+    'paymentCount',
+    'payableTotal',
+    'profit',
+    'creatorName',
+    'createdAt',
+    'updatedAt',
+    'remark',
+  ] as const;
+
+  it('keeps the 31 export columns in their contractual order', () => {
+    // z.object 的 shape 键序＝实际序列化顺序（JS 对象字符串键保序），
+    // 所以这一条断言等价于「CSV 表头顺序」。
+    expect(Object.keys(orderExportRowSchema.shape)).toEqual([...EXPECTED_COLUMN_ORDER]);
+  });
+
+  it('keeps tourCode at column 3 — the slot the customer reconciles on', () => {
+    const keys = Object.keys(orderExportRowSchema.shape);
+    // 单独再锁一次：团号是客户文档点名要改规则的字段（2026-12-18 修改建议 C-01），
+    // 任何调整它的位置的改动都必须显式改这里，而不是悄悄挪走。
+    expect(keys[2]).toBe('tourCode');
+  });
+
+  it('does not renumber columns when optional fields are absent', () => {
+    const parsed = orderExportRowSchema.safeParse({
+      orderNumber: 'SO-20261218-000001',
+      status: 'active',
+      customerName: '张三',
+      adultCount: 2,
+      childCount: 0,
+      personCount: 2,
+      receivableTotal: 7500,
+      confirmedIn: 0,
+      uncollectedAmount: 7500,
+      supplierPayable: 0,
+      supplierPaid: 0,
+      supplierUnpaid: 0,
+      receiptCount: 0,
+      paymentCount: 0,
+      payableTotal: 4800,
+      profit: 2700,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    });
+
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    // 全部可选项缺席时，实际对象只有 18 个键——前端若按固定 31 列取值就会错位，
+    // 这正是本组件存在的理由：列序由契约固定，前端按契约拼而不是按数组下标猜。
+    expect(Object.keys(parsed.data).length).toBeLessThan(EXPECTED_COLUMN_ORDER.length);
   });
 });

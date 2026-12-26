@@ -1,0 +1,53 @@
+# 行尾符统一为 LF。
+#
+# ## 为什么需要这个文件
+#
+# `.prettierrc.json` 里写着 `"endOfLine": "lf"`，但仓库没有 .gitattributes 约束，
+# 而 Windows 上的 git 默认 `core.autocrlf=true`：入库是 LF，检出却变成 CRLF。
+# 结果 `pnpm format:check` 在 Windows 上**恒红**——连从未改动过的文件也报错。
+#
+# 表现是「门禁坏了」：开发者看到满屏 [warn] 只能忽略，而忽略久了的门禁
+# 等于没有门禁。这不是个别文件的问题，是仓库配置缺了一层。
+#
+# 加了这个文件之后：
+# - 检出时无论 autocrlf 怎么设，文本文件都是 LF；
+# - prettier / eslint 的结果在各平台一致；
+# - 不会再出现「我只改了一行，diff 却是整个文件」。
+#
+# ## 为什么不把二进制也纳入
+#
+# 二进制（png/pdf 等）不需要行尾转换，且强制 eol=lf 反而有风险；
+# 这里只对文本类显式声明，其余交给 git 默认行为（binary 自动识别）。
+* text=auto eol=lf
+
+# 明确这些按文本处理、固定 LF。
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.vue text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.sql text eol=lf
+*.sh text eol=lf
+*.toml text eol=lf
+*.xml text eol=lf
+*.txt text eol=lf
+
+# 二进制：不做行尾转换，也不做 diff（避免 diff 输出乱码）。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.zip binary

@@ -9,3 +9,4 @@
 - 双端运营后台并行调度：[交接文档](../../../../../~admin/.harness/docs/exec-plans/active/2026-10-05-parallel-development-handoff.md)（前端位于相邻 `~admin`，运营 API 与数据库仍由本仓库唯一维护）。
 
 关闭任务时更新执行计划中的检查项并记录实际验证结果。
+- [客户文档实施后的遗留项](./2026-12-18-client-doc-leftovers.md)：客户确认稿全部条目实施后剩的 5 项（组件测试缺依赖、收付款凭证无详情页、`order_invoice` 无入口、合同附件双路径、周末提醒口径）。2026-12-18 记。

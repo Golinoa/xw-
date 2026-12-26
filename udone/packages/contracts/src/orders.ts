@@ -27,6 +27,62 @@ export const ORDER_STATUSES = ['booking', 'active', 'completed', 'cancelled'] as
 export const orderStatusSchema = z.enum(ORDER_STATUSES);
 export type OrderStatus = z.infer<typeof orderStatusSchema>;
 
+/**
+ * 行程阶段：按出团日 / 回团日派生的时间维度，**不是**第五个订单状态。
+ *
+ * 客户文档（2026-12-18 确认稿 §三）把「未出团 / 已出团 / 团中 / 已封团 / 未封团」
+ * 列成一组。这五个词横跨两个维度：
+ *
+ * - **时间维度**（本枚举）：未出团、团中、已回团 —— 由 `departure_date` 与本日比较得出，
+ *   没有任何人「改」它，日期一到自动变；
+ * - **业务维度**（`ORDER_STATUSES`）：已锁团 / 未锁团 —— 状态机的 `completed`，
+ *   只能走 `lock` / `unlock` 迁移。
+ *
+ * 两者**正交**，可以同时成立：钱结清了但团还在路上，就是「已锁团 + 团中」。
+ * 因此这里刻意不把它们合成一个下拉——合成之后必然出现「已封团但未出团」这类
+ * 非法组合，需要定时任务常年纠偏，而那等于养出第二套真源。
+ *
+ * 与数据库实现（`public.order_trip_stage`）逐分支对应。两处都改了才算改完：
+ * 契约这份给前端渲染用，DB 那份给报表聚合用，分叉会让首页与报表的数字对不上。
+ */
+export const ORDER_TRIP_STAGES = [
+  'cancelled',
+  'unscheduled',
+  'not_departed',
+  'in_trip',
+  'returned',
+] as const;
+export const orderTripStageSchema = z.enum(ORDER_TRIP_STAGES);
+export type OrderTripStage = z.infer<typeof orderTripStageSchema>;
+
+/**
+ * 行程阶段的纯函数版本，与 `public.order_trip_stage` 的分支顺序一字不差。
+ *
+ * `today` 必须由调用方传入（默认取本机日期），不接受隐式 `new Date()`：
+ * 测试要能构造跨年、跨月、回团日当天这些边界，隐式时钟会让边界用例只能靠
+ * 「等到那天再跑」。
+ */
+export function orderTripStageOf(
+  order: { departureDate?: string | null; returnDate?: string | null; status: OrderStatus },
+  today: string = localIsoDate(),
+): OrderTripStage {
+  if (order.status === 'cancelled') return 'cancelled';
+  if (order.status === 'booking') return 'unscheduled';
+  if (!order.departureDate) return 'unscheduled';
+  if (today < order.departureDate) return 'not_departed';
+  // 回团日当天仍算在团（酒店当天还在住）；缺回团日时保守地视为仍在行程中。
+  if (!order.returnDate || today <= order.returnDate) return 'in_trip';
+  return 'returned';
+}
+
+/** 本机日期 `YYYY-MM-DD`。导出是为了让测试与调用方共用同一份格式化。 */
+export function localIsoDate(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export const ORDER_ACTIONS = ['confirm', 'revert', 'lock', 'unlock', 'cancel', 'restore'] as const;
 export const orderActionSchema = z.enum(ORDER_ACTIONS);
 export type OrderAction = z.infer<typeof orderActionSchema>;
@@ -125,6 +181,30 @@ const orderFieldsShape = {
   adultCount: z.number().int().min(0).max(999),
   childCount: z.number().int().min(0).max(999),
   remark: z.string().max(2000).nullable().optional(),
+  /**
+   * 团号用的国家代码（两位大写字母，如 GB / FR / MU）。
+   *
+   * 它来自 `regions.country_code`（计调维护），这里只校验形状——
+   * 具体取值是租户数据，不是固定枚举。
+   */
+  countryCode: z
+    .string()
+    .trim()
+    .regex(/^[A-Z]{2}$/, 'countryCode must be two uppercase letters')
+    .nullable()
+    .optional(),
+  /**
+   * 团号用的类别代码（两位数字，如 01）。
+   *
+   * 来自 `product_categories.code`。与 countryCode、departureDate 三者齐备时，
+   * 服务端会自动生成团号（`120726-GB01-1`）；缺任何一个就保持 NULL。
+   */
+  productCategoryCode: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{2}$/, 'productCategoryCode must be two digits')
+    .nullable()
+    .optional(),
 };
 
 /** 回团日期不得早于出团日期；两者都缺省时不做限制。 */
@@ -499,6 +579,14 @@ export const orderListItemSchema = z.object({
   routeName: z.string().optional(),
   departureDate: z.string().optional(),
   returnDate: z.string().optional(),
+  /**
+   * 团号（`120726-GB01-1`）。由出团日 + 国家 + 类别自动生成，或建单时显式传入。
+   * 可空：历史单没有团号，要素不齐的新单也不生成。
+   */
+  tourCode: z.string().optional(),
+  /** 团号用的国家代码与类别代码。列表/详情展示用，也是团号的来源。 */
+  countryCode: z.string().optional(),
+  productCategoryCode: z.string().optional(),
   adultCount: z.number().int().min(0),
   childCount: z.number().int().min(0),
   personCount: z.number().int().min(0),

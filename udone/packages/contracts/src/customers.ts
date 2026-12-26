@@ -41,12 +41,28 @@ export const customerTagSchema = z.object({
 });
 export type CustomerTag = z.infer<typeof customerTagSchema>;
 
+export const customerKindSchema = z.enum(['peer', 'retail']);
+export type CustomerKind = z.infer<typeof customerKindSchema>;
+
+export const CUSTOMER_KIND_LABELS: Record<CustomerKind, string> = {
+  peer: '同业',
+  retail: '直客',
+};
+
 export const customerListItemSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
   phoneMasked: z.string().optional(),
   emailMasked: z.string().optional(),
   sourceName: z.string().optional(),
+  /**
+   * 客户类型：同业 / 直客。
+   *
+   * 客户确认稿 §一（四）把「客户管理」与「运营客源管理」分成两类入口——
+   * 同业是 B 端机构（可能月结），直客是 C 端个人（现结）。该字段决定列表
+   * 落在哪个入口下。老数据默认 retail（直客），所以是可选。
+   */
+  customerKind: customerKindSchema.optional(),
   /** 性别。老数据没有这一列，所以是可选。 */
   gender: customerGenderSchema.optional(),
   /** 添加人显示名；账号已删或无资料时为空。 */
@@ -74,6 +90,8 @@ export const customerDetailSchema = z.object({
   birthday: z.string().optional(),
   sourceId: z.string().optional(),
   sourceName: z.string().optional(),
+  /** 客户类型：同业 / 直客。 */
+  customerKind: customerKindSchema.optional(),
   tags: z.array(customerTagSchema),
   remark: z.string().optional(),
   gender: customerGenderSchema.optional(),
@@ -107,6 +125,8 @@ const customerFieldsShape = {
     .nullable()
     .optional(),
   sourceId: z.string().min(1).max(64).nullable().optional(),
+  /** 客户类型：同业 / 直客。新建时可选（默认直客），建后不可改。 */
+  customerKind: customerKindSchema.optional(),
   tagIds: z.array(z.string().min(1).max(64)).max(20).optional(),
   remark: z.string().max(2000).nullable().optional(),
   gender: customerGenderSchema.nullable().optional(),
@@ -159,6 +179,8 @@ export const customerListQuerySchema = listQuerySchema(CUSTOMER_SORT_FIELDS).ext
   sourceId: z.string().min(1).max(64).optional(),
   tagId: z.string().min(1).max(64).optional(),
   birthday: customerBirthdayWindowSchema.optional(),
+  /** 客户类型筛选：同业/直客各自的入口按它过滤。 */
+  customerKind: customerKindSchema.optional(),
 });
 export type CustomerListQuery = z.infer<typeof customerListQuerySchema>;
 

@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+﻿import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '@erp/contracts';
 import { app } from '../../index';
@@ -315,7 +315,7 @@ describe('tenant attachment routes', () => {
     expect(repository.create).not.toHaveBeenCalled();
   });
 
-  it('rejects a settlement voucher larger than 20MB', async () => {
+  it('rejects a settlement voucher larger than 15MB', async () => {
     const repository = repositoryStub();
     const { testApp, env } = setup(repository, adapterStub(), financeIdentity);
 
@@ -324,7 +324,7 @@ describe('tenant attachment routes', () => {
       {
         method: 'POST',
         headers: jsonHeaders,
-        body: settlementUpload({ byteSize: 20 * 1024 * 1024 + 1 }),
+        body: settlementUpload({ byteSize: 15 * 1024 * 1024 + 1 }),
       },
       env,
     );
@@ -356,14 +356,14 @@ describe('tenant attachment routes', () => {
       entityId: FINANCE_APPLICATION,
       fileName: '回单.pdf',
       contentType: 'application/pdf',
-      byteSize: 20 * 1024 * 1024,
+      byteSize: 15 * 1024 * 1024,
       ...overrides,
     });
   }
 
   it('creates a finance voucher under the voucher policy, not the tenant attachment policy', async () => {
     const repository = repositoryStub();
-    // 公司策略只收 png 且 2 字节：收款凭证若误用它，20MB 的 PDF 回单会被 400 拒掉。
+    // 公司策略只收 png 且 2 字节：收款凭证若误用它，15MB 的 PDF 回单会被 400 拒掉。
     const { testApp, env } = setup(repository, adapterStub(), financeIdentity, {
       attachmentPolicy: { maxBytes: 2, allowedTypes: ['image/png'], maxPerEntity: 10 },
     });
@@ -380,7 +380,7 @@ describe('tenant attachment routes', () => {
     );
   });
 
-  it('rejects a finance voucher larger than 20MB', async () => {
+  it('rejects a finance voucher larger than 15MB', async () => {
     const repository = repositoryStub();
     const { testApp, env } = setup(repository, adapterStub(), financeIdentity);
 
@@ -389,7 +389,7 @@ describe('tenant attachment routes', () => {
       {
         method: 'POST',
         headers: jsonHeaders,
-        body: financeVoucherUpload({ byteSize: 20 * 1024 * 1024 + 1 }),
+        body: financeVoucherUpload({ byteSize: 15 * 1024 * 1024 + 1 }),
       },
       env,
     );
@@ -452,7 +452,7 @@ describe('tenant attachment routes', () => {
     );
   });
 
-  it('refuses a customer attachment larger than 20MB', async () => {
+  it('refuses a customer attachment larger than 15MB', async () => {
     const repository = repositoryStub();
     const { testApp, env } = setup(repository, adapterStub(), customerIdentity);
 
@@ -461,7 +461,7 @@ describe('tenant attachment routes', () => {
       {
         method: 'POST',
         headers: jsonHeaders,
-        body: customerUpload({ byteSize: 20 * 1024 * 1024 + 1 }),
+        body: customerUpload({ byteSize: 15 * 1024 * 1024 + 1 }),
       },
       env,
     );

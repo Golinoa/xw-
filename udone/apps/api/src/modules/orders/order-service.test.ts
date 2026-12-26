@@ -42,6 +42,8 @@ function orderRow(overrides: Record<string, unknown> = {}) {
     route_name: '三亚五日',
     tour_code: null,
     product_details: null,
+    country_code: null,
+    product_category_code: null,
     departure_date: '2026-11-10',
     return_date: null,
     adult_count: 2,
@@ -662,5 +664,60 @@ describe('order audit trail', () => {
 
     expect(created.id).toBe('order-1');
     expect(captured.some((request) => request.url.includes('rpc/write_audit'))).toBe(true);
+  });
+});
+
+/**
+ * 团号来源：创建订单时把国家与类别传给 RPC。
+ *
+ * 团号是在 DB 的 `create_order_with_items` 里生成的（不在应用层拼字符串）——
+ * 序号必须「按出团日 + 国家 + 类别」原子取号，只有数据库函数能做到。
+ * 所以应用层只负责把这两个值传对；这一条断言的就是「传对了」。
+ */
+describe('tour code inputs', () => {
+  it('passes country and category codes through to the create RPC', async () => {
+    const captured: CapturedRequest[] = [];
+    const urls = stubRest(
+      baseRoutes([{ match: 'rpc/create_order_with_items', rows: 'order-1' }]),
+      captured,
+    );
+    void urls;
+
+    await createSupabaseOrderRepository(environment, 'token').create(ORGANIZATION_ID, {
+      customerId: 'cust-1',
+      orderType: 'active',
+      departureDate: '2026-12-07',
+      countryCode: 'GB',
+      productCategoryCode: '01',
+      adultCount: 2,
+      childCount: 0,
+      receivables: [],
+      payables: [],
+    });
+
+    const rpc = captured.find((call) => call.url.includes('rpc/create_order_with_items'));
+    const body = rpc?.body as Record<string, unknown> | null;
+    expect(body?.requested_country_code).toBe('GB');
+    expect(body?.requested_product_category_code).toBe('01');
+  });
+
+  it('sends null when the caller omits them (no tour code is generated)', async () => {
+    const captured: CapturedRequest[] = [];
+    stubRest(baseRoutes([{ match: 'rpc/create_order_with_items', rows: 'order-1' }]), captured);
+
+    await createSupabaseOrderRepository(environment, 'token').create(ORGANIZATION_ID, {
+      customerId: 'cust-1',
+      orderType: 'active',
+      departureDate: '2026-12-07',
+      adultCount: 2,
+      childCount: 0,
+      receivables: [],
+      payables: [],
+    });
+
+    const rpc = captured.find((call) => call.url.includes('rpc/create_order_with_items'));
+    const body = rpc?.body as Record<string, unknown> | null;
+    expect(body?.requested_country_code).toBeNull();
+    expect(body?.requested_product_category_code).toBeNull();
   });
 });

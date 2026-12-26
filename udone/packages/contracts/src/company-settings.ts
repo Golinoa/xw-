@@ -81,9 +81,20 @@ export const companySettingsDataSchema = z
       .object({
         maxBytes: z.number().int().min(1024).max(26_214_400).optional(),
         allowedTypes: z
-          .array(z.enum(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']))
+          .array(
+            z.enum([
+              'image/png',
+              'image/jpeg',
+              'image/webp',
+              'application/pdf',
+              'application/msword',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'application/vnd.ms-excel',
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ]),
+          )
           .min(1)
-          .max(4)
+          .max(8)
           .optional(),
         maxPerEntity: z.number().int().min(1).max(50).optional(),
       })
@@ -233,20 +244,58 @@ export const FONT_SIZE_VALUES = ['12', '13', '14', '15', '16', '18'] as const;
 /** 存储配额默认 1GB；租户可在公司设置里改。 */
 export const DEFAULT_STORAGE_QUOTA_BYTES = 1024 * 1024 * 1024;
 
-/** 未配置时的口径：10MB、四种常见格式、每单 10 张。可在公司配置里改。 */
+/** 未配置时的口径：15MB、图片/PDF/Word/Excel、每单 10 张。可在公司配置里改。 */
 export const DEFAULT_ATTACHMENT_POLICY = {
-  allowedTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
-  maxBytes: 10 * 1024 * 1024,
+  allowedTypes: [
+    'application/pdf',
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ],
+  maxBytes: 15 * 1024 * 1024,
   maxPerEntity: 10,
 } as const;
 
-/** 供应商类型默认项：含需求点名的司导。 */
+/**
+ * 供应商类型默认项。
+ *
+ * ## key 必须与左侧「供应商管理」的四个视图对齐
+ *
+ * 菜单把供应商管理拆成 机票 / 地接 / 酒店 / 门票 四个视图，各用
+ * `/suppliers?view=flight|ground|hotel|ticket` 区分，页面再把 view 翻成
+ * `type=flight|ground|hotel|ticket` 去查。如果默认字典里没有 `flight` 和
+ * `ground`（原先只有 driver/hotel/ticket/other），那两个视图**永远筛不出数据**——
+ * 页面不报错，只是空列表，看起来像「还没录供应商」。
+ *
+ * 同时保留 `other` 作为兜底分类，`driver`（司导）保留——它是既有数据里
+ * 已经用到的 key，删掉会让历史供应商的类型变成无法展示的孤儿值。
+ */
 export const DEFAULT_SUPPLIER_TYPES = [
-  { key: 'driver', label: '司导' },
+  { key: 'flight', label: '机票' },
+  { key: 'ground', label: '地接' },
   { key: 'hotel', label: '酒店' },
   { key: 'ticket', label: '门票' },
+  { key: 'driver', label: '司导' },
   { key: 'other', label: '其他' },
 ] as const;
+
+/**
+ * 供应商类型：租户配置优先，缺省回落到 `DEFAULT_SUPPLIER_TYPES`。
+ *
+ * 与 `attachmentPolicyOf` 同一模式——**必须走这个函数**，不要直接读
+ * `data.supplierTypes`：该字段是 optional，旧租户根本没有它，
+ * 直接读会得到 undefined，界面上就是一个空的类型下拉。
+ */
+export function supplierTypesOf(
+  data: CompanySettingsData | null | undefined,
+): readonly { key: string; label: string }[] {
+  const configured = data?.supplierTypes;
+  return configured && configured.length > 0 ? configured : DEFAULT_SUPPLIER_TYPES;
+}
 
 /** 收款方式默认项；明细字段由各租户自己填，系统不预置敏感账户信息。 */
 export const DEFAULT_PAYMENT_METHODS = [

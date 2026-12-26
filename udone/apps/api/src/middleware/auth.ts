@@ -4,11 +4,13 @@ import { ERROR_CODES } from '@erp/contracts';
 import type { OrganizationRepository } from '../services/organization-service';
 import type { CustomerRepository } from '../modules/customers/customer-service';
 import type { OrderRepository } from '../modules/orders/order-service';
+import type { OrderModifyRepository } from '../modules/orders/order-modify-service';
 import type { SupplierRepository } from '../modules/suppliers/supplier-service';
 import type { TourRouteRepository } from '../modules/routes/route-service';
 import type { TouristRepository } from '../modules/tourists/tourist-service';
 import type { GuideRepository } from '../modules/guides/guides-service';
 import type { RegionRepository } from '../modules/regions/region-service';
+import type { ProductCategoryRepository } from '../modules/product-categories/product-category-service';
 import type { FinanceRepository } from '../modules/finance/finance-service';
 import type { FinanceApplicationRepository } from '../modules/finance-applications/finance-application-service';
 import type { SettlementRepository } from '../modules/settlements/settlement-service';
@@ -39,6 +41,7 @@ export interface ApiEnvironment {
     ORGANIZATION_REPOSITORY?: OrganizationRepository;
     CUSTOMER_REPOSITORY?: CustomerRepository;
     ORDER_REPOSITORY?: OrderRepository;
+    ORDER_MODIFY_REPOSITORY?: OrderModifyRepository;
     /**
      * 订单文本解析的注入点（R-ORDER-AI-01）。
      *
@@ -53,6 +56,8 @@ export interface ApiEnvironment {
     GUIDE_REPOSITORY?: GuideRepository;
     /** 地区主数据的注入点，只在测试里出现（与 GUIDE_REPOSITORY 同一口径）。 */
     REGION_REPOSITORY?: RegionRepository;
+    /** 产品类别的注入点，只在测试里出现。 */
+    PRODUCT_CATEGORY_REPOSITORY?: ProductCategoryRepository;
     FINANCE_REPOSITORY?: FinanceRepository;
     FINANCE_APPLICATION_REPOSITORY?: FinanceApplicationRepository;
     SETTLEMENT_REPOSITORY?: SettlementRepository;
