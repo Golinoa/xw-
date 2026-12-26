@@ -44,7 +44,11 @@ const PG_ZIP_URL =
 // PostgREST 是「服务层对 Supabase 的假设」唯一能被真实执行的地方：
 // 参数名、返回列名、SQLSTATE 到 HTTP 状态码的映射，都只有经过它才成立。
 // 本机没有 Docker / Supabase CLI，所以直接用官方单文件二进制连原生 PostgreSQL。
-const REST_PORT = process.env.UDONE_LOCAL_REST_PORT ?? '55433';
+//
+// `let` 而非 `const`：固定端口在 CI 上偶发 `Address in use`（PostgREST 监听
+// REST_PORT+1 被别的进程占住 → 启动即退出 → 真链路 E2E 直接红）。startPostgrest
+// 会在启动前探一个空闲端口写回这里，网关、URL、诊断输出都读同一个值。
+let REST_PORT = process.env.UDONE_LOCAL_REST_PORT ?? '55433';
 // Storage 是第三个上游。它刻意不监听在网关端口上：`/rest/v1` 与
 // `/storage/v1` 同源是线上的形态（Supabase 的 Kong 按前缀分流），但实现上
 // 把它们放在两个进程里，才能验出「转发错了上游」这类错误——同一个进程里
@@ -432,6 +436,41 @@ function writePostgrestConfig() {
   );
 }
 
+/**
+ * 探一组可用的 REST 端口。
+ *
+ * PostgREST 监听 `REST_PORT + 1`，网关监听 `REST_PORT`——两个都要空。
+ * 从默认值（或 `UDONE_LOCAL_REST_PORT`）起往上找，找到一对都空闲的就用。
+ * 显式指定了 `UDONE_LOCAL_REST_PORT` 时尊重它（找不到就报错，不悄悄换）。
+ */
+async function pickRESTPort() {
+  const explicit = process.env.UDONE_LOCAL_REST_PORT;
+  const base = Number(explicit ?? 55433);
+  const isFree = (port) =>
+    new Promise((resolvePromise) => {
+      const server = createServer();
+      server.once('error', () => resolvePromise(false));
+      server.listen(port, '127.0.0.1', () => server.close(() => resolvePromise(true)));
+    });
+
+  for (let candidate = base; candidate < base + 50; candidate += 2) {
+    // 网关占 REST_PORT、PostgREST 占 REST_PORT+1：两个都得空。
+    if ((await isFree(candidate)) && (await isFree(candidate + 1))) {
+      if (String(candidate) !== REST_PORT) {
+        console.log(
+          `端口 ${REST_PORT}/${Number(REST_PORT) + 1} 被占用，改用 ${candidate}/${candidate + 1}`,
+        );
+      }
+      REST_PORT = String(candidate);
+      return;
+    }
+  }
+  if (explicit) {
+    throw new Error(`UDONE_LOCAL_REST_PORT=${explicit} 起连续 50 个端口都不空闲`);
+  }
+  throw new Error('找不到可用的本地 REST 端口（从 55433 起连续 50 个都不空闲）');
+}
+
 async function waitForPostgrest(timeoutMs = 30000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -453,6 +492,10 @@ async function waitForPostgrest(timeoutMs = 30000) {
 
 async function startPostgrest() {
   await ensurePostgrest();
+  // 端口冲突的兜底：PostgREST 要监听 REST_PORT+1，被别的进程占住时它启动即退出
+  // （日志是 `Network.Socket.bind: resource busy (Address in use)`）。
+  // 默认端口被占就换一组相邻的空闲端口，而不是让整个 E2E 红掉。
+  await pickRESTPort();
   writePostgrestConfig();
   const logFd = openSync(POSTGREST_LOG, 'a');
   // Windows 版 postgrest.exe 动态链接 LIBPQ.dll，但它没有 Linux 那种 RPATH，
