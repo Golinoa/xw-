@@ -138,9 +138,15 @@ async function main() {
 
 main()
   .then((code) => {
-    process.exitCode = code;
+    // 显式退出：main() 的 finally 已经停掉了 Postgres / PostgREST / Storage / Vite / API，
+    // 但 Node 的事件循环里还挂着手柄（网关与 Storage 的 keep-alive socket、spawn 出来的
+    // 子进程的 stdio 管道）——只设 `process.exitCode` 不会让进程自己结束。
+    //
+    // CI 上表现为：Playwright 已经「1 passed」，PostgreSQL 也停了，然后进程挂到
+    // job 的 `timeout-minutes: 30` 被打满记成失败（真链路 E2E 长期红）。
+    process.exit(code);
   })
   .catch((cause) => {
     console.error(cause instanceof Error ? cause.message : cause);
-    process.exitCode = 1;
+    process.exit(1);
   });
