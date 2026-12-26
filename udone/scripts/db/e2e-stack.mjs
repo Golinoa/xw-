@@ -91,6 +91,10 @@ async function main() {
       cwd: ROOT,
       stdio: 'inherit',
       windowsHide: true,
+      // detached 让 killTree 的 `process.kill(-pid)` 能杀掉整棵进程树：
+      // tsx 会派生子进程，只杀直接子进程时它们仍持有继承来的 stdout 管道，
+      // 上游 `tee` 等不到 EOF（CI 上表现为「1 passed」后挂到 30 分钟超时）。
+      detached: process.platform !== 'win32',
       env: {
         ...process.env,
         UDONE_LOCAL_API_PORT: API_PORT,
@@ -133,6 +137,8 @@ async function main() {
         cwd: WEB_ROOT,
         stdio: 'inherit',
         windowsHide: true,
+        // detached 同 api：playwright 会派生浏览器进程，它们也继承 stdout。
+        detached: process.platform !== 'win32',
         env: {
           ...process.env,
           E2E_REAL_EXTERNAL_SERVER: '1',
