@@ -57,21 +57,11 @@ function killTree(child) {
   }
 }
 
-function spawnNode(command, args, options) {
-  return new Promise((resolvePromise) => {
-    const child = spawn(command, args, { stdio: 'inherit', windowsHide: true, ...options });
-    child.on('exit', (code) => resolvePromise(code ?? 1));
-    child.on('error', (cause) => {
-      console.error(cause.message);
-      resolvePromise(1);
-    });
-  });
-}
-
 async function main() {
   await ensureServer();
   let api;
   let web;
+  let playwrightChild;
   try {
     replay();
     seedFixture();
@@ -113,11 +103,16 @@ async function main() {
 
     const playwrightCli = join(WEB_ROOT, 'node_modules', '@playwright', 'test', 'cli.js');
     if (!existsSync(playwrightCli)) throw new Error(`找不到 Playwright：${playwrightCli}`);
-    return await spawnNode(
+    // 保留 playwright 的 child 引用：它 spawn 的 chromium 继承 stdout 管道
+    // （stdio: 'inherit'）。Playwright 自己退出后浏览器进程可能还在，
+    // `tee` 等不到 EOF —— CI 上表现为「1 passed」之后进程挂到 30 分钟超时。
+    playwrightChild = spawn(
       process.execPath,
       [playwrightCli, 'test', '--config', 'playwright.real.config.ts', ...extra],
       {
         cwd: WEB_ROOT,
+        stdio: 'inherit',
+        windowsHide: true,
         env: {
           ...process.env,
           E2E_REAL_EXTERNAL_SERVER: '1',
@@ -126,7 +121,15 @@ async function main() {
         },
       },
     );
+    return await new Promise((resolvePromise) => {
+      playwrightChild.on('exit', (code) => resolvePromise(code ?? 1));
+      playwrightChild.on('error', (cause) => {
+        console.error(cause.message);
+        resolvePromise(1);
+      });
+    });
   } finally {
+    killTree(playwrightChild);
     killTree(web);
     killTree(api);
     stopGateway();
