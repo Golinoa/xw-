@@ -7,6 +7,8 @@
  * 然后：
  *   cd admin-clean/apps/web-antd && E2E_API_PROXY_TARGET=http://127.0.0.1:55435 pnpm exec playwright test --config playwright.real.config.ts
  */
+import process from 'node:process';
+
 import { defineConfig, devices } from '@playwright/test';
 
 process.env.NO_PROXY ??= 'localhost,127.0.0.1,::1';

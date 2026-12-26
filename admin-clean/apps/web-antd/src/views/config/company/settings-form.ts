@@ -32,14 +32,14 @@ import { OPERATION_POLICY_KEY, readOperationPolicy } from './operation-security'
  * 真实用量冻成当时的数字。
  */
 export type AttachmentAllowedType =
+  | 'application/msword'
   | 'application/pdf'
+  | 'application/vnd.ms-excel'
+  | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   | 'image/jpeg'
   | 'image/png'
-  | 'image/webp'
-  | 'application/msword'
-  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-  | 'application/vnd.ms-excel'
-  | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  | 'image/webp';
 
 /** 目标站的 12–18px 六档，取值就是像素数字的字符串。 */
 export type SettingsFontSize = (typeof FONT_SIZE_VALUES)[number];
@@ -159,7 +159,11 @@ function isFontSize(value: string | undefined): value is SettingsFontSize {
 }
 
 function stepsOf(value: number | undefined): 1 | 2 | 3 {
-  return value === 2 ? 2 : value === 3 ? 3 : 1;
+  // 不用嵌套三元：prettier 会去掉括号、eslint 的 unicorn/no-nested-ternary
+  // 又要求加括号，两边对不上；用 if 直接避开。
+  if (value === 2) return 2;
+  if (value === 3) return 3;
+  return 1;
 }
 
 function clonePaymentMethods(

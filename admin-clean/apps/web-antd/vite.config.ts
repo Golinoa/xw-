@@ -1,3 +1,4 @@
+import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 
 import { defineConfig } from '@vben/vite-config';
@@ -7,7 +8,7 @@ import { defineConfig } from '@vben/vite-config';
  * 不发布到 registry。用别名直连 udone 源码，避免复制一份导致契约漂移。
  */
 const contractsEntry = fileURLToPath(
-  new URL('../../../udone/packages/contracts/src/index.ts', import.meta.url),
+  new URL('../../../udone/packages/contracts/src/index.ts', import.meta.url)
 );
 
 export default defineConfig(async () => {
