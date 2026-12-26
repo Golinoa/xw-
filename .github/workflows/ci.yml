@@ -138,6 +138,16 @@ jobs:
       # admin-clean 的 1:1 parity 用例验证登录/仪表盘目标 DOM 与截图，不能只在本地跑：
       # admin-clean 锁文件由 pnpm 10.33.4 管理（与 web-antd-deploy.yml 一致），
       # 不能用上面 setup 的 11.24.0，否则 frozen-lockfile 会失败。
+      #
+      # 还要装 udone 的依赖：admin-clean 用 `link:../../../udone/packages/contracts`
+      # 指向契约源，而契约源码 import `zod`——契约自身不 vendor 依赖，zod 来自
+      # `udone/node_modules`。只装 admin-clean 时 E2E 报
+      # `Cannot find package 'zod' imported from .../udone/packages/contracts/src/index.ts`。
+      - name: 安装 udone 依赖（contracts 需要 zod）
+        working-directory: udone
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
       - name: 安装 admin-clean 依赖
         working-directory: admin-clean
         shell: bash
