@@ -1,4 +1,4 @@
-{
+﻿{
   "approval": {
     "addStep": "Add step",
     "cancel": "Back",
@@ -162,6 +162,8 @@
     "maxPerEntity": "Max attachments per document",
     "typeJpeg": "JPG / JPEG image",
     "typePdf": "PDF document",
+    "typeDoc": "Word document",
+    "typeXls": "Excel spreadsheet",
     "typePng": "PNG image",
     "typeWebp": "WebP image",
     "types": "Allowed attachment types"

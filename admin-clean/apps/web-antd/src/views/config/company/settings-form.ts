@@ -31,7 +31,15 @@ import { OPERATION_POLICY_KEY, readOperationPolicy } from './operation-security'
  * 只进表单、不回写：settingsPayloadOf 不会把它们放进 data，否则下一次保存会把
  * 真实用量冻成当时的数字。
  */
-export type AttachmentAllowedType = 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+export type AttachmentAllowedType =
+  | 'application/pdf'
+  | 'image/jpeg'
+  | 'image/png'
+  | 'image/webp'
+  | 'application/msword'
+  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  | 'application/vnd.ms-excel'
+  | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /** 目标站的 12–18px 六档，取值就是像素数字的字符串。 */
 export type SettingsFontSize = (typeof FONT_SIZE_VALUES)[number];
@@ -130,6 +138,18 @@ export const ATTACHMENT_TYPE_OPTIONS: readonly {
   { labelKey: 'settings-pages.attachments.typeJpeg', value: 'image/jpeg' },
   { labelKey: 'settings-pages.attachments.typePng', value: 'image/png' },
   { labelKey: 'settings-pages.attachments.typeWebp', value: 'image/webp' },
+  // 契约的 allowedTypes 已扩到 8 种（补 Word / Excel）：选项列表跟着走，
+  // 否则管理员在设置页里勾不出这两类，而租户策略里又会被 schema 挡住。
+  { labelKey: 'settings-pages.attachments.typeDoc', value: 'application/msword' },
+  {
+    labelKey: 'settings-pages.attachments.typeDoc',
+    value: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  },
+  { labelKey: 'settings-pages.attachments.typeXls', value: 'application/vnd.ms-excel' },
+  {
+    labelKey: 'settings-pages.attachments.typeXls',
+    value: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  },
 ];
 
 const FONT_SIZES: readonly SettingsFontSize[] = FONT_SIZE_VALUES;
@@ -139,11 +159,11 @@ function isFontSize(value: string | undefined): value is SettingsFontSize {
 }
 
 function stepsOf(value: number | undefined): 1 | 2 | 3 {
-  return value === 2 ? 2 : (value === 3 ? 3 : 1);
+  return value === 2 ? 2 : value === 3 ? 3 : 1;
 }
 
 function clonePaymentMethods(
-  source: readonly { customFields: readonly SettingsCustomField[]; key: string; label: string }[],
+  source: readonly { customFields: readonly SettingsCustomField[]; key: string; label: string }[]
 ): SettingsPaymentMethod[] {
   return source.map((method) => ({
     customFields: method.customFields.map((field) => ({ ...field })),
@@ -152,13 +172,16 @@ function clonePaymentMethods(
   }));
 }
 
-function attachmentPolicyOf(data: CompanySettingsData | null | undefined): SettingsAttachmentPolicy {
+function attachmentPolicyOf(
+  data: CompanySettingsData | null | undefined
+): SettingsAttachmentPolicy {
   const policy = data?.attachmentPolicy;
   const allowedTypes = (policy?.allowedTypes ?? DEFAULT_ATTACHMENT_POLICY.allowedTypes).filter(
-    (value, index, all) => all.indexOf(value) === index,
+    (value, index, all) => all.indexOf(value) === index
   );
   return {
-    allowedTypes: allowedTypes.length > 0 ? [...allowedTypes] : [...DEFAULT_ATTACHMENT_POLICY.allowedTypes],
+    allowedTypes:
+      allowedTypes.length > 0 ? [...allowedTypes] : [...DEFAULT_ATTACHMENT_POLICY.allowedTypes],
     maxBytes: policy?.maxBytes ?? DEFAULT_ATTACHMENT_POLICY.maxBytes,
     maxPerEntity: policy?.maxPerEntity ?? DEFAULT_ATTACHMENT_POLICY.maxPerEntity,
   };
@@ -167,7 +190,7 @@ function attachmentPolicyOf(data: CompanySettingsData | null | undefined): Setti
 /** 老数据把结算类型/地接选项塞在 businessDictionary 的前缀行里；没正式字段时从这里读一次。 */
 function legacyPrefixItems(
   data: CompanySettingsData | null | undefined,
-  prefix: string,
+  prefix: string
 ): SettingsToggleItem[] {
   return (data?.businessDictionary ?? [])
     .filter((item) => item.key.startsWith(prefix))
@@ -179,7 +202,7 @@ function legacyPrefixItems(
 }
 
 function toggleItemsOf(
-  items: readonly { enabled?: boolean; key: string; label: string }[] | undefined,
+  items: readonly { enabled?: boolean; key: string; label: string }[] | undefined
 ): SettingsToggleItem[] {
   return (items ?? []).map((item) => ({
     enabled: item.enabled !== false,
@@ -197,7 +220,7 @@ function toggleItemsOf(
  */
 function operationRulesOf(
   data: CompanySettingsData | null | undefined,
-  groups: readonly GroupedDictionary[],
+  groups: readonly GroupedDictionary[]
 ): SettingsOperationRules {
   const rules = data?.operationRules;
   if (!rules) {
@@ -331,7 +354,7 @@ export function settingsPayloadOf(form: SettingsForm): CompanySettingsData {
     (item) =>
       !item.key.startsWith(SETTLEMENT_TYPE_PREFIX) &&
       !item.key.startsWith(TOUR_OPTION_PREFIX) &&
-      item.key !== OPERATION_POLICY_KEY,
+      item.key !== OPERATION_POLICY_KEY
   );
   return {
     address: trimmedOrUndefined(form.address),
@@ -364,7 +387,9 @@ export function settingsPayloadOf(form: SettingsForm): CompanySettingsData {
     shortName: trimmedOrUndefined(form.shortName),
     storageQuotaBytes: Math.max(0, Math.trunc(form.storageQuotaBytes)),
     supplierTypes:
-      supplierTypes.length > 0 ? supplierTypes : DEFAULT_SUPPLIER_TYPES.map((item) => ({ ...item })),
+      supplierTypes.length > 0
+        ? supplierTypes
+        : DEFAULT_SUPPLIER_TYPES.map((item) => ({ ...item })),
     theme: form.theme,
     tourOptions: toggleItemsPayload(form.tourOptions),
   };
@@ -385,10 +410,11 @@ export function formatBytes(value: number): string {
 }
 
 /** 存储用量条：已用/配额与百分比；配额为 0 时百分比按 0 处理，不产生 NaN/Infinity。 */
-export function storageUsageOf(form: {
-  storageQuotaBytes: number;
-  storageUsedBytes: number;
-}): { percent: number; quotaText: string; usedText: string } {
+export function storageUsageOf(form: { storageQuotaBytes: number; storageUsedBytes: number }): {
+  percent: number;
+  quotaText: string;
+  usedText: string;
+} {
   const quota = Number.isFinite(form.storageQuotaBytes) ? Math.max(0, form.storageQuotaBytes) : 0;
   const used = Number.isFinite(form.storageUsedBytes) ? Math.max(0, form.storageUsedBytes) : 0;
   const percent = quota > 0 ? Math.min(100, Math.round((used / quota) * 1000) / 10) : 0;
@@ -398,7 +424,7 @@ export function storageUsageOf(form: {
 /** 某个分组在表单里的行（按后端原始顺序）。 */
 export function dictionaryRowsOf(
   groups: readonly GroupedDictionary[],
-  group: BusinessDictionaryGroup,
+  group: BusinessDictionaryGroup
 ): GroupedDictionary[] {
   return groups.filter((item) => item.group === group);
 }
@@ -406,7 +432,7 @@ export function dictionaryRowsOf(
 /** 在该分组最后一行之后插入空行，保持左侧分组视觉连续。 */
 export function appendDictionaryRow(
   groups: readonly GroupedDictionary[],
-  group: BusinessDictionaryGroup,
+  group: BusinessDictionaryGroup
 ): GroupedDictionary[] {
   const lastIndex = groups.map((item) => item.group).lastIndexOf(group);
   const next = [...groups];
@@ -422,7 +448,7 @@ export function appendDictionaryRow(
 export function removeDictionaryRow(
   groups: readonly GroupedDictionary[],
   group: BusinessDictionaryGroup,
-  index: number,
+  index: number
 ): GroupedDictionary[] {
   const target = dictionaryRowsOf(groups, group)[index];
   if (!target) return [...groups];
@@ -439,5 +465,8 @@ export function themeChoiceOf(theme: SettingsTheme | undefined): 'dark' | 'light
 
 /** 字体六档：labelKey 就是 fontSize 加像素值，i18n 里一一对应。 */
 export function fontSizeOptions(): { labelKey: string; value: SettingsFontSize }[] {
-  return FONT_SIZES.map((value) => ({ labelKey: 'settings-pages.company.fontSize' + value, value }));
+  return FONT_SIZES.map((value) => ({
+    labelKey: 'settings-pages.company.fontSize' + value,
+    value,
+  }));
 }

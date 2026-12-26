@@ -1,4 +1,4 @@
-{
+﻿{
   "approval": {
     "addStep": "增加一级",
     "cancel": "返回修改",
@@ -162,6 +162,8 @@
     "maxPerEntity": "单个单据最多附件数",
     "typeJpeg": "JPG / JPEG 图片",
     "typePdf": "PDF 文档",
+    "typeDoc": "Word 文档",
+    "typeXls": "Excel 表格",
     "typePng": "PNG 图片",
     "typeWebp": "WebP 图片",
     "types": "允许的附件类型"
