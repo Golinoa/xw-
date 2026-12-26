@@ -57,6 +57,26 @@ function killTree(child) {
   }
 }
 
+/**
+ * 杀掉子进程并等它真的退出（最多 3 秒）。
+ *
+ * 为什么不能只 kill：子进程以 `stdio: 'inherit'` 启动，它拿着父进程的 stdout。
+ * Node 的 `process.exit` 会立刻终止主进程，子进程还没死时管道仍开着，上游 `tee`
+ * 等不到 EOF —— CI 上表现为「1 passed」「PostgreSQL 已停止」之后挂到 30 分钟超时。
+ * 所以 kill 之后要 await 子进程的 exit 事件（或超时，防止永远等下去）。
+ */
+function killTreeAndWait(child, timeoutMs = 3000) {
+  if (!child || child.exitCode !== null) return Promise.resolve();
+  return new Promise((resolvePromise) => {
+    const timer = setTimeout(resolvePromise, timeoutMs);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolvePromise();
+    });
+    killTree(child);
+  });
+}
+
 async function main() {
   await ensureServer();
   let api;
@@ -129,9 +149,12 @@ async function main() {
       });
     });
   } finally {
-    killTree(playwrightChild);
-    killTree(web);
-    killTree(api);
+    // kill 之后要**等子进程真的退出**再返回：`process.exit` 会在信号发出后立刻
+    // 终止 Node，子进程还没死时它继承的 stdout 管道仍开着 —— 上游 `tee` 等不到
+    // EOF，整个 job 挂到 30 分钟超时（日志停在「PostgreSQL 已停止」）。
+    await killTreeAndWait(playwrightChild);
+    await killTreeAndWait(web);
+    await killTreeAndWait(api);
     stopGateway();
     await stopStorage();
     stopPostgrest();
