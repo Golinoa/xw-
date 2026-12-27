@@ -43,4 +43,7 @@
 | `prettier --check .release/README.md` | 通过（不在 format:check 范围，顺手格式化） |
 | 提交 | `496dd2e` |
 
-**未验证**：GitHub Actions 上的真实端到端（要推 tag 才会跑）——下次发版时验证。
+**端到端已验证（0.1.75）**：`udone-v0.1.75` 的 Release 流水线跑完了新流程 ——
+`校验版本` → `质量门禁 ×4` → **`应用数据库迁移` in 6s** → `发布到生产` → `验证线上版本并记录发布`，
+全部 ✓。migrate job 是 **no-op 路径**（`dry-run` 看到「没有待应用的迁移」就 exit 0）。
+线上 `/release.json` 确认 `version: 0.1.75`（commit `3e4273e`）。
