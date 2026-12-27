@@ -6,15 +6,3 @@ health  探活端点：前端页面不调用，供运维 workflow（configure-wo
 getLead  线索详情接口：admin-clean 线索列表页只用 listLeads / getLeadFunnel / claimLead / convertLead，列表行已带全部展示字段；接口保留供后续详情页与外部集成。
 getSettlement  结算批次详情接口：admin-clean 结算页在 createSettlement 的响应里已拿到完整批次明细，不单独回查；接口保留供对账/外部集成。
 listOpsTicketAssignableOperators  运营工单可指派客服独立查询端点：详情接口已内联 assignableOperators（前端读内联字段），本端点保留用于按 keyword 搜索候选人；契约与后端 handler 已注释标注冗余保留。
-
-# ── 2026-12-18 客户文档实施：这些端点只在已删除的旧前端（udone/apps/web）里有调用方，
-#    合并 admin-clean 后暂无前端调用方。后端与测试已就位，待 admin-clean 侧接入。
-getDashboardRoles  首页岗位视图接口：旧前端 HomeView 调用；admin-clean 的 workbench 尚未接入。后端与 pgTAP/路由测试已就位，接口保留待迁移。
-getHomeReminders  首页提醒接口：旧前端 HomeView 调用；admin-clean 的 workbench 尚未接入。后端与 pgTAP/路由测试已就位，接口保留待迁移。
-createOrderModifyRequest  封团后修改申请提交接口：旧前端 OrderDetailDrawer 调用；admin-clean 尚未接入。后端与 pgTAP/路由测试已就位，接口保留待迁移。
-listOrderModifyRequests  封团后修改申请列表接口：旧前端 OrderDetailDrawer 调用；admin-clean 尚未接入。接口保留待迁移。
-decideOrderModifyRequest  封团后修改申请审批接口：旧前端 OrderDetailDrawer 调用；admin-clean 尚未接入。接口保留待迁移。
-listProductCategories  产品类别列表接口：旧前端 ProductCategoryListView 调用；admin-clean 尚未接入。接口保留待迁移。
-createProductCategory  产品类别新建接口：旧前端 ProductCategoryListView 调用；admin-clean 尚未接入。接口保留待迁移。
-updateProductCategory  产品类别编辑接口：旧前端 ProductCategoryListView 调用；admin-clean 尚未接入。接口保留待迁移。
-deleteProductCategory  产品类别删除接口：旧前端 ProductCategoryListView 调用；admin-clean 尚未接入。接口保留待迁移。
