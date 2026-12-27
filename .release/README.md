@@ -7,10 +7,10 @@ main 分支的普通 push 只跑 CI，**不再上线**。上线是显式动作�
 
 `.release/manifest.json` 是唯一真源。两个组件各有自己的版本：
 
-| 组件 | tag 形状 | 当前 |
-| --- | --- | --- |
+| 组件                                | tag 形状       | 当前  |
+| ----------------------------------- | -------------- | ----- |
 | udone（主后台 + Worker + 运营后台） | `udone-v0.1.0` | 0.1.0 |
-| admin（运营后台，预留） | `admin-v0.1.0` | 0.1.0 |
+| admin（运营后台，预留）             | `admin-v0.1.0` | 0.1.0 |
 
 不用裸 `v1.0.0`：一个仓库里有两套系统，裸版本号无法判断该发哪一个，流水线会直接拒绝。
 两个组件目前共用同一份 Worker 和产物，任何 tag 都会整站发布；版本号只做标记与回溯。
@@ -38,22 +38,29 @@ git push github udone-v0.1.1 && git push origin udone-v0.1.1
 
 ## 流水线五道环
 
-| 环 | 做什么 | 失败后果 |
-| --- | --- | --- |
-| 校验 | tag 必须在 main 上；tag 版本必须等于清单版本 | 直接停，不构建 |
+| 环   | 做什么                                                                       | 失败后果       |
+| ---- | ---------------------------------------------------------------------------- | -------------- |
+| 校验 | tag 必须在 main 上；tag 版本必须等于清单版本                                 | 直接停，不构建 |
 | 门禁 | 复用 `ci.yml`：格式、lint、类型、单测、构建、依赖漏洞、许可证、凭证扫描、E2E | 直接停，不部署 |
-| 发布 | 复用 `web-antd-deploy.yml`：构建前后台、合并 `/ops/`、扫密钥、部署 | 不建 Release |
-| 验版 | 拉线上 `/release.json`，确认 tag 与版本真的生效 | 不建 Release |
-| 记录 | 按上一个同组件 tag 生成 changelog，建 GitHub Release | — |
+| 发布 | 复用 `web-antd-deploy.yml`：构建前后台、合并 `/ops/`、扫密钥、部署           | 不建 Release   |
+| 验版 | 拉线上 `/release.json`，确认 tag 与版本真的生效                              | 不建 Release   |
+| 记录 | 按上一个同组件 tag 生成 changelog，建 GitHub Release                         | —              |
 
 线上验证地址：`https://udone-oms-production.qq151536422.workers.dev/release.json`
 换生产域名时，同步改 `.github/workflows/release.yml` 里「验证线上版本已生效」那一步。
 
-## 数据库迁移不在闭环
+## 数据库迁移已在闭环（先迁移、后发版）
 
-发版**不会**自动应用迁移。要上线表结构，单独跑
-`Apply database migrations`，模式选 `dry-run` 先看清单，确认后再选 `apply`。
-顺序：先迁移、后发版；反了会出现新代码找不到新表。
+**发版会自动应用迁移**：`release.yml` 的 `migrate` job 在 `gates` 之后、`deploy` 之前跑
+`dry-run → apply → sync-history → 复核`。没有待应用迁移时是 no-op（只跑 dry-run）。
+
+- 顺序是硬要求：`deploy` 的 `needs` 里有 `migrate`，迁移不成功就不会部署 —— 不会再出现
+  「代码在线上、表/函数不在库里」（0.1.71~0.1.74 就踩过，见 backlog §9.2）。
+- `sync-history` 是必需的：Management API 的 `POST /database/migrations` 不接受版本号，
+  服务端按执行时刻生成时间戳，历史里的版本号与文件名对不上 ⇒ 下一次差分又会说没应用。
+  `migrate` job 在 apply 之后立刻把它改写回仓库版本号。
+- 手动入口仍在：`Apply database migrations`（`dry-run` / `apply` / `verify` 等）。
+  发版异常时可以用它单独补。
 
 ## 回滚
 

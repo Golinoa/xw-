@@ -1,8 +1,14 @@
 name: Release
 
 # 发版本入口：推带组件前缀的 v tag（udone-v1.2.3 / admin-v1.2.3）触发。
-# 顺序：校验 tag 与清单版本 → 复用 ci.yml 全部门禁 → 复用部署 → 验证线上版本 → 建 Release。
+# 顺序：校验 tag 与清单版本 → 复用 ci.yml 全部门禁 → 应用数据库迁移 → 复用部署 →
+#       验证线上版本 → 建 Release。
 # 任一环失败，后面的都不跑，也不会留下「已发布但没门禁」的产物。
+#
+# 「先迁移、后发版」是硬要求：0.1.71~0.1.74 是先发的版、迁移没跟上，导致客户文档
+# 那批功能的代码在线上、表/函数不在库里（调用报 relation/function does not exist）。
+# migrate job 把 apply-db-migrations 的整套流程（dry-run → apply → sync-history →
+# 复核）搬进发版，没待应用迁移时是 no-op。
 
 on:
   push:
@@ -60,9 +66,71 @@ jobs:
     name: 质量门禁（复用 ci.yml）
     uses: ./.github/workflows/ci.yml
 
+  migrate:
+    name: 应用数据库迁移
+    needs: [info, gates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      # 「先迁移、后发版」：0.1.71~0.1.74 是先发的版、迁移没跟上 —— 客户文档那批功能
+      # 的代码在线上、表/函数不在库里，调用会报 relation/function does not exist。
+      # 这里把 `apply-db-migrations` 的整套流程搬进发版：dry-run 看清单 → apply →
+      # sync-history 改写版本号（Management API 的版本号是服务端时间戳）→ 再 dry-run 确认 0。
+      #
+      # 没有待应用迁移时是 no-op（只跑 dry-run，不写库）。
+      - name: 应用迁移（dry-run → apply → 改写版本号 → 复核）
+        working-directory: udone
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PROJECT_REF: uxshseqgleiqyopnmomt
+        run: |
+          set -o pipefail
+          echo "== dry-run：看哪些待应用 =="
+          node scripts/db/apply-migrations.mjs --dry-run | tee /tmp/migrate-dry.log
+
+          if grep -q "没有待应用的迁移" /tmp/migrate-dry.log; then
+            echo "没有待应用的迁移，跳过 apply。"
+            exit 0
+          fi
+
+          echo "== apply：按版本号顺序应用 =="
+          # apply 在「HTTP 200 但历史版本号对不上」时会以 1 退出（apply-migrations.mjs:185）——
+          # 那是版本号被服务端时间戳改名的已知现象，不是 DDL 失败。所以这里捕获退出码，
+          # 只有「仍缺」这一种才继续往下走 sync-history；其他失败直接停。
+          set +e
+          node scripts/db/apply-migrations.mjs --apply 2>&1 | tee /tmp/migrate-apply.log
+          apply_code=${PIPESTATUS[0]}
+          set -e
+          if [ "$apply_code" -ne 0 ]; then
+            if grep -q "线上迁移历史仍缺" /tmp/migrate-apply.log; then
+              echo "apply 退出 1 但原因是版本号对不上（已知现象），交给 sync-history 处理。"
+            else
+              echo "::error::apply 失败（exit $apply_code），拒绝继续"
+              exit "$apply_code"
+            fi
+          fi
+
+          # Management API 的 `POST /database/migrations` 只接受 {query,name}，版本号由
+          # 服务端按执行时刻生成 ⇒ 历史里的版本号与文件名对不上，下一次差分又会认为未应用。
+          # 这里立刻把版本号改写回仓库版本号（按 idempotency_key/name 唯一匹配，对不上整批拒）。
+          echo "== sync-history：把服务端时间戳版本号改写回仓库版本号 =="
+          node scripts/db/sync-history.mjs --write
+
+          echo "== 复核：必须 0 条待应用 =="
+          node scripts/db/apply-migrations.mjs --dry-run | tee /tmp/migrate-after.log
+          if ! grep -q "没有待应用的迁移" /tmp/migrate-after.log; then
+            echo "::error::迁移后仍有待应用项，拒绝进入部署"
+            exit 1
+          fi
+
   deploy:
     name: 发布到生产
-    needs: [info, gates]
+    needs: [info, gates, migrate]
     uses: ./.github/workflows/web-antd-deploy.yml
     with:
       releaseTag: ${{ github.ref_name }}
@@ -72,7 +140,7 @@ jobs:
 
   record:
     name: 验证线上版本并记录发布
-    needs: [info, gates, deploy]
+    needs: [info, gates, migrate, deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -133,7 +201,8 @@ jobs:
             fi
             echo ""
             echo "### 数据库迁移"
-            echo "发版流水线不自动应用迁移。若本次含新迁移，需另跑 Apply database migrations（mode=apply）。"
+            echo "发版前已自动应用迁移（migrate job：dry-run → apply → sync-history → 复核）。"
+            echo "手动入口仍是 Apply database migrations（mode=apply / dry-run / verify）。"
           } > release-notes.md
           gh release create "$TAG" \
             --title "${COMPONENT} ${VERSION}" \
