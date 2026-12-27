@@ -50,11 +50,25 @@ admin-clean 的财务申请列表用 `AttachmentPanel` 内嵌在 `applications/i
 
 **要做的**：是否统一，需要在做之前先确认业务口径。
 
-### 5. `tenant_home_reminders` 周末重复提醒
+### 5. ~~`tenant_home_reminders` 周末重复提醒~~ —— 已完成（2026-12-27）
 
-`notify_home_reminders` 按天幂等（当天已写过就跳过），但**周末也会跑**
-（cron 是 `* * * * *`，日粒度判断只看「今天」）。如果希望只在工作日发，
-需要在函数里加判断。
+`notify_home_reminders` 按天幂等，但以前周末也会发。已在函数开头加工作日判断
+（`extract(isodow FROM today_shanghai) >= 6 → RETURN 0`，迁移
+`20261227000001_home_reminders_weekdays.sql`）：**周一至周五发、周末不写新通知**。
+已有的通知照常显示（通知面板只读，不做隐藏）。pgTAP 断言已改成按当天是否周末
+给期望值，周末/工作日都能过。
+
+## 产品决策待定（不是缺陷）
+
+上面第 1~4 项都是「要不要做」的产品决策，现状是完整可用的：
+
+- **第 1 项**：`order_contract` / `settlement` 在 admin-clean 有**专用入口**
+  （`views/orders/create` 的合同上传、`views/finance/settlements` 的凭证上传，
+  都是 create → 直传 → complete 三步齐全）。通用面板 `attachment-panel.vue`
+  只覆盖 5 种实体是设计选择（那 5 种都是「挂在某个详情抽屉里」的场景）。
+- **第 2 项**：财务申请列表内嵌 `AttachmentPanel`，没有独立详情页。
+- **第 3 项**：`order_invoice` 无入口 —— 发票管理明确不做。
+- **第 4 项**：两套表/两套函数，是否统一取决于运营端与租户端的口径。
 
 ## 相关文件
 
