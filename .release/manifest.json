@@ -5,7 +5,7 @@
       "displayName": "旅行社 OMS Worker（租户前端见 admin-clean）",
       "path": "udone",
       "tagPrefix": "udone-v",
-      "version": "0.1.74"
+      "version": "0.1.75"
     },
     "admin": {
       "displayName": "SaaS 运营后台",
