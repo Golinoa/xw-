@@ -70,6 +70,13 @@ admin-clean 的财务申请列表用 `AttachmentPanel` 内嵌在 `applications/i
 - **第 3 项**：`order_invoice` 无入口 —— 发票管理明确不做。
 - **第 4 项**：两套表/两套函数，是否统一取决于运营端与租户端的口径。
 
+### 已补：`supplier_image` 在 admin-clean 原本没有入口（2026-12-27 修）
+
+`attachment-panel.vue` 的 `EntityType` 声明了 `supplier_image`，但**没有任何页面用它**
+（旧前端删了之后）。已在供应商列表行操作区加「图片」按钮 + 弹窗（
+`views/trade/suppliers/index.vue`，`entity-type="supplier_image"`），
+两个语言包补 `business-resources.suppliers.images`。
+
 ## 相关文件
 
 | 项 | 位置 |
