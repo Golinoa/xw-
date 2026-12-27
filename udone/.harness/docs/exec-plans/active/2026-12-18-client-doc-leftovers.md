@@ -2,37 +2,42 @@
 
 来源：客户确认稿 `泫蜗旅行ERP功能修改建议(3).docx`（V1.5，2026-12-18）全部条目的实施。
 
-实施记录见 `.harness/journal/2026-12-18-*.md`（菜单重组 → 封团后修改审批 → 附件上传界面，共 25 个提交）。
+实施记录见 `.harness/journal/2026-12-18-*.md`（菜单重组 → 封团后修改审批 → 附件上传界面），
+以及 `2026-12-27-admin-clean-wiring.md`（admin-clean 侧接入）。
+
+> **2026-12-27 更新**：`udone/apps/web`（旧租户前端）已随 `cdc63eac` 删除，
+> 租户端统一走 `admin-clean`。下面第 1~3 条据此改写：功能已接进 admin-clean，
+> 遗留的是**旧前端那套附件面板**的测试与展示形态。
 
 ## 已闭环
 
 - 菜单重组（8 组）、订单作废与出团阶段、供应商类型字典、产品类别 + 国家代码 + 团号规则、
   首页岗位视图 + 提醒、客户类型（同业/直客）、供应商细分（地接四类/门票三渠道）、
-  导游两步分类 + 导游管理页、附件 15MB/10 张 + Excel 白名单、封团后修改审批、
-  附件上传界面（7 个实体类型全部挂上前端入口）。
+  导游两步分类 + 导游管理页、附件 15MB/10 张 + Excel 白名单、封团后修改审批。
+- **2026-12-27 接入 admin-clean**：岗位视图（workbench）、本周提醒（workbench）、
+  封团后修改申请（订单详情抽屉）、产品类别管理页（基础数据分组）。
+  `known-unused.txt` 里那 9 个端点已清理 —— 死端点门禁回到原有 4 条。
 - **发票管理**：客户明确要求**不做**（Mr Agust 决定）。
 
 ## 遗留（未做）
 
-### 1. `AttachmentSection` 组件级测试
+### 1. 附件面板的 `order_contract` / `settlement` 实体
 
-现在只有 `lib/attachment-upload.ts` 的 7 条纯函数测试（三步流程顺序、两种协议、
-失败传播）。组件本身（列表渲染、按钮禁用、上传后刷新）没有组件测试。
+admin-clean 的 `views/finance/attachment-panel.vue` 的 `EntityType` 覆盖 5 种
+（`customer` / `finance_voucher` / `order_invoice` / `order_itinerary` / `supplier_image`）。
+`order_contract` 与 `settlement` 在 admin-clean 里走各自专用入口
+（`views/orders/create` 的合同、`views/finance/settlements` 的凭证），不走这个面板。
 
-**阻塞**：项目未安装 `@vue/test-utils` / `jsdom`，`vitest.config.ts` 也没有
-`environment`；`AGENTS.md` 要求不要为一次性目的加依赖。
-
-**要做的**：决定是否引入这两个 devDependency；若引入，补组件测试。
+**要做的**：确认是否需要把这两个实体也纳入通用面板。
 
 ### 2. 收付款凭证没有详情页
 
-`finance_voucher` 的附件入口挂在财务申请列表操作列的「凭证」弹窗上
-（`FinanceApplicationListView.vue`）。财务申请列表本身**没有详情页/抽屉**，
-所以凭证只能弹窗看。
+admin-clean 的财务申请列表用 `AttachmentPanel` 内嵌在 `applications/index.vue` 里，
+没有单独的申请详情页。
 
 **要做的**：如果需要完整的申请详情页，另起一个任务。
 
-### 3. `order_invoice` 实体类型仍无前端入口
+### 3. `order_invoice` 实体类型仍无入口
 
 `tenant_attachments` 的 7 个 entity_type 里，`order_invoice` 没有入口——
 因为发票管理明确不做。若将来做发票，需要挂这个入口。
@@ -55,8 +60,9 @@
 
 | 项 | 位置 |
 |---|---|
-| 附件上传流程 | `apps/web/src/lib/attachment-upload.ts` |
-| 附件面板组件 | `apps/web/src/components/AttachmentSection.vue` |
+| 岗位视图 / 提醒（admin-clean） | `admin-clean/apps/web-antd/src/views/workbench/index.vue` |
+| 封团修改申请（admin-clean） | `.../views/trade/order/order-detail-drawer.vue` |
+| 产品类别管理页（admin-clean） | `.../views/travel-resources/product-categories/index.vue` |
 | 合同附件迁移 | `supabase/migrations/20261219000021_ops_contract_attachment_rules.sql` |
 | 首页提醒迁移 | `supabase/migrations/20261219000017_home_reminders.sql`、`..._000018_...sql` |
 | 封团审批迁移 | `supabase/migrations/20261219000019_...sql`、`..._000020_...sql` |
