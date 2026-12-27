@@ -19,6 +19,7 @@ import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import AttachmentPanel from '#/views/finance/attachment-panel.vue';
 
 import {
   filterSuppliers,
@@ -60,6 +61,14 @@ const busy = ref(false);
 const formOpen = ref(false);
 const editing = ref<null | Supplier>(null);
 const formError = ref('');
+
+/**
+ * 供应商图片（客户确认稿 §一 表 7 的附件实体 `supplier_image`）。
+ *
+ * 客户要求供应商也能挂图片（水单/付款图片统一规则），admin-clean 里此前
+ * 只有附件面板声明了这个类型，没有任何页面用它 —— 这里补上入口。
+ */
+const imageTarget = ref<null | Supplier>(null);
 const form = reactive({
   active: true,
   contactName: '',
@@ -754,6 +763,14 @@ onMounted(load);
                     <button
                       class="btn btn-sm btn-light"
                       type="button"
+                      data-testid="supplier-image-open"
+                      @click="imageTarget = supplier"
+                    >
+                      {{ $t('business-resources.suppliers.images') }}
+                    </button>
+                    <button
+                      class="btn btn-sm btn-light"
+                      type="button"
                       @click="toggleActive(supplier)"
                     >
                       {{
@@ -1111,6 +1128,30 @@ onMounted(load);
           class="btn btn-sm btn-muted ms-auto"
           type="button"
           @click="recycleOpen = false"
+        >
+          {{ $t('business-resources.suppliers.cancel') }}
+        </button>
+      </div>
+    </Modal>
+
+    <!-- 供应商图片（附件实体 supplier_image）。 -->
+    <Modal
+      :footer="null"
+      :open="imageTarget !== null"
+      :title="$t('business-resources.suppliers.images')"
+      @update:open="imageTarget = null"
+    >
+      <AttachmentPanel
+        v-if="imageTarget"
+        :can-write="canWrite"
+        :entity-id="imageTarget.id"
+        entity-type="supplier_image"
+      />
+      <div class="mt-2 text-end">
+        <button
+          class="btn btn-sm btn-light"
+          type="button"
+          @click="imageTarget = null"
         >
           {{ $t('business-resources.suppliers.cancel') }}
         </button>
