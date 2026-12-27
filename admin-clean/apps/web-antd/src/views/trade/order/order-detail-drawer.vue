@@ -3,6 +3,7 @@ import type {
   OrderAction,
   OrderDetail,
   OrderFinanceSummary,
+  OrderModifyRequest,
   OrderPayable,
   OrderReceivable,
 } from '@erp/contracts';
@@ -11,15 +12,8 @@ import type { ApplicationTarget } from '../../finance/finance-application-form-m
 
 import { computed, ref, watch } from 'vue';
 
-import {
-  Button,
-  Drawer,
-  Form,
-  FormItem,
-  Modal,
-  Space,
-  Textarea,
-} from 'ant-design-vue';
+import { Button, Drawer, Form, FormItem, Modal, Space, Textarea } from 'ant-design-vue';
+import { message } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney, formatRatio } from '#/lib/format';
@@ -47,6 +41,8 @@ import TouristRosterSection from './tourist-roster-section.vue';
 const props = defineProps<{
   /** 发起收付款申请需要 finance.write，与订单编辑是两回事。 */
   canApply: boolean;
+  /** 封团后修改申请的审批权（老板）：settings.manage。 */
+  canApproveModify: boolean;
   /** 仅控制操作入口；服务端独立校验 order.write。 */
   canWrite: boolean;
   open: boolean;
@@ -76,6 +72,80 @@ const reason = ref('');
 const transitionError = ref('');
 const transitioning = ref(false);
 
+/**
+ * 封团后修改申请（客户确认稿 订单管理）：「封团后如需修改，要先提交申请，
+ * 老板同意后才能改。」
+ *
+ * 已封团（completed）的订单才显示「申请修改」；提交后由老板（settings.manage）
+ * 审批。批准后放行**一次**修改（改完即 consumed）。
+ */
+const modifyRequests = ref<OrderModifyRequest[]>([]);
+const modifyOpen = ref(false);
+const modifyReason = ref('');
+const modifySaving = ref(false);
+const modifyError = ref('');
+
+/** 最近一条申请（按时间倒序的第一条）。 */
+const latestModifyRequest = computed(() => modifyRequests.value[0] ?? null);
+
+async function loadModifyRequests() {
+  if (!detail.value) return;
+  try {
+    const result = await authStore.api.call('listOrderModifyRequests', {
+      params: { orderId: detail.value.id },
+      body: {},
+    });
+    modifyRequests.value = result.items;
+  } catch {
+    modifyRequests.value = [];
+  }
+}
+
+function openModify() {
+  modifyReason.value = '';
+  modifyError.value = '';
+  modifyOpen.value = true;
+}
+
+async function submitModify() {
+  if (!detail.value || modifySaving.value) return;
+  const text = modifyReason.value.trim();
+  if (!text) {
+    modifyError.value = $t('shell.orders.modifyReasonRequired');
+    return;
+  }
+  modifySaving.value = true;
+  modifyError.value = '';
+  try {
+    await authStore.api.call('createOrderModifyRequest', {
+      params: { orderId: detail.value.id },
+      body: { orderId: detail.value.id, reason: text },
+    });
+    modifyOpen.value = false;
+    await loadModifyRequests();
+  } catch (error_) {
+    modifyError.value =
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.modifySubmitFailed');
+  } finally {
+    modifySaving.value = false;
+  }
+}
+
+async function decideModify(decision: 'approve' | 'reject') {
+  if (!detail.value || !latestModifyRequest.value) return;
+  try {
+    await authStore.api.call('decideOrderModifyRequest', {
+      params: { orderId: detail.value.id, requestId: latestModifyRequest.value.id },
+      body: { decision },
+    });
+    await loadModifyRequests();
+  } catch (error_) {
+    message.error(
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.modifyDecideFailed')
+    );
+  }
+}
+
 /** 供应商结算方式只用于应付明细的备注列（目标站写「(基础成本)非月结」），取自供应商列表。 */
 const settlementById = ref<Record<string, 'monthly' | 'per_trip'>>({});
 
@@ -100,9 +170,7 @@ const logsLoading = ref(false);
 const logsError = ref('');
 
 const applyPickerKind = ref<'' | 'payment' | 'receipt'>('');
-const applyPickerLines = ref<
-  { availableAmount: number; id: string; name: string }[]
->([]);
+const applyPickerLines = ref<{ availableAmount: number; id: string; name: string }[]>([]);
 
 let requestSeq = 0;
 
@@ -168,9 +236,7 @@ async function loadLogs(orderId: string, seq: number) {
     if (seq !== requestSeq) return;
     logs.value = [];
     logsError.value =
-      error_ instanceof ApiClientError
-        ? error_.message
-        : $t('business-orders.detail.logsFailed');
+      error_ instanceof ApiClientError ? error_.message : $t('business-orders.detail.logsFailed');
   } finally {
     if (seq === requestSeq) logsLoading.value = false;
   }
@@ -190,12 +256,16 @@ async function load(orderId: string) {
     void loadFinance(orderId, seq);
     void loadSettlements(result.order, seq);
     void loadLogs(orderId, seq);
+    // 封团后修改申请：只有封团（completed）的订单才有必要查。
+    if (result.order.status === 'completed') {
+      void loadModifyRequests();
+    } else {
+      modifyRequests.value = [];
+    }
   } catch (error_) {
     if (seq !== requestSeq) return;
     const text =
-      error_ instanceof ApiClientError
-        ? error_.message
-        : $t('shell.orders.detailLoadFailed');
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.detailLoadFailed');
     if (detail.value) {
       // 已有内容时只是刷新失败，不把整页变成错误态。
       return;
@@ -227,20 +297,16 @@ watch(
     if (detail.value) loading.value = false;
     void load(orderId);
   },
-  { immediate: true },
+  { immediate: true }
 );
 
 const actions = computed<readonly OrderAction[]>(() =>
-  detail.value ? availableOrderActions(detail.value.status) : [],
+  detail.value ? availableOrderActions(detail.value.status) : []
 );
-const editable = computed(() =>
-  detail.value ? isEditable(detail.value.status) : false,
-);
+const editable = computed(() => (detail.value ? isEditable(detail.value.status) : false));
 
 /** 已取消不再产生资金流动；已锁团仍可收款（尾款出团后结是常态），锁团约束的是改价。 */
-const canApplyHere = computed(
-  () => props.canApply && detail.value?.status !== 'cancelled',
-);
+const canApplyHere = computed(() => props.canApply && detail.value?.status !== 'cancelled');
 
 const applicationTarget = ref<ApplicationTarget | null>(null);
 const applicationOpen = ref(false);
@@ -252,7 +318,7 @@ function startArrangement(record: OrderPayable) {
 
 function startApplication(
   kind: 'payment' | 'receipt',
-  line: { availableAmount: number; id: string; name: string },
+  line: { availableAmount: number; id: string; name: string }
 ) {
   const order = detail.value;
   if (!order) return;
@@ -272,7 +338,7 @@ function openApplyPicker(kind: 'payment' | 'receipt') {
   const order = detail.value;
   if (!order) return;
   const rows = (kind === 'receipt' ? order.receivables : order.payables).filter(
-    (line) => line.availableAmount > 0,
+    (line) => line.availableAmount > 0
   );
   if (rows.length === 0) {
     applyPickerLines.value = [];
@@ -298,11 +364,7 @@ function applyPickerTitle(): string {
     : $t('business-orders.detail.pickPayable');
 }
 
-function pickApplyLine(line: {
-  availableAmount: number;
-  id: string;
-  name: string;
-}) {
+function pickApplyLine(line: { availableAmount: number; id: string; name: string }) {
   const kind = applyPickerKind.value;
   if (kind !== 'receipt' && kind !== 'payment') return;
   applyPickerKind.value = '';
@@ -373,9 +435,7 @@ async function confirmAction() {
       return;
     }
     transitionError.value =
-      error_ instanceof ApiClientError
-        ? error_.message
-        : $t('shell.orders.actionFailed');
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.actionFailed');
   } finally {
     transitioning.value = false;
   }
@@ -393,22 +453,22 @@ function statusBadgeClass(status: string): string {
 /* ---------------------------------------------------------------- 四表口径 */
 
 const receivableTotal = computed(() =>
-  (detail.value?.receivables ?? []).reduce((sum, line) => sum + line.amount, 0),
+  (detail.value?.receivables ?? []).reduce((sum, line) => sum + line.amount, 0)
 );
 const payableTotal = computed(() =>
-  (detail.value?.payables ?? []).reduce((sum, line) => sum + line.amount, 0),
+  (detail.value?.payables ?? []).reduce((sum, line) => sum + line.amount, 0)
 );
 
 /** 目标站「应收项目（¥7,500.00）」——标题里带合计，不另起一列。 */
 const receivableTitle = computed(() =>
   $t('business-orders.detail.receivableTitle', {
     amount: formatMoney(receivableTotal.value),
-  }),
+  })
 );
 const payableTitle = computed(() =>
   $t('business-orders.detail.payableTitle', {
     amount: formatMoney(payableTotal.value),
-  }),
+  })
 );
 
 /** 费用类型只用于备注列；历史行可能为 null，明确显示「未分类」而不是猜一个类型。 */
@@ -428,12 +488,12 @@ function feeCategoryText(line: OrderReceivable): string {
 /** 应付备注照目标站写「供应商名(费用类型)结算方式」。 */
 function payableRemark(line: OrderPayable): string {
   const settlement = settlementById.value[line.supplierId];
-  const settlementText =
-    settlement === 'monthly'
-      ? $t('business-orders.detail.settlementMonthly')
-      : (settlement === 'per_trip'
-        ? $t('business-orders.detail.settlementPerTrip')
-        : '');
+  let settlementText = '';
+  if (settlement === 'monthly') {
+    settlementText = $t('business-orders.detail.settlementMonthly');
+  } else if (settlement === 'per_trip') {
+    settlementText = $t('business-orders.detail.settlementPerTrip');
+  }
   return `${line.supplierName}(${feeCategoryText(line)})${settlementText}`;
 }
 
@@ -535,6 +595,32 @@ const financeRows = computed(() => {
         >
           {{ $t('shell.orders.applyPayment') }}
         </Button>
+        <!-- 封团后修改：先提交申请，老板同意后才能改。 -->
+        <Button
+          v-if="canWrite && detail.status === 'completed'"
+          data-testid="detail-modify-request"
+          @click="openModify"
+        >
+          {{ $t('shell.orders.modifyRequest') }}
+        </Button>
+        <template
+          v-if="
+            detail.status === 'completed' &&
+            latestModifyRequest?.status === 'pending' &&
+            canApproveModify
+          "
+        >
+          <Button
+            data-testid="detail-modify-approve"
+            type="primary"
+            @click="decideModify('approve')"
+          >
+            {{ $t('shell.orders.modifyApprove') }}
+          </Button>
+          <Button data-testid="detail-modify-reject" danger @click="decideModify('reject')">
+            {{ $t('shell.orders.modifyReject') }}
+          </Button>
+        </template>
         <Button
           v-for="action in actions"
           :key="action"
@@ -548,17 +634,12 @@ const financeRows = computed(() => {
         <Button v-if="canWrite" @click="ownershipOpen = true">
           {{ $t('shell.orders.assignTitle') }}
         </Button>
-        <Button
-          data-testid="detail-download-template"
-          @click="downloadTemplate"
-        >
+        <Button data-testid="detail-download-template" @click="downloadTemplate">
           {{ $t('business-orders.detail.downloadTemplate') }}
         </Button>
         <Button type="link" @click="close">
-{{
-          $t('business-orders.detail.backToList')
-        }}
-</Button>
+          {{ $t('business-orders.detail.backToList') }}
+        </Button>
       </Space>
     </template>
 
@@ -568,11 +649,7 @@ const financeRows = computed(() => {
     <div v-else-if="error" class="alert alert-danger" role="alert">
       <div class="fw-semibold">{{ error }}</div>
       <div class="small">{{ $t('shell.orders.detailErrorHint') }}</div>
-      <button
-        class="btn btn-sm btn-outline-secondary mt-2"
-        type="button"
-        @click="retry"
-      >
+      <button class="btn btn-sm btn-outline-secondary mt-2" type="button" @click="retry">
         {{ $t('shell.common.retry') }}
       </button>
     </div>
@@ -692,11 +769,7 @@ const financeRows = computed(() => {
                 <th class="oms-detail-label">
                   {{ $t('shell.orders.colRemark') }}
                 </th>
-                <td
-                  colspan="3"
-                  class="text-break"
-                  style="white-space: pre-wrap"
-                >
+                <td colspan="3" class="text-break" style="white-space: pre-wrap">
                   {{ detail.remark ?? '—' }}
                 </td>
               </tr>
@@ -710,11 +783,7 @@ const financeRows = computed(() => {
           {{ $t('shell.orders.financeSection') }}
         </h4>
         <dl class="oms-finance-strip">
-          <div
-            v-for="row in financeRows"
-            :key="row.label"
-            class="oms-finance-item"
-          >
+          <div v-for="row in financeRows" :key="row.label" class="oms-finance-item">
             <dt>{{ row.label }}</dt>
             <dd>{{ row.value }}</dd>
           </div>
@@ -785,7 +854,9 @@ const financeRows = computed(() => {
                     {{
                       line.arrangement
                         ? $t(
-                            `shell.orders.arrange${line.arrangement.status.charAt(0).toUpperCase()}${line.arrangement.status.slice(1)}`,
+                            `shell.orders.arrange${line.arrangement.status
+                              .charAt(0)
+                              .toUpperCase()}${line.arrangement.status.slice(1)}`
                           )
                         : $t('shell.orders.editArrangement')
                     }}
@@ -865,11 +936,7 @@ const financeRows = computed(() => {
         <h4 class="oms-section-title">
           {{ $t('shell.orders.invoicesSection') }}
         </h4>
-        <AttachmentPanel
-          :can-write="canApply"
-          :entity-id="detail.id"
-          entity-type="order_invoice"
-        />
+        <AttachmentPanel :can-write="canApply" :entity-id="detail.id" entity-type="order_invoice" />
       </div>
     </template>
   </Drawer>
@@ -889,6 +956,32 @@ const financeRows = computed(() => {
     @update:open="arrangementOpen = $event"
   />
 
+  <!-- 封团后修改申请：填原因提交，由老板审批。 -->
+  <Modal
+    :cancel-text="$t('shell.common.cancel')"
+    :confirm-loading="modifySaving"
+    :ok-text="$t('shell.orders.modifySubmit')"
+    :open="modifyOpen"
+    :title="$t('shell.orders.modifyRequestTitle')"
+    @cancel="modifyOpen = false"
+    @ok="submitModify"
+  >
+    <div v-if="modifyError" class="alert alert-danger" role="alert">
+      {{ modifyError }}
+    </div>
+    <Form layout="vertical">
+      <FormItem :label="$t('shell.orders.modifyReason')" required>
+        <Textarea
+          v-model:value="modifyReason"
+          :maxlength="1000"
+          :rows="3"
+          :placeholder="$t('shell.orders.modifyReasonPlaceholder')"
+          show-count
+        />
+      </FormItem>
+    </Form>
+  </Modal>
+
   <Modal
     :footer="null"
     :open="applyPickerKind !== ''"
@@ -904,9 +997,7 @@ const financeRows = computed(() => {
         >
           {{ line.name }}
         </button>
-        <span class="small text-muted ms-2">{{
-          formatMoney(line.availableAmount)
-        }}</span>
+        <span class="small text-muted ms-2">{{ formatMoney(line.availableAmount) }}</span>
       </li>
     </ul>
   </Modal>
@@ -917,9 +1008,7 @@ const financeRows = computed(() => {
     :confirm-loading="transitioning"
     :mask-closable="!transitioning"
     :ok-button-props="{ danger: pendingAction === 'cancel' }"
-    :ok-text="
-      pendingAction ? actionLabel(pendingAction) : $t('shell.common.confirm')
-    "
+    :ok-text="pendingAction ? actionLabel(pendingAction) : $t('shell.common.confirm')"
     :open="pendingAction !== null"
     :title="pendingAction ? actionLabel(pendingAction) : ''"
     @cancel="closeAction"

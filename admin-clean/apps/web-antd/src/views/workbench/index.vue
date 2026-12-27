@@ -1,16 +1,19 @@
 <script lang="ts" setup>
-import type { AuditEvent, DashboardOverviewResponse, ReportResponse } from '@erp/contracts';
+import type {
+  AuditEvent,
+  DashboardOverviewResponse,
+  DashboardRole,
+  DashboardRoleMetrics,
+  HomeRemindersResponse,
+  ReportResponse,
+} from '@erp/contracts';
 
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 
-import {
-  authorizationForRole,
-  type Permission,
-  PERMISSIONS,
-} from '@erp/contracts';
+import { authorizationForRole, type Permission, PERMISSIONS } from '@erp/contracts';
 import { Alert, Badge, Button, Card, Table, Tag } from 'ant-design-vue';
 
 import NotificationDrawer from '#/components/notification-drawer.vue';
@@ -74,12 +77,25 @@ const activityLoading = ref(false);
 const unreadCount = ref(0);
 const drawerOpen = ref(false);
 
+/**
+ * 岗位视图（客户确认稿 §一 表 2）：销售 / 计调 / 财务各看各的指标。
+ *
+ * 数据由 `getDashboardRoles` 返回（服务端按 RLS 的数据范围收窄：销售只看
+ * 自己负责的单，计调/财务看全部）。这里的 role 是服务端给的**当前岗位**，
+ * 前端不自己算。
+ */
+const roleMetrics = ref<DashboardRoleMetrics | null>(null);
+const roleName = ref<DashboardRole | null>(null);
+
+/** 本周提醒（当周出团/下团、已付/未付）。与岗位指标并行加载。 */
+const reminders = ref<HomeRemindersResponse | null>(null);
+
 const kpiCards = computed<KpiCard[]>(() =>
   buildKpiCards({
     pendingApplications: pendingApplications.value,
     report: report.value,
     todoLeads: todoLeadTotal.value,
-  }),
+  })
 );
 
 const reportKpi = computed<ReportKpi>(() => ({
@@ -93,7 +109,7 @@ const todos = computed(() =>
     applications: pendingApplications.value,
     departures: departuresToday.value,
     leads: todoLeadTotal.value,
-  }),
+  })
 );
 
 const activityRows = computed(() => recentActivities(activities.value));
@@ -171,7 +187,7 @@ async function loadTodoLeads() {
         body: { order: 'desc', ownerId, page: 1, pageSize: 1, sort: 'createdAt', stage },
       });
       return result.total;
-    }),
+    })
   );
   todoLeadTotal.value = sumTotals(totals);
 }
@@ -202,7 +218,8 @@ async function loadActivities() {
     activities.value = result.items;
   } catch (error) {
     activities.value = [];
-    activityError.value = error instanceof ApiClientError ? error.message : $t('workbench.activityFailed');
+    activityError.value =
+      error instanceof ApiClientError ? error.message : $t('workbench.activityFailed');
   } finally {
     activityLoading.value = false;
   }
@@ -219,6 +236,43 @@ async function loadUnread() {
 }
 
 /**
+ * 岗位视图指标（客户确认稿 §一 表 2）。
+ *
+ * 区间与既有 KPI 一致（本月）。失败不挡整页：置空即可——
+ * 岗位卡片只是补充信息，没有它 KPI 与待办仍然可看。
+ */
+async function loadRoleMetrics() {
+  if (!canReadOrders.value) {
+    roleMetrics.value = null;
+    roleName.value = null;
+    return;
+  }
+  try {
+    const result = await authStore.api.call('getDashboardRoles', {
+      body: monthRangeOf(),
+    });
+    roleMetrics.value = result.metrics;
+    roleName.value = result.role;
+  } catch {
+    roleMetrics.value = null;
+    roleName.value = null;
+  }
+}
+
+/** 本周提醒（当周出团/下团、已付/未付）。失败静默置空。 */
+async function loadReminders() {
+  if (!canReadOrders.value) {
+    reminders.value = null;
+    return;
+  }
+  try {
+    reminders.value = await authStore.api.call('getHomeReminders', { body: {} });
+  } catch {
+    reminders.value = null;
+  }
+}
+
+/**
  * 四个指标并发取。任一失败时把失败原因整块提示，但仍把已拿到的填上：
  * 单项失败不该让整页空白，也不该显示 0 冒充「没有」。
  */
@@ -231,6 +285,9 @@ async function load() {
     loadPendingApplications(),
     loadTodoLeads(),
     loadDepartures(),
+    // 岗位视图与提醒：失败静默（内部 catch），不进 failures 提示。
+    loadRoleMetrics(),
+    loadReminders(),
   ]);
   const failures = results.filter((result) => result.status === 'rejected');
   if (failures.length > 0) {
@@ -252,7 +309,10 @@ function onRead(count: number) {
 }
 
 async function goOrderByDeparture() {
-  await router.push({ path: '/orders', query: { departureFrom: todayIso(), departureTo: todayIso() } });
+  await router.push({
+    path: '/orders',
+    query: { departureFrom: todayIso(), departureTo: todayIso() },
+  });
 }
 
 onMounted(() => {
@@ -336,8 +396,73 @@ onMounted(() => {
       </div>
       <p class="mt-4 text-sm text-muted-foreground">
         {{ $t('workbench.kpiNoteScope', { from: monthRangeOf().from, to: monthRangeOf().to }) }} ·
-        {{ $t('workbench.kpiOrders') }} {{ reportKpi.orderCount ?? $t('workbench.metricUnavailable') }}
+        {{ $t('workbench.kpiOrders') }}
+        {{ reportKpi.orderCount ?? $t('workbench.metricUnavailable') }}
       </p>
+    </Card>
+
+    <!-- 岗位视图（客户确认稿 §一 表 2）：销售 / 计调 / 财务各看各的指标。 -->
+    <Card v-if="roleMetrics" class="mt-4" :title="$t('workbench.roleMetricsTitle')">
+      <p class="mb-4 text-sm text-muted-foreground">
+        {{ $t(`workbench.roleView.${roleName ?? 'operator'}`) }}
+      </p>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card size="small" type="inner" data-testid="workbench-role-order-count">
+          <div class="text-sm text-muted-foreground">
+            {{ $t('workbench.roleMetrics.orderCount') }}
+          </div>
+          <div class="mt-1 text-xl font-semibold">{{ roleMetrics.orderCount }}</div>
+        </Card>
+        <Card size="small" type="inner" data-testid="workbench-role-received">
+          <div class="text-sm text-muted-foreground">
+            {{ $t('workbench.roleMetrics.receivedAmount') }}
+          </div>
+          <div class="mt-1 text-xl font-semibold">
+            {{ formatMoney(roleMetrics.receivedAmount) }}
+          </div>
+        </Card>
+        <Card size="small" type="inner" data-testid="workbench-role-uncollected">
+          <div class="text-sm text-muted-foreground">
+            {{ $t('workbench.roleMetrics.uncollectedAmount') }}
+          </div>
+          <div class="mt-1 text-xl font-semibold">
+            {{ formatMoney(roleMetrics.uncollectedAmount) }}
+          </div>
+        </Card>
+        <Card size="small" type="inner" data-testid="workbench-role-sealed">
+          <div class="text-sm text-muted-foreground">
+            {{ $t('workbench.roleMetrics.sealedCount') }}
+          </div>
+          <div class="mt-1 text-xl font-semibold">{{ roleMetrics.sealedCount }}</div>
+        </Card>
+      </div>
+    </Card>
+
+    <!-- 本周提醒（客户确认稿 §一 表 2「建议提醒」列）。 -->
+    <Card v-if="reminders" class="mt-4" :title="$t('workbench.remindersTitle')">
+      <p class="mb-4 text-sm text-muted-foreground">
+        {{ $t('workbench.remindersRange', { from: reminders.weekStart, to: reminders.weekEnd }) }}
+      </p>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card size="small" type="inner" data-testid="workbench-reminders-departing">
+          <div class="text-sm text-muted-foreground">{{ $t('workbench.remindersDeparting') }}</div>
+          <div class="mt-1 text-xl font-semibold">{{ reminders.departingCount }}</div>
+        </Card>
+        <Card size="small" type="inner" data-testid="workbench-reminders-returning">
+          <div class="text-sm text-muted-foreground">{{ $t('workbench.remindersReturning') }}</div>
+          <div class="mt-1 text-xl font-semibold">{{ reminders.returningCount }}</div>
+        </Card>
+        <Card size="small" type="inner" data-testid="workbench-reminders-paid">
+          <div class="text-sm text-muted-foreground">{{ $t('workbench.remindersPaid') }}</div>
+          <div class="mt-1 text-xl font-semibold">{{ formatMoney(reminders.paidAmount) }}</div>
+          <div class="mt-1 text-xs text-muted-foreground">{{ reminders.paidPercent }}%</div>
+        </Card>
+        <Card size="small" type="inner" data-testid="workbench-reminders-unpaid">
+          <div class="text-sm text-muted-foreground">{{ $t('workbench.remindersUnpaid') }}</div>
+          <div class="mt-1 text-xl font-semibold">{{ formatMoney(reminders.unpaidAmount) }}</div>
+          <div class="mt-1 text-xs text-muted-foreground">{{ reminders.unpaidPercent }}%</div>
+        </Card>
+      </div>
     </Card>
 
     <Card class="mt-4" :title="$t('workbench.chartsTitle')">

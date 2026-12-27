@@ -1,19 +1,10 @@
 <script lang="ts" setup>
-import type {
-  OrderDetail,
-  OrderListItem,
-  OrderType,
-  Permission,
-} from '@erp/contracts';
+import type { OrderDetail, OrderListItem, OrderType, Permission } from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import {
-  authorizationForRole,
-  ORDER_SORT_FIELDS,
-  PERMISSIONS,
-} from '@erp/contracts';
+import { authorizationForRole, ORDER_SORT_FIELDS, PERMISSIONS } from '@erp/contracts';
 import { message, Modal, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -88,6 +79,8 @@ const permissions = computed<readonly Permission[]>(() => {
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRITE));
 const canApply = computed(() => permissions.value.includes(PERMISSIONS.FINANCE_WRITE));
+/** 封团后修改申请的审批权（老板）：settings.manage。 */
+const canApproveModify = computed(() => permissions.value.includes(PERMISSIONS.SETTINGS_MANAGE));
 
 const {
   ensure: ensureCustomer,
@@ -219,7 +212,7 @@ const moreFiltersOpen = ref(false);
 
 watch(
   () => state.keyword,
-  (value) => (keywordInput.value = value),
+  (value) => (keywordInput.value = value)
 );
 watch(
   () => state.customerId,
@@ -227,7 +220,7 @@ watch(
     if (id) void ensureCustomer(id);
     else selectCustomer(undefined);
   },
-  { immediate: true },
+  { immediate: true }
 );
 
 const items = ref<OrderListItem[]>([]);
@@ -256,8 +249,8 @@ async function loadCounts() {
       ORDER_TAB_KEYS.map((tab) =>
         authStore.api.call('listOrders', {
           body: orderListQuery({ ...state, page: 1, pageSize: ORDER_COUNT_PAGE_SIZE, tab }, today),
-        }),
-      ),
+        })
+      )
     );
     const next: Partial<Record<OrderTabKey, number>> = {};
     ORDER_TAB_KEYS.forEach((tab, index) => {
@@ -298,13 +291,13 @@ async function load() {
       plan.requests.map((request) =>
         authStore.api.call('listOrders', {
           body: listBody(request.page, request.pageSize),
-        }),
-      ),
+        })
+      )
     );
     if (seq !== requestSeq) return;
     items.value = applyOrderFetchPlan(
       responses.map((response) => response.items),
-      plan,
+      plan
     );
     total.value = responses[0]?.total ?? 0;
     clearSelection();
@@ -353,7 +346,7 @@ watch(
     if (isSameState(state, next)) return;
     Object.assign(state, next);
     void load();
-  },
+  }
 );
 
 watch(
@@ -366,7 +359,7 @@ watch(
     // 深链直接落在 view=calendar 时，onMounted 那一刻权限还没加载完，canRead 为 false
     // 让 loadCalendar 直接 return；组织就绪后必须补一次，否则日历永远空着且没有任何提示。
     if (state.view === 'calendar') void loadCalendar();
-  },
+  }
 );
 
 onMounted(() => {
@@ -566,7 +559,7 @@ async function loadCalendar() {
     calendarDays.value = [];
     calendarTruncated.value = false;
     message.error(
-      error_ instanceof ApiClientError ? error_.message : $t('business-orders.list.calendarFailed'),
+      error_ instanceof ApiClientError ? error_.message : $t('business-orders.list.calendarFailed')
     );
   } finally {
     calendarLoading.value = false;
@@ -605,7 +598,13 @@ function shiftMonth(step: number) {
 }
 function onCalendarDayClick(date: string) {
   if (!date) return;
-  void applyState({ dateFrom: date, dateTo: date, dateType: 'departure_date', page: 1, view: 'list' });
+  void applyState({
+    dateFrom: date,
+    dateTo: date,
+    dateType: 'departure_date',
+    page: 1,
+    view: 'list',
+  });
 }
 
 /* -------------------------------------------------------------- 汇总 */
@@ -627,13 +626,13 @@ async function openSummary() {
       Array.from({ length: pages }, (_unused, index) =>
         authStore.api.call('listOrders', {
           body: listBody(index + 1, WINDOW_PAGE_SIZE),
-        }),
-      ),
+        })
+      )
     );
     summaryRows.value = responses.flatMap((response) => response.items);
   } catch (error_) {
     message.error(
-      error_ instanceof ApiClientError ? error_.message : $t('business-orders.list.summaryFailed'),
+      error_ instanceof ApiClientError ? error_.message : $t('business-orders.list.summaryFailed')
     );
   } finally {
     summaryLoading.value = false;
@@ -679,7 +678,7 @@ async function exportOrders() {
     });
     const header = ORDER_EXPORT_COLUMNS.map((column) => $t(column.labelKey));
     const rows = result.items.map((row) =>
-      ORDER_EXPORT_COLUMNS.map((column) => orderExportCell(row, column, (key) => $t(key))),
+      ORDER_EXPORT_COLUMNS.map((column) => orderExportCell(row, column, (key) => $t(key)))
     );
     downloadCsv(csvDocument([header, ...rows]), exportFilename(new Date()));
     if (result.truncated) {
@@ -688,14 +687,14 @@ async function exportOrders() {
           exported: result.items.length,
           total: result.total,
         }),
-        8,
+        8
       );
     } else {
       message.success($t('shell.orders.exportDone', { count: result.items.length }));
     }
   } catch (error_) {
     message.error(
-      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.exportFailed'),
+      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.exportFailed')
     );
   } finally {
     batchAction.value = '';
@@ -713,11 +712,11 @@ async function reconcileSelected(reconciled: boolean) {
       reconciled
         ? 'shell.orders.reconcileConfirmContent'
         : 'shell.orders.unreconcileConfirmContent',
-      { count: orderIds.length },
+      { count: orderIds.length }
     ),
     okText: $t(reconciled ? 'shell.orders.reconcile' : 'shell.orders.unreconcile'),
     title: $t(
-      reconciled ? 'shell.orders.reconcileConfirmTitle' : 'shell.orders.unreconcileConfirmTitle',
+      reconciled ? 'shell.orders.reconcileConfirmTitle' : 'shell.orders.unreconcileConfirmTitle'
     ),
     onOk: async () => {
       batchAction.value = 'reconcile';
@@ -730,7 +729,7 @@ async function reconcileSelected(reconciled: boolean) {
           message.success(
             $t(reconciled ? 'shell.orders.reconcileDone' : 'shell.orders.unreconcileDone', {
               count: updated,
-            }),
+            })
           );
         } else {
           message.warning(
@@ -738,7 +737,7 @@ async function reconcileSelected(reconciled: boolean) {
               selected: orderIds.length,
               updated,
             }),
-            8,
+            8
           );
         }
         clearSelection();
@@ -746,7 +745,7 @@ async function reconcileSelected(reconciled: boolean) {
         await loadCounts();
       } catch (error_) {
         message.error(
-          error_ instanceof ApiClientError ? error_.message : $t('shell.orders.reconcileFailed'),
+          error_ instanceof ApiClientError ? error_.message : $t('shell.orders.reconcileFailed')
         );
       } finally {
         batchAction.value = '';
@@ -773,7 +772,7 @@ async function deleteSelected() {
         } else {
           message.warning(
             $t('shell.orders.deletePartial', { deleted, selected: orderIds.length }),
-            8,
+            8
           );
         }
         clearSelection();
@@ -781,7 +780,7 @@ async function deleteSelected() {
         await loadCounts();
       } catch (error_) {
         message.error(
-          error_ instanceof ApiClientError ? error_.message : $t('shell.orders.deleteFailed'),
+          error_ instanceof ApiClientError ? error_.message : $t('shell.orders.deleteFailed')
         );
       } finally {
         batchAction.value = '';
@@ -819,7 +818,7 @@ async function submitBatchLock() {
           locked,
           selected: orderIds.length,
         }),
-        8,
+        8
       );
     }
     batchLockOpen.value = false;
@@ -843,7 +842,7 @@ function toggleSelected(id: string, checked: boolean) {
     : selectedRowKeys.value.filter((key) => key !== id);
 }
 const allSelected = computed(
-  () => items.value.length > 0 && items.value.every((item) => isSelected(item.id)),
+  () => items.value.length > 0 && items.value.every((item) => isSelected(item.id))
 );
 function toggleAll(checked: boolean) {
   selectedRowKeys.value = checked ? items.value.map((item) => item.id) : [];
@@ -890,7 +889,7 @@ async function onChanged() {
 
 const pageInfo = computed(() => orderPageRange(state.page, state.pageSize, total.value));
 const pageCount = computed(() =>
-  state.pageSize > 0 ? Math.max(1, Math.ceil(total.value / state.pageSize)) : 1,
+  state.pageSize > 0 ? Math.max(1, Math.ceil(total.value / state.pageSize)) : 1
 );
 const visiblePages = computed(() => {
   const last = pageCount.value;
@@ -904,7 +903,7 @@ const dateTypeOptions = computed(() =>
   ORDER_DATE_TYPE_OPTIONS.map((value) => ({
     label: $t(ORDER_DATE_TYPE_LABEL_KEYS[value as OrderDateType]),
     value,
-  })),
+  }))
 );
 const columnLabel = (key: string) => (key ? $t(key) : '');
 function rowProgress(row: OrderListItem) {
@@ -927,7 +926,10 @@ function rowProgress(row: OrderListItem) {
     </div>
 
     <template v-if="!forbidden">
-      <div class="ov-toolbar d-flex align-items-center flex-wrap gap-2 mb-2" data-testid="orders-toolbar">
+      <div
+        class="ov-toolbar d-flex align-items-center flex-wrap gap-2 mb-2"
+        data-testid="orders-toolbar"
+      >
         <div class="ov-btn-toggle btn-group" role="group" data-testid="orders-view-toggle">
           <button
             class="btn btn-sm view-toggle-btn"
@@ -990,7 +992,7 @@ function rowProgress(row: OrderListItem) {
           :key="tab"
           class="btn btn-sm tab-btn-sm"
           :class="state.tab === tab ? 'btn-primary' : 'btn-light'"
-          :data-testid="`orders-tab-${ tab}`"
+          :data-testid="`orders-tab-${tab}`"
           type="button"
           @click="onTabClick(tab)"
         >
@@ -1043,8 +1045,12 @@ function rowProgress(row: OrderListItem) {
               @change="onTypeChange"
             >
               <option value="">{{ $t('business-orders.list.typeAll') }}</option>
-              <option value="active">{{ $t('business-orders.createOrder.orderTypeActive') }}</option>
-              <option value="booking">{{ $t('business-orders.createOrder.orderTypeBooking') }}</option>
+              <option value="active">
+                {{ $t('business-orders.createOrder.orderTypeActive') }}
+              </option>
+              <option value="booking">
+                {{ $t('business-orders.createOrder.orderTypeBooking') }}
+              </option>
             </select>
             <button
               class="btn btn-sm btn-light ov-filter-more"
@@ -1055,7 +1061,11 @@ function rowProgress(row: OrderListItem) {
               {{ $t('business-orders.list.moreFilters') }}
               <i class="bi" :class="moreFiltersOpen ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
             </button>
-            <button class="btn btn-sm btn-primary ov-search-btn" type="button" @click="submitKeyword">
+            <button
+              class="btn btn-sm btn-primary ov-search-btn"
+              type="button"
+              @click="submitKeyword"
+            >
               {{ $t('business-orders.list.search') }}
             </button>
             <RouterLink class="btn btn-sm btn-outline-secondary ov-search-btn" to="/orders">
@@ -1159,30 +1169,64 @@ function rowProgress(row: OrderListItem) {
           class="d-flex flex-wrap align-items-center gap-2 mb-2"
           data-testid="orders-batch-bar"
         >
-          <span class="tx-sm">{{ $t('shell.orders.selectedCount', { count: selectedRowKeys.length }) }}</span>
-          <button class="btn btn-sm btn-outline-success" type="button" :disabled="Boolean(batchAction)" @click="reconcileSelected(true)">
+          <span class="tx-sm">{{
+            $t('shell.orders.selectedCount', { count: selectedRowKeys.length })
+          }}</span>
+          <button
+            class="btn btn-sm btn-outline-success"
+            type="button"
+            :disabled="Boolean(batchAction)"
+            @click="reconcileSelected(true)"
+          >
             {{ $t('business-orders.list.batchReconcile') }}
           </button>
-          <button class="btn btn-sm btn-outline-secondary" type="button" :disabled="Boolean(batchAction)" @click="reconcileSelected(false)">
+          <button
+            class="btn btn-sm btn-outline-secondary"
+            type="button"
+            :disabled="Boolean(batchAction)"
+            @click="reconcileSelected(false)"
+          >
             {{ $t('business-orders.list.batchUnreconcile') }}
           </button>
-          <button class="btn btn-sm btn-outline-success" type="button" :disabled="Boolean(batchAction)" @click="openBatchLock">
+          <button
+            class="btn btn-sm btn-outline-success"
+            type="button"
+            :disabled="Boolean(batchAction)"
+            @click="openBatchLock"
+          >
             {{ $t('business-orders.list.batchLock') }}
           </button>
-          <button class="btn btn-sm btn-outline-danger" type="button" :disabled="Boolean(batchAction)" @click="deleteSelected">
+          <button
+            class="btn btn-sm btn-outline-danger"
+            type="button"
+            :disabled="Boolean(batchAction)"
+            @click="deleteSelected"
+          >
             {{ $t('business-orders.list.batchDelete') }}
           </button>
-          <button class="btn btn-sm btn-outline-secondary ms-auto" type="button" @click="clearSelection">
+          <button
+            class="btn btn-sm btn-outline-secondary ms-auto"
+            type="button"
+            @click="clearSelection"
+          >
             {{ $t('business-orders.list.batchClear') }}
           </button>
         </div>
 
         <div class="card oms-card">
           <div class="table-responsive">
-            <table class="table oms-data-table table-hover align-middle mb-0" data-testid="orders-table">
+            <table
+              class="table oms-data-table table-hover align-middle mb-0"
+              data-testid="orders-table"
+            >
               <thead>
                 <tr>
-                  <th v-for="column in ORDER_LIST_COLUMNS" :key="column.key" :style="column.width ? { width: `${column.width }px` } : undefined" :class="column.key === 'select' ? 'oms-select-col' : undefined">
+                  <th
+                    v-for="column in ORDER_LIST_COLUMNS"
+                    :key="column.key"
+                    :style="column.width ? { width: `${column.width}px` } : undefined"
+                    :class="column.key === 'select' ? 'oms-select-col' : undefined"
+                  >
                     <input
                       v-if="column.key === 'select'"
                       :checked="allSelected"
@@ -1193,10 +1237,23 @@ function rowProgress(row: OrderListItem) {
                       v-else-if="column.sort"
                       class="btn btn-link btn-sm p-0 text-decoration-none"
                       type="button"
-                      @click="onSort(column.key === 'times' ? 'createdAt' : (column.key as OrderSortField))"
+                      @click="
+                        onSort(
+                          column.key === 'times' ? 'createdAt' : (column.key as OrderSortField)
+                        )
+                      "
                     >
                       {{ columnLabel(column.labelKey) }}
-                      <i class="bi" :class="state.sort === (column.key === 'times' ? 'createdAt' : column.key) ? (state.order === 'asc' ? 'bi-sort-up' : 'bi-sort-down') : 'bi-arrow-down-up'"></i>
+                      <i
+                        class="bi"
+                        :class="
+                          state.sort === (column.key === 'times' ? 'createdAt' : column.key)
+                            ? state.order === 'asc'
+                              ? 'bi-sort-up'
+                              : 'bi-sort-down'
+                            : 'bi-arrow-down-up'
+                        "
+                      ></i>
                     </button>
                     <span v-else>{{ columnLabel(column.labelKey) }}</span>
                   </th>
@@ -1212,7 +1269,11 @@ function rowProgress(row: OrderListItem) {
                     />
                   </td>
                   <td>
-                    <button class="btn btn-link btn-sm p-0 text-decoration-none" type="button" @click="openDetail(row)">
+                    <button
+                      class="btn btn-link btn-sm p-0 text-decoration-none"
+                      type="button"
+                      @click="openDetail(row)"
+                    >
                       {{ row.orderNumber }}
                     </button>
                   </td>
@@ -1223,7 +1284,9 @@ function rowProgress(row: OrderListItem) {
                     <div>{{ row.departureDate ?? '—' }}</div>
                     <div v-if="row.returnDate" class="text-muted tx-xs">{{ row.returnDate }}</div>
                   </td>
-                  <td class="text-truncate" style="max-width: 140px">{{ row.supplierName ?? '—' }}</td>
+                  <td class="text-truncate" style="max-width: 140px">
+                    {{ row.supplierName ?? '—' }}
+                  </td>
                   <td class="text-end">{{ formatMoney(row.receivableTotal) }}</td>
                   <td class="text-end">{{ formatMoney(row.uncollectedAmount) }}</td>
                   <td class="text-end">{{ formatMoney(row.payableTotal) }}</td>
@@ -1232,26 +1295,40 @@ function rowProgress(row: OrderListItem) {
                   <td>
                     <div class="oms-progress" :title="$t('business-orders.list.colProgress')">
                       <div class="oms-progress-line">
-                        <span class="tx-xs text-muted">{{ $t('business-orders.list.progressReceive') }}</span>
+                        <span class="tx-xs text-muted">{{
+                          $t('business-orders.list.progressReceive')
+                        }}</span>
                         <span class="tx-xs">{{ formatMoney(rowProgress(row).collected) }}</span>
                       </div>
                       <div class="progress oms-progress-bar">
-                        <div class="progress-bar bg-success" :style="{ width: `${rowProgress(row).receivePercent }%` }"></div>
+                        <div
+                          class="progress-bar bg-success"
+                          :style="{ width: `${rowProgress(row).receivePercent}%` }"
+                        ></div>
                       </div>
                       <div class="oms-progress-line">
-                        <span class="tx-xs text-muted">{{ $t('business-orders.list.progressPay') }}</span>
+                        <span class="tx-xs text-muted">{{
+                          $t('business-orders.list.progressPay')
+                        }}</span>
                         <span class="tx-xs">{{ formatMoney(rowProgress(row).paid) }}</span>
                       </div>
                       <div class="progress oms-progress-bar">
-                        <div class="progress-bar bg-info" :style="{ width: `${rowProgress(row).payPercent }%` }"></div>
+                        <div
+                          class="progress-bar bg-info"
+                          :style="{ width: `${rowProgress(row).payPercent}%` }"
+                        ></div>
                       </div>
                     </div>
                   </td>
                   <td>
-                    <span class="oms-status-badge" :class="`oms-status-${ row.status}`">
+                    <span class="oms-status-badge" :class="`oms-status-${row.status}`">
                       {{ $t(ORDER_STATUS_LABEL_KEYS[row.status]) }}
                     </span>
-                    <i v-if="row.reconciledAt" class="bi bi-check2-circle ms-1 text-success" :title="$t('business-orders.list.reconciledYes')"></i>
+                    <i
+                      v-if="row.reconciledAt"
+                      class="bi bi-check2-circle ms-1 text-success"
+                      :title="$t('business-orders.list.reconciledYes')"
+                    ></i>
                   </td>
                   <td>{{ row.creatorName ?? '—' }}</td>
                   <td>
@@ -1263,22 +1340,45 @@ function rowProgress(row: OrderListItem) {
                       <button class="btn btn-sm btn-light" type="button" @click="openDetail(row)">
                         {{ $t('business-orders.list.detail') }}
                       </button>
-                      <button v-if="canWrite" class="btn btn-sm btn-light" type="button" @click="openDetail(row)">
+                      <button
+                        v-if="canWrite"
+                        class="btn btn-sm btn-light"
+                        type="button"
+                        @click="openDetail(row)"
+                      >
                         {{ $t('shell.orders.edit') }}
                       </button>
                     </div>
                   </td>
                 </tr>
                 <tr v-if="items.length === 0 && !loading">
-                  <td :colspan="ORDER_LIST_COLUMNS.length" class="text-center py-5" data-testid="orders-empty">
-                    <div class="text-muted">{{ canWrite ? $t('business-orders.list.emptyWritable') : $t('business-orders.list.empty') }}</div>
-                    <RouterLink v-if="canWrite" class="btn btn-primary btn-sm mt-2" to="/orders/create">
+                  <td
+                    :colspan="ORDER_LIST_COLUMNS.length"
+                    class="text-center py-5"
+                    data-testid="orders-empty"
+                  >
+                    <div class="text-muted">
+                      {{
+                        canWrite
+                          ? $t('business-orders.list.emptyWritable')
+                          : $t('business-orders.list.empty')
+                      }}
+                    </div>
+                    <RouterLink
+                      v-if="canWrite"
+                      class="btn btn-primary btn-sm mt-2"
+                      to="/orders/create"
+                    >
                       {{ $t('business-orders.list.createFirst') }}
                     </RouterLink>
                   </td>
                 </tr>
                 <tr v-if="loading && items.length === 0">
-                  <td :colspan="ORDER_LIST_COLUMNS.length" class="text-center py-4 text-muted" data-testid="orders-loading">
+                  <td
+                    :colspan="ORDER_LIST_COLUMNS.length"
+                    class="text-center py-4 text-muted"
+                    data-testid="orders-loading"
+                  >
                     {{ $t('business-orders.common.loading') }}
                   </td>
                 </tr>
@@ -1286,17 +1386,37 @@ function rowProgress(row: OrderListItem) {
             </table>
           </div>
 
-          <div v-if="total > 0" class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2" data-testid="orders-pagination">
+          <div
+            v-if="total > 0"
+            class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2"
+            data-testid="orders-pagination"
+          >
             <span class="text-muted tx-sm" data-testid="orders-pagination-text">
-              {{ $t('business-orders.list.paginationText', { from: pageInfo.from, to: pageInfo.to, total }) }}
+              {{
+                $t('business-orders.list.paginationText', {
+                  from: pageInfo.from,
+                  to: pageInfo.to,
+                  total,
+                })
+              }}
             </span>
             <div class="d-flex align-items-center gap-2">
-              <select class="form-select form-select-sm" :value="String(state.pageSize)" style="width: auto" @change="onPageSizeChange">
+              <select
+                class="form-select form-select-sm"
+                :value="String(state.pageSize)"
+                style="width: auto"
+                @change="onPageSizeChange"
+              >
                 <option v-for="size in ORDER_PAGE_SIZES" :key="size" :value="String(size)">
                   {{ $t('business-orders.list.pageSizeOption', { size }) }}
                 </option>
               </select>
-              <button class="btn btn-sm btn-light" type="button" :disabled="state.page <= 1" @click="onPageChange(state.page - 1, state.pageSize)">
+              <button
+                class="btn btn-sm btn-light"
+                type="button"
+                :disabled="state.page <= 1"
+                @click="onPageChange(state.page - 1, state.pageSize)"
+              >
                 ‹
               </button>
               <button
@@ -1309,7 +1429,12 @@ function rowProgress(row: OrderListItem) {
               >
                 {{ page }}
               </button>
-              <button class="btn btn-sm btn-light" type="button" :disabled="state.page >= pageCount" @click="onPageChange(state.page + 1, state.pageSize)">
+              <button
+                class="btn btn-sm btn-light"
+                type="button"
+                :disabled="state.page >= pageCount"
+                @click="onPageChange(state.page + 1, state.pageSize)"
+              >
                 ›
               </button>
             </div>
@@ -1323,16 +1448,24 @@ function rowProgress(row: OrderListItem) {
             <button class="btn btn-sm btn-light" type="button" @click="shiftMonth(-1)">‹</button>
             <strong>{{ state.month }}</strong>
             <button class="btn btn-sm btn-light" type="button" @click="shiftMonth(1)">›</button>
-            <span v-if="calendarLoading" class="text-muted tx-sm">{{ $t('business-orders.common.loading') }}</span>
-            <span v-if="calendarTruncated" class="text-warning tx-sm ms-auto">{{ $t('business-orders.list.calendarTruncated') }}</span>
+            <span v-if="calendarLoading" class="text-muted tx-sm">{{
+              $t('business-orders.common.loading')
+            }}</span>
+            <span v-if="calendarTruncated" class="text-warning tx-sm ms-auto">{{
+              $t('business-orders.list.calendarTruncated')
+            }}</span>
           </div>
           <div class="oms-calendar">
-            <div v-for="weekday in ['一', '二', '三', '四', '五', '六', '日']" :key="weekday" class="oms-calendar-head">
+            <div
+              v-for="weekday in ['一', '二', '三', '四', '五', '六', '日']"
+              :key="weekday"
+              class="oms-calendar-head"
+            >
               {{ weekday }}
             </div>
             <button
               v-for="(cell, index) in calendarCells"
-              :key="cell.date || `blank-${ index}`"
+              :key="cell.date || `blank-${index}`"
               class="oms-calendar-cell"
               :class="{ 'is-empty': !cell.date }"
               type="button"
@@ -1340,11 +1473,25 @@ function rowProgress(row: OrderListItem) {
               @click="onCalendarDayClick(cell.date)"
             >
               <span class="oms-calendar-day">{{ cell.day || '' }}</span>
-              <span v-if="calendarByDate.get(cell.date)?.departures.length" class="oms-calendar-tag is-out">
-                {{ $t('business-orders.list.calendarDepartures', { count: calendarByDate.get(cell.date)?.departures.length }) }}
+              <span
+                v-if="calendarByDate.get(cell.date)?.departures.length"
+                class="oms-calendar-tag is-out"
+              >
+                {{
+                  $t('business-orders.list.calendarDepartures', {
+                    count: calendarByDate.get(cell.date)?.departures.length,
+                  })
+                }}
               </span>
-              <span v-if="calendarByDate.get(cell.date)?.returns.length" class="oms-calendar-tag is-in">
-                {{ $t('business-orders.list.calendarReturns', { count: calendarByDate.get(cell.date)?.returns.length }) }}
+              <span
+                v-if="calendarByDate.get(cell.date)?.returns.length"
+                class="oms-calendar-tag is-in"
+              >
+                {{
+                  $t('business-orders.list.calendarReturns', {
+                    count: calendarByDate.get(cell.date)?.returns.length,
+                  })
+                }}
               </span>
             </button>
           </div>
@@ -1352,33 +1499,73 @@ function rowProgress(row: OrderListItem) {
       </div>
     </template>
 
-    <Modal v-model:open="summaryOpen" :footer="null" :title="$t('business-orders.list.summaryTitle')" width="520px">
+    <Modal
+      v-model:open="summaryOpen"
+      :footer="null"
+      :title="$t('business-orders.list.summaryTitle')"
+      width="520px"
+    >
       <div v-if="summaryLoading" class="text-muted">{{ $t('business-orders.common.loading') }}</div>
       <template v-else>
         <table class="table table-sm mb-2">
           <tbody>
-            <tr><td>{{ $t('business-orders.list.summaryOrders') }}</td><td class="text-end">{{ summaryRows.length }}</td></tr>
-            <tr><td>{{ $t('business-orders.list.summaryReceivable') }}</td><td class="text-end">{{ formatMoney(summaryTotals.receivable) }}</td></tr>
-            <tr><td>{{ $t('business-orders.list.summaryUncollected') }}</td><td class="text-end">{{ formatMoney(summaryTotals.uncollected) }}</td></tr>
-            <tr><td>{{ $t('business-orders.list.summaryPayable') }}</td><td class="text-end">{{ formatMoney(summaryTotals.payable) }}</td></tr>
-            <tr><td>{{ $t('business-orders.list.summaryUnpaid') }}</td><td class="text-end">{{ formatMoney(summaryTotals.unpaid) }}</td></tr>
-            <tr><td>{{ $t('business-orders.list.summaryProfit') }}</td><td class="text-end">{{ formatMoney(summaryTotals.profit) }}</td></tr>
+            <tr>
+              <td>{{ $t('business-orders.list.summaryOrders') }}</td>
+              <td class="text-end">{{ summaryRows.length }}</td>
+            </tr>
+            <tr>
+              <td>{{ $t('business-orders.list.summaryReceivable') }}</td>
+              <td class="text-end">{{ formatMoney(summaryTotals.receivable) }}</td>
+            </tr>
+            <tr>
+              <td>{{ $t('business-orders.list.summaryUncollected') }}</td>
+              <td class="text-end">{{ formatMoney(summaryTotals.uncollected) }}</td>
+            </tr>
+            <tr>
+              <td>{{ $t('business-orders.list.summaryPayable') }}</td>
+              <td class="text-end">{{ formatMoney(summaryTotals.payable) }}</td>
+            </tr>
+            <tr>
+              <td>{{ $t('business-orders.list.summaryUnpaid') }}</td>
+              <td class="text-end">{{ formatMoney(summaryTotals.unpaid) }}</td>
+            </tr>
+            <tr>
+              <td>{{ $t('business-orders.list.summaryProfit') }}</td>
+              <td class="text-end">{{ formatMoney(summaryTotals.profit) }}</td>
+            </tr>
           </tbody>
         </table>
         <p class="text-muted tx-sm mb-0">
-          {{ summaryCapped ? $t('business-orders.list.summaryCapped', { count: summaryRows.length }) : $t('business-orders.list.summaryScope', { count: summaryRows.length }) }}
+          {{
+            summaryCapped
+              ? $t('business-orders.list.summaryCapped', { count: summaryRows.length })
+              : $t('business-orders.list.summaryScope', { count: summaryRows.length })
+          }}
         </p>
       </template>
     </Modal>
 
-    <Modal v-model:open="batchLockOpen" :confirm-loading="batchAction === 'lock'" :ok-text="$t('business-orders.list.batchLock')" :title="$t('shell.orders.batchLockTitle')" @ok="submitBatchLock">
-      <p class="text-muted tx-sm">{{ $t('business-orders.list.batchLockHint', { count: selectedRowKeys.length }) }}</p>
-      <Textarea v-model:value="batchLockReason" :rows="3" :placeholder="$t('shell.orders.reasonPlaceholder')" />
+    <Modal
+      v-model:open="batchLockOpen"
+      :confirm-loading="batchAction === 'lock'"
+      :ok-text="$t('business-orders.list.batchLock')"
+      :title="$t('shell.orders.batchLockTitle')"
+      @ok="submitBatchLock"
+    >
+      <p class="text-muted tx-sm">
+        {{ $t('business-orders.list.batchLockHint', { count: selectedRowKeys.length }) }}
+      </p>
+      <Textarea
+        v-model:value="batchLockReason"
+        :rows="3"
+        :placeholder="$t('shell.orders.reasonPlaceholder')"
+      />
       <p v-if="batchLockError" class="text-danger tx-sm mb-0 mt-1">{{ batchLockError }}</p>
     </Modal>
 
     <OrderDetailDrawer
       :can-apply="canApply"
+      :can-approve-modify="canApproveModify"
       :can-write="canWrite"
       :open="detailOpen"
       :order-id="detailOrderId"

@@ -1,4 +1,4 @@
-{
+﻿{
   "app": {
     "name": "Feitu Travel OMS",
     "shortName": "FeituOMS"
@@ -45,6 +45,7 @@
     "customers": "Customers",
     "customerRecycle": "Recycle Bin",
     "customerSources": "Customer Sources",
+    "productCategories": "Product Categories",
     "auditLogs": "Operation Logs",
     "approvalSettings": "Approval Workflow",
     "companySettings": "Company Settings",
@@ -725,6 +726,16 @@
     "loadFailed": "Failed to load orders, please retry",
     "lockedCannotEdit": "This order is locked or cancelled and cannot be edited",
     "lockedHint": "This order is locked. Unlock it before editing customer, route or amounts.",
+    "modifyApprove": "Approve change",
+    "modifyDecideFailed": "Decision failed, please try again",
+    "modifyReason": "Reason",
+    "modifyReasonPlaceholder": "Why does this order need to change?",
+    "modifyReasonRequired": "Please enter a reason",
+    "modifyReject": "Reject",
+    "modifyRequest": "Request change",
+    "modifyRequestTitle": "Request change (after sealing)",
+    "modifySubmit": "Submit",
+    "modifySubmitFailed": "Submit failed, please try again",
     "newRoute": "New route",
     "newSupplier": "New",
     "noPayables": "No payable lines",

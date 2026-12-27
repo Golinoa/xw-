@@ -11,7 +11,12 @@ const routes: RouteRecordRaw[] = [
     children: [
       {
         component: () => import('#/views/regions/index.vue'),
-        meta: { fullPathKey: false, icon: 'lucide:map-pinned', order: 1, title: $t('shell.menu.regions') },
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:map-pinned',
+          order: 1,
+          title: $t('shell.menu.regions'),
+        },
         name: 'Regions',
         path: '/regions',
       },
@@ -29,19 +34,45 @@ const routes: RouteRecordRaw[] = [
       },
       {
         component: () => import('#/views/customer/list/index.vue'),
-        meta: { fullPathKey: false, icon: 'lucide:users-round', order: 4, title: $t('shell.menu.customers') },
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:users-round',
+          order: 4,
+          title: $t('shell.menu.customers'),
+        },
         name: 'Customers',
         path: '/customers',
       },
       {
+        component: () => import('#/views/travel-resources/product-categories/index.vue'),
+        meta: {
+          fullPathKey: false,
+          icon: 'lucide:tags',
+          order: 5,
+          title: $t('shell.menu.productCategories'),
+        },
+        name: 'ProductCategories',
+        path: '/product-categories',
+      },
+      {
         component: () => import('#/views/customer/recycle/index.vue'),
-        meta: { hideInMenu: true, icon: 'lucide:trash-2', order: 40, title: $t('shell.menu.customerRecycle') },
+        meta: {
+          hideInMenu: true,
+          icon: 'lucide:trash-2',
+          order: 40,
+          title: $t('shell.menu.customerRecycle'),
+        },
         name: 'CustomerRecycle',
         path: '/customers/recycle',
       },
       {
         component: () => import('#/views/customer/sources/index.vue'),
-        meta: { hideInMenu: true, icon: 'lucide:git-branch', order: 41, title: $t('shell.menu.customerSources') },
+        meta: {
+          hideInMenu: true,
+          icon: 'lucide:git-branch',
+          order: 41,
+          title: $t('shell.menu.customerSources'),
+        },
         name: 'CustomerSources',
         path: '/customers/sources',
       },

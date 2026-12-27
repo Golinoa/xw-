@@ -1,4 +1,4 @@
-{
+﻿{
   "app": {
     "name": "有单·旅游管理系统",
     "shortName": "有单OMS"
@@ -45,6 +45,7 @@
     "customers": "客户管理",
     "customerRecycle": "回收站",
     "customerSources": "客户来源渠道",
+    "productCategories": "产品类别",
     "auditLogs": "操作日志",
     "approvalSettings": "审批流程",
     "companySettings": "公司设置",
@@ -725,6 +726,16 @@
     "loadFailed": "订单列表加载失败，请稍后重试",
     "lockedCannotEdit": "该订单已锁团或已取消，不能编辑",
     "lockedHint": "订单已锁团，需要先执行「解锁」才能修改客户、线路与金额。",
+    "modifyApprove": "同意修改",
+    "modifyDecideFailed": "审批失败，请稍后重试",
+    "modifyReason": "修改原因",
+    "modifyReasonPlaceholder": "说明为什么要改（老板审批时看这条）",
+    "modifyReasonRequired": "请填写修改原因",
+    "modifyReject": "驳回",
+    "modifyRequest": "申请修改",
+    "modifyRequestTitle": "申请修改（封团后）",
+    "modifySubmit": "提交申请",
+    "modifySubmitFailed": "提交失败，请稍后重试",
     "newRoute": "新建线路",
     "newSupplier": "新建",
     "noPayables": "暂无应付明细",
