@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 127
+- Migration sources scanned: 128
 - Tables discovered: 86
-- Functions discovered: 389
+- Functions discovered: 390
 - Indexes discovered: 138
 - RLS policies discovered: 123
 - Triggers discovered: 17
@@ -139,3 +139,4 @@
 | `20261219000019_order_modify_requests.sql` | `public.order_modify_requests` | `public.request_order_modify`, `public.decide_order_modify`, `public.order_modify_approved`, `public.consume_order_modify` | `order_modify_requests_org_status_idx` | `order_modify_requests_select_reader`, `order_modify_requests_insert_writer`, `order_modify_requests_update_admin` | — |
 | `20261219000020_order_modify_approval.sql` | — | `public.update_order_with_items` | — | — | — |
 | `20261219000021_ops_contract_attachment_rules.sql` | — | `ops.create_contract_attachment` | — | — | — |
+| `20261227000001_home_reminders_weekdays.sql` | — | `public.notify_home_reminders` | — | — | — |

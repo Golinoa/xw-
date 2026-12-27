@@ -326,8 +326,16 @@ SELECT
         recipient_id = 'd1000000-0000-4000-8000-000000000001'
         AND notification_type = 'departure_reminder'
     ),
-    1,
-    'the sales member receives one departing reminder'
+    -- 提醒只在工作日写（周一至周五）：周末期望 0 条。这样测试不依赖跑测试那天是星期几。
+    CASE
+      WHEN extract(
+        isodow
+        FROM
+          (pg_catalog.now () AT TIME ZONE 'Asia/Shanghai')::date
+      ) >= 6 THEN 0
+      ELSE 1
+    END,
+    'the sales member gets a departing reminder on weekdays (none on weekend)'
   );
 
 
@@ -352,23 +360,40 @@ SELECT
         recipient_id = 'd1000000-0000-4000-8000-000000000002'
         AND notification_type = 'payment_reminder'
     ),
-    1,
-    'the finance member receives one payment reminder'
+    CASE
+      WHEN extract(
+        isodow
+        FROM
+          (pg_catalog.now () AT TIME ZONE 'Asia/Shanghai')::date
+      ) >= 6 THEN 0
+      ELSE 1
+    END,
+    'the finance member gets a payment reminder on weekdays (none on weekend)'
   );
 
 
--- 8. 提醒正文带金额与占比。
+-- 8. 提醒正文带金额与占比（仅工作日有通知；周末没有提醒，这一条跳过金额断言）。
 SELECT
   ok (
-    (
-      SELECT
-        body
-      FROM
-        public.notifications
-      WHERE
-        recipient_id = 'd1000000-0000-4000-8000-000000000002'
-        AND notification_type = 'payment_reminder'
-    ) LIKE '%已付 ¥1000%',
+    CASE
+      WHEN extract(
+        isodow
+        FROM
+          (pg_catalog.now () AT TIME ZONE 'Asia/Shanghai')::date
+      ) >= 6 THEN TRUE
+      ELSE coalesce(
+        (
+          SELECT
+            body
+          FROM
+            public.notifications
+          WHERE
+            recipient_id = 'd1000000-0000-4000-8000-000000000002'
+            AND notification_type = 'payment_reminder'
+        ) LIKE '%已付 ¥1000%',
+        FALSE
+      )
+    END,
     'the payment reminder body includes the paid amount'
   );
 
@@ -385,7 +410,14 @@ SELECT
         notification_type = 'payment_reminder'
         AND recipient_id = 'd1000000-0000-4000-8000-000000000002'
     ),
-    1,
+    CASE
+      WHEN extract(
+        isodow
+        FROM
+          (pg_catalog.now () AT TIME ZONE 'Asia/Shanghai')::date
+      ) >= 6 THEN 0
+      ELSE 1
+    END,
     'calling notify twice in the same day does not duplicate'
   );
 
