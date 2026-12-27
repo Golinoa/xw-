@@ -8,6 +8,19 @@ import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+/**
+ * 通用附件面板（客户确认稿 §一 表 7）。
+ *
+ * ## 为什么只覆盖这 5 种
+ *
+ * 这些实体的共同点是「附件挂在某个详情抽屉里」；`order_contract` 与 `settlement`
+ * 不在此列 —— 它们有各自的专用入口：合同在建单时上传（`views/orders/create`），
+ * 凭证在批量结算时上传（`views/finance/settlements`），跟着流程走比事后补传更贴合
+ * 业务时机（见 `2026-12-18-client-doc-leftovers.md` 的裁决）。
+ *
+ * `order_invoice` 在列表里但**没有页面使用**：发票管理按 Mr Agust 的决定不做。
+ * 类型保留是为了契约一致（租户附件的 entity_type 有这一项），不是漏接。
+ */
 type EntityType =
   | 'customer'
   | 'finance_voucher'
