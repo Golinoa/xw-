@@ -1,0 +1,26 @@
+{
+  "leads": {
+    "zh": {
+      "actionFailed": "操作失败，请重试", "claim": "认领", "colAction": "操作", "colBudget": "预算", "colCreatedAt": "创建时间", "colLead": "线索", "colOwner": "负责人", "colSourceDestination": "来源/目的地", "colStage": "阶段", "convertCustomer": "转客户", "convertOrder": "转订单", "create": "新建线索", "createFailed": "创建失败，请重试", "createTitle": "新建线索",
+      "description": "跟进与阶段变更会追加到时间线；无跟进满 7 天自动回公海。转客户是幂等的，重复操作不会建第二个客户。", "empty": "暂无线索",
+      "followUp": "跟进", "followUpFailed": "记录失败，请重试", "followUpTitle": "记录跟进", "formBudgetMax": "预算上限", "formBudgetMin": "预算下限", "formDepartureCity": "出发城市", "formDestination": "目的地", "formExpectedDate": "期望日期", "formFollowUpDetail": "跟进内容", "formIntentLevel": "意向程度", "formName": "姓名", "formNextFollowUp": "下次跟进时间（可选）", "formPhone": "手机", "formRemark": "备注", "formSource": "来源", "formTripType": "出游类型", "funnelCustomers": "转客户 {count}", "funnelOrders": "转订单 {count}", "funnelTitle": "本月线索", "funnelTotal": "共 {total} 条",
+      "loadFailed": "加载失败，请重试", "myLeads": "我的线索", "note": "跟进与阶段变更会追加到时间线；无跟进满 7 天自动回公海。", "pool": "公海",
+      "stageContacting": "需求沟通", "stageLost": "已放弃", "stageNew": "新线索", "stagePlaceholder": "阶段（全部）", "stageProposal": "方案确认", "stageQuoting": "报价中", "stageWon": "已成单", "total": "共 {total} 条"
+    },
+    "en": {
+      "actionFailed": "Action failed, please retry", "claim": "Claim", "colAction": "Actions", "colBudget": "Budget", "colCreatedAt": "Created at", "colLead": "Lead", "colOwner": "Owner", "colSourceDestination": "Source/Destination", "colStage": "Stage", "convertCustomer": "To customer", "convertOrder": "To order", "create": "New lead", "createFailed": "Create failed, please retry", "createTitle": "New lead",
+      "description": "Follow-ups and stage changes are appended to the timeline; leads with no follow-up for 7 days return to the pool. Converting to a customer is idempotent.", "empty": "No leads yet",
+      "followUp": "Follow up", "followUpFailed": "Save failed, please retry", "followUpTitle": "Record follow-up", "formBudgetMax": "Budget max", "formBudgetMin": "Budget min", "formDepartureCity": "Departure city", "formDestination": "Destination", "formExpectedDate": "Expected date", "formFollowUpDetail": "Follow-up detail", "formIntentLevel": "Intent level", "formName": "Name", "formNextFollowUp": "Next follow-up (optional)", "formPhone": "Phone", "formRemark": "Remark", "formSource": "Source", "formTripType": "Trip type", "funnelCustomers": "To customers {count}", "funnelOrders": "To orders {count}", "funnelTitle": "This month", "funnelTotal": "{total} total",
+      "loadFailed": "Load failed, please retry", "myLeads": "My leads", "note": "Follow-ups and stage changes are appended to the timeline; leads with no follow-up for 7 days return to the pool.", "pool": "Pool",
+      "stageContacting": "Contacting", "stageLost": "Lost", "stageNew": "New", "stagePlaceholder": "Stage (all)", "stageProposal": "Proposal", "stageQuoting": "Quoting", "stageWon": "Won", "total": "{total} total"
+    }
+  },
+  "receipts": {
+    "zh": {
+      "colAmount": "金额", "colAvailable": "可申请余额", "colConfirmed": "已确认", "colCreatedAt": "创建时间", "colCustomer": "客户", "colName": "项目名称", "colOrderNumber": "订单号", "colPending": "在途", "colSupplier": "供应商", "description": "收付款明细是订单子资源，金额、已确认、在途与可申请余额全部由服务端算好，这里只做展示与筛选。", "empty": "暂无明细", "forbidden": "当前账号没有订单与财务明细的查看权限，请联系管理员开通。", "keywordPlaceholder": "搜索订单号或客户", "loadFailed": "加载失败，请重试", "outstandingAll": "全部结清状态", "outstandingSettled": "仅已结清", "outstandingUnsettled": "仅未结清", "serverComputedHint": "金额与余额由服务端计算，前端不参与任何减法。", "settlementMonthly": "月结", "settlementPerTrip": "单团结算", "tabPayable": "应付明细", "tabReceivable": "应收明细", "total": "共 {total} 条"
+    },
+    "en": {
+      "colAmount": "Amount", "colAvailable": "Applicable", "colConfirmed": "Confirmed", "colCreatedAt": "Created at", "colCustomer": "Customer", "colName": "Item name", "colOrderNumber": "Order no.", "colPending": "Pending", "colSupplier": "Supplier", "description": "Receipts and payments are order sub-resources. Amounts, confirmed, pending and applicable balances are all computed by the server; this page only displays and filters.", "empty": "No lines yet", "forbidden": "You don't have permission to view orders and finance lines. Contact your admin.", "keywordPlaceholder": "Search order no. or customer", "loadFailed": "Load failed, please retry", "outstandingAll": "All settlement states", "outstandingSettled": "Settled only", "outstandingUnsettled": "Unsettled only", "serverComputedHint": "Amounts and balances are computed by the server; no client-side subtraction.", "settlementMonthly": "Monthly", "settlementPerTrip": "Per trip", "tabPayable": "Payables", "tabReceivable": "Receivables", "total": "{total} total"
+    }
+  }
+}

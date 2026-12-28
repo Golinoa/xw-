@@ -1,0 +1,40 @@
+{
+  "applications": {
+    "zh": {
+      "actionFailed": "操作失败，请稍后重试", "colAction": "操作", "colAmount": "金额", "colApplicant": "申请人", "colCustomer": "客户", "colKind": "类型", "colLine": "明细行", "colMethod": "方式", "colOccurredOn": "发生日期", "colOrderNumber": "订单号", "colStatus": "状态", "colStep": "待审批级",
+      "decideApprove": "通过", "decideReject": "驳回", "decideUndo": "撤销终审", "decideWithdraw": "撤回",
+      "description": "收付款申请走两级审批：财务初审 + 管理员终审。禁止自审；撤回只给创建人；申请人只显示「你/其他成员」。", "empty": "暂无申请", "forbidden": "当前账号没有订单查看权限，收付款申请也不可见。",
+      "hintApprove": "通过后如果这是终审，金额会从在途转入已收/已付。", "hintReject": "驳回必须写明原因，创建人据此修改后重新提交。", "hintUndo": "撤销终审会把已确认的金额退回在途，申请回到待管理员终审。", "hintWithdraw": "撤回后会立即释放占用的额度，申请进入已撤回状态，不能再次提交。",
+      "keywordPlaceholder": "搜索订单号或客户", "kindAll": "全部类型", "kindPayment": "付款", "kindReceipt": "收款", "loadFailed": "收付款申请加载失败，请稍后重试",
+      "reasonOptionalPlaceholder": "可留空", "reasonPlaceholder": "请说明本次操作原因", "reasonRequired": "驳回必须填写原因",
+      "statusAll": "全部状态", "stepAdmin": "待管理员终审", "stepFinance": "待财务审批", "total": "共 {total} 条"
+    },
+    "en": {
+      "actionFailed": "Action failed, please retry", "colAction": "Actions", "colAmount": "Amount", "colApplicant": "Applicant", "colCustomer": "Customer", "colKind": "Type", "colLine": "Line item", "colMethod": "Method", "colOccurredOn": "Occurred on", "colOrderNumber": "Order no.", "colStatus": "Status", "colStep": "Approval step",
+      "decideApprove": "Approve", "decideReject": "Reject", "decideUndo": "Undo final", "decideWithdraw": "Withdraw",
+      "description": "Payment requests go through two approval steps: finance review and admin final approval. Self-approval is forbidden; only the creator can withdraw; applicants are shown only as You/Other member.", "empty": "No requests yet", "forbidden": "You don't have permission to view orders, so payment requests are unavailable.",
+      "hintApprove": "If this is the final approval, the amount moves from pending to received/paid.", "hintReject": "Rejection requires a reason so the creator can revise and resubmit.", "hintUndo": "Undoing the final approval returns the confirmed amount to pending and sends the request back to admin review.", "hintWithdraw": "Withdrawing immediately releases the occupied balance; the request becomes withdrawn and cannot be resubmitted.",
+      "keywordPlaceholder": "Search order no. or customer", "kindAll": "All types", "kindPayment": "Payment", "kindReceipt": "Receipt", "loadFailed": "Failed to load requests, please retry",
+      "reasonOptionalPlaceholder": "Can be left blank", "reasonPlaceholder": "Describe this action", "reasonRequired": "A reason is required to reject",
+      "statusAll": "All statuses", "stepAdmin": "Pending admin final", "stepFinance": "Pending finance review", "total": "{total} total"
+    }
+  },
+  "settlements": {
+    "zh": {
+      "actionFailed": "操作失败，请稍后再试", "cancel": "作废", "cancelHint": "作废后批次回到草稿前的状态，被锁定的应付明细重新可结算。", "cancelReasonPlaceholder": "请写作废原因", "cancelReasonRequired": "已确认批次作废必须填写原因", "cancelTitle": "作废结算批次", "candidatesSection": "待结算明细（勾选要结的行）",
+      "colAction": "操作", "colAmount": "结算金额", "colCancelReason": "作废原因", "colCreatedAt": "创建时间", "colItems": "明细数", "colMethod": "方式", "colPeriod": "结算月份", "colStatus": "状态", "colSupplier": "供应商", "confirm": "确认",
+      "create": "新建批次", "createFailed": "保存结算批次失败", "createTitle": "新建结算批次", "description": "批量结算。金额一律用服务端返回值，页面不重算「还能结多少」，否则会重复结算。", "detail": "详情", "detailFailed": "结算详情加载失败", "detailLoading": "正在加载结算详情…", "detailTitle": "结算批次详情", "empty": "暂无结算批次", "forbidden": "当前账号没有财务办理权限，无法查看结算批次。",
+      "itemAmount": "本次金额", "itemLocked": "已锁定", "itemName": "应付项目", "itemNo": "否", "itemOrder": "订单号", "itemRemaining": "可结余额", "itemsSection": "结算明细", "itemYes": "是",
+      "loadFailed": "结算批次加载失败，请稍后重试", "noCandidates": "该供应商暂无待结算明细", "periodPlaceholder": "选择结算月份", "selectedTotal": "合计 {total}", "selectItemsRequired": "请至少勾选一条待结算明细",
+      "statusCancelled": "已作废", "statusConfirmed": "已确认", "statusDraft": "草稿", "statusPlaceholder": "按状态筛选", "supplierPlaceholder": "按供应商筛选", "total": "共 {total} 条"
+    },
+    "en": {
+      "actionFailed": "Action failed, please retry", "cancel": "Cancel batch", "cancelHint": "Cancelling returns the batch to its pre-confirm state and unlocks its payable lines.", "cancelReasonPlaceholder": "Enter the cancellation reason", "cancelReasonRequired": "A reason is required to cancel a confirmed batch", "cancelTitle": "Cancel settlement batch", "candidatesSection": "Payable lines to settle (select the rows)",
+      "colAction": "Actions", "colAmount": "Amount", "colCancelReason": "Cancel reason", "colCreatedAt": "Created at", "colItems": "Lines", "colMethod": "Method", "colPeriod": "Month", "colStatus": "Status", "colSupplier": "Supplier", "confirm": "Confirm",
+      "create": "New batch", "createFailed": "Failed to save the settlement batch", "createTitle": "New settlement batch", "description": "Batch settlement. All amounts come from the server; the page never recomputes remaining amounts to avoid double settling.", "detail": "Details", "detailFailed": "Failed to load settlement details", "detailLoading": "Loading settlement details...", "detailTitle": "Settlement batch details", "empty": "No settlement batches yet", "forbidden": "You don't have finance permission to view settlement batches.",
+      "itemAmount": "Amount to settle", "itemLocked": "Locked", "itemName": "Payable item", "itemNo": "No", "itemOrder": "Order no.", "itemRemaining": "Remaining", "itemsSection": "Settlement lines", "itemYes": "Yes",
+      "loadFailed": "Failed to load settlement batches, please retry", "noCandidates": "This supplier has no payable lines to settle", "periodPlaceholder": "Select settlement month", "selectedTotal": "Total {total}", "selectItemsRequired": "Select at least one payable line",
+      "statusCancelled": "Cancelled", "statusConfirmed": "Confirmed", "statusDraft": "Draft", "statusPlaceholder": "Filter by status", "supplierPlaceholder": "Filter by supplier", "total": "{total} total"
+    }
+  }
+}
