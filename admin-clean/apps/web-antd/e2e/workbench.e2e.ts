@@ -25,19 +25,19 @@ test('管理员登录后工作台显示目标页账户徽标与业务身份', as
   );
 });
 
-test('管理员能看到成员与邀请面板（视觉隐藏但语义存在）', async ({ page }) => {
+test('管理员能看到员工账户管理面板（视觉隐藏但语义存在）', async ({ page }) => {
   await installAuthStub(page);
 
   await page.goto('/auth/login');
   await signIn(page);
 
-  const panel = page.getByText('成员与邀请');
+  const panel = page.getByText('员工账户管理');
   await expect(panel).toHaveCount(1);
   await expect(panel).toBeAttached();
-  await expect(page.getByLabel('invite-email')).toBeAttached();
+  await expect(page.getByLabel('member-email')).toBeAttached();
 });
 
-test('业务操作员看不到成员与邀请面板', async ({ page }) => {
+test('业务操作员看不到员工账户管理面板', async ({ page }) => {
   await installAuthStub(page, {
     memberships: [
       { organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'operator' },
@@ -49,7 +49,7 @@ test('业务操作员看不到成员与邀请面板', async ({ page }) => {
 
   await expect(page.locator('.oms-navbar-account .badge')).toHaveText('业务操作员');
   await expect(page.getByTestId('workbench-role')).toHaveAttribute('data-role', 'operator');
-  await expect(page.getByText('成员与邀请')).toHaveCount(0);
+  await expect(page.getByText('员工账户管理')).toHaveCount(0);
 });
 
 test('未加入任何公司的账号进到工作台并看到提示，而不是被踢出登录', async ({ page }) => {
