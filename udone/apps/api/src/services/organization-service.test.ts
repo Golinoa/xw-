@@ -17,29 +17,45 @@ const bindings = environment as unknown as ApiEnvironment['Bindings'];
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Supabase organization repository request context', () => {
-  it('sends the verified organization and caller token when listing its members', async () => {
-    // 成员列表现在是两次请求：先取成员行，再取显示名。每次都要新的 Response body。
-    const fetcher = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify([{ user_id: 'user-one', role: 'admin', status: 'active' }]), {
+  it('reads members with email and join time through one organization-scoped RPC', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            user_id: 'user-one',
+            email: 'admin@example.test',
+            display_name: '张三',
+            role: 'admin',
+            status: 'active',
+            created_at: '2026-12-01T00:00:00.000Z',
+          },
+        ]),
+        {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
-        }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify([{ user_id: 'user-one', display_name: '张三' }]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      );
+        },
+      ),
+    );
     vi.stubGlobal('fetch', fetcher);
 
     const repository = createSupabaseOrganizationRepository(environment, 'caller-token');
     await expect(repository.listMembers('org-one')).resolves.toEqual([
-      { userId: 'user-one', role: 'admin', status: 'active', displayName: '张三' },
+      {
+        userId: 'user-one',
+        role: 'admin',
+        status: 'active',
+        email: 'admin@example.test',
+        displayName: '张三',
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
     ]);
 
+    expect(String(fetcher.mock.calls[0][0])).toBe(
+      'https://fixture.supabase.co/rest/v1/rpc/list_organization_member_accounts',
+    );
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+      requested_organization_id: 'org-one',
+    });
     const headers = new Headers(fetcher.mock.calls[0][1]?.headers);
     expect(headers.get('Authorization')).toBe('Bearer caller-token');
     expect(headers.get('X-Organization-ID')).toBe('org-one');
@@ -105,34 +121,43 @@ describe('Supabase organization repository request context', () => {
     await expect(repository.findMembership('user-one', 'org-two')).resolves.toBeNull();
   });
 
-  it('omits displayName for members whose display name is null', async () => {
+  it('omits displayName, email and createdAt when the database returns null/empty values', async () => {
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          new Response(
-            JSON.stringify([
-              { user_id: 'user-one', role: 'admin', status: 'active' },
-              { user_id: 'user-two', role: 'finance', status: 'disabled' },
-            ]),
-            { status: 200 },
-          ),
-        )
-        .mockResolvedValueOnce(
-          new Response(
-            JSON.stringify([
-              { user_id: 'user-one', display_name: '张三' },
-              { user_id: 'user-two', display_name: null },
-            ]),
-            { status: 200 },
-          ),
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              user_id: 'user-one',
+              email: '',
+              display_name: '张三',
+              role: 'admin',
+              status: 'active',
+              created_at: '2026-12-01T00:00:00.000Z',
+            },
+            {
+              user_id: 'user-two',
+              email: null,
+              display_name: null,
+              role: 'finance',
+              status: 'disabled',
+              created_at: null,
+            },
+          ]),
+          { status: 200 },
         ),
+      ),
     );
     const repository = createSupabaseOrganizationRepository(environment, 'caller-token');
 
     await expect(repository.listMembers('org-one')).resolves.toEqual([
-      { userId: 'user-one', role: 'admin', status: 'active', displayName: '张三' },
+      {
+        userId: 'user-one',
+        role: 'admin',
+        status: 'active',
+        displayName: '张三',
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
       { userId: 'user-two', role: 'finance', status: 'disabled' },
     ]);
   });

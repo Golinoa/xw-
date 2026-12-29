@@ -8,8 +8,12 @@ import { ApiHttpError } from '../../middleware/error-handler';
 import {
   acceptInvitation,
   createInvitation,
+  createMember,
+  deleteMember,
+  getMember,
   listInvitations,
   resendInvitation,
+  resetMemberPassword,
   revokeInvitation,
   updateMember,
 } from './member-service';
@@ -19,6 +23,10 @@ vi.mock('./member-service', async () => {
   return {
     ...actual,
     createInvitation: vi.fn(),
+    createMember: vi.fn(),
+    deleteMember: vi.fn(),
+    getMember: vi.fn(),
+    resetMemberPassword: vi.fn(),
     updateMember: vi.fn(),
     acceptInvitation: vi.fn(),
     listInvitations: vi.fn(),
@@ -78,6 +86,10 @@ function post(path: string, body: unknown, headers: Record<string, string> = jso
 
 beforeEach(() => {
   vi.mocked(createInvitation).mockReset();
+  vi.mocked(createMember).mockReset();
+  vi.mocked(deleteMember).mockReset();
+  vi.mocked(getMember).mockReset();
+  vi.mocked(resetMemberPassword).mockReset();
   vi.mocked(updateMember).mockReset();
   vi.mocked(acceptInvitation).mockReset();
   vi.mocked(listInvitations).mockReset();
@@ -484,6 +496,196 @@ describe('member routes 的邀请历史', () => {
       },
     });
     expect(resendInvitation).toHaveBeenCalledWith(env, 'valid-token', ORG, 'invite-1');
+  });
+
+  it('creates an employee account with email and initial password and returns 201', async () => {
+    vi.mocked(createMember).mockResolvedValue({
+      userId: 'user-9',
+      email: 'staff@example.test',
+      displayName: '张三',
+      role: 'sales',
+      status: 'active',
+      createdAt: '2026-12-29T08:00:00.000Z',
+    });
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members`,
+      post(`/api/organizations/${ORG}/members`, {
+        email: 'Staff@Example.test',
+        password: 'InitPass!234',
+        role: 'sales',
+        displayName: ' 张三 ',
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({
+      member: {
+        userId: 'user-9',
+        email: 'staff@example.test',
+        displayName: '张三',
+        role: 'sales',
+        status: 'active',
+        createdAt: '2026-12-29T08:00:00.000Z',
+      },
+    });
+    expect(createMember).toHaveBeenCalledWith(
+      env,
+      'valid-token',
+      ORG,
+      'staff@example.test',
+      'InitPass!234',
+      'sales',
+      '张三',
+    );
+  });
+
+  it('rejects a too-short initial password at the contract boundary', async () => {
+    const { testApp, env } = setup();
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members`,
+      post(`/api/organizations/${ORG}/members`, {
+        email: 'staff@example.test',
+        password: 'short',
+        role: 'sales',
+      }),
+      env,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: ERROR_CODES.VALIDATION_ERROR,
+      details: { issues: [{ path: 'password', code: 'too_small' }] },
+    });
+    expect(createMember).not.toHaveBeenCalled();
+  });
+
+  it('refuses account creation without member.manage', async () => {
+    const { testApp, env } = setup(operator);
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members`,
+      post(`/api/organizations/${ORG}/members`, {
+        email: 'staff@example.test',
+        password: 'InitPass!234',
+        role: 'sales',
+      }),
+      env,
+    );
+    expect(response.status).toBe(403);
+    expect(createMember).not.toHaveBeenCalled();
+  });
+
+  it('returns one member detail to a manager and to a read-only member', async () => {
+    const member = {
+      userId: 'user-2',
+      email: 'sales@example.test',
+      displayName: '销售甲',
+      role: 'sales' as const,
+      status: 'active' as const,
+      createdAt: '2026-12-29T08:00:00.000Z',
+    };
+    vi.mocked(getMember).mockResolvedValue(member);
+    const { testApp, env } = setup();
+    const adminResponse = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2`,
+      { method: 'GET', headers: authHeaders },
+      env,
+    );
+    expect(adminResponse.status).toBe(200);
+    expect(await adminResponse.json()).toEqual({ member });
+    expect(getMember).toHaveBeenCalledWith(env, 'valid-token', ORG, 'user-2');
+
+    const reader: AuthContext = { ...operator, permissions: ['organization.read'] };
+    const readerSetup = setup(reader);
+    const readerResponse = await readerSetup.testApp.request(
+      `/api/organizations/${ORG}/members/user-2`,
+      { method: 'GET', headers: authHeaders },
+      readerSetup.env,
+    );
+    expect(readerResponse.status).toBe(200);
+  });
+
+  it('refuses member details to a member without organization.read or member.manage', async () => {
+    const { testApp, env } = setup(operator);
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2`,
+      { method: 'GET', headers: authHeaders },
+      env,
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      code: ERROR_CODES.FORBIDDEN,
+      message: 'You do not have permission to read members',
+    });
+    expect(getMember).not.toHaveBeenCalled();
+  });
+
+  it('resets a member password and returns only the user id', async () => {
+    vi.mocked(resetMemberPassword).mockResolvedValue({ userId: 'user-2' });
+    const { testApp, env } = setup();
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2/reset-password`,
+      post(`/api/organizations/${ORG}/members/user-2/reset-password`, {
+        password: 'NewPass!234',
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ userId: 'user-2' });
+    expect(resetMemberPassword).toHaveBeenCalledWith(
+      env,
+      'valid-token',
+      ORG,
+      'user-2',
+      'NewPass!234',
+    );
+  });
+
+  it('rejects a too-short reset password before calling the service', async () => {
+    const { testApp, env } = setup();
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2/reset-password`,
+      post(`/api/organizations/${ORG}/members/user-2/reset-password`, { password: 'short' }),
+      env,
+    );
+    expect(response.status).toBe(400);
+    expect(resetMemberPassword).not.toHaveBeenCalled();
+  });
+
+  it('refuses password resets without member.manage', async () => {
+    const { testApp, env } = setup(operator);
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2/reset-password`,
+      post(`/api/organizations/${ORG}/members/user-2/reset-password`, { password: 'NewPass!234' }),
+      env,
+    );
+    expect(response.status).toBe(403);
+    expect(resetMemberPassword).not.toHaveBeenCalled();
+  });
+
+  it('soft-deletes a member and returns the deleted user id', async () => {
+    vi.mocked(deleteMember).mockResolvedValue({ deletedUserId: 'user-2' });
+    const { testApp, env } = setup();
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2`,
+      { method: 'DELETE', headers: authHeaders },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deletedUserId: 'user-2' });
+    expect(deleteMember).toHaveBeenCalledWith(env, 'valid-token', ORG, 'user-2');
+  });
+
+  it('refuses deleting a member without member.manage', async () => {
+    const { testApp, env } = setup(operator);
+    const response = await testApp.request(
+      `/api/organizations/${ORG}/members/user-2`,
+      { method: 'DELETE', headers: authHeaders },
+      env,
+    );
+    expect(response.status).toBe(403);
+    expect(deleteMember).not.toHaveBeenCalled();
   });
 
   it('forwards the display name when the update asks for one', async () => {

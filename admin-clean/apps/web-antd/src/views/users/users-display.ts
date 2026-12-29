@@ -1,14 +1,13 @@
 import type { OrganizationMember } from '@erp/contracts';
 
-import { ROLE_AUTHORIZATION } from '@erp/contracts';
+import { MEMBER_PASSWORD_MIN_LENGTH, ROLE_AUTHORIZATION } from '@erp/contracts';
 
 /**
  * 用户（成员）页的纯逻辑。
  *
- * 契约只给了 memberListResponseSchema{members[]} + inviteMember + updateMember，
- * 没有用户 CRUD，也没有成员邮箱与创建时间。页面按契约能做的只有三件事：
- * 列出成员、按角色筛选、邀请/调整角色与启停。任何「新建用户账号」「重置他人密码」
- * 都没有对应端点，一律不实现。
+ * 管理员直接写邮箱 + 初始密码创建员工账户（不发送邀请/验证码），并支持列表搜索、
+ * 详情查看、编辑资料与角色、重置密码、禁用/启用与软删除；接口契约见
+ * packages/contracts/src/members.ts。
  */
 
 /** 角色下拉的固定顺序，与 ROLE_AUTHORIZATION 的键一致（admin 在前）。 */
@@ -24,7 +23,7 @@ export interface MemberFilters {
   status: '' | (typeof MEMBER_STATUS_OPTIONS)[number];
 }
 
-/** 成员没有邮箱，能搜索的只有显示名与用户 ID。 */
+/** 关键词匹配显示名、邮箱与用户 ID（邮箱仅管理员可见，缺失时自动跳过该字段）。 */
 export function filterMembers(
   members: readonly OrganizationMember[],
   filters: MemberFilters,
@@ -35,7 +34,10 @@ export function filterMembers(
     if (filters.status && member.status !== filters.status) return false;
     if (!needle) return true;
     const name = (member.displayName ?? '').toLowerCase();
-    return name.includes(needle) || member.userId.toLowerCase().includes(needle);
+    const email = (member.email ?? '').toLowerCase();
+    return (
+      name.includes(needle) || email.includes(needle) || member.userId.toLowerCase().includes(needle)
+    );
   });
 }
 
@@ -198,6 +200,30 @@ export function needsDisableConfirm(
   return member.status === 'active' && nextStatus === 'disabled';
 }
 
+
+export type MemberPasswordError = 'mismatch' | 'required' | 'tooShort';
+
+/**
+ * 管理员新建账户/重置密码时的本地校验。
+ * 与契约 memberPasswordSchema 的最小长度一致；真正的判定仍在服务端。
+ */
+export function validateMemberPassword(
+  password: string,
+  confirm: string,
+): MemberPasswordError | null {
+  if (!password) return 'required';
+  if (password.length < MEMBER_PASSWORD_MIN_LENGTH) return 'tooShort';
+  if (password !== confirm) return 'mismatch';
+  return null;
+}
+
+/** 删除按钮对当前登录管理员自身禁用；服务端也会以 MEMBER_SELF_DELETE 拒绝。 */
+export function isSelfMember(
+  member: Pick<OrganizationMember, 'userId'>,
+  currentUserId: string | undefined,
+): boolean {
+  return Boolean(currentUserId) && member.userId === currentUserId;
+}
 
 /**
  * 「所属公司」列的展示文本。

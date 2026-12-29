@@ -1,4 +1,4 @@
-import type { AuthRole } from '@erp/contracts';
+import type { AuthRole, ErrorCode, OrganizationMember } from '@erp/contracts';
 import { ERROR_CODES } from '@erp/contracts';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
@@ -6,6 +6,217 @@ import { RestConflictError, RestRequestError, createRestClient } from '../../lib
 
 type MemberRole = AuthRole;
 type MemberStatus = 'active' | 'disabled';
+
+/** 管理员禁用/删除账户时让 Auth 侧也拒绝登录；启用时用 `none` 解除。 */
+const AUTH_BAN_DURATION = '876000h';
+
+type RpcOptions = {
+  conflict?: { code: ErrorCode; message: string };
+};
+
+type MemberAccountRpcRow = {
+  user_id: string;
+  email: string | null;
+  display_name: string | null;
+  role: AuthRole;
+  status: MemberStatus;
+  created_at: string | null;
+};
+
+function toMemberAccount(row: MemberAccountRpcRow, fallbackEmail?: string): OrganizationMember {
+  const email = row.email ?? fallbackEmail;
+  return {
+    userId: row.user_id,
+    role: row.role,
+    status: row.status,
+    ...(email ? { email } : {}),
+    ...(row.display_name ? { displayName: row.display_name } : {}),
+    ...(row.created_at ? { createdAt: row.created_at } : {}),
+  };
+}
+
+type AuthCreateOutcome =
+  | { kind: 'created'; userId: string }
+  | { kind: 'email_taken' }
+  | { kind: 'password_rejected' }
+  | { kind: 'rejected' }
+  | { kind: 'unavailable' };
+
+type AuthUpdateOutcome =
+  | { kind: 'ok' }
+  | { kind: 'not_found' }
+  | { kind: 'password_rejected' }
+  | { kind: 'rejected' }
+  | { kind: 'unavailable' };
+
+function authFailure(kind: Exclude<AuthUpdateOutcome['kind'], 'ok'> | 'email_taken'): ApiHttpError {
+  switch (kind) {
+    case 'email_taken': {
+      return new ApiHttpError(
+        409,
+        ERROR_CODES.MEMBER_EMAIL_IN_USE,
+        'This email is already in use by another account',
+      );
+    }
+    case 'not_found': {
+      return new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Member account no longer exists');
+    }
+    case 'password_rejected': {
+      return new ApiHttpError(
+        400,
+        ERROR_CODES.MEMBER_PASSWORD_REJECTED,
+        'The password was rejected',
+      );
+    }
+    case 'rejected': {
+      return new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        'The account request was rejected',
+      );
+    }
+    default: {
+      return new ApiHttpError(
+        503,
+        ERROR_CODES.INTERNAL_ERROR,
+        'The account service is unavailable',
+      );
+    }
+  }
+}
+
+function firstText(payload: null | Record<string, unknown>, keys: readonly string[]): string {
+  if (!payload) return '';
+  for (const key of keys) {
+    const value = payload[key];
+    if (typeof value === 'string' && value) return value;
+  }
+  return '';
+}
+
+function authErrorCodeAndMessage(payload: null | Record<string, unknown>): {
+  code: string;
+  message: string;
+} {
+  return {
+    code: firstText(payload, ['error_code', 'code']),
+    message: firstText(payload, ['msg', 'message', 'error_description']),
+  };
+}
+
+/**
+ * 创建 GoTrue 账号。使用 service_role 令牌（与既有建号降级路径一致），
+ * `email_confirm: true` 保证管理员直接写邮箱+密码后即可登录，不发送验证邮件。
+ */
+async function createAuthAccount(
+  environment: ApiEnvironment['Bindings'],
+  email: string,
+  password: string,
+): Promise<AuthCreateOutcome> {
+  const serviceKey = environment.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey) return { kind: 'unavailable' };
+  let response: Response;
+  try {
+    response = await createRestClient(environment, '').auth('/auth/v1/admin/users', {
+      method: 'POST',
+      apiKey: serviceKey,
+      bearer: serviceKey,
+      body: { email, password, email_confirm: true },
+    });
+  } catch {
+    return { kind: 'unavailable' };
+  }
+  const payload = (await response.json().catch(() => null)) as null | Record<string, unknown>;
+  if (response.ok) {
+    const id = firstText(payload, ['id']);
+    return id ? { kind: 'created', userId: id } : { kind: 'unavailable' };
+  }
+  if ([400, 409, 422].includes(response.status)) {
+    const { code, message } = authErrorCodeAndMessage(payload);
+    if (code === 'email_exists' || /already.*(registered|exists)/i.test(message)) {
+      return { kind: 'email_taken' };
+    }
+    if (code === 'weak_password' || /password/i.test(message)) {
+      return { kind: 'password_rejected' };
+    }
+    return { kind: 'rejected' };
+  }
+  return { kind: 'unavailable' };
+}
+
+/** 更新 GoTrue 账号（改密 / 解除封禁 / 改确认状态）。 */
+async function updateAuthAccount(
+  environment: ApiEnvironment['Bindings'],
+  userId: string,
+  patch: Record<string, unknown>,
+): Promise<AuthUpdateOutcome> {
+  const serviceKey = environment.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey) return { kind: 'unavailable' };
+  let response: Response;
+  try {
+    response = await createRestClient(environment, '').auth(
+      `/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+      {
+        method: 'PUT',
+        apiKey: serviceKey,
+        bearer: serviceKey,
+        body: patch,
+      },
+    );
+  } catch {
+    return { kind: 'unavailable' };
+  }
+  const payload = (await response.json().catch(() => null)) as null | Record<string, unknown>;
+  if (response.ok) return { kind: 'ok' };
+  if (response.status === 404) return { kind: 'not_found' };
+  if ([400, 422].includes(response.status)) {
+    const { code, message } = authErrorCodeAndMessage(payload);
+    if (code === 'weak_password' || /password/i.test(message)) {
+      return { kind: 'password_rejected' };
+    }
+    return { kind: 'rejected' };
+  }
+  return { kind: 'unavailable' };
+}
+
+async function deleteAuthAccount(
+  environment: ApiEnvironment['Bindings'],
+  userId: string,
+): Promise<boolean> {
+  const serviceKey = environment.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    const response = await createRestClient(environment, '').auth(
+      `/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+      {
+        method: 'DELETE',
+        apiKey: serviceKey,
+        bearer: serviceKey,
+      },
+    );
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 同步成员启停到 Auth 侧封禁状态，使用户停用/删除后连密码登录也过不去。
+ * 数据库成员状态仍是访问控制权威；Auth 同步失败只记日志，不回滚已完成的成员状态。
+ */
+async function syncAuthBanStatus(
+  environment: ApiEnvironment['Bindings'],
+  userId: string,
+  banned: boolean,
+): Promise<boolean> {
+  const outcome = await updateAuthAccount(environment, userId, {
+    ban_duration: banned ? AUTH_BAN_DURATION : 'none',
+  });
+  if (outcome.kind === 'ok') return true;
+  console.warn(
+    `[member-auth-sync] account status not synced userId=${userId} kind=${outcome.kind}`,
+  );
+  return false;
+}
 type Invitation = {
   id: string;
   status: 'pending';
@@ -23,6 +234,7 @@ async function rpc<T>(
   name: string,
   payload: unknown,
   organizationId?: string,
+  options: RpcOptions = {},
 ): Promise<T> {
   const client = createRestClient(environment, token);
   try {
@@ -35,8 +247,8 @@ async function rpc<T>(
     if (cause instanceof RestConflictError) {
       throw new ApiHttpError(
         409,
-        ERROR_CODES.CONFLICT,
-        'An invitation already exists for this email',
+        options.conflict?.code ?? ERROR_CODES.CONFLICT,
+        options.conflict?.message ?? 'An invitation already exists for this email',
       );
     }
     if (cause instanceof RestRequestError) {
@@ -56,6 +268,13 @@ async function rpc<T>(
       if (upstreamCode === '23514' && /already accepted/i.test(upstreamMessage)) {
         // 撤销一条已被接受的邀请：人在成员表里了，撤邀请撤不掉人，只能如实告诉管理员。
         throw new ApiHttpError(409, ERROR_CODES.CONFLICT, 'The invitation was already accepted');
+      }
+      if (upstreamCode === '23514' && /cannot delete your own account/i.test(upstreamMessage)) {
+        throw new ApiHttpError(
+          409,
+          ERROR_CODES.MEMBER_SELF_DELETE,
+          'You cannot delete your own account',
+        );
       }
       if (upstreamCode === '23514' || upstreamCode === '22023') {
         // 走到这里说明契约里合法的岗位被数据库拒了：
@@ -239,6 +458,163 @@ export async function createInvitation(
   };
 }
 
+export async function createMember(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+  organizationId: string,
+  email: string,
+  password: string,
+  role: MemberRole,
+  displayName?: string,
+): Promise<OrganizationMember> {
+  let userId: string;
+  let reusedDeletedAccount = false;
+  const created = await createAuthAccount(environment, email, password);
+  if (created.kind === 'created') {
+    userId = created.userId;
+  } else if (created.kind === 'email_taken') {
+    // 只有本组织此前软删除、且没有其他组织有效成员关系的员工账号允许复用。
+    // 其他情况一律 MEMBER_EMAIL_IN_USE，不能抢改别人账号的密码。
+    const reclaimable = await rpc<Array<{ user_id: string }>>(
+      environment,
+      token,
+      'find_reclaimable_member_account',
+      {
+        requested_organization_id: organizationId,
+        requested_email: email,
+      },
+      organizationId,
+    );
+    const candidate = reclaimable[0]?.user_id;
+    if (!candidate) {
+      throw authFailure('email_taken');
+    }
+    const updated = await updateAuthAccount(environment, candidate, {
+      password,
+      ban_duration: 'none',
+      email_confirm: true,
+    });
+    if (updated.kind !== 'ok') throw authFailure(updated.kind);
+    userId = candidate;
+    reusedDeletedAccount = true;
+  } else {
+    throw authFailure(created.kind);
+  }
+
+  try {
+    const rows = await rpc<MemberAccountRpcRow[]>(
+      environment,
+      token,
+      'create_organization_member_account',
+      {
+        requested_organization_id: organizationId,
+        requested_user_id: userId,
+        requested_role: role,
+        requested_display_name: displayName ?? null,
+      },
+      organizationId,
+      {
+        conflict: {
+          code: ERROR_CODES.MEMBER_EMAIL_IN_USE,
+          message: 'This email is already a member of the organization',
+        },
+      },
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new ApiHttpError(500, ERROR_CODES.INTERNAL_ERROR, 'Member could not be created');
+    }
+    return toMemberAccount(row, email);
+  } catch (cause) {
+    // 跨系统两阶段写的补偿：Auth 账号已建/已改密但成员行没写成时，
+    // 新账号删掉、复用账号重新封禁，避免留下能登录却没有公司的半成品。
+    if (reusedDeletedAccount) {
+      await syncAuthBanStatus(environment, userId, true);
+    } else if (!(await deleteAuthAccount(environment, userId))) {
+      console.error(`[member-provision] orphan auth user userId=${userId}`);
+    }
+    throw cause;
+  }
+}
+
+export async function getMember(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+  organizationId: string,
+  userId: string,
+): Promise<OrganizationMember> {
+  const rows = await rpc<MemberAccountRpcRow[]>(
+    environment,
+    token,
+    'get_organization_member_account',
+    {
+      requested_organization_id: organizationId,
+      requested_user_id: userId,
+    },
+    organizationId,
+  );
+  const row = rows[0];
+  if (!row) throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Member not found');
+  return toMemberAccount(row);
+}
+
+export async function resetMemberPassword(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+  organizationId: string,
+  userId: string,
+  password: string,
+): Promise<{ userId: string }> {
+  // 先经数据库函数确认目标属于本组织且未删除、调用者有权管理，再碰 Auth Admin。
+  await getMember(environment, token, organizationId, userId);
+  const updated = await updateAuthAccount(environment, userId, { password });
+  if (updated.kind !== 'ok') throw authFailure(updated.kind);
+  try {
+    await rpc<unknown>(
+      environment,
+      token,
+      'record_member_password_reset',
+      {
+        requested_organization_id: organizationId,
+        requested_user_id: userId,
+      },
+      organizationId,
+    );
+  } catch (cause) {
+    // 密码已经改成；审计落库失败不能谎报失败让管理员重复操作，但必须留服务端日志。
+    console.error(
+      `[member-password-reset] audit failed userId=${userId} reason=${
+        cause instanceof Error ? cause.message : 'unknown'
+      }`,
+    );
+  }
+  return { userId };
+}
+
+export async function deleteMember(
+  environment: ApiEnvironment['Bindings'],
+  token: string,
+  organizationId: string,
+  userId: string,
+): Promise<{ deletedUserId: string }> {
+  const rows = await rpc<Array<{ user_id: string; status: MemberStatus; deleted_at: string }>>(
+    environment,
+    token,
+    'soft_delete_organization_member',
+    {
+      requested_organization_id: organizationId,
+      requested_user_id: userId,
+    },
+    organizationId,
+  );
+  const row = rows[0];
+  if (!row) {
+    throw new ApiHttpError(500, ERROR_CODES.INTERNAL_ERROR, 'Member could not be deleted');
+  }
+  await syncAuthBanStatus(environment, userId, true);
+  return { deletedUserId: row.user_id };
+}
+
 export async function updateMember(
   environment: ApiEnvironment['Bindings'],
   token: string,
@@ -281,6 +657,9 @@ export async function updateMember(
     );
     if (renamed) member.displayName = renamed;
   }
+  // 停用后同步封禁 Auth 账号、启用时解除封禁：数据库成员状态仍是访问控制权威，
+  // 但封禁能让停用/删除账户在登录入口就直接失败，而不是先拿到会话再看到「无公司」。
+  await syncAuthBanStatus(environment, userId, status === 'disabled');
   return member;
 }
 

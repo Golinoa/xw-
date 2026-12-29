@@ -11,7 +11,7 @@
 import type {
   AuthContext,
   AuthRole,
-  OrganizationInvitation,
+  OrganizationMember,
   OrganizationMembership,
 } from '@erp/contracts';
 
@@ -559,23 +559,68 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function createInvitation(
-    email: string,
-    role: AuthRole,
-  ): Promise<null | OrganizationInvitation> {
+  /** 管理员直接为员工创建登录账号（邮箱 + 初始密码，不发送邀请/验证码）。 */
+  async function createMember(input: {
+    displayName?: string;
+    email: string;
+    password: string;
+    role: AuthRole;
+  }): Promise<null | OrganizationMember> {
     const organizationId = currentOrganization.value?.organizationId;
     if (!organizationId) {
+      lastSessionError.value = new ApiClientError('ORG_CONTEXT_REQUIRED', '请先选择公司', 400);
       return null;
     }
+    const body: { displayName?: string; email: string; password: string; role: AuthRole } = {
+      email: input.email,
+      password: input.password,
+      role: input.role,
+    };
+    if (input.displayName !== undefined) body.displayName = input.displayName;
     try {
-      const result = await api.call('inviteMember', {
-        body: { email, role },
+      const result = await api.call('createMember', {
+        body,
         params: { id: organizationId },
       });
-      return result.invitation;
+      return result.member;
     } catch (error) {
       lastSessionError.value = toSessionError(error);
       return null;
+    }
+  }
+
+  async function resetMemberPassword(userId: string, password: string): Promise<boolean> {
+    const organizationId = currentOrganization.value?.organizationId;
+    if (!organizationId) {
+      lastSessionError.value = new ApiClientError('ORG_CONTEXT_REQUIRED', '请先选择公司', 400);
+      return false;
+    }
+    try {
+      await api.call('resetMemberPassword', {
+        body: { password },
+        params: { id: organizationId, userId },
+      });
+      return true;
+    } catch (error) {
+      lastSessionError.value = toSessionError(error);
+      return false;
+    }
+  }
+
+  async function deleteMember(userId: string): Promise<boolean> {
+    const organizationId = currentOrganization.value?.organizationId;
+    if (!organizationId) {
+      lastSessionError.value = new ApiClientError('ORG_CONTEXT_REQUIRED', '请先选择公司', 400);
+      return false;
+    }
+    try {
+      await api.call('deleteMember', {
+        params: { id: organizationId, userId },
+      });
+      return true;
+    } catch (error) {
+      lastSessionError.value = toSessionError(error);
+      return false;
     }
   }
 
@@ -693,8 +738,9 @@ export const useAuthStore = defineStore('auth', () => {
     api,
     applyDisplayName,
     authLogin,
-    createInvitation,
+    createMember,
     currentOrganization,
+    deleteMember,
     dispose,
     fetchUserInfo,
     initialize,
@@ -707,6 +753,7 @@ export const useAuthStore = defineStore('auth', () => {
     memberships,
     notice,
     recoveryMode,
+    resetMemberPassword,
     resetPassword,
     session,
     setInitialPassword,

@@ -1,4 +1,4 @@
-﻿{
+{
   "activityColAction": "动作",
   "activityColActor": "操作者",
   "activityColObject": "对象",
@@ -91,6 +91,12 @@
   "remindersReturning": "当周下团",
   "remindersTitle": "本周提醒",
   "remindersUnpaid": "未付款",
+  "roleMetrics": {
+    "orderCount": "订单数",
+    "receivedAmount": "已收款",
+    "sealedCount": "已封团",
+    "uncollectedAmount": "未收款"
+  },
   "roleMetrics.orderCount": "订单数",
   "roleMetrics.receivedAmount": "已收款",
   "roleMetrics.sealedCount": "已封团",

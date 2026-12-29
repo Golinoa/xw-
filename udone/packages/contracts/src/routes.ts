@@ -467,15 +467,21 @@ import {
 import {
   acceptInvitationResponseSchema,
   createOrganizationInvitationRequestSchema,
+  createOrganizationMemberRequestSchema,
   invitationParamsSchema,
   invitationResponseSchema,
+  memberCreatedResponseSchema,
+  memberDeletedResponseSchema,
+  memberDetailResponseSchema,
   memberListResponseSchema,
+  memberPasswordResetResponseSchema,
   memberUpdateResponseSchema,
   organizationInvitationListResponseSchema,
+  resetMemberPasswordRequestSchema,
   revokeInvitationResponseSchema,
   updateOrganizationMemberRequestSchema,
 } from './members';
-import { meResponseSchema } from './organizations';
+import { meResponseSchema, memberParamsSchema } from './organizations';
 import {
   profileResponseSchema,
   updateMyProfileRequestSchema,
@@ -718,6 +724,37 @@ export const ROUTES = {
     method: 'GET',
     path: '/api/organizations/:id/members',
     response: memberListResponseSchema,
+  }),
+  /**
+   * 管理员直接创建员工账户：邮箱 + 初始密码（不发送邀请邮件/验证码）。
+   * 返回的 member 带 email/createdAt/displayName，密码永不回显。
+   */
+  createMember: defineRoute({
+    method: 'POST',
+    path: '/api/organizations/:id/members',
+    request: createOrganizationMemberRequestSchema,
+    response: memberCreatedResponseSchema,
+  }),
+  /** 员工账户详情：邮箱仅对 member.manage 可见。 */
+  getMember: defineRoute({
+    method: 'GET',
+    path: '/api/organizations/:id/members/:userId',
+    request: memberParamsSchema,
+    response: memberDetailResponseSchema,
+  }),
+  /** 管理员重置他人密码：只写 Auth，密码永不回显/落审计。 */
+  resetMemberPassword: defineRoute({
+    method: 'POST',
+    path: '/api/organizations/:id/members/:userId/reset-password',
+    request: resetMemberPasswordRequestSchema,
+    response: memberPasswordResetResponseSchema,
+  }),
+  /** 软删除员工账户：成员行保留历史（deleted_at），历史业务数据不断链。 */
+  deleteMember: defineRoute({
+    method: 'DELETE',
+    path: '/api/organizations/:id/members/:userId',
+    request: memberParamsSchema,
+    response: memberDeletedResponseSchema,
   }),
   /** 组织级角色权限矩阵：读优先租户覆盖，回退全局默认。 */
   getRolePermissions: defineRoute({

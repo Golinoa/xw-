@@ -1,17 +1,30 @@
 <script lang="ts" setup>
 /**
- * 成员与邀请（从旧前端 `MemberManagementPanel.vue` 原样迁移）。
+ * 员工账户快捷创建面板。
  *
- * 口径保持：管理员可发邀请、可调整成员角色与启停；成员用 **用户 ID** 定位，
- * 因为契约 `PATCH /api/organizations/:id/members/:userId` 就是这个形状。
- * 改成「按成员列表点选」需要新的产品口径（是否允许改自己、列表口径等），不在本批自决。
+ * 与用户管理页同一口径：管理员直接填写员工邮箱、初始密码、显示名与角色即可创建账号，
+ * 不发送邀请邮件/验证码；完整增删改查、重置密码与启停统一在「用户管理」页完成。
  */
 import { computed, ref } from 'vue';
 
-import { Button, Card, Input, message, Select, SelectOption } from 'ant-design-vue';
+import { MEMBER_PASSWORD_MIN_LENGTH } from '@erp/contracts';
+import {
+  Button,
+  Card,
+  Input,
+  InputPassword,
+  message,
+  Select,
+  SelectOption,
+} from 'ant-design-vue';
 
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import {
+  isInviteEmailValid,
+  normalizeInviteEmail,
+  validateMemberPassword,
+} from '#/views/users/users-display';
 
 defineOptions({ name: 'MemberManagementPanel' });
 
@@ -20,13 +33,12 @@ type MemberRole = 'admin' | 'departure' | 'finance' | 'operator' | 'sales';
 const authStore = useAuthStore();
 
 const email = ref('');
-const inviteRole = ref<MemberRole>('operator');
-const memberId = ref('');
-const memberRole = ref<MemberRole>('operator');
-const memberStatus = ref<'active' | 'disabled'>('active');
-const invitationStatus = ref('');
-const invitationExpiresAt = ref('');
+const displayName = ref('');
+const password = ref('');
+const confirmPassword = ref('');
+const role = ref<MemberRole>('operator');
 const actionError = ref('');
+const busy = ref(false);
 
 const roleOptions = computed(() => [
   { label: $t('shell.role.admin'), value: 'admin' },
@@ -36,99 +48,129 @@ const roleOptions = computed(() => [
   { label: $t('shell.role.finance'), value: 'finance' },
 ]);
 
-const statusOptions = computed(() => [
-  { label: $t('shell.workbench.memberActive'), value: 'active' },
-  { label: $t('shell.workbench.memberDisabled'), value: 'disabled' },
-]);
-
-async function invite() {
+async function createAccount() {
   actionError.value = '';
-  const result = await authStore.createInvitation(email.value, inviteRole.value);
-  if (!result) {
-    actionError.value = authStore.lastSessionError?.message ?? $t('shell.workbench.inviteFailed');
+  if (!email.value.trim()) {
+    actionError.value = $t('shell.workbench.memberEmailRequired');
     return;
   }
-  invitationStatus.value = result.status;
-  invitationExpiresAt.value = result.expiresAt;
-  email.value = '';
-}
-
-async function saveMember() {
-  actionError.value = '';
-  const saved = await authStore.updateMember(
-    memberId.value.trim(),
-    memberRole.value,
-    memberStatus.value
+  if (!isInviteEmailValid(email.value)) {
+    actionError.value = $t('shell.workbench.memberEmailInvalid');
+    return;
+  }
+  const passwordError = validateMemberPassword(
+    password.value,
+    confirmPassword.value,
   );
-  if (!saved) {
-    actionError.value =
-      authStore.lastSessionError?.message ?? $t('shell.workbench.memberUpdateFailed');
+  if (passwordError) {
+    actionError.value = $t(`shell.workbench.passwordError_${passwordError}`, {
+      min: MEMBER_PASSWORD_MIN_LENGTH,
+    });
     return;
   }
-  message.success($t('shell.workbench.memberUpdated'));
+  const name = displayName.value.trim();
+  busy.value = true;
+  try {
+    const created = await authStore.createMember({
+      email: normalizeInviteEmail(email.value),
+      password: password.value,
+      role: role.value,
+      ...(name ? { displayName: name } : {}),
+    });
+    if (!created) {
+      actionError.value =
+        authStore.lastSessionError?.message ??
+        $t('shell.workbench.memberCreateFailed');
+      return;
+    }
+    message.success($t('shell.workbench.memberCreated'));
+    email.value = '';
+    displayName.value = '';
+    password.value = '';
+    confirmPassword.value = '';
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 
 <template>
   <Card :title="$t('shell.workbench.membersTitle')">
-    <p class="mb-4 text-sm text-muted-foreground">{{ $t('shell.workbench.membersHint') }}</p>
-
-    <form class="grid max-w-xl gap-3" @submit.prevent="invite">
-      <label class="text-sm" for="invite-email">{{ $t('shell.workbench.inviteEmail') }}</label>
-      <Input
-        id="invite-email"
-        v-model:value.trim="email"
-        aria-label="invite-email"
-        :placeholder="$t('shell.workbench.inviteEmail')"
-        type="email"
-      />
-      <label class="text-sm" for="invite-role">{{ $t('shell.workbench.inviteRole') }}</label>
-      <Select id="invite-role" v-model:value="inviteRole" aria-label="invite-role">
-        <SelectOption v-for="item in roleOptions" :key="item.value" :value="item.value">
-          {{ item.label }}
-        </SelectOption>
-      </Select>
-      <Button
-        aria-label="send-invitation"
-        :disabled="!email"
-        html-type="submit"
-        :loading="authStore.loginLoading"
-        type="primary"
-      >
-        {{ $t('shell.workbench.sendInvitation') }}
-      </Button>
-    </form>
-
-    <p v-if="invitationStatus" class="mt-3 text-sm" data-testid="invitation-status" role="status">
-      {{ $t('shell.workbench.invitationSent') }}：{{ invitationStatus }} ·
-      {{ invitationExpiresAt }}
+    <p class="mb-4 text-sm text-muted-foreground">
+      {{ $t('shell.workbench.membersHint') }}
     </p>
 
-    <form class="mt-6 grid max-w-xl gap-3" @submit.prevent="saveMember">
-      <label class="text-sm" for="member-id">{{ $t('shell.workbench.memberId') }}</label>
+    <form class="grid max-w-xl gap-3" @submit.prevent="createAccount">
+      <label class="text-sm" for="member-email">{{
+        $t('shell.workbench.memberEmail')
+      }}</label>
       <Input
-        id="member-id"
-        v-model:value.trim="memberId"
-        aria-label="member-id"
-        :placeholder="$t('shell.workbench.memberIdPlaceholder')"
+        id="member-email"
+        v-model:value.trim="email"
+        aria-label="member-email"
+        autocomplete="off"
+        :placeholder="$t('shell.workbench.memberEmailPlaceholder')"
+        type="email"
       />
-      <label class="text-sm" for="member-role">{{ $t('shell.workbench.memberRole') }}</label>
-      <Select id="member-role" v-model:value="memberRole" aria-label="member-role">
-        <SelectOption v-for="item in roleOptions" :key="item.value" :value="item.value">
+      <label class="text-sm" for="member-display-name">{{
+        $t('shell.workbench.memberDisplayName')
+      }}</label>
+      <Input
+        id="member-display-name"
+        v-model:value.trim="displayName"
+        aria-label="member-display-name"
+        :maxlength="40"
+        :placeholder="$t('shell.workbench.memberDisplayNamePlaceholder')"
+      />
+      <label class="text-sm" for="member-role">{{
+        $t('shell.workbench.memberRole')
+      }}</label>
+      <Select id="member-role" v-model:value="role" aria-label="member-role">
+        <SelectOption
+          v-for="item in roleOptions"
+          :key="item.value"
+          :value="item.value"
+        >
           {{ item.label }}
         </SelectOption>
       </Select>
-      <label class="text-sm" for="member-status">{{ $t('shell.workbench.memberStatus') }}</label>
-      <Select id="member-status" v-model:value="memberStatus" aria-label="member-status">
-        <SelectOption v-for="item in statusOptions" :key="item.value" :value="item.value">
-          {{ item.label }}
-        </SelectOption>
-      </Select>
-      <Button aria-label="update-member" :disabled="!memberId" html-type="submit">
-        {{ $t('shell.workbench.updateMember') }}
+      <label class="text-sm" for="member-password">{{
+        $t('shell.workbench.memberPassword')
+      }}</label>
+      <InputPassword
+        id="member-password"
+        v-model:value="password"
+        aria-label="member-password"
+        autocomplete="new-password"
+        :placeholder="
+          $t('shell.workbench.memberPasswordPlaceholder', {
+            min: MEMBER_PASSWORD_MIN_LENGTH,
+          })
+        "
+      />
+      <label class="text-sm" for="member-password-confirm">{{
+        $t('shell.workbench.memberPasswordConfirm')
+      }}</label>
+      <InputPassword
+        id="member-password-confirm"
+        v-model:value="confirmPassword"
+        aria-label="member-password-confirm"
+        autocomplete="new-password"
+        :placeholder="$t('shell.workbench.memberPasswordConfirmPlaceholder')"
+      />
+      <Button
+        aria-label="create-member"
+        :disabled="!email || busy"
+        html-type="submit"
+        :loading="busy"
+        type="primary"
+      >
+        {{ $t('shell.workbench.createMember') }}
       </Button>
     </form>
 
-    <p v-if="actionError" class="mt-3 text-sm text-red-600" role="alert">{{ actionError }}</p>
+    <p v-if="actionError" class="mt-3 text-sm text-red-600" role="alert">
+      {{ actionError }}
+    </p>
   </Card>
 </template>

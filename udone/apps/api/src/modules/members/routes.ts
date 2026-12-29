@@ -2,22 +2,28 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import {
   createOrganizationInvitationRequestSchema,
+  createOrganizationMemberRequestSchema,
   ERROR_CODES,
   invitationParamsSchema,
   memberParamsSchema,
   PERMISSIONS,
+  resetMemberPasswordRequestSchema,
   ROUTES,
   updateOrganizationMemberRequestSchema,
 } from '@erp/contracts';
 import { parseJson, parseParams, respond } from '../../lib/contract';
-import { requireAuth, requirePermission } from '../../middleware/auth';
+import { authVerifier, requireAuth, requirePermission } from '../../middleware/auth';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
 import {
   acceptInvitation,
   createInvitation,
+  createMember,
+  deleteMember,
+  getMember,
   listInvitations,
   resendInvitation,
+  resetMemberPassword,
   revokeInvitation,
   updateMember,
 } from './member-service';
@@ -71,6 +77,86 @@ memberRoutes.post(
       },
       invitation.created ? 201 : 200,
     );
+  },
+);
+
+/**
+ * 直接创建员工账户（邮箱 + 初始密码，不发邀请邮件/验证码）。
+ * 权限、组织上下文与既有的成员写操作一致：member.manage + 路径/请求头/身份三方一致。
+ */
+memberRoutes.post(
+  ROUTES.createMember.path,
+  requirePermission(PERMISSIONS.MEMBER_MANAGE),
+  async (context) => {
+    const { id: organizationId } = parseParams(context, memberParamsSchema.pick({ id: true }));
+    selectedOrganization(context, organizationId);
+    const { email, password, role, displayName } = await parseJson(
+      context,
+      createOrganizationMemberRequestSchema,
+    );
+    const member = await createMember(
+      context.env,
+      context.get('authToken'),
+      organizationId,
+      email,
+      password,
+      role,
+      displayName,
+    );
+    return respond(context, 'createMember', { member }, 201);
+  },
+);
+
+memberRoutes.get(ROUTES.getMember.path, async (context) => {
+  const auth = context.get('auth');
+  const { id: organizationId, userId } = parseParams(context, memberParamsSchema);
+  selectedOrganization(context, organizationId);
+  const verifier = authVerifier(context.env);
+  const canRead =
+    (await verifier.hasPermission(auth, PERMISSIONS.MEMBER_MANAGE)) ||
+    (await verifier.hasPermission(auth, PERMISSIONS.ORGANIZATION_READ));
+  if (!canRead) {
+    throw new ApiHttpError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      'You do not have permission to read members',
+    );
+  }
+  const member = await getMember(context.env, context.get('authToken'), organizationId, userId);
+  return respond(context, 'getMember', { member });
+});
+
+memberRoutes.post(
+  ROUTES.resetMemberPassword.path,
+  requirePermission(PERMISSIONS.MEMBER_MANAGE),
+  async (context) => {
+    const { id: organizationId, userId } = parseParams(context, memberParamsSchema);
+    selectedOrganization(context, organizationId);
+    const { password } = await parseJson(context, resetMemberPasswordRequestSchema);
+    const result = await resetMemberPassword(
+      context.env,
+      context.get('authToken'),
+      organizationId,
+      userId,
+      password,
+    );
+    return respond(context, 'resetMemberPassword', result);
+  },
+);
+
+memberRoutes.delete(
+  ROUTES.deleteMember.path,
+  requirePermission(PERMISSIONS.MEMBER_MANAGE),
+  async (context) => {
+    const { id: organizationId, userId } = parseParams(context, memberParamsSchema);
+    selectedOrganization(context, organizationId);
+    const result = await deleteMember(
+      context.env,
+      context.get('authToken'),
+      organizationId,
+      userId,
+    );
+    return respond(context, 'deleteMember', result);
   },
 );
 

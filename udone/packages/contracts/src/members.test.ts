@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createOrganizationMemberRequestSchema,
   invitationParamsSchema,
+  MEMBER_PASSWORD_MIN_LENGTH,
+  memberDeletedResponseSchema,
+  memberPasswordSchema,
   organizationInvitationListResponseSchema,
   organizationInvitationRecordSchema,
+  organizationMemberSchema,
+  resetMemberPasswordRequestSchema,
   revokeInvitationResponseSchema,
   updateOrganizationMemberRequestSchema,
 } from './members';
@@ -107,6 +113,98 @@ describe('organizationInvitationRecordSchema', () => {
     expect(
       revokeInvitationResponseSchema.safeParse({ invitation: { id: record.id } }).success,
     ).toBe(false);
+  });
+});
+
+describe('createOrganizationMemberRequestSchema', () => {
+  it('normalizes email and accepts a valid initial password and role', () => {
+    const parsed = createOrganizationMemberRequestSchema.parse({
+      email: ' Staff@Example.TEST ',
+      password: 'InitPass!234',
+      role: 'departure',
+      displayName: '  张三  ',
+    });
+    expect(parsed).toEqual({
+      email: 'staff@example.test',
+      password: 'InitPass!234',
+      role: 'departure',
+      displayName: '张三',
+    });
+  });
+
+  it('rejects an invalid email, unknown role and short password', () => {
+    expect(
+      createOrganizationMemberRequestSchema.safeParse({
+        email: 'not-an-email',
+        password: 'InitPass!234',
+        role: 'sales',
+      }).success,
+    ).toBe(false);
+    expect(
+      createOrganizationMemberRequestSchema.safeParse({
+        email: 'staff@example.test',
+        password: 'InitPass!234',
+        role: 'guide',
+      }).success,
+    ).toBe(false);
+    const short = createOrganizationMemberRequestSchema.safeParse({
+      email: 'staff@example.test',
+      password: 'x'.repeat(MEMBER_PASSWORD_MIN_LENGTH - 1),
+      role: 'sales',
+    });
+    expect(short.success).toBe(false);
+  });
+
+  it('bounds the password length and allows omitted display name', () => {
+    expect(memberPasswordSchema.safeParse('x'.repeat(72)).success).toBe(true);
+    expect(memberPasswordSchema.safeParse('x'.repeat(73)).success).toBe(false);
+    const parsed = createOrganizationMemberRequestSchema.parse({
+      email: 'staff@example.test',
+      password: 'InitPass!234',
+      role: 'operator',
+    });
+    expect(parsed.displayName).toBeUndefined();
+  });
+});
+
+describe('resetMemberPasswordRequestSchema', () => {
+  it('accepts an 8+ char password and rejects a shorter one', () => {
+    expect(resetMemberPasswordRequestSchema.safeParse({ password: 'NewPass!234' }).success).toBe(
+      true,
+    );
+    expect(resetMemberPasswordRequestSchema.safeParse({ password: 'short' }).success).toBe(false);
+  });
+});
+
+describe('member account record schemas', () => {
+  it('allows email and createdAt to be omitted for non-managers and legacy fixtures', () => {
+    const parsed = organizationMemberSchema.parse({
+      userId: 'user-1',
+      role: 'sales',
+      status: 'active',
+    });
+    expect(parsed.email).toBeUndefined();
+    expect(parsed.createdAt).toBeUndefined();
+  });
+
+  it('carries email and createdAt when present', () => {
+    const parsed = organizationMemberSchema.parse({
+      userId: 'user-1',
+      email: 'sales@example.test',
+      displayName: '销售甲',
+      role: 'sales',
+      status: 'active',
+      createdAt: '2026-12-29T08:00:00.000Z',
+    });
+    expect(parsed.email).toBe('sales@example.test');
+    expect(parsed.createdAt).toBe('2026-12-29T08:00:00.000Z');
+  });
+
+  it('validates the delete receipt shape', () => {
+    expect(memberDeletedResponseSchema.parse({ deletedUserId: 'user-1' }).deletedUserId).toBe(
+      'user-1',
+    );
+    expect(memberDeletedResponseSchema.safeParse({ deletedUserId: '' }).success).toBe(false);
   });
 });
 

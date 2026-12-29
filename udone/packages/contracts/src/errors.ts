@@ -106,6 +106,17 @@ export const ERROR_CODES = {
    * 「提交的内容不合法」，查半天也想不到是迁移没跑。
    */
   MEMBER_ROLE_UNSUPPORTED: 'MEMBER_ROLE_UNSUPPORTED',
+  /**
+   * 新建员工账户时邮箱已被其他账号占用。
+   *
+   * 不复用 `CONFLICT`：管理员需要知道该换邮箱，而不是看到一句「数据已存在或状态冲突」
+   * 后反复刷新列表。
+   */
+  MEMBER_EMAIL_IN_USE: 'MEMBER_EMAIL_IN_USE',
+  /** 管理员尝试删除自己的账号：必须由另一位管理员操作，避免把自己锁在系统外。 */
+  MEMBER_SELF_DELETE: 'MEMBER_SELF_DELETE',
+  /** 账号服务（Supabase Auth）拒绝了管理员设置的新密码（如弱密码/与原密码相同）。 */
+  MEMBER_PASSWORD_REJECTED: 'MEMBER_PASSWORD_REJECTED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
