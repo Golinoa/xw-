@@ -510,6 +510,7 @@
     "voucherTypeRejected": "Only PNG / JPG / WebP images or PDF are accepted",
     "voucherLimit": "At most {count} vouchers",
     "voucherRemove": "Remove",
+    "voucherPreview": "Preview voucher",
     "voucherUploaded": "Application submitted, {count} vouchers uploaded",
     "voucherUploadFailed": "Application submitted, {count} vouchers failed to upload; add them from the detail page",
     "detailVoucherExternal": "Open the existing voucher link",

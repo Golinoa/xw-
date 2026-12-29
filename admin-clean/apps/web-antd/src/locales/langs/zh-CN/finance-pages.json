@@ -510,6 +510,7 @@
     "voucherTypeRejected": "只支持 PNG / JPG / WebP 图片或 PDF",
     "voucherLimit": "最多附 {count} 个凭证",
     "voucherRemove": "移除",
+    "voucherPreview": "预览凭证",
     "voucherUploaded": "申请已提交，{count} 个凭证已上传",
     "voucherUploadFailed": "申请已提交，{count} 个凭证上传失败，可在详情页补传",
     "detailVoucherExternal": "打开原凭证链接",

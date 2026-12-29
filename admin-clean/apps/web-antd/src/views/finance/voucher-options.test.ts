@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   formatVoucherSize,
+  isImageVoucher,
   VOUCHER_ACCEPT,
   VOUCHER_MAX_BYTES,
   VOUCHER_MAX_PER_ENTITY,
@@ -57,5 +58,19 @@ describe('finance voucher options', () => {
     expect(formatVoucherSize(0)).toBe('0 KB');
     expect(formatVoucherSize(1024)).toBe('1 KB');
     expect(formatVoucherSize(5 * 1024 * 1024)).toBe('5.0 MB');
+  });
+
+  it('recognises image vouchers by mime type or extension', () => {
+    expect(isImageVoucher({ name: 'receipt.png', type: 'image/png' })).toBe(true);
+    expect(isImageVoucher({ name: 'receipt.jpg', type: 'IMAGE/JPEG' })).toBe(true);
+    expect(isImageVoucher({ name: 'receipt.webp', type: 'image/webp' })).toBe(true);
+    expect(isImageVoucher({ name: 'receipt.gif', type: 'image/gif' })).toBe(true);
+    expect(isImageVoucher({ name: 'receipt.pdf', type: 'application/pdf' })).toBe(false);
+    // 浏览器没给 mime 时按扩展名兜底
+    expect(isImageVoucher({ name: '回单.PNG', type: '' })).toBe(true);
+    expect(isImageVoucher({ name: '回单.jpeg', type: '   ' })).toBe(true);
+    expect(isImageVoucher({ name: '回单.gif', type: '' })).toBe(true);
+    expect(isImageVoucher({ name: '回单.pdf', type: '' })).toBe(false);
+    expect(isImageVoucher({ name: '回单', type: '' })).toBe(false);
   });
 });

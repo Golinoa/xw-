@@ -45,6 +45,21 @@ export function voucherContentType(file: { name: string; type: string }): string
   return EXTENSION_TYPE[extension] ?? '';
 }
 
+const IMAGE_EXTENSIONS = new Set(['avif', 'bmp', 'gif', 'jpeg', 'jpg', 'png', 'webp']);
+
+/**
+ * 凭证能否直接用浏览器预览。
+ * 已选凭证还在本地，只有图片能靠 URL.createObjectURL 出缩略图；PDF 等仍按文件行展示。
+ * mime 优先，浏览器没给 mime 时按扩展名兜底（与 voucherContentType 同一口径）。
+ */
+export function isImageVoucher(file: { name: string; type: string }): boolean {
+  const declared = file.type.trim().toLowerCase();
+  if (declared) return declared.startsWith('image/');
+  const dot = file.name.lastIndexOf('.');
+  if (dot === -1) return false;
+  return IMAGE_EXTENSIONS.has(file.name.slice(dot + 1).toLowerCase());
+}
+
 export type VoucherRejection = 'too_large' | 'unsupported' | null;
 
 export function voucherRejection(file: {

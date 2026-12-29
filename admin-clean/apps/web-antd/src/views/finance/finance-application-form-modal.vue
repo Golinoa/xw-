@@ -5,9 +5,11 @@ import type {
   PaymentMethod,
 } from '@erp/contracts';
 
-import { computed, reactive, ref, watch } from 'vue';
+import type { VoucherContentType } from './voucher-options';
 
-import { Alert, Button, DatePicker, Form, FormItem, Input, InputNumber, message, Modal, Select, Textarea, Upload } from 'ant-design-vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+
+import { Alert, Image as AntImage, Button, DatePicker, Form, FormItem, Input, InputNumber, message, Modal, Select, Textarea, Upload } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
@@ -22,10 +24,10 @@ import {
 } from './finance-application-display';
 import {
   formatVoucherSize,
+  isImageVoucher,
   VOUCHER_ACCEPT,
   VOUCHER_MAX_BYTES,
   VOUCHER_MAX_PER_ENTITY,
-  type VoucherContentType,
   voucherContentType,
   voucherRejection,
 } from './voucher-options';
@@ -49,6 +51,8 @@ export interface ApplicationTarget {
 interface PickedVoucher {
   file: File;
   key: string;
+  /** 图片凭证的本地预览地址；非图片或未创建时为 undefined。 */
+  previewUrl?: string;
 }
 
 const props = defineProps<{ open: boolean; target: ApplicationTarget | null }>();
@@ -87,17 +91,28 @@ const form = reactive({
 const vouchers = ref<PickedVoucher[]>([]);
 let voucherSeq = 0;
 
+/** 撤销并清空已选凭证：先释放 createObjectURL 生成的预览地址，再清列表。 */
+function clearVouchers() {
+  for (const item of vouchers.value) {
+    if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  }
+  vouchers.value = [];
+}
+
 watch(
   () => [props.open, props.target] as const,
   ([open]) => {
-    if (!open) return;
+    if (!open) {
+      clearVouchers();
+      return;
+    }
     form.amount = undefined;
     form.method = 'bank';
     form.occurredOn = todayIso();
     form.referenceNo = '';
     form.remark = '';
     paymentDetails.value = [];
-    vouchers.value = [];
+    clearVouchers();
     voucherError.value = '';
     error.value = '';
     submitting.value = false;
@@ -105,6 +120,8 @@ watch(
   },
   { immediate: true },
 );
+
+onBeforeUnmount(clearVouchers);
 
 const kindLabel = computed(() =>
   props.target ? $t(APPLICATION_KIND_LABEL_KEYS[props.target.kind]) : $t('finance-pages.applications.kindGeneric'),
@@ -163,12 +180,18 @@ function beforeVoucherUpload(file: File): boolean {
   }
   voucherError.value = '';
   voucherSeq += 1;
-  vouchers.value.push({ file, key: `voucher-${voucherSeq}` });
+  vouchers.value.push({
+    file,
+    key: `voucher-${voucherSeq}`,
+    previewUrl: isImageVoucher(file) ? URL.createObjectURL(file) : undefined,
+  });
   return false;
 }
 
 function removeVoucher(key: string) {
   if (submitting.value) return;
+  const removed = vouchers.value.find((item) => item.key === key);
+  if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
   vouchers.value = vouchers.value.filter((item) => item.key !== key);
   voucherError.value = '';
 }
@@ -336,20 +359,78 @@ async function submit() {
               })
             }}
           </p>
-          <ul v-if="vouchers.length > 0" class="space-y-1">
-            <li
-              v-for="item in vouchers"
-              :key="item.key"
-              class="flex items-center gap-2 text-sm"
-            >
-              <span class="truncate">{{ item.file.name }}</span>
-              <span class="text-xs text-muted-foreground">{{ formatVoucherSize(item.file.size) }}</span>
-              <Button size="small" type="link" danger :disabled="submitting" @click="removeVoucher(item.key)">
-                {{ $t('finance-pages.applications.voucherRemove') }}
-              </Button>
+          <ul v-if="vouchers.length > 0" class="space-y-2" data-testid="voucher-list">
+            <li v-for="item in vouchers" :key="item.key">
+              <div
+                v-if="item.previewUrl"
+                class="flex items-center gap-3 rounded-lg border border-border bg-muted p-2"
+                :class="{ 'opacity-60': submitting }"
+                data-testid="voucher-image-card"
+              >
+                <div
+                  class="flex size-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md border border-border bg-background"
+                  :title="$t('finance-pages.applications.voucherPreview')"
+                  data-testid="voucher-image-thumb"
+                >
+                  <AntImage
+                    :alt="item.file.name"
+                    :height="64"
+                    :src="item.previewUrl"
+                    :width="64"
+                    class="object-cover"
+                  />
+                </div>
+                <div class="min-w-0 flex-1 space-y-1">
+                  <p class="truncate text-sm" :title="item.file.name">{{ item.file.name }}</p>
+                  <p class="text-xs text-muted-foreground">{{ formatVoucherSize(item.file.size) }}</p>
+                  <Button
+                    danger
+                    size="small"
+                    type="link"
+                    :disabled="submitting"
+                    data-testid="voucher-remove"
+                    @click="removeVoucher(item.key)"
+                  >
+                    {{ $t('finance-pages.applications.voucherRemove') }}
+                  </Button>
+                </div>
+              </div>
+              <div
+                v-else
+                class="flex items-center gap-2 rounded-lg border border-border p-2 text-sm"
+                :class="{ 'opacity-60': submitting }"
+                data-testid="voucher-file-row"
+              >
+                <svg
+                  aria-hidden="true"
+                  class="size-4 shrink-0 text-muted-foreground"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    d="M14 3v4a1 1 0 0 0 1 1h4M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span class="min-w-0 flex-1 truncate" :title="item.file.name">{{ item.file.name }}</span>
+                <span class="shrink-0 text-xs text-muted-foreground">{{ formatVoucherSize(item.file.size) }}</span>
+                <Button
+                  danger
+                  size="small"
+                  type="link"
+                  :disabled="submitting"
+                  data-testid="voucher-remove"
+                  @click="removeVoucher(item.key)"
+                >
+                  {{ $t('finance-pages.applications.voucherRemove') }}
+                </Button>
+              </div>
             </li>
           </ul>
-          <p v-else class="text-xs text-muted-foreground">
+          <p v-else class="text-xs text-muted-foreground" data-testid="voucher-empty">
             {{ $t('finance-pages.applications.voucherEmpty') }}
           </p>
           <Alert v-if="voucherError" show-icon type="warning" :message="voucherError" />
