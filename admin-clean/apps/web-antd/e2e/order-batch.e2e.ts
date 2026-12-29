@@ -439,7 +439,8 @@ test('权限：无 order.read 不发业务请求，无 order.write 不显示批�
   const noRead = await openOrders(page, { memberships: noReadMemberships });
   await signIn(page);
 
-  await expect(page.getByText('当前账号没有订单查看权限，请联系管理员开通。')).toBeVisible();
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
   expect(noRead.listingRequests()).toBe(0);
   await expect(page.getByRole('button', { name: '标记已对账' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '取消对账' })).toHaveCount(0);

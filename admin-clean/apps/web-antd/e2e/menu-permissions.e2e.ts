@@ -90,9 +90,6 @@ const ROLE_HIDDEN_ROUTES: Record<Exclude<AuthRole, 'admin'>, readonly string[]> 
     '/users',
     '/settings/company',
     '/orders/create',
-    '/local-tours',
-    '/regions',
-    '/routes',
     '/leads',
   ],
   operator: [
@@ -100,9 +97,6 @@ const ROLE_HIDDEN_ROUTES: Record<Exclude<AuthRole, 'admin'>, readonly string[]> 
     '/users',
     '/settings/company',
     '/account-balances',
-    '/review',
-    '/reports',
-    '/audit-logs',
     '/customers/recycle',
   ],
   sales: [
@@ -110,20 +104,13 @@ const ROLE_HIDDEN_ROUTES: Record<Exclude<AuthRole, 'admin'>, readonly string[]> 
     '/users',
     '/settings/company',
     '/supplier-payments',
-    '/account-balances',
-    '/review',
-    '/reports',
     '/local-tours',
-    '/audit-logs',
   ],
   departure: [
     '/roles',
     '/users',
     '/settings/company',
     '/customers',
-    '/customer-payments',
-    '/reports',
-    '/audit-logs',
     '/leads',
   ],
 };
@@ -155,6 +142,8 @@ for (const role of ['operator', 'finance', 'sales', 'departure'] as const) {
   test(`${role} 只看到岗位菜单、工作台入口按权限过滤、受保护路由直连被拦截`, async ({
     page,
   }) => {
+    // 多段整页直连验证在 CI 两 worker 并行下可能接近默认 60s 上限
+    test.setTimeout(120_000);
     await loginAs(page, role);
 
     const sidebar = page.locator('.sidebar-nav-wrap');

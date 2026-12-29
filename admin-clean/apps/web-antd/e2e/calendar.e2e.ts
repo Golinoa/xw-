@@ -255,20 +255,18 @@ test('切换月份会请求新月份并把状态写回地址栏', async ({ page 
   expect(errors).toEqual([]);
 });
 
-test('无 order.read 权限时显示禁止提示且不发起日历业务请求', async ({ page }) => {
+test('无 order.read 权限时直接访问被拦截到 403 且不发起日历业务请求', async ({ page }) => {
   const errors = watchPageErrors(page);
   const requests: CalendarRequest[] = [];
   await stubCalendar(page, () => fullCalendar, requests);
-  // 契约的五个具名角色全部带 order.read；空成员会话是当前实现里能真实触发
-  // canRead=false 的合法夹具（/api/me 通过 schema，页面不发业务请求）。
   const memberships = meResponseSchema.parse({
     userId: 'user-fixture',
     memberships: [],
   }).memberships;
   await openCalendar(page, { memberships, monthKey: '2026-12' });
 
-  await expect(page.getByText('当前角色没有订单查看权限（order.read），看不到订单日历。')).toBeVisible();
-  await expect(page.locator('main').getByText('订单日历', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
   await expect(page.getByText('2026 年 12 月', { exact: true })).toHaveCount(0);
   expect(requests).toEqual([]);
 

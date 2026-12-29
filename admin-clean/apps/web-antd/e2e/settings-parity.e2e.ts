@@ -452,7 +452,7 @@ test('F35 版本冲突显示原因，不把旧配置覆盖到新版本', async (
   expect(errors.every((error) => error.includes('status of 409'))).toBe(true);
 });
 
-test('F34/F35 角色只读：operator/sales 无 SETTINGS_MANAGE 不发任何写请求', async ({ page }) => {
+test('F34/F35 非管理员无 SETTINGS_MANAGE：系统设置直连被拦到 403，不发写请求', async ({ page }) => {
   const errors = watchPageErrors(page);
   const saves: SaveRecord[] = [];
   captureSave(page, '/api/approvals/flow', saves);
@@ -464,25 +464,12 @@ test('F34/F35 角色只读：operator/sales 无 SETTINGS_MANAGE 不发任何写�
   await page.route('**/api/company-settings**', (route) => fulfillJson(route, settingsFixture));
 
   await page.goto('/settings/approval');
-  await expect(page.getByTestId('approval-read-only')).toContainText('当前账号没有配置权限，只能查看审批流');
-  for (const sw of await page.locator('main').getByRole('switch').all()) {
-    await expect(sw).toBeDisabled();
-  }
-  await expect(page.getByTestId('approval-save')).toBeDisabled();
-  for (const key of ['receipt', 'payment']) {
-    const stream = streamSection(page, key as 'payment' | 'receipt');
-    await expect(stream.getByRole('button', { name: '增加一级' })).toBeDisabled();
-    await expect(stream.getByRole('button', { name: '删除这一级' }).first()).toBeDisabled();
-  }
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
 
   await page.goto('/settings/order');
-  await expect(page.getByTestId('order-settings-read-only')).toContainText('当前账号没有配置权限，只能查看订单设置');
-  for (const sw of await page.locator('main').getByRole('switch').all()) {
-    await expect(sw).toBeDisabled();
-  }
-  await expect(page.getByTestId('order-settings-save')).toBeDisabled();
-  await expect(page.getByTestId('order-settings-auto-lock-run')).toBeDisabled();
-  await expect(page.getByTestId('order-settings-standard-columns').getByRole('checkbox').first()).toBeDisabled();
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
 
   expect(saves).toEqual([]);
   expect(errors).toEqual([]);
