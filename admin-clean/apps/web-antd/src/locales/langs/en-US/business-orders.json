@@ -251,6 +251,7 @@
     "colUnpaid": "Unpaid",
     "colProfit": "Estimated profit",
     "colProgress": "Payment progress",
+    "colCollectionProgress": "Collection progress",
     "colStatus": "Status",
     "colCreator": "Creator",
     "colTimes": "Created · Updated",

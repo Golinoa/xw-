@@ -7,11 +7,14 @@ import {
   isOrderDateType,
   isOrderTabKey,
   ORDER_DATE_TYPE_OPTIONS,
+  ORDER_FINANCIAL_COLUMN_KEYS,
   ORDER_LIST_COLUMNS,
   ORDER_PAGE_SIZES,
   ORDER_TAB_KEYS,
   orderCalendarQuery,
+  orderListColumnsForRole,
   orderListQuery,
+  orderListShowsPaymentProgress,
   orderPageRange,
   orderProgress,
   planOrderFetch,
@@ -190,6 +193,37 @@ describe('表头', () => {
     expect(labels).toContain('business-orders.list.colProgress');
     expect(labels.at(-1)).toBe('business-orders.list.colAction');
   });
+
+  it('计调/管理员/财务看到完整 17 列（含成本利润三列与收付款进度）', () => {
+    for (const role of ['admin', 'departure', 'finance'] as const) {
+      const columns = orderListColumnsForRole(role);
+      expect(columns, role).toHaveLength(17);
+      expect(columns.map((column) => column.key), role).toEqual(
+        ORDER_LIST_COLUMNS.map((column) => column.key),
+      );
+      const progress = columns.find((column) => column.key === 'progress');
+      expect(progress?.labelKey, role).toBe('business-orders.list.colProgress');
+      expect(orderListShowsPaymentProgress(role), role).toBe(true);
+    }
+  });
+
+  it('销售主表隐藏应付款/未付款/预估利润三列，进度列只留收款进度', () => {
+    for (const role of ['sales', 'operator', undefined] as const) {
+      const columns = orderListColumnsForRole(role);
+      expect(columns, String(role)).toHaveLength(14);
+      for (const key of ORDER_FINANCIAL_COLUMN_KEYS) {
+        expect(columns.map((column) => column.key), `${role}:${key}`).not.toContain(key);
+      }
+      // 订单金额/未收款/收款进度仍保留。
+      expect(columns.map((column) => column.key), String(role)).toContain('receivableTotal');
+      expect(columns.map((column) => column.key), String(role)).toContain('uncollectedAmount');
+      const progress = columns.find((column) => column.key === 'progress');
+      expect(progress?.labelKey, String(role)).toBe(
+        'business-orders.list.colCollectionProgress',
+      );
+      expect(orderListShowsPaymentProgress(role), String(role)).toBe(false);
+    }
+  });
 });
 
 describe('收付款进度', () => {
@@ -215,6 +249,18 @@ describe('收付款进度', () => {
     });
     expect(progress.receivePercent).toBe(0);
     expect(progress.payPercent).toBe(0);
+  });
+
+  it('销售列表响应不含成本利润字段时，收款进度仍可正常计算且付款侧不出现 NaN', () => {
+    const progress = orderProgress({
+      receivableTotal: 7500,
+      uncollectedAmount: 4500,
+    });
+    expect(progress.collected).toBe(3000);
+    expect(progress.receivePercent).toBe(40);
+    expect(progress.paid).toBe(0);
+    expect(progress.payPercent).toBe(0);
+    expect(Number.isFinite(progress.payPercent)).toBe(true);
   });
 });
 

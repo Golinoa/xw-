@@ -148,7 +148,7 @@ describe('IA routes', () => {
     };
     const [, crm, business, basic, system] = moduleSources();
     expect(labels(crm!, '/crm')).toStrictEqual([]);
-    expect(labels(business!, '/business/trade')).toStrictEqual(['新建订单', '散拼订单']);
+    expect(labels(business!, '/business/trade')).toStrictEqual(['新建订单', '订单中心']);
     expect(labels(business!, '/business/local')).toStrictEqual([
       '新建团期',
       '地接订单',

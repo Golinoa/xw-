@@ -1,6 +1,10 @@
-import type { OrderListQuery, OrderStatus, OrderType } from '@erp/contracts';
+import type { AuthRole, OrderListQuery, OrderStatus, OrderType } from '@erp/contracts';
 
-import { PAGE_SIZE_OPTIONS } from '@erp/contracts';
+import {
+  canViewOrderListFinancials,
+  canViewOrderPaymentProgress,
+  PAGE_SIZE_OPTIONS,
+} from '@erp/contracts';
 
 /**
  * 订单列表页的纯逻辑：页签、筛选串、每页条数、分页窗口、列定义、进度。
@@ -274,6 +278,36 @@ export const ORDER_LIST_COLUMNS: readonly OrderColumn[] = [
   { key: 'action', labelKey: 'business-orders.list.colAction', width: 120 },
 ];
 
+/** 只对计调/管理员/财务展示的成本利润列。 */
+export const ORDER_FINANCIAL_COLUMN_KEYS = [
+  'payableTotal',
+  'unpaidAmount',
+  'profit',
+] as const;
+
+/**
+ * 当前岗位在列表主表应该看到的列。
+ *
+ * 销售角色隐藏「应付款 / 未付款 / 预估利润」三列，并把「收付款进度」的标题
+ * 与内容收敛为「收款进度」（不展示付款侧）。服务端在列表响应里同样省略
+ * 这些字段，前端过滤只是第一层展示规则，不是唯一防线。
+ */
+export function orderListColumnsForRole(role: AuthRole | null | undefined): OrderColumn[] {
+  const showFinancials = canViewOrderListFinancials(role);
+  const showPayment = canViewOrderPaymentProgress(role);
+  const hidden = showFinancials ? new Set<string>() : new Set<string>(ORDER_FINANCIAL_COLUMN_KEYS);
+  return ORDER_LIST_COLUMNS.filter((column) => !hidden.has(column.key)).map((column) =>
+    column.key === 'progress' && !showPayment
+      ? { ...column, labelKey: 'business-orders.list.colCollectionProgress' }
+      : column
+  );
+}
+
+/** 主表是否展示付款进度（与成本利润列同岗位可见）。 */
+export function orderListShowsPaymentProgress(role: AuthRole | null | undefined): boolean {
+  return canViewOrderPaymentProgress(role);
+}
+
 /* ---------------------------------------------------------------- 进度 */
 
 export interface OrderProgress {
@@ -287,19 +321,21 @@ export interface OrderProgress {
 
 /** 进度条百分比；合计为 0 时按 0 处理，不显示 NaN。 */
 export function orderProgress(input: {
-  payableTotal: number;
+  payableTotal?: number;
   receivableTotal: number;
   uncollectedAmount: number;
-  unpaidAmount: number;
+  unpaidAmount?: number;
 }): OrderProgress {
   const collected = input.receivableTotal - input.uncollectedAmount;
-  const paid = input.payableTotal - input.unpaidAmount;
+  const payableTotal = input.payableTotal ?? 0;
+  const unpaidAmount = input.unpaidAmount ?? 0;
+  const paid = payableTotal - unpaidAmount;
   const ratio = (part: number, whole: number) =>
     whole > 0 ? Math.min(100, Math.max(0, Math.round((part / whole) * 100))) : 0;
   return {
     collected,
     paid,
-    payPercent: ratio(paid, input.payableTotal),
+    payPercent: ratio(paid, payableTotal),
     receivePercent: ratio(collected, input.receivableTotal),
   };
 }

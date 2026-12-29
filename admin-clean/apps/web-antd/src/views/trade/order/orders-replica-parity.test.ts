@@ -78,6 +78,32 @@ function expectOrdered(source: string, anchors: readonly string[]) {
 }
 
 describe('订单列表页结构与目标站一致', () => {
+  it('页面标题统一为「订单中心」，不再按散拼/定制区分', () => {
+    expect(listSource).toContain("$t('shell.menu.orders')");
+    const zhShell = JSON.parse(
+      readFileSync(
+        resolve(WEB_ROOT, 'src/locales/langs/zh-CN/shell.json'),
+        'utf8',
+      ),
+    ) as { menu: { orders: string } };
+    const enShell = JSON.parse(
+      readFileSync(
+        resolve(WEB_ROOT, 'src/locales/langs/en-US/shell.json'),
+        'utf8',
+      ),
+    ) as { menu: { orders: string } };
+    expect(zhShell.menu.orders).toBe('订单中心');
+    expect(enShell.menu.orders).toBe('Order Center');
+  });
+
+  it('列权限走岗位过滤，销售端不渲染成本利润列与付款进度', () => {
+    expect(listSource).toContain('orderListColumnsForRole');
+    expect(listSource).toContain('v-for="column in visibleColumns"');
+    expect(listSource).toContain('v-if="showFinancials"');
+    expect(listSource).toContain('v-if="showPaymentProgress"');
+    expect(listSource).toContain('business-orders.list.colCollectionProgress');
+  });
+
   it('页签顺序：全部/预订单/进行中/已锁团/已取消/待锁团', () => {
     expect([...ORDER_TAB_KEYS]).toEqual([
       'all',

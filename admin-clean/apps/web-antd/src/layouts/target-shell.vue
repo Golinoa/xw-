@@ -43,7 +43,7 @@ const nav: NavNode[] = [
         icon: 'bi-plus-circle',
         create: true,
       },
-      { label: '订单管理', to: '/orders', icon: 'bi-file-text' },
+      { label: '订单中心', to: '/orders', icon: 'bi-file-text' },
       { label: '收款管理', to: '/customer-payments', icon: 'bi-cash-stack' },
       {
         label: '付款管理',

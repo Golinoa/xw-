@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import {
+  canViewOrderListFinancials,
   ERROR_CODES,
   PERMISSIONS,
   ROUTES,
@@ -98,7 +99,10 @@ function listSupplierName(record: OrderRecord): string | undefined {
   return record.payables[0]?.supplierName ?? undefined;
 }
 
-function toListItem(record: OrderRecord): OrderListItem {
+function toListItem(
+  record: OrderRecord,
+  options: { includeFinancials: boolean } = { includeFinancials: true },
+): OrderListItem {
   const supplierName = listSupplierName(record);
   // 未收/未付从明细算，不拿「合计 − 已确认」再减一遍：明细是唯一真源，
   // 而且两侧的算法与财务摘要保持同一份实现（`summarizeAmountLines`）。
@@ -120,10 +124,16 @@ function toListItem(record: OrderRecord): OrderListItem {
     childCount: record.childCount,
     personCount: record.personCount,
     receivableTotal: record.receivableTotal,
-    payableTotal: record.payableTotal,
-    profit: record.profit,
+    // 销售角色的列表主表不返回成本利润字段：省略而不是置 0，避免把「不可见」
+    // 伪装成「金额为 0」。详情页与统计请求走完整投影。
+    ...(options.includeFinancials
+      ? {
+          payableTotal: record.payableTotal,
+          profit: record.profit,
+          unpaidAmount: payable.outstanding,
+        }
+      : {}),
     uncollectedAmount: receivable.outstanding,
-    unpaidAmount: payable.outstanding,
     ...(record.reconciledAt ? { reconciledAt: record.reconciledAt } : {}),
     // 三列复刻字段都不是 orders 表上的列：来源来自 customers→customer_sources，
     // 供应商来自应付明细，创建人来自成员显示名。取不到就省略，不补空字符串。
@@ -202,8 +212,13 @@ function toExportRow(record: OrderRecord): OrderExportRow {
 }
 
 function toDetail(record: OrderRecord): OrderDetail {
+  const payable = summarizeAmountLines(record.payables);
   return {
-    ...toListItem(record),
+    ...toListItem(record, { includeFinancials: true }),
+    // 详情契约把成本/利润字段固定为必填：列表投影允许缺省，这里显式补齐。
+    payableTotal: record.payableTotal,
+    profit: record.profit,
+    unpaidAmount: payable.outstanding,
     ...(record.previousStatus ? { previousStatus: record.previousStatus } : {}),
     ...(record.remark ? { remark: record.remark } : {}),
     ...(record.statusReason ? { statusReason: record.statusReason } : {}),
@@ -311,8 +326,12 @@ orderRoutes.get(
       order: query.order,
       ownerUserId: auth.dataScope === 'own' ? auth.userId : undefined,
     });
+    // 列表接口按岗位裁剪成本/利润字段：销售默认拿不到，显式
+    // includeFinancials 仅服务于业绩统计/经营分析等明细聚合，数据范围仍为 own。
+    const includeFinancials =
+      canViewOrderListFinancials(auth.role) || query.includeFinancials === true;
     return respond(context, 'listOrders', {
-      items: page.items.map(toListItem),
+      items: page.items.map((record) => toListItem(record, { includeFinancials })),
       total: page.total,
       page: query.page,
       pageSize: query.pageSize,

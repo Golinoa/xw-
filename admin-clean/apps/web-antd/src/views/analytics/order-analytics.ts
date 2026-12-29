@@ -117,10 +117,12 @@ export function aggregateOrders(orders: readonly OrderListItem[]): OrderAggregat
   for (const order of orders) {
     personCount += order.personCount;
     receivable += order.receivableTotal;
-    payable += order.payableTotal;
-    profit += order.profit;
+    // 列表接口对销售岗位省略成本/利润字段；聚合统计走统计请求拿到完整值，
+    // 这里缺省按 0 处理，避免直接相加得到 NaN。
+    payable += order.payableTotal ?? 0;
+    profit += order.profit ?? 0;
     uncollected += order.uncollectedAmount;
-    unpaid += order.unpaidAmount;
+    unpaid += order.unpaidAmount ?? 0;
   }
 
   const orderCount = orders.length;
@@ -371,7 +373,7 @@ export function validOrders(orders: readonly OrderListItem[]): OrderListItem[] {
 
 /** 预估亏损订单（利润 < 0），亏损提醒与「预计亏损订单」共用。 */
 export function lossOrders(orders: readonly OrderListItem[]): OrderListItem[] {
-  return orders.filter((order) => order.profit < 0);
+  return orders.filter((order) => (order.profit ?? 0) < 0);
 }
 
 /** 指定本地日创建的订单（仪表盘「今日有效订单」）。 */

@@ -27,6 +27,18 @@ const operatorIdentity: AuthContext = {
   dataScope: 'own',
 };
 
+const salesIdentity: AuthContext = {
+  ...adminIdentity,
+  role: 'sales',
+  dataScope: 'own',
+};
+
+const departureIdentity: AuthContext = {
+  ...adminIdentity,
+  role: 'departure',
+  permissions: ['order.read', 'order.write'],
+};
+
 /**
  * 能进回收站并恢复的身份：`order.restore` 同时决定「能否读到已删除行」与
  * 「能否恢复」，与客户侧 `customer.restore` 同一口径。
@@ -116,6 +128,7 @@ function setup(repository: OrderRepository, identity: AuthContext = adminIdentit
   const testApp = new Hono<ApiEnvironment>();
   testApp.route('/', app);
   const env: ApiEnvironment['Bindings'] = {
+    RATE_LIMIT_PER_MINUTE: '100000',
     AUTH_VERIFIER: {
       verify: vi.fn().mockResolvedValue(identity),
       hasPermission: vi.fn(async (context, permission) => context.permissions.includes(permission)),
@@ -171,6 +184,87 @@ describe('order routes', () => {
     await testApp.request('/api/orders', { headers: authHeaders }, env);
 
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: 'user-owner' }));
+  });
+
+  it('omits cost and profit fields from the list for sales, but keeps them for admin/finance/departure', async () => {
+    const salesRepository = repositoryStub({
+      list: vi.fn().mockResolvedValue({ items: [order()], total: 1 }),
+    });
+    const sales = setup(salesRepository, salesIdentity);
+
+    const salesResponse = await sales.testApp.request(
+      '/api/orders',
+      {
+        headers: authHeaders,
+      },
+      sales.env,
+    );
+    expect(salesResponse.status).toBe(200);
+    const salesBody = (await salesResponse.json()) as { items: Array<Record<string, unknown>> };
+    expect(salesBody.items[0]).not.toHaveProperty('payableTotal');
+    expect(salesBody.items[0]).not.toHaveProperty('unpaidAmount');
+    expect(salesBody.items[0]).not.toHaveProperty('profit');
+    // 收款侧仍保留。
+    expect(salesBody.items[0]).toMatchObject({
+      receivableTotal: 12000,
+      uncollectedAmount: 12000,
+    });
+
+    for (const identity of [adminIdentity, financeIdentity, departureIdentity]) {
+      const repository = repositoryStub({
+        list: vi.fn().mockResolvedValue({ items: [order()], total: 1 }),
+      });
+      const { testApp, env } = setup(repository, identity);
+      const response = await testApp.request('/api/orders', { headers: authHeaders }, env);
+      expect(response.status, identity.role).toBe(200);
+      const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+      expect(body.items[0], identity.role).toMatchObject({
+        payableTotal: 9000,
+        unpaidAmount: 9000,
+        profit: 3000,
+      });
+    }
+  });
+
+  it('allows sales statistics to explicitly request financial fields within own scope', async () => {
+    const list = vi.fn().mockResolvedValue({ items: [order()], total: 1 });
+    const { testApp, env } = setup(repositoryStub({ list }), salesIdentity);
+
+    const response = await testApp.request(
+      '/api/orders?includeFinancials=true',
+      { headers: authHeaders },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: 'user-owner' }));
+    const body = (await response.json()) as { items: Array<Record<string, unknown>> };
+    expect(body.items[0]).toMatchObject({
+      payableTotal: 9000,
+      unpaidAmount: 9000,
+      profit: 3000,
+    });
+  });
+
+  it('keeps full financial fields in order detail for sales', async () => {
+    const repository = repositoryStub({
+      findById: vi.fn().mockResolvedValue(order()),
+    });
+    const { testApp, env } = setup(repository, salesIdentity);
+
+    const response = await testApp.request(
+      '/api/orders/order-1',
+      {
+        headers: authHeaders,
+      },
+      env,
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { order: Record<string, unknown> };
+    expect(body.order).toMatchObject({
+      payableTotal: 9000,
+      unpaidAmount: 9000,
+      profit: 3000,
+    });
   });
 
   /**
