@@ -77,8 +77,8 @@ test('勾选权限保存后刷新仍保持', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'operator customer.write' })).toBeChecked();
 });
 
-/** 没有 settings.manage 的只读账号看不到复选框与保存按钮。 */
-test('业务操作员看不到编辑控件', async ({ page }) => {
+/** 没有 settings.manage 的账号看不到角色权限菜单，直连 /roles 也被路由守卫拦到 403。 */
+test('业务操作员看不到角色权限页面与编辑控件', async ({ page }) => {
   await installAuthStub(page, {
     memberships: [
       { organizationId: ORG, organizationName: 'Alpha Travel', role: 'operator' },
@@ -91,8 +91,11 @@ test('业务操作员看不到编辑控件', async ({ page }) => {
 
   await page.goto('/auth/login');
   await signIn(page);
+  await expect(page.locator('.sidebar-nav-wrap')).not.toContainText('角色权限');
   await page.goto('/roles');
 
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '保存权限' })).toHaveCount(0);
 });

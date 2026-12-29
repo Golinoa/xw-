@@ -17,6 +17,7 @@ import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
 import NotificationDrawer from '#/components/notification-drawer.vue';
 import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
+import { canAccessTarget } from '#/router/route-access';
 import { useAuthStore } from '#/store';
 
 import MemberManagementPanel from './member-management-panel.vue';
@@ -103,6 +104,17 @@ const permissions = computed<readonly Permission[]>(() => {
   return role ? authorizationForRole(role).permissions : [];
 });
 const canReadOrders = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
+/** 工作台快捷入口/卡片与侧栏共用同一套页面权限，避免出现点进去 403 的死入口。 */
+const visibleQuickActions = computed(() =>
+  DASHBOARD_QUICK_ACTIONS.filter((action) =>
+    canAccessTarget(action.to, permissions.value),
+  ),
+);
+const canReadCrm = computed(() => canAccessTarget('/leads', permissions.value));
+const canApproveFinance = computed(() =>
+  permissions.value.includes(PERMISSIONS.FINANCE_APPROVE),
+);
+const canViewReports = computed(() => canAccessTarget('/reports', permissions.value));
 
 const today = todayIso();
 const todayLabel = formatCnDate(today);
@@ -178,6 +190,7 @@ const riskRows = computed<DashboardRiskRow[]>(() => {
   });
   for (const row of base) {
     if ((row.count ?? 0) <= 0) continue;
+    if (row.to && !canAccessTarget(row.to, permissions.value)) continue;
     rows.push({
       count: row.count ?? 0,
       key: row.key,
@@ -517,7 +530,7 @@ onBeforeUnmount(() => {
         :data-account="authStore.session?.user.email ?? ''"
       >
         <button
-          v-for="action in DASHBOARD_QUICK_ACTIONS"
+          v-for="action in visibleQuickActions"
           :key="action.key"
           type="button"
           class="btn btn-sm"
@@ -635,7 +648,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <div class="row g-3 mb-3">
+      <div v-if="canApproveFinance" class="row g-3 mb-3">
         <div class="col-md-6">
           <div class="card dash-panel h-100">
             <div class="card-header bg-white d-flex justify-content-between py-2 px-3">
@@ -810,7 +823,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <div class="row g-3 mb-3">
+      <div v-if="canReadCrm" class="row g-3 mb-3">
         <div class="col-12">
           <div class="oms-dashboard-surface dash-panel p-3">
             <div class="d-flex justify-content-between align-items-center mb-2">
@@ -1008,7 +1021,7 @@ onBeforeUnmount(() => {
       >
         {{ $t('workbench.dashboardOrdersTruncated', { count: nearDepartureRows.length }) }}
       </p>
-      <div class="text-center mb-3">
+      <div v-if="canViewReports" class="text-center mb-3">
         <button
           type="button"
           class="btn btn-sm btn-outline-secondary"

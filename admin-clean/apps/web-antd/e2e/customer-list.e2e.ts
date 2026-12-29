@@ -327,7 +327,8 @@ test('财务角色只能看客户，看不到新建/标签管理/回收站入口
   await expect(page.getByRole('button', { name: '回收站' })).toHaveCount(0);
 
   await page.goto('/customers/recycle');
-  await expect(page.getByText('当前账号没有客户恢复权限，无法查看回收站。')).toBeVisible();
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
 });
 
 test('回收站能恢复客户并刷新列表', async ({ page }) => {

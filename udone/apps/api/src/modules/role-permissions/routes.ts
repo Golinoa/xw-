@@ -46,12 +46,16 @@ function selectedOrganization(context: ApiContext, organizationId: string) {
   }
 }
 
-rolePermissionsRoutes.get(ROUTES.getRolePermissions.path, async (context) => {
-  const { id: organizationId } = parseParams(context, rolePermissionsParamsSchema);
-  selectedOrganization(context, organizationId);
-  const roles = await repository(context).get(organizationId);
-  return respond(context, 'getRolePermissions', { roles });
-});
+rolePermissionsRoutes.get(
+  ROUTES.getRolePermissions.path,
+  requirePermission(PERMISSIONS.SETTINGS_MANAGE),
+  async (context) => {
+    const { id: organizationId } = parseParams(context, rolePermissionsParamsSchema);
+    selectedOrganization(context, organizationId);
+    const roles = await repository(context).get(organizationId);
+    return respond(context, 'getRolePermissions', { roles });
+  },
+);
 
 rolePermissionsRoutes.patch(
   ROUTES.updateRolePermissions.path,

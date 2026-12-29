@@ -68,6 +68,18 @@ describe('role permissions routes', () => {
     expect(await response.json()).toMatchObject({ roles: matrix });
   });
 
+  it('refuses reading the matrix without settings.manage', async () => {
+    const get = vi.fn().mockResolvedValue(matrix);
+    const { testApp, env } = setup(repositoryStub({ get }), operator);
+    const response = await testApp.request(
+      '/api/organizations/' + ORG + '/role-permissions',
+      { headers: authHeaders },
+      env,
+    );
+    expect(response.status).toBe(403);
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it('refuses a write without settings.manage', async () => {
     const update = vi.fn();
     const { testApp, env } = setup(repositoryStub({ update }), operator);

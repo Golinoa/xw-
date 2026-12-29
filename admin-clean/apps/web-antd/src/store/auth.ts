@@ -4,8 +4,9 @@
  * 与 ops 后台的差异：
  * 1. 凭据走 Supabase `signInWithPassword`，不再有 `/ops/auth/login` 与 HttpOnly 刷新 Cookie；
  *    access token 由 Supabase 客户端自动续期，落 sessionStorage（关标签页即失效）。
- * 2. 授权不是「动作码」而是「组织成员角色」，故 `accessCodes` 恒为空；
- *    页面可见性由路由 `meta.authority` 决定（阶段 1 的路由均不设 authority）。
+ * 2. 授权来源是「组织成员角色」：登录/刷新时把当前角色在 `ROLE_AUTHORIZATION`
+ *    中的权限码展开到 `accessCodes`，菜单/路由守卫/按钮统一按动作码判定；
+ *    真实安全边界由服务端按同一动作码再次校验。
  * 3. 组织上下文通过请求头 `X-Organization-Id` 传递，由 `lib/api-client` 统一注入。
  */
 import type {
@@ -24,6 +25,7 @@ import { LOGIN_PATH } from '@vben/constants';
 import { preferences } from '@vben/preferences';
 import { resetAllStores, useAccessStore, useUserStore } from '@vben/stores';
 
+import { authorizationForRole } from '@erp/contracts';
 import { defineStore } from 'pinia';
 
 import { ApiClientError, createApiClient } from '#/lib/api-client';
@@ -168,6 +170,7 @@ export const useAuthStore = defineStore('auth', () => {
   function buildUserInfo() {
     const email = session.value?.user.email ?? '';
     const role = currentOrganization.value?.role;
+    const permissions = role ? authorizationForRole(role).permissions : [];
     return {
       avatar: preferences.app.defaultAvatar,
       realName: email || '未命名用户',
@@ -177,10 +180,10 @@ export const useAuthStore = defineStore('auth', () => {
       homePath: preferences.app.defaultHomePath,
       roles: role ? [role] : [],
       /**
-       * ERP 授权粒度是组织角色，不存在动作码。这里保持空数组而不是伪造码，
-       * 避免 `v-access:code` 出现「看起来配了其实永不命中」的假授权。
+       * 菜单/路由/按钮只消费动作码，不直接比较角色名；
+       * 动作码由当前组织角色在 `ROLE_AUTHORIZATION` 中展开，与页面 canRead/canWrite 同源。
        */
-      accessCodes: [] as string[],
+      accessCodes: [...permissions] as string[],
     };
   }
 

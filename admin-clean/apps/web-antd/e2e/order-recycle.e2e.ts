@@ -269,7 +269,8 @@ test('F37 无 order.restore 时一条请求都不发，只给权限提示', asyn
   const stubs = await openRecycle(page, { memberships: operatorMemberships });
   await signIn(page);
 
-  await expect(page.getByText('当前账号没有订单恢复权限，无法查看回收站。')).toBeVisible();
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
   expect(stubs.listRequests()).toBe(0);
   await expect(page.locator('tbody tr')).toHaveCount(0);
   expect(errors).toEqual([]);

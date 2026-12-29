@@ -54,10 +54,8 @@ test('管理员能查看审计日志与筛选项', async ({ page }) => {
 });
 
 /**
- * 权限门禁：`operator` 的角色矩阵里没有 `audit.read`。
- *
- * 断言两件事：页面给出「没有权限」的明示，且**根本不去请求**审计端点——
- * 只把按钮藏起来但照样发请求，等于把数据送到了没有权限的人手里。
+ * 权限门禁：`operator` 的角色矩阵里没有 `audit.read`，菜单不显示操作日志，
+ * 直接输入 URL 由路由守卫拦到 403，且**根本不发审计请求**。
  */
 test('业务操作员看不到审计数据，也不会发出审计请求', async ({ page }) => {
   await installAuthStub(page, {
@@ -74,6 +72,7 @@ test('业务操作员看不到审计数据，也不会发出审计请求', async
   await signIn(page);
   await page.goto('/audit-logs');
 
-  await expect(page.getByText('当前角色没有审计查看权限（audit.read）。')).toBeVisible();
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
   expect(auditRequested).toBe(false);
 });

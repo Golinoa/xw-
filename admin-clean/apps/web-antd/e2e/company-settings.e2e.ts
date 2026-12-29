@@ -106,8 +106,8 @@ test('改公司资料要求二次确认，确认后才真正保存', async ({ pa
   expect(confirmedData.orderRules).toEqual({ defaultOrderType: 'active', requireDeposit: false });
 });
 
-/** 业务操作员的角色矩阵里没有 `settings.manage`：页面只读——提示条在、输入禁用、保存按钮点不动。 */
-test('业务操作员看得到配置但改不了', async ({ page }) => {
+/** 业务操作员的角色矩阵里没有 `settings.manage`：系统设置菜单不显示，直接访问也被路由守卫拦到 403。 */
+test('业务操作员看不到系统设置，直接访问被拦截', async ({ page }) => {
   await installAuthStub(page, {
     memberships: [
       { organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'operator' },
@@ -119,9 +119,10 @@ test('业务操作员看得到配置但改不了', async ({ page }) => {
 
   await page.goto('/auth/login');
   await signIn(page);
+  await expect(page.locator('.sidebar-nav-wrap')).not.toContainText('系统设置');
   await page.goto('/settings/company');
 
-  await expect(page.getByLabel('公司全称')).toBeDisabled();
-  await expect(page.getByTestId('settings-read-only')).toBeVisible();
-  await expect(page.getByTestId('settings-company-save')).toBeDisabled();
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
+  await expect(page.getByTestId('settings-read-only')).toHaveCount(0);
 });

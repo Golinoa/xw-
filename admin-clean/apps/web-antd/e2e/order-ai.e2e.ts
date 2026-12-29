@@ -293,8 +293,8 @@ test('财务角色看不到可用的解析入口，也不会发解析请求', as
   await signIn(page);
   await page.goto('/orders/create');
 
-  await expect(page.getByTestId('ai-analyze')).toBeDisabled();
-  await expect(page.getByTestId('ai-raw-text')).toBeDisabled();
+  await expect(page).toHaveURL(/\/error\/403$/);
+  await expect(page.getByText('无访问权限').first()).toBeVisible();
   expect(stubs.suggestions).toHaveLength(0);
 });
 

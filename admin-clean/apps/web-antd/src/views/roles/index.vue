@@ -30,7 +30,7 @@ const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
 });
-const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORGANIZATION_READ));
+const canRead = computed(() => permissions.value.includes(PERMISSIONS.SETTINGS_MANAGE));
 const canEdit = computed(() => permissions.value.includes(PERMISSIONS.SETTINGS_MANAGE));
 const organizationId = computed(() => authStore.currentOrganization?.organizationId ?? '');
 

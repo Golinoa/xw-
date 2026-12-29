@@ -9,6 +9,7 @@ import { useAccessStore, useUserStore } from '@vben/stores';
 import NotificationDrawer from '#/components/notification-drawer.vue';
 import { activeNavTarget } from '#/layouts/nav-active';
 import { $t } from '#/locales';
+import { canAccessTarget, permissionsForRole } from '#/router/route-access';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
 import { expiryBadge } from '#/views/profile/profile-display';
@@ -117,11 +118,35 @@ const nav: NavNode[] = [
   },
 ];
 
-/** 侧栏所有可点目标（扁平化分组），用于最长前缀匹配当前选中项。 */
-const navTargets = nav.flatMap((group) =>
-  (group.children ?? []).map((child) => child.to),
+/** 当前组织角色的权限码集合（与页面 canRead/canWrite 同源）。 */
+const rolePermissions = computed(() =>
+  permissionsForRole(authStore.currentOrganization?.role),
 );
-const activeTarget = computed(() => activeNavTarget(navTargets, route.path));
+
+/**
+ * 只渲染当前角色岗位可用的菜单与分组：无权限/与岗位无关的入口不显示，
+ * 分组内一个可见项都没有时整组隐藏（系统设置、地接业务等不会留空标题）。
+ */
+const visibleNav = computed<NavNode[]>(() =>
+  nav
+    .map((group) => ({
+      ...group,
+      children: (group.children ?? []).filter((item) =>
+        canAccessTarget(item.to, rolePermissions.value),
+      ),
+    }))
+    .filter((group) => (group.children?.length ?? 0) > 0),
+);
+
+/** 侧栏所有可点目标（仅可见项，扁平化分组），用于最长前缀匹配当前选中项。 */
+const navTargets = computed(() =>
+  visibleNav.value.flatMap((group) =>
+    (group.children ?? []).map((child) => child.to),
+  ),
+);
+const activeTarget = computed(() =>
+  activeNavTarget(navTargets.value, route.path),
+);
 
 const accountMenuOpen = ref(false);
 const drawerOpen = ref(false);
@@ -174,7 +199,7 @@ const tabs = ref<TabItem[]>([]);
 const sidebarCollapsed = ref(false);
 
 function labelOf(path: string): null | string {
-  for (const group of nav) {
+  for (const group of visibleNav.value) {
     for (const child of group.children ?? []) {
       if (child.to.split('?')[0] === path) {
         return child.label;
@@ -334,7 +359,7 @@ async function logoutFromMenu() {
         <div>有单·旅游管理系统</div>
       </div>
       <div class="sidebar-nav-wrap oms-sidebar-scroll">
-        <template v-for="group in nav" :key="group.label">
+        <template v-for="group in visibleNav" :key="group.label">
           <div v-if="group.label" class="nav-section">
             {{ group.label }}
           </div>

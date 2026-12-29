@@ -90,7 +90,7 @@ const permissions = computed<readonly Permission[]>(() => {
   return role ? authorizationForRole(role).permissions : [];
 });
 const canRead = computed(() =>
-  permissions.value.includes(PERMISSIONS.ORGANIZATION_READ),
+  permissions.value.includes(PERMISSIONS.MEMBER_MANAGE),
 );
 const canManage = computed(() =>
   permissions.value.includes(PERMISSIONS.MEMBER_MANAGE),

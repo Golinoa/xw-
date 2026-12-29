@@ -17,6 +17,7 @@ import { Button, Checkbox, Drawer, List, ListItem, ListItemMeta, message, Spin }
 import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime } from '#/lib/format';
 import { $t } from '#/locales';
+import { canAccessTarget, permissionsForRole } from '#/router/route-access';
 import { useAuthStore } from '#/store';
 
 defineOptions({ name: 'NotificationDrawer' });
@@ -100,10 +101,21 @@ async function markRead(id: string) {
 
 /** 通知只点进去看，不在抽屉里复述业务详情（契约注释明确要求）。 */
 function openTarget(record: Notification) {
+  let target: null | string = null;
   if (record.entityType === 'finance_application') {
-    void router.push({ name: 'Review' });
+    target = '/review';
   } else if (record.entityType === 'settlement_batch') {
-    void router.push({ name: 'BatchSettle' });
+    target = '/supplier-payments/batch-settle';
+  }
+  // 通知入口同样走页面权限：当前岗位无权访问时只标已读，不把用户送到 403。
+  if (
+    target &&
+    canAccessTarget(
+      target,
+      permissionsForRole(authStore.currentOrganization?.role),
+    )
+  ) {
+    void router.push(target);
   }
   emit('update:open', false);
   if (!record.read) void markRead(record.id);

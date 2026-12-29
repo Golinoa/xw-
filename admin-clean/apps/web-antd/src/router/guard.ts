@@ -5,6 +5,7 @@ import { preferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
 import { startProgress, stopProgress } from '@vben/utils';
 
+import { canAccessLocation, permissionsForRole } from '#/router/route-access';
 import { accessRoutes, coreRouteNames } from '#/router/routes';
 import { useAuthStore } from '#/store';
 
@@ -17,8 +18,9 @@ import { generateAccess } from './access';
  * 也是 `v-access:code` 与 `useAccess().hasAccessByCodes` 的数据源），
  * 其次回退到 `userInfo.accessCodes`（同一份授权的另一种投递方式）。
  *
- * 注意：**绝不读取 `userInfo.roles`**。角色只用于后台配置与审计展示，
- * 不参与前端呈现判断（PRD §4.2）。
+ * 注意：**绝不直接比较 `userInfo.roles`**。当前组织角色经 `ROLE_AUTHORIZATION`
+ * 矩阵展开成动作码后投递到 `accessCodes`，路由守卫与菜单只按动作码判定，
+ * 真实安全边界仍由服务端按同一动作码再次校验（PRD §4.2、owner 2026-12-29 菜单口径）。
  */
 function resolveAccessCodes(
   storeCodes: readonly string[] | undefined,
@@ -144,6 +146,19 @@ function setupAccessGuard(router: Router) {
         };
       }
       return to;
+    }
+
+    // 登录后的页面级权限守卫：按当前组织角色在 ROLE_AUTHORIZATION 中的权限码判断。
+    // 无权限页面不显示菜单，直接输入 URL 也在这里拦下并落到统一的 403 无权限页。
+    const grantedPermissions = permissionsForRole(authStore.currentOrganization?.role);
+    if (
+      !canAccessLocation(
+        to.path,
+        to.query as Record<string, unknown>,
+        grantedPermissions,
+      )
+    ) {
+      return { path: '/error/403', replace: true };
     }
 
     // 是否已经生成过动态路由
