@@ -43,7 +43,87 @@ table.oms-data-table> :is(tbody,tfoot)>tr>td.oms-cell-description{white-space:no
  .oms-table-scroll > :where(table.oms-data-table:not(#ordersTable,.oms-mobile-comparison,.account-balance-table)){min-width:0}
  table.oms-data-table.oms-mobile-cards>tbody>tr>td[data-oms-width]{min-width:0!important}
  table.oms-data-table.oms-mobile-cards>tbody>tr>td.oms-cell-atomic{white-space:normal!important}
- /* Sticky ends must not cover the entire viewport on small screens. */
- .oms-table-scroll table.oms-data-table:not(.oms-mobile-cards)> :is(thead,tbody,tfoot)>tr> :is(th,td){position:static!important}
+ /* 小屏只取消普通数据列 sticky；表头与右侧操作列仍保持可见。 */
+ .oms-table-scroll table.oms-data-table:not(.oms-mobile-cards)> :is(tbody,tfoot)>tr> :is(th,td):not([data-oms-action-col]){position:static!important}
 }
 @media(forced-colors:active){.oms-table-scroll{scrollbar-color:auto}}
+
+/* ==========================================================================
+ * 全局表格布局（0.1.80）：长表格容器内滚动 + 表头吸顶 + 右侧操作列固定
+ * 操作列标记由 src/lib/table-layout.ts 根据表头文案写入 data-oms-action-col。
+ * ========================================================================== */
+:root{
+  --oms-table-max-height: min(72vh, 720px);
+  --oms-table-sticky-border: rgb(15 23 42 / 12%);
+}
+.oms-table-scroll,
+.table-responsive,
+.card-body.p-0:has(> table),
+.card-body:has(> table.oms-data-table),
+.rv-modal-body:has(> table),
+.ant-table-content,
+.ant-table-body{
+  max-height:var(--oms-table-max-height);
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#b8c8dc #f1f5fa
+}
+.oms-table-scroll.oms-table-scroll-y{max-height:260px}
+.table-responsive:has(> table),
+.ant-table-content:has(> table),
+.ant-table-body:has(> table){overscroll-behavior:contain}
+
+.oms-table-scroll table > thead > tr > th,
+.table-responsive > table > thead > tr > th,
+.card-body > table > thead > tr > th,
+.rv-modal-body > table > thead > tr > th,
+.ant-table-content table > thead > tr > th,
+.ant-table-body table > thead > tr > th{
+  position:sticky;
+  top:0;
+  z-index:3;
+  background-color:var(--oms-table-header-bg,#f8fafc);
+  background-clip:padding-box
+}
+
+table:not(.oms-mobile-cards) > :is(thead,tbody,tfoot) > tr > :is(th,td)[data-oms-action-col]{
+  position:sticky;
+  right:0;
+  z-index:2;
+  min-width:max-content;
+  white-space:nowrap;
+  /* 固定列必须是不透明底色，避免滚动时下方内容透出来（不能用 Bootstrap 的半透明 hover 变量）。 */
+  background-color:var(--surface,#fff);
+  background-clip:padding-box;
+  box-shadow:-8px 0 10px -8px var(--oms-table-sticky-border)
+}
+table:not(.oms-mobile-cards) > thead > tr > th[data-oms-action-col]{
+  z-index:4;
+  background-color:var(--oms-table-header-bg,#f8fafc);
+  box-shadow:-8px 0 10px -8px var(--oms-table-sticky-border),inset 0 -1px 0 var(--oms-table-header-border,#e5e7eb)
+}
+table:not(.oms-mobile-cards) > tbody > tr > td[data-oms-action-col] > .d-flex{
+  flex-wrap:nowrap
+}
+.table-hover>tbody>tr:hover>td[data-oms-action-col],
+.table:not(.table-hover)>tbody>tr:hover>td[data-oms-action-col]{
+  background-color:#f8fafc
+}
+table.oms-striped>tbody>tr:nth-of-type(odd)>td[data-oms-action-col]{
+  background-color:#fafbfc
+}
+
+/* 小屏：操作列收窄并允许按钮换行，避免固定列占据整屏。 */
+@media(max-width:767.98px){
+  table:not(.oms-mobile-cards) > :is(thead,tbody,tfoot) > tr > :is(th,td)[data-oms-action-col]{
+    max-width:46vw;
+    white-space:normal
+  }
+  table:not(.oms-mobile-cards) > tbody > tr > td[data-oms-action-col] > .d-flex{
+    flex-wrap:wrap
+  }
+}
+
+/* Ant Design Vue Table（兼容未来 vben/Ant 表格页）：同样限制高度并吸顶表头。 */
+.ant-table-wrapper .ant-table-thead > tr > th{position:sticky;top:0;z-index:3}

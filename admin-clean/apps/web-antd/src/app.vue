@@ -11,6 +11,10 @@ import {
   type ServerErrorDetail,
 } from '#/lib/api-client';
 import { createToastDeduplicator } from '#/lib/server-error-dedupe';
+import {
+  enhanceTableLayout,
+  startTableLayoutObserver,
+} from '#/lib/table-layout';
 import { antdLocale } from '#/locales';
 
 defineOptions({ name: 'App' });
@@ -25,8 +29,17 @@ function onServerError(event: Event) {
   message.error(text, 4);
 }
 
-onMounted(() => window.addEventListener(SERVER_ERROR_EVENT, onServerError));
-onUnmounted(() => window.removeEventListener(SERVER_ERROR_EVENT, onServerError));
+let stopTableLayout: (() => void) | undefined;
+
+onMounted(() => {
+  window.addEventListener(SERVER_ERROR_EVENT, onServerError);
+  enhanceTableLayout(document);
+  stopTableLayout = startTableLayoutObserver(document);
+});
+onUnmounted(() => {
+  window.removeEventListener(SERVER_ERROR_EVENT, onServerError);
+  stopTableLayout?.();
+});
 
 const { isDark } = usePreferences();
 const { tokens } = useAntdDesignTokens();
