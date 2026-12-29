@@ -6,3 +6,7 @@ health  探活端点：前端页面不调用，供运维 workflow（configure-wo
 getLead  线索详情接口：admin-clean 线索列表页只用 listLeads / getLeadFunnel / claimLead / convertLead，列表行已带全部展示字段；接口保留供后续详情页与外部集成。
 getSettlement  结算批次详情接口：admin-clean 结算页在 createSettlement 的响应里已拿到完整批次明细，不单独回查；接口保留供对账/外部集成。
 listOpsTicketAssignableOperators  运营工单可指派客服独立查询端点：详情接口已内联 assignableOperators（前端读内联字段），本端点保留用于按 keyword 搜索候选人；契约与后端 handler 已注释标注冗余保留。
+inviteMember  旧邀请流程：新员工账户改由 POST /api/organizations/:id/members 直接写邮箱+初始密码创建（不发邀请邮件/验证码）；接口保留用于兼容历史待接受邀请与外部调用。
+listInvitations  旧邀请流程：页面不再展示邀请记录；保留接口用于查询历史待接受邀请。
+revokeInvitation  旧邀请流程：保留接口用于撤销历史尚未接受的邀请。
+resendInvitation  旧邀请流程：保留接口用于重发历史尚未接受的邀请。

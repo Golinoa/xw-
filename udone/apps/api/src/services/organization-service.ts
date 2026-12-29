@@ -10,6 +10,9 @@ export interface OrganizationMembership {
 
 export interface OrganizationMember {
   displayName?: string;
+  /** 登录邮箱；仅拥有 member.manage 的调用方拿得到（数据库函数按权限返回 NULL）。 */
+  email?: string;
+  createdAt?: string;
   userId: string;
   role: AuthRole;
   status: 'active' | 'disabled';
@@ -26,6 +29,27 @@ type MembershipRow = {
   role: AuthRole;
   organizations: { name: string } | null;
 };
+
+type MemberAccountRow = {
+  created_at: string | null;
+  display_name: string | null;
+  email: string | null;
+  role: AuthRole;
+  status: 'active' | 'disabled';
+  user_id: string;
+};
+
+/** 空串/NULL 的字段用「省略」表达，契约里它们是 optional，不用 null 混语义。 */
+function toMember(row: MemberAccountRow): OrganizationMember {
+  return {
+    userId: row.user_id,
+    role: row.role,
+    status: row.status,
+    ...(row.email ? { email: row.email } : {}),
+    ...(row.display_name ? { displayName: row.display_name } : {}),
+    ...(row.created_at ? { createdAt: row.created_at } : {}),
+  };
+}
 
 function toMembership(row: MembershipRow): OrganizationMembership {
   if (!row.organizations) throw new Error('Organization membership has no organization');
@@ -58,27 +82,14 @@ export function createSupabaseOrganizationRepository(
     },
 
     async listMembers(organizationId) {
-      const rows = await client.rest<
-        Array<{ user_id: string; role: AuthRole; status: 'active' | 'disabled' }>
-      >(
-        `organization_members?organization_id=eq.${encodeURIComponent(organizationId)}&select=user_id,role,status`,
-        { organizationId },
-      );
-      const names = await client.rest<Array<{ user_id: string; display_name: string | null }>>(
-        'rpc/list_member_display_names',
-        { organizationId },
-      );
-      const displayNames = new Map(names.map((row) => [row.user_id, row.display_name]));
-      return rows.map((row) => ({
-        userId: row.user_id,
-        role: row.role,
-        status: row.status,
-        ...(displayNames.get(row.user_id)
-          ? /* v8 ignore next -- displayNames 的值只有 string|null，真值分支已排除 null，?? 右侧运行期取不到 */ {
-              displayName: displayNames.get(row.user_id) ?? '',
-            }
-          : {}),
-      }));
+      // 一次 RPC 取齐成员、显示名、邮箱与加入时间；邮箱由数据库函数按 member.manage
+      // 决定是否返回 NULL，不在前端/服务层另写一套权限判断。软删除成员在函数里已过滤。
+      const rows = await client.rest<MemberAccountRow[]>('rpc/list_organization_member_accounts', {
+        method: 'POST',
+        body: { requested_organization_id: organizationId },
+        organizationId,
+      });
+      return rows.map(toMember);
     },
   };
 }

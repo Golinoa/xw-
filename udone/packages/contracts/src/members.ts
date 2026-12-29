@@ -5,11 +5,34 @@ import { authRoleSchema } from './permissions';
 export const memberRoleSchema = authRoleSchema;
 export const memberStatusSchema = z.enum(['active', 'disabled']);
 
+/** 管理员创建的员工账户密码：至少 8 位（与前端改密页同一口径），上限 72 字节内。 */
+export const MEMBER_PASSWORD_MIN_LENGTH = 8;
+export const MEMBER_PASSWORD_MAX_LENGTH = 72;
+export const memberPasswordSchema = z
+  .string()
+  .min(MEMBER_PASSWORD_MIN_LENGTH)
+  .max(MEMBER_PASSWORD_MAX_LENGTH);
+
 export const invitationStatusSchema = z.literal('pending');
 
 export const createOrganizationInvitationRequestSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   role: memberRoleSchema,
+});
+
+/**
+ * 管理员直接创建员工账户：写邮箱 + 初始密码，不发送邀请邮件/验证码。
+ * 账号由 Auth Admin 以 `email_confirm=true` 建好并立即成为当前公司成员。
+ */
+export const createOrganizationMemberRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  password: memberPasswordSchema,
+  role: memberRoleSchema,
+  displayName: z.string().trim().max(40).optional(),
+});
+
+export const resetMemberPasswordRequestSchema = z.object({
+  password: memberPasswordSchema,
 });
 
 export const updateOrganizationMemberRequestSchema = z.object({
@@ -25,10 +48,17 @@ export const updateOrganizationMemberRequestSchema = z.object({
   displayName: z.string().trim().max(40).optional(),
 });
 
-/** 单条成员记录。列表与更新响应共用同一结构。 */
+/** 单条成员记录。列表、详情、创建与更新响应共用同一结构。 */
 export const organizationMemberSchema = z.object({
   /** profiles 的显示名；未填资料的老成员没有这一项。 */
   displayName: z.string().optional(),
+  /**
+   * 登录邮箱。仅拥有 `member.manage` 的调用方可见——没有管理权限的同事只拿到
+   * 显示名/角色/状态，避免把同事邮箱当作普通成员列表的公开字段。
+   */
+  email: z.string().optional(),
+  /** 加入时间（ISO 8601 UTC）；老记录与详情均带这一项。 */
+  createdAt: z.string().optional(),
   userId: z.string().min(1),
   role: memberRoleSchema,
   status: memberStatusSchema,
@@ -60,6 +90,22 @@ export const memberListResponseSchema = z.object({
 
 export const memberUpdateResponseSchema = z.object({
   member: organizationMemberSchema,
+});
+
+export const memberCreatedResponseSchema = z.object({
+  member: organizationMemberSchema,
+});
+
+export const memberDetailResponseSchema = z.object({
+  member: organizationMemberSchema,
+});
+
+export const memberPasswordResetResponseSchema = z.object({
+  userId: z.string().min(1),
+});
+
+export const memberDeletedResponseSchema = z.object({
+  deletedUserId: z.string().min(1),
 });
 
 export const invitationResponseSchema = z.object({
@@ -119,6 +165,10 @@ export type OrganizationMember = z.infer<typeof organizationMemberSchema>;
 export type OrganizationInvitation = z.infer<typeof organizationInvitationSchema>;
 export type OrganizationInvitationResponse = z.infer<typeof invitationResponseSchema>;
 export type OrganizationMemberUpdateResponse = z.infer<typeof memberUpdateResponseSchema>;
+export type OrganizationMemberCreateRequest = z.infer<typeof createOrganizationMemberRequestSchema>;
+export type OrganizationMemberPasswordResetRequest = z.infer<
+  typeof resetMemberPasswordRequestSchema
+>;
 export type OrganizationInvitationRecord = z.infer<typeof organizationInvitationRecordSchema>;
 export type OrganizationInvitationListResponse = z.infer<
   typeof organizationInvitationListResponseSchema

@@ -2,8 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   acceptInvitation,
   createInvitation,
+  createMember,
+  deleteMember,
+  getMember,
   listInvitations,
   resendInvitation,
+  resetMemberPassword,
   revokeInvitation,
   setMemberDisplayName,
   updateMember,
@@ -148,12 +152,13 @@ describe('member service', () => {
     );
   });
 
-  it('updates member role and status only through the caller-authorized database RPC', async () => {
+  it('updates member role and status through the RPC and syncs the Auth ban', async () => {
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(
         json([{ user_id: 'user-2', member_role: 'finance', member_status: 'disabled' }]),
-      );
+      )
+      .mockResolvedValueOnce(json({ id: 'user-2' }));
     vi.stubGlobal('fetch', fetcher);
 
     await expect(
@@ -167,6 +172,10 @@ describe('member service', () => {
     expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
       'Bearer admin-user-jwt',
     );
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('/auth/v1/admin/users/user-2');
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+      ban_duration: '876000h',
+    });
   });
 
   /**
@@ -620,7 +629,8 @@ describe('member service 的显示名', () => {
       .mockResolvedValueOnce(
         json([{ user_id: 'user-2', member_role: 'finance', member_status: 'active' }]),
       )
-      .mockResolvedValueOnce(json([{ user_id: 'user-2', display_name: '王小明' }]));
+      .mockResolvedValueOnce(json([{ user_id: 'user-2', display_name: '王小明' }]))
+      .mockResolvedValueOnce(json({ id: 'user-2' }));
     vi.stubGlobal('fetch', fetcher);
 
     const member = await updateMember(
@@ -656,7 +666,8 @@ describe('member service 的显示名', () => {
       .fn()
       .mockResolvedValueOnce(
         json([{ user_id: 'user-2', member_role: 'finance', member_status: 'active' }]),
-      );
+      )
+      .mockResolvedValueOnce(json({ id: 'user-2' }));
     vi.stubGlobal('fetch', fetcher);
 
     const member = await updateMember(
@@ -668,8 +679,14 @@ describe('member service 的显示名', () => {
       'active',
     );
 
-    // 「没勾选」不能等于「清空」：只发一次 RPC，返回对象里连 displayName 键都不能有。
-    expect(fetcher).toHaveBeenCalledOnce();
+    // 「没勾选」不能等于「清空」：不调用改昵称 RPC，返回对象里连 displayName 键都不能有。
+    // 第 2 次请求是启用时解除 Auth 封禁。
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('/rpc/update_organization_member');
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('/auth/v1/admin/users/user-2');
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+      ban_duration: 'none',
+    });
     expect(member).toEqual({ userId: 'user-2', role: 'finance', status: 'active' });
     expect(Object.keys(member)).not.toContain('displayName');
   });
@@ -680,7 +697,8 @@ describe('member service 的显示名', () => {
       .mockResolvedValueOnce(
         json([{ user_id: 'user-2', member_role: 'operator', member_status: 'active' }]),
       )
-      .mockResolvedValueOnce(json([{ user_id: 'user-2', display_name: null }]));
+      .mockResolvedValueOnce(json([{ user_id: 'user-2', display_name: null }]))
+      .mockResolvedValueOnce(json({ id: 'user-2' }));
     vi.stubGlobal('fetch', fetcher);
 
     const member = await updateMember(
@@ -1105,5 +1123,774 @@ describe('member service 的邀请历史与善后', () => {
       email: 'staff@example.test',
     });
     warn.mockRestore();
+  });
+});
+
+describe('member service 的员工账户闭环', () => {
+  const newRow = {
+    user_id: 'auth-user-new',
+    email: null,
+    display_name: '张三',
+    role: 'sales',
+    status: 'active',
+    created_at: '2026-12-29T08:00:00.000Z',
+  };
+
+  it('creates the Auth user with a confirmed email and then the membership row', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ id: 'auth-user-new' }))
+      .mockResolvedValueOnce(json([newRow]));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'InitPass!234',
+        'sales',
+        '张三',
+      ),
+    ).resolves.toEqual({
+      userId: 'auth-user-new',
+      role: 'sales',
+      status: 'active',
+      email: 'staff@example.test',
+      displayName: '张三',
+      createdAt: '2026-12-29T08:00:00.000Z',
+    });
+
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('/auth/v1/admin/users');
+    expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
+      'Bearer fixture-service-role',
+    );
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({
+      email: 'staff@example.test',
+      password: 'InitPass!234',
+      email_confirm: true,
+    });
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain(
+      '/rest/v1/rpc/create_organization_member_account',
+    );
+    expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe(
+      'Bearer admin-user-jwt',
+    );
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+      requested_organization_id: 'org-1',
+      requested_user_id: 'auth-user-new',
+      requested_role: 'sales',
+      requested_display_name: '张三',
+    });
+  });
+
+  it('omits empty displayName/createdAt and falls back to the input email', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ id: 'auth-user-new' }))
+      .mockResolvedValueOnce(
+        json([
+          {
+            user_id: 'auth-user-new',
+            email: null,
+            display_name: null,
+            role: 'operator',
+            status: 'active',
+            created_at: null,
+          },
+        ]),
+      );
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'InitPass!234',
+        'operator',
+      ),
+    ).resolves.toEqual({
+      userId: 'auth-user-new',
+      role: 'operator',
+      status: 'active',
+      email: 'staff@example.test',
+    });
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toMatchObject({
+      requested_display_name: null,
+    });
+  });
+
+  it('reclaims a previously soft-deleted account of this organization', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ code: 'email_exists' }, 422))
+      .mockResolvedValueOnce(json([{ user_id: 'auth-user-old' }]))
+      .mockResolvedValueOnce(json({ id: 'auth-user-old' }))
+      .mockResolvedValueOnce(json([{ ...newRow, user_id: 'auth-user-old', role: 'finance' }]));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'NewPass!234',
+        'finance',
+        '李四',
+      ),
+    ).resolves.toMatchObject({
+      userId: 'auth-user-old',
+      role: 'finance',
+      email: 'staff@example.test',
+    });
+
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain(
+      '/rest/v1/rpc/find_reclaimable_member_account',
+    );
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+      requested_organization_id: 'org-1',
+      requested_email: 'staff@example.test',
+    });
+    expect(String(fetcher.mock.calls[2]?.[0])).toContain('/auth/v1/admin/users/auth-user-old');
+    expect(JSON.parse(String(fetcher.mock.calls[2]?.[1]?.body))).toEqual({
+      password: 'NewPass!234',
+      ban_duration: 'none',
+      email_confirm: true,
+    });
+  });
+
+  it('maps an email owned by another account to MEMBER_EMAIL_IN_USE', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({ error_code: 'email_exists', msg: 'A user already exists with this email' }, 422),
+      )
+      .mockResolvedValueOnce(json([]));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'MEMBER_EMAIL_IN_USE' });
+  });
+
+  it('maps Auth create rejections to password/validation/unavailable errors', async () => {
+    const cases: Array<{ response: Response; expected: { status: number; code: string } }> = [
+      {
+        response: json({ error_code: 'weak_password', msg: 'Password is too weak' }, 422),
+        expected: { status: 400, code: 'MEMBER_PASSWORD_REJECTED' },
+      },
+      {
+        response: json({ msg: 'Password should be at least 8 characters' }, 400),
+        expected: { status: 400, code: 'MEMBER_PASSWORD_REJECTED' },
+      },
+      {
+        response: json({ message: 'invalid email domain' }, 400),
+        expected: { status: 400, code: 'VALIDATION_ERROR' },
+      },
+      {
+        response: json({ message: 'boom' }, 500),
+        expected: { status: 503, code: 'INTERNAL_ERROR' },
+      },
+      {
+        response: new Response('not json', { status: 200 }),
+        expected: { status: 503, code: 'INTERNAL_ERROR' },
+      },
+    ];
+    for (const item of cases) {
+      const fetcher = vi.fn().mockResolvedValueOnce(item.response);
+      vi.stubGlobal('fetch', fetcher);
+      await expect(
+        createMember(
+          environment,
+          'admin-user-jwt',
+          'org-1',
+          'staff@example.test',
+          'InitPass!234',
+          'sales',
+        ),
+      ).rejects.toMatchObject(item.expected);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('maps a transport/missing-config/empty-id Auth failure to 503', async () => {
+    const fetcher = vi.fn().mockRejectedValueOnce(new TypeError('network down'));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'a@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 503, code: 'INTERNAL_ERROR' });
+
+    const emptyId = vi.fn().mockResolvedValueOnce(json({}));
+    vi.stubGlobal('fetch', emptyId);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'a@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 503, code: 'INTERNAL_ERROR' });
+
+    const noKey = vi.fn();
+    vi.stubGlobal('fetch', noKey);
+    await expect(
+      createMember(
+        { ...environment, SUPABASE_SERVICE_ROLE_KEY: '' },
+        'admin-user-jwt',
+        'org-1',
+        'a@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 503, code: 'INTERNAL_ERROR' });
+    expect(noKey).not.toHaveBeenCalled();
+  });
+
+  it('maps a malformed non-JSON Auth error body without crashing', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('<html>bad</html>', { status: 422 }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'a@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+  });
+
+  it('maps an email_taken response by message regex when no error_code is sent', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ message: 'User already registered' }, 422))
+      .mockResolvedValueOnce(json([]));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'a@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'MEMBER_EMAIL_IN_USE' });
+  });
+
+  it('maps a weak_password update rejection during reclaim to MEMBER_PASSWORD_REJECTED', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ code: 'email_exists' }, 422))
+      .mockResolvedValueOnce(json([{ user_id: 'auth-user-old' }]))
+      .mockResolvedValueOnce(json({ error_code: 'weak_password' }, 422));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(environment, 'admin-user-jwt', 'org-1', 'staff@example.test', 'weak', 'sales'),
+    ).rejects.toMatchObject({ status: 400, code: 'MEMBER_PASSWORD_REJECTED' });
+  });
+
+  it('maps a rejected Auth update during reclaim to VALIDATION_ERROR', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ code: 'email_exists' }, 422))
+      .mockResolvedValueOnce(json([{ user_id: 'auth-user-old' }]))
+      .mockResolvedValueOnce(json({ message: 'invalid update' }, 400));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+  });
+
+  it('compensates by deleting the Auth user when the membership RPC fails', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ id: 'auth-user-new' }))
+      .mockResolvedValueOnce(
+        json({ code: '42501', message: 'Membership management is not permitted' }, 403),
+      )
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+    expect(String(fetcher.mock.calls[2]?.[0])).toContain('/auth/v1/admin/users/auth-user-new');
+    expect(fetcher.mock.calls[2]?.[1]?.method).toBe('DELETE');
+  });
+
+  it('treats a 404 compensation delete and a failed compensation delete as handled', async () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ id: 'auth-user-new' }))
+      .mockResolvedValueOnce(json([], 403))
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(warn).not.toHaveBeenCalled();
+
+    const fetcher2 = vi
+      .fn()
+      .mockResolvedValueOnce(json({ id: 'auth-user-new-2' }))
+      .mockResolvedValueOnce(json([], 403))
+      .mockResolvedValueOnce(new Response('{}', { status: 500 }));
+    vi.stubGlobal('fetch', fetcher2);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff2@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(String(warn.mock.calls.at(-1)?.[0] ?? '')).toContain('orphan auth user');
+
+    const fetcher3 = vi
+      .fn()
+      .mockResolvedValueOnce(json({ id: 'auth-user-new-3' }))
+      .mockResolvedValueOnce(json([], 403))
+      .mockRejectedValueOnce(new TypeError('delete failed'));
+    vi.stubGlobal('fetch', fetcher3);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff3@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    warn.mockRestore();
+  });
+
+  it('maps a conflict on the membership insert to MEMBER_EMAIL_IN_USE and compensates', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ id: 'auth-user-new' }))
+      .mockResolvedValueOnce(json({ code: '23505', message: 'duplicate key' }, 409))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'MEMBER_EMAIL_IN_USE' });
+  });
+
+  it('fails closed when the membership RPC returns no row and compensates', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ id: 'auth-user-new' }))
+      .mockResolvedValueOnce(json([]))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
+  });
+
+  it('re-bans a reclaimed account when reactivation fails', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ code: 'email_exists' }, 422))
+      .mockResolvedValueOnce(json([{ user_id: 'auth-user-old' }]))
+      .mockResolvedValueOnce(json({ id: 'auth-user-old' }))
+      .mockResolvedValueOnce(
+        json({ code: '42501', message: 'Membership management is not permitted' }, 403),
+      )
+      .mockResolvedValueOnce(json({ id: 'auth-user-old' }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'staff@example.test',
+        'NewPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(String(fetcher.mock.calls[4]?.[0])).toContain('/auth/v1/admin/users/auth-user-old');
+    expect(JSON.parse(String(fetcher.mock.calls[4]?.[1]?.body))).toEqual({
+      ban_duration: '876000h',
+    });
+  });
+
+  it('reads one member detail and omits null fields', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            user_id: 'user-2',
+            email: 'sales@example.test',
+            display_name: '销售甲',
+            role: 'sales',
+            status: 'active',
+            created_at: '2026-12-29T08:00:00.000Z',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        json([
+          {
+            user_id: 'user-3',
+            email: null,
+            display_name: null,
+            role: 'finance',
+            status: 'disabled',
+            created_at: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(json([]));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(getMember(environment, 'admin-user-jwt', 'org-1', 'user-2')).resolves.toEqual({
+      userId: 'user-2',
+      email: 'sales@example.test',
+      displayName: '销售甲',
+      role: 'sales',
+      status: 'active',
+      createdAt: '2026-12-29T08:00:00.000Z',
+    });
+    await expect(getMember(environment, 'admin-user-jwt', 'org-1', 'user-3')).resolves.toEqual({
+      userId: 'user-3',
+      role: 'finance',
+      status: 'disabled',
+    });
+    await expect(getMember(environment, 'admin-user-jwt', 'org-1', 'ghost')).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('resets the password through Auth Admin and records an audit event', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            user_id: 'user-2',
+            email: 'sales@example.test',
+            display_name: '销售甲',
+            role: 'sales',
+            status: 'active',
+            created_at: '2026-12-29T08:00:00.000Z',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(json({ id: 'user-2' }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(
+      resetMemberPassword(environment, 'admin-user-jwt', 'org-1', 'user-2', 'NewPass!234'),
+    ).resolves.toEqual({ userId: 'user-2' });
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('/auth/v1/admin/users/user-2');
+    expect(fetcher.mock.calls[1]?.[1]?.method).toBe('PUT');
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+      password: 'NewPass!234',
+    });
+    expect(String(fetcher.mock.calls[2]?.[0])).toContain('/rpc/record_member_password_reset');
+    expect(JSON.parse(String(fetcher.mock.calls[2]?.[1]?.body))).toEqual({
+      requested_organization_id: 'org-1',
+      requested_user_id: 'user-2',
+    });
+    expect(new Headers(fetcher.mock.calls[2]?.[1]?.headers).get('X-Organization-ID')).toBe('org-1');
+  });
+
+  it('logs but succeeds when the password-reset audit write fails', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            user_id: 'user-2',
+            email: 'sales@example.test',
+            display_name: null,
+            role: 'sales',
+            status: 'active',
+            created_at: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(json({ id: 'user-2' }))
+      .mockResolvedValueOnce(json({ code: '42501', message: 'not permitted' }, 403));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      resetMemberPassword(environment, 'admin-user-jwt', 'org-1', 'user-2', 'NewPass!234'),
+    ).resolves.toEqual({ userId: 'user-2' });
+    expect(String(spy.mock.calls.at(-1)?.[0] ?? '')).toContain('[member-password-reset]');
+    spy.mockRestore();
+  });
+
+  it('maps reset Auth failures (not found, rejected, unavailable, network, missing key)', async () => {
+    const memberRow = [
+      {
+        user_id: 'user-2',
+        email: 'sales@example.test',
+        display_name: null,
+        role: 'sales',
+        status: 'active',
+        created_at: null,
+      },
+    ];
+    const cases: Array<{
+      authResponse: Response | Error;
+      env?: Partial<typeof environment>;
+      expected: { status: number; code: string };
+    }> = [
+      {
+        authResponse: json({ msg: 'User not found' }, 404),
+        expected: { status: 404, code: 'NOT_FOUND' },
+      },
+      {
+        authResponse: json({ msg: 'Password is weak' }, 422),
+        expected: { status: 400, code: 'MEMBER_PASSWORD_REJECTED' },
+      },
+      {
+        authResponse: json({ msg: 'invalid update' }, 400),
+        expected: { status: 400, code: 'VALIDATION_ERROR' },
+      },
+      {
+        authResponse: json({ msg: 'boom' }, 500),
+        expected: { status: 503, code: 'INTERNAL_ERROR' },
+      },
+      {
+        authResponse: new TypeError('network down'),
+        expected: { status: 503, code: 'INTERNAL_ERROR' },
+      },
+      {
+        authResponse: json({ id: 'user-2' }),
+        env: { SUPABASE_SERVICE_ROLE_KEY: '' },
+        expected: { status: 503, code: 'INTERNAL_ERROR' },
+      },
+    ];
+    for (const item of cases) {
+      const fetcher = vi
+        .fn()
+        .mockResolvedValueOnce(json(memberRow))
+        .mockImplementationOnce(() => {
+          if (item.authResponse instanceof Error) throw item.authResponse;
+          return Promise.resolve(item.authResponse);
+        });
+      vi.stubGlobal('fetch', fetcher);
+      await expect(
+        resetMemberPassword(
+          { ...environment, ...item.env },
+          'admin-user-jwt',
+          'org-1',
+          'user-2',
+          'NewPass!234',
+        ),
+      ).rejects.toMatchObject(item.expected);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('logs an unknown audit failure reason when a non-Error is thrown', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            user_id: 'user-2',
+            email: 'sales@example.test',
+            display_name: null,
+            role: 'sales',
+            status: 'active',
+            created_at: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(json({ id: 'user-2' }))
+      .mockImplementationOnce(() => {
+        throw 'audit down';
+      });
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      resetMemberPassword(environment, 'admin-user-jwt', 'org-1', 'user-2', 'NewPass!234'),
+    ).resolves.toEqual({ userId: 'user-2' });
+    expect(String(spy.mock.calls.at(-1)?.[0] ?? '')).toContain('reason=unknown');
+    spy.mockRestore();
+  });
+
+  it('succeeds when an Auth update with 200 returns a non-JSON body', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([
+          {
+            user_id: 'user-2',
+            email: null,
+            display_name: null,
+            role: 'sales',
+            status: 'active',
+            created_at: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(new Response('not json', { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      resetMemberPassword(environment, 'admin-user-jwt', 'org-1', 'user-2', 'NewPass!234'),
+    ).resolves.toEqual({ userId: 'user-2' });
+  });
+
+  it('covers non-string and empty Auth error payload fields', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(
+      json(
+        {
+          error_code: 7,
+          code: 8,
+          msg: '',
+          message: '',
+          error_description: 'rejected by provider',
+        },
+        400,
+      ),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      createMember(
+        environment,
+        'admin-user-jwt',
+        'org-1',
+        'a@example.test',
+        'InitPass!234',
+        'sales',
+      ),
+    ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+  });
+
+  it('soft-deletes a member and bans the Auth account', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([{ user_id: 'user-2', status: 'disabled', deleted_at: '2026-12-29T08:00:00.000Z' }]),
+      )
+      .mockResolvedValueOnce(json({ id: 'user-2' }));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(deleteMember(environment, 'admin-user-jwt', 'org-1', 'user-2')).resolves.toEqual({
+      deletedUserId: 'user-2',
+    });
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('/rpc/soft_delete_organization_member');
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({
+      requested_organization_id: 'org-1',
+      requested_user_id: 'user-2',
+    });
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('/auth/v1/admin/users/user-2');
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+      ban_duration: '876000h',
+    });
+  });
+
+  it('still succeeds when the Auth ban sync fails after soft delete', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json([{ user_id: 'user-2', status: 'disabled', deleted_at: '2026-12-29T08:00:00.000Z' }]),
+      )
+      .mockResolvedValueOnce(json({ msg: 'unavailable' }, 500));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(deleteMember(environment, 'admin-user-jwt', 'org-1', 'user-2')).resolves.toEqual({
+      deletedUserId: 'user-2',
+    });
+    expect(String(warn.mock.calls.at(-1)?.[0] ?? '')).toContain('[member-auth-sync]');
+    warn.mockRestore();
+  });
+
+  it('fails closed when the soft delete RPC returns no row', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json([]));
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      deleteMember(environment, 'admin-user-jwt', 'org-1', 'user-2'),
+    ).rejects.toMatchObject({
+      status: 500,
+      code: 'INTERNAL_ERROR',
+    });
+  });
+
+  it('maps deleting your own account to MEMBER_SELF_DELETE', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({ code: '23514', message: 'You cannot delete your own account' }, 400),
+      );
+    vi.stubGlobal('fetch', fetcher);
+    await expect(
+      deleteMember(environment, 'admin-user-jwt', 'org-1', 'user-2'),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'MEMBER_SELF_DELETE',
+    });
   });
 });

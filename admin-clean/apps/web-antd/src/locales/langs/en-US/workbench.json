@@ -1,4 +1,4 @@
-﻿{
+{
   "activityColAction": "Action",
   "activityColActor": "Actor",
   "activityColObject": "Object",
@@ -91,6 +91,12 @@
   "remindersReturning": "Returning this week",
   "remindersTitle": "This week's reminders",
   "remindersUnpaid": "Unpaid",
+  "roleMetrics": {
+    "orderCount": "Orders",
+    "receivedAmount": "Received",
+    "sealedCount": "Sealed",
+    "uncollectedAmount": "Uncollected"
+  },
   "roleMetrics.orderCount": "Orders",
   "roleMetrics.receivedAmount": "Received",
   "roleMetrics.sealedCount": "Sealed",

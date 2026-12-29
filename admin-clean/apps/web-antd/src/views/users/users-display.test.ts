@@ -8,6 +8,7 @@ import {
   filterMembers,
   isInviteEmailValid,
   isLastActiveAdmin,
+  isSelfMember,
   MEMBER_ROLE_OPTIONS,
   MEMBER_STATUS_OPTIONS,
   memberCompanyLabel,
@@ -18,6 +19,7 @@ import {
   memberUpdateBlock,
   needsDisableConfirm,
   normalizeInviteEmail,
+  validateMemberPassword,
 } from './users-display';
 
 function makeMember(overrides: Record<string, unknown> = {}) {
@@ -29,6 +31,25 @@ function makeMember(overrides: Record<string, unknown> = {}) {
     ...overrides,
   });
 }
+
+describe('validateMemberPassword', () => {
+  it('要求填写密码、至少 8 位且两次一致', () => {
+    expect(validateMemberPassword('', '')).toBe('required');
+    expect(validateMemberPassword('short', 'short')).toBe('tooShort');
+    expect(validateMemberPassword('InitPass!', 'InitPass?')).toBe('mismatch');
+    expect(validateMemberPassword('InitPass!234', 'InitPass!234')).toBeNull();
+  });
+});
+
+describe('isSelfMember', () => {
+  it('仅当前登录用户与成员 id 相同时为 true', () => {
+    const member = makeMember({ userId: 'u-self' });
+    expect(isSelfMember(member, 'u-self')).toBe(true);
+    expect(isSelfMember(member, 'u-other')).toBe(false);
+    expect(isSelfMember(member, undefined)).toBe(false);
+    expect(isSelfMember(member, '')).toBe(false);
+  });
+});
 
 describe('MEMBER_ROLE_OPTIONS 与 MEMBER_STATUS_OPTIONS', () => {
   it('角色选项与 ROLE_AUTHORIZATION 的 5 个角色完全一致', () => {
@@ -70,6 +91,15 @@ describe('filterMembers', () => {
   it('关键词匹配用户 ID，且大小写不敏感', () => {
     const result = filterMembers(members, { keyword: 'U-FINANCE', role: '', status: '' });
     expect(result.map((member) => member.userId)).toEqual(['u-finance']);
+  });
+
+  it('关键词匹配邮箱，且大小写不敏感', () => {
+    const withEmail = [
+      makeMember({ email: 'Sales.Lead@Example.test', userId: 'u-sales' }),
+      makeMember({ userId: 'u-admin' }),
+    ];
+    const result = filterMembers(withEmail, { keyword: 'sales.lead', role: '', status: '' });
+    expect(result.map((member) => member.userId)).toEqual(['u-sales']);
   });
 
   it('角色与状态同时生效（与关系）', () => {

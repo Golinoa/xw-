@@ -548,7 +548,30 @@ function startGateway() {
     { id: USER_IDS.operator, email: 'operator@integration.test' },
     { id: USER_IDS.finance, email: 'finance@integration.test' },
   ];
-  const handleAuth = createAuthHandler({ jwtSecret: JWT_SECRET, users: authUsers });
+  // 本地 Auth 替身内存里的账号变化同步进本地 auth.users，模拟真实 GoTrue 与数据库共用
+  // 同一份身份表：Admin API 建号后成员表外键才插得进去，删号补偿也真的删掉行。
+  const sqlText = (value) => `'${String(value).replaceAll("'", "''")}'`;
+  const handleAuth = createAuthHandler({
+    jwtSecret: JWT_SECRET,
+    users: authUsers,
+    hooks: {
+      onUserCreated(user) {
+        psqlMust(DB_NAME, [
+          '-c',
+          `INSERT INTO auth.users (id, aud, role, email, encrypted_password, email_confirmed_at)
+           VALUES (${sqlText(user.id)}::uuid, 'authenticated', 'authenticated', ${sqlText(user.email)}, '', now())`,
+        ]);
+      },
+      onUserDeleted(userId) {
+        try {
+          psqlMust(DB_NAME, ['-c', `DELETE FROM auth.users WHERE id = ${sqlText(userId)}::uuid`]);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+    },
+  });
 
   const server = createServer((request, response) => {
     const url = request.url ?? '/';

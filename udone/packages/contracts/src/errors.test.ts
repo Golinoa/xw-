@@ -33,6 +33,9 @@ describe('shared API errors', () => {
       INTERNAL_ERROR: 'INTERNAL_ERROR',
       MEMBER_LAST_ADMIN: 'MEMBER_LAST_ADMIN',
       MEMBER_ROLE_UNSUPPORTED: 'MEMBER_ROLE_UNSUPPORTED',
+      MEMBER_EMAIL_IN_USE: 'MEMBER_EMAIL_IN_USE',
+      MEMBER_SELF_DELETE: 'MEMBER_SELF_DELETE',
+      MEMBER_PASSWORD_REJECTED: 'MEMBER_PASSWORD_REJECTED',
     });
     expectTypeOf<ErrorCode>().toEqualTypeOf<
       | 'AUTH_REQUIRED'
@@ -64,6 +67,9 @@ describe('shared API errors', () => {
       | 'INTERNAL_ERROR'
       | 'MEMBER_LAST_ADMIN'
       | 'MEMBER_ROLE_UNSUPPORTED'
+      | 'MEMBER_EMAIL_IN_USE'
+      | 'MEMBER_SELF_DELETE'
+      | 'MEMBER_PASSWORD_REJECTED'
     >();
   });
 
