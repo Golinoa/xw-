@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 129
+- Migration sources scanned: 130
 - Tables discovered: 86
-- Functions discovered: 399
+- Functions discovered: 401
 - Indexes discovered: 138
 - RLS policies discovered: 125
 - Triggers discovered: 17
@@ -141,3 +141,4 @@
 | `20261219000021_ops_contract_attachment_rules.sql` | — | `ops.create_contract_attachment` | — | — | — |
 | `20261227000001_home_reminders_weekdays.sql` | — | `public.notify_home_reminders` | — | — | — |
 | `20261229000001_member_account_closed_loop.sql` | — | `public.list_organization_member_accounts`, `public.get_organization_member_account`, `public.create_organization_member_account`, `public.find_reclaimable_member_account`, `public.soft_delete_organization_member`, `public.record_member_password_reset`, `public.update_organization_member`, `public.set_member_display_name`, `public.accept_organization_invitation` | — | `organization_members_select_current_org`, `organization_members_select_self` | — |
+| `20261229000002_fix_member_account_email_cast.sql` | — | `public.list_organization_member_accounts`, `public.get_organization_member_account` | — | — | — |

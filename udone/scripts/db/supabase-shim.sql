@@ -42,7 +42,9 @@ CREATE TABLE auth.users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   aud text,
   role text,
-  email text UNIQUE,
+  -- 与生产 Supabase auth.users.email 的真实类型一致（character varying(255)）；
+  -- 用 text 会掩盖 RETURN TABLE 声明 text 时的 PL/pgSQL 42804 类型不匹配（0.1.79 线上事故）。
+  email character varying(255) UNIQUE,
   encrypted_password text,
   email_confirmed_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
