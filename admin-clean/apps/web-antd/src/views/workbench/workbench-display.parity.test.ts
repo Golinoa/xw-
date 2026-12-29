@@ -36,8 +36,8 @@ describe('快捷入口', () => {
     }
     expect(DASHBOARD_QUICK_ACTIONS.map((action) => action.to.split('?')[0])).toEqual([
       '/orders/create',
-      '/customer-payments',
-      '/supplier-payments',
+      '/customer-payments/create',
+      '/supplier-payments/create',
       '/review',
       '/reports',
     ]);

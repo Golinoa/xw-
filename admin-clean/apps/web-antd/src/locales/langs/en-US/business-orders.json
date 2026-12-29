@@ -22,6 +22,8 @@
     "payableTitle": "Payable items ({amount})",
     "pickPayable": "Choose a payable item",
     "pickReceivable": "Choose a receivable item",
+    "noApplicablePayable": "This order has no payable item available to apply for: no payable line or already settled.",
+    "noApplicableReceivable": "This order has no receivable item available to apply for: no receivable line or already settled.",
     "receivableTitle": "Receivable items ({amount})",
     "settlementMonthly": "monthly settlement",
     "settlementPerTrip": "per-trip settlement",

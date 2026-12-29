@@ -22,6 +22,8 @@
     "payableTitle": "应付项目（{amount}）",
     "pickPayable": "选择应付项目",
     "pickReceivable": "选择应收项目",
+    "noApplicablePayable": "该订单暂无可申请的应付明细：未填写应付项或应付已结清。",
+    "noApplicableReceivable": "该订单暂无可申请的应收明细：未填写应收项或应收已结清。",
     "receivableTitle": "应收项目（{amount}）",
     "settlementMonthly": "月结",
     "settlementPerTrip": "非月结",

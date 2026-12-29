@@ -6,7 +6,7 @@ import type {
   SortOrder,
 } from '@erp/contracts';
 
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
@@ -45,6 +45,10 @@ import {
 } from './receipt-page';
 
 defineOptions({ name: 'FinanceReceiptsPage' });
+
+const props = withDefaults(defineProps<{ autoApply?: boolean }>(), {
+  autoApply: false,
+});
 
 /**
  * 收款管理 / 付款管理（对齐目标站 /customer-payments、/supplier-payments）。
@@ -277,6 +281,7 @@ const selectedApplyLine = computed(() =>
 );
 
 function openApply(): void {
+  if (!canWrite.value) return;
   applyKeyword.value = '';
   applyLines.value = [];
   applyLineId.value = '';
@@ -287,6 +292,16 @@ function openApply(): void {
   applyError.value = '';
   applyOpen.value = true;
   void searchApplyLines();
+}
+
+/** 关闭申请弹框；独立 create 入口关闭后回到对应的收/付款列表页。 */
+function closeApply(): void {
+  applyOpen.value = false;
+  if (props.autoApply) {
+    void router.replace(
+      kind.value === 'payment' ? '/supplier-payments' : '/customer-payments',
+    );
+  }
 }
 
 /** 可申请额度来自应收 / 应付明细的 availableAmount（服务端算好的余额），页面不做减法。 */
@@ -305,7 +320,7 @@ async function searchApplyLines(): Promise<void> {
     };
     if (kind.value === 'receipt') {
       const result = await authStore.api.call('listReceivables', {
-        params: query,
+        body: query,
       });
       applyLines.value = (result.items as ReceivableItem[]).map((item) => ({
         availableAmount: item.availableAmount,
@@ -317,7 +332,7 @@ async function searchApplyLines(): Promise<void> {
       }));
     } else {
       const result = await authStore.api.call('listPayables', {
-        params: query,
+        body: query,
       });
       applyLines.value = (result.items as PayableItem[]).map((item) => ({
         availableAmount: item.availableAmount,
@@ -385,7 +400,7 @@ async function submitApply(): Promise<void> {
         ...(remark ? { remark } : {}),
       },
     });
-    applyOpen.value = false;
+    closeApply();
     await load();
   } catch (error_) {
     applyError.value =
@@ -461,6 +476,19 @@ async function confirmRefund(): Promise<void> {
 onMounted(() => {
   void load();
 });
+
+// /customer-payments/create、/supplier-payments/create 独立入口：路由一进来就打开申请弹框。
+watch(
+  () => props.autoApply,
+  (shouldOpen) => {
+    if (shouldOpen) {
+      openApply();
+      return;
+    }
+    applyOpen.value = false;
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -891,7 +919,7 @@ onMounted(() => {
       v-if="applyOpen"
       class="rv-modal-mask"
       data-testid="receipts-apply-mask"
-      @click.self="applyOpen = false"
+      @click.self="closeApply"
     >
       <div class="rv-modal-card rv-modal-wide" role="dialog" aria-modal="true">
         <div class="rv-modal-header">
@@ -936,6 +964,7 @@ onMounted(() => {
               type="button"
               class="rv-line-item"
               :class="{ 'rv-line-item-active': line.lineId === applyLineId }"
+              data-testid="receipts-apply-line"
               @click="pickApplyLine(line)"
             >
               <span class="fw-semibold">{{ line.orderNumber }}</span>
@@ -1013,7 +1042,7 @@ onMounted(() => {
           <button
             type="button"
             class="btn btn-sm btn-muted"
-            @click="applyOpen = false"
+            @click="closeApply"
           >
             {{ $t('finance-pages.common.cancel') }}
           </button>

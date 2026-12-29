@@ -107,10 +107,24 @@ const routes: RouteRecordRaw[] = [
       },
       {
         component: () => import('#/views/finance/receipts/index.vue'),
+        meta: { hideInMenu: true, hideInTab: true, icon: 'lucide:hand-coins', order: 1.1, title: $t('shell.menu.customerPayments') },
+        name: 'CreateCustomerPayment',
+        path: '/customer-payments/create',
+        props: { autoApply: true },
+      },
+      {
+        component: () => import('#/views/finance/receipts/index.vue'),
         meta: { fullPathKey: false, icon: 'lucide:receipt', order: 2, title: $t('shell.menu.supplierPayments') },
         name: 'SupplierPayments',
         path: '/supplier-payments',
         props: { kind: 'payable' },
+      },
+      {
+        component: () => import('#/views/finance/receipts/index.vue'),
+        meta: { hideInMenu: true, hideInTab: true, icon: 'lucide:receipt', order: 2.1, title: $t('shell.menu.supplierPayments') },
+        name: 'CreateSupplierPayment',
+        path: '/supplier-payments/create',
+        props: { autoApply: true },
       },
       {
         component: () => import('#/views/finance/settlements/index.vue'),

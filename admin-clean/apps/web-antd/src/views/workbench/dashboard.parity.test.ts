@@ -41,13 +41,17 @@ describe('仪表盘与目标站对齐', () => {
     const targets = DASHBOARD_QUICK_ACTIONS.map((action) => action.to);
     expect(targets).toEqual([
       '/orders/create',
-      '/customer-payments?kind=receipt',
-      '/supplier-payments?kind=payment',
+      '/customer-payments/create',
+      '/supplier-payments/create',
       '/review',
       '/reports',
     ]);
-    // 目标站的 /customer-payments/create 在本地没有对应路由，必须落到列表页。
-    expect(targets.some((to) => to.endsWith('/create') && to.includes('payments'))).toBe(false);
+    // 目标站的三个创建入口都直达独立创建路由（收款/付款由列表页自动打开申请弹框）。
+    expect(targets.filter((to) => to.endsWith('/create'))).toEqual([
+      '/orders/create',
+      '/customer-payments/create',
+      '/supplier-payments/create',
+    ]);
   });
 
   it('4 个 KPI 依次为 今日有效订单 / 进行中订单 / 待我审核事项 / 本月已收款', () => {

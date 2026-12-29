@@ -527,8 +527,8 @@ describe('仪表盘文案与契约兜底', () => {
     ]);
     expect(DASHBOARD_QUICK_ACTIONS.map((action) => action.to)).toEqual([
       '/orders/create',
-      '/customer-payments?kind=receipt',
-      '/supplier-payments?kind=payment',
+      '/customer-payments/create',
+      '/supplier-payments/create',
       '/review',
       '/reports',
     ]);

@@ -261,8 +261,8 @@ export interface QuickAction {
 
 export const DASHBOARD_QUICK_ACTIONS: QuickAction[] = [
   { icon: 'bi-plus-circle', key: 'createOrder', to: '/orders/create' },
-  { icon: 'bi-cash-coin', key: 'createReceipt', to: '/customer-payments?kind=receipt' },
-  { icon: 'bi-credit-card', key: 'createPayment', to: '/supplier-payments?kind=payment' },
+  { icon: 'bi-cash-coin', key: 'createReceipt', to: '/customer-payments/create' },
+  { icon: 'bi-credit-card', key: 'createPayment', to: '/supplier-payments/create' },
   { icon: 'bi-check2-circle', key: 'review', to: '/review' },
   { icon: 'bi-graph-up', key: 'reports', to: '/reports' },
 ];

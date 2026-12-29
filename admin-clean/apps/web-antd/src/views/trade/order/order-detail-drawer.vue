@@ -343,6 +343,13 @@ function openApplyPicker(kind: 'payment' | 'receipt') {
   if (rows.length === 0) {
     applyPickerLines.value = [];
     applyPickerKind.value = '';
+    message.warning(
+      $t(
+        kind === 'receipt'
+          ? 'business-orders.detail.noApplicableReceivable'
+          : 'business-orders.detail.noApplicablePayable'
+      )
+    );
     return;
   }
   if (rows.length === 1) {
