@@ -1,5 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { authorizationForRole, PERMISSIONS, type Permission } from './permissions';
+import {
+  authorizationForRole,
+  canViewOrderListFinancials,
+  canViewOrderPaymentProgress,
+  PERMISSIONS,
+  type Permission,
+} from './permissions';
 
 describe('shared permissions', () => {
   it('exports the required permission constants and literal type', () => {
@@ -112,5 +118,16 @@ describe('shared permissions', () => {
       ],
       dataScope: 'all',
     });
+  });
+
+  it('limits order-list cost/profit columns and payment progress to admin, finance and departure', () => {
+    for (const role of ['admin', 'departure', 'finance'] as const) {
+      expect(canViewOrderListFinancials(role), role).toBe(true);
+      expect(canViewOrderPaymentProgress(role), role).toBe(true);
+    }
+    for (const role of ['sales', 'operator', undefined, null] as const) {
+      expect(canViewOrderListFinancials(role), String(role)).toBe(false);
+      expect(canViewOrderPaymentProgress(role), String(role)).toBe(false);
+    }
   });
 });

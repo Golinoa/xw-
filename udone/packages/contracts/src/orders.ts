@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { queryBooleanSchema } from './http';
 import {
   DEFAULT_PAGE_SIZE,
   listQuerySchema,
@@ -326,7 +327,19 @@ const orderFilterShape = {
  * 放在 isoDateSchema 之后是硬要求：这个 shape 在模块初始化时就要求值，
  * 引用后面才声明的 const 会直接 TDZ 崩掉整个契约包。
  */
-export const orderListQuerySchema = listQuerySchema(ORDER_SORT_FIELDS).extend(orderFilterShape);
+export const orderListQuerySchema = listQuerySchema(ORDER_SORT_FIELDS)
+  .extend(orderFilterShape)
+  .extend({
+    /**
+     * 是否显式请求成本/利润字段。
+     *
+     * 订单列表主表默认不返回「应付款 / 未付款 / 预估利润」（销售角色由服务端
+     * 强制省略，避免仅靠前端隐藏列造成字段泄露）。业绩统计、经营分析与首页
+     * 风险明细需要按订单聚合成本与利润，显式传 `includeFinancials=true` 取回；
+     * 数据范围仍按当前身份（销售 own / 其余 all）收窄，不扩大行级可见范围。
+     */
+    includeFinancials: queryBooleanSchema.optional(),
+  });
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
 
 export const orderParamsSchema = z.object({
@@ -591,14 +604,19 @@ export const orderListItemSchema = z.object({
   childCount: z.number().int().min(0),
   personCount: z.number().int().min(0),
   receivableTotal: z.number(),
-  payableTotal: z.number(),
-  profit: z.number(),
+  /**
+   * 应付款 / 未付款 / 预估利润：列表主表只对计调、管理员、财务岗位返回；
+   * 销售角色在列表接口里由服务端省略（不是前端隐藏列），因此契约里可选。
+   * 详情、导出与统计口径调用方仍返回完整值（详情 schema 覆盖为必填）。
+   */
+  payableTotal: z.number().optional(),
+  profit: z.number().optional(),
   /**
    * 未收 / 未付金额（R-ORDER-03 要求列表直接展示）。由明细行算出，
    * 不是订单表上的列——订单表只有合计，`合计 − 已确认` 必须在算完之后才知道。
    */
   uncollectedAmount: z.number(),
-  unpaidAmount: z.number(),
+  unpaidAmount: z.number().optional(),
   /**
    * 对账标记时间。对账只改这个字段，不动 status（目标站语义，§3.1）。
    * 存在列表上而不是只在详情：运营是靠列表扫「这单对过没」的。
@@ -619,6 +637,10 @@ export const orderListItemSchema = z.object({
 export type OrderListItem = z.infer<typeof orderListItemSchema>;
 
 export const orderDetailSchema = orderListItemSchema.extend({
+  /** 详情页面向本人/有权限岗位展示完整成本与利润，不沿用列表的可选投影。 */
+  payableTotal: z.number(),
+  profit: z.number(),
+  unpaidAmount: z.number(),
   /** 取消前的业务状态。没有它，界面上无法说明「恢复」会回到哪个状态。 */
   previousStatus: orderStatusSchema.optional(),
   remark: z.string().optional(),

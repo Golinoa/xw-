@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createOrderRequestSchema,
+  orderDetailSchema,
   orderExportRowSchema,
   orderListItemSchema,
   orderListQuerySchema,
@@ -145,6 +146,39 @@ describe('orderListItemSchema replica columns', () => {
     expect(parsed.data).not.toHaveProperty('customerSource');
     expect(parsed.data).not.toHaveProperty('supplierName');
     expect(parsed.data).not.toHaveProperty('creatorName');
+  });
+
+  it('allows the list projection to omit payableTotal, unpaidAmount and profit', () => {
+    const listProjection: Partial<typeof listItem> = { ...listItem };
+    delete listProjection.payableTotal;
+    delete listProjection.unpaidAmount;
+    delete listProjection.profit;
+    const parsed = orderListItemSchema.safeParse(listProjection);
+
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data).not.toHaveProperty('payableTotal');
+    expect(parsed.data).not.toHaveProperty('unpaidAmount');
+    expect(parsed.data).not.toHaveProperty('profit');
+  });
+
+  it('detail responses still require full financial fields', () => {
+    const listProjection: Partial<typeof listItem> = { ...listItem };
+    delete listProjection.payableTotal;
+    delete listProjection.unpaidAmount;
+    delete listProjection.profit;
+    const parsed = orderDetailSchema.safeParse({
+      ...listProjection,
+      receivables: [],
+      payables: [],
+      version: 1,
+    });
+
+    expect(parsed.success).toBe(false);
+    if (parsed.success) return;
+    expect(parsed.error.issues.map((issue) => issue.path.join('.'))).toEqual(
+      expect.arrayContaining(['payableTotal', 'unpaidAmount', 'profit']),
+    );
   });
 });
 

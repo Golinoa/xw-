@@ -17,7 +17,7 @@
   },
   "menu": {
     "dashboard": "Dashboard",
-    "orders": "Group Orders",
+    "orders": "Order Center",
     "orderRecycle": "Order Recycle Bin",
     "createOrder": "New Order",
     "orderCalendar": "Order Calendar",

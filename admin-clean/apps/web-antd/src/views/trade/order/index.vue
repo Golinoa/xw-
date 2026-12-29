@@ -4,7 +4,13 @@ import type { OrderDetail, OrderListItem, OrderType, Permission } from '@erp/con
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { authorizationForRole, ORDER_SORT_FIELDS, PERMISSIONS } from '@erp/contracts';
+import {
+  authorizationForRole,
+  canViewOrderListFinancials,
+  canViewOrderPaymentProgress,
+  ORDER_SORT_FIELDS,
+  PERMISSIONS,
+} from '@erp/contracts';
 import { message, Modal, Textarea } from 'ant-design-vue';
 
 import { ApiClientError } from '#/lib/api-client';
@@ -30,11 +36,11 @@ import {
   ORDER_COUNT_PAGE_SIZE,
   ORDER_DATE_TYPE_LABEL_KEYS,
   ORDER_DATE_TYPE_OPTIONS,
-  ORDER_LIST_COLUMNS,
   ORDER_PAGE_SIZES,
   ORDER_TAB_KEYS,
   ORDER_TAB_LABEL_KEYS,
   orderCalendarQuery,
+  orderListColumnsForRole,
   type OrderDateType,
   orderListQuery,
   type OrderListState,
@@ -78,6 +84,11 @@ const permissions = computed<readonly Permission[]>(() => {
 });
 const canRead = computed(() => permissions.value.includes(PERMISSIONS.ORDER_READ));
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRITE));
+/** 应付款 / 未付款 / 预估利润三列与付款进度只对计调、管理员、财务展示。 */
+const role = computed(() => authStore.currentOrganization?.role);
+const showFinancials = computed(() => canViewOrderListFinancials(role.value));
+const showPaymentProgress = computed(() => canViewOrderPaymentProgress(role.value));
+const visibleColumns = computed(() => orderListColumnsForRole(role.value));
 const canApply = computed(() => permissions.value.includes(PERMISSIONS.FINANCE_WRITE));
 /** 封团后修改申请的审批权（老板）：settings.manage。 */
 const canApproveModify = computed(() => permissions.value.includes(PERMISSIONS.SETTINGS_MANAGE));
@@ -649,10 +660,10 @@ const summaryTotals = computed(() => {
   };
   for (const row of summaryRows.value) {
     totals.receivable += row.receivableTotal;
-    totals.payable += row.payableTotal;
-    totals.profit += row.profit;
+    totals.payable += row.payableTotal ?? 0;
+    totals.profit += row.profit ?? 0;
     totals.uncollected += row.uncollectedAmount;
-    totals.unpaid += row.unpaidAmount;
+    totals.unpaid += row.unpaidAmount ?? 0;
   }
   return totals;
 });
@@ -1222,7 +1233,7 @@ function rowProgress(row: OrderListItem) {
               <thead>
                 <tr>
                   <th
-                    v-for="column in ORDER_LIST_COLUMNS"
+                    v-for="column in visibleColumns"
                     :key="column.key"
                     :style="column.width ? { width: `${column.width}px` } : undefined"
                     :class="column.key === 'select' ? 'oms-select-col' : undefined"
@@ -1289,11 +1300,26 @@ function rowProgress(row: OrderListItem) {
                   </td>
                   <td class="text-end">{{ formatMoney(row.receivableTotal) }}</td>
                   <td class="text-end">{{ formatMoney(row.uncollectedAmount) }}</td>
-                  <td class="text-end">{{ formatMoney(row.payableTotal) }}</td>
-                  <td class="text-end">{{ formatMoney(row.unpaidAmount) }}</td>
-                  <td class="text-end">{{ formatMoney(row.profit) }}</td>
+                  <td v-if="showFinancials" class="text-end">
+                    {{ formatMoney(row.payableTotal) }}
+                  </td>
+                  <td v-if="showFinancials" class="text-end">
+                    {{ formatMoney(row.unpaidAmount) }}
+                  </td>
+                  <td v-if="showFinancials" class="text-end">
+                    {{ formatMoney(row.profit) }}
+                  </td>
                   <td>
-                    <div class="oms-progress" :title="$t('business-orders.list.colProgress')">
+                    <div
+                      class="oms-progress"
+                      :title="
+                        $t(
+                          showPaymentProgress
+                            ? 'business-orders.list.colProgress'
+                            : 'business-orders.list.colCollectionProgress'
+                        )
+                      "
+                    >
                       <div class="oms-progress-line">
                         <span class="tx-xs text-muted">{{
                           $t('business-orders.list.progressReceive')
@@ -1306,18 +1332,20 @@ function rowProgress(row: OrderListItem) {
                           :style="{ width: `${rowProgress(row).receivePercent}%` }"
                         ></div>
                       </div>
-                      <div class="oms-progress-line">
-                        <span class="tx-xs text-muted">{{
-                          $t('business-orders.list.progressPay')
-                        }}</span>
-                        <span class="tx-xs">{{ formatMoney(rowProgress(row).paid) }}</span>
-                      </div>
-                      <div class="progress oms-progress-bar">
-                        <div
-                          class="progress-bar bg-info"
-                          :style="{ width: `${rowProgress(row).payPercent}%` }"
-                        ></div>
-                      </div>
+                      <template v-if="showPaymentProgress">
+                        <div class="oms-progress-line">
+                          <span class="tx-xs text-muted">{{
+                            $t('business-orders.list.progressPay')
+                          }}</span>
+                          <span class="tx-xs">{{ formatMoney(rowProgress(row).paid) }}</span>
+                        </div>
+                        <div class="progress oms-progress-bar">
+                          <div
+                            class="progress-bar bg-info"
+                            :style="{ width: `${rowProgress(row).payPercent}%` }"
+                          ></div>
+                        </div>
+                      </template>
                     </div>
                   </td>
                   <td>
@@ -1353,7 +1381,7 @@ function rowProgress(row: OrderListItem) {
                 </tr>
                 <tr v-if="items.length === 0 && !loading">
                   <td
-                    :colspan="ORDER_LIST_COLUMNS.length"
+                    :colspan="visibleColumns.length"
                     class="text-center py-5"
                     data-testid="orders-empty"
                   >
@@ -1375,7 +1403,7 @@ function rowProgress(row: OrderListItem) {
                 </tr>
                 <tr v-if="loading && items.length === 0">
                   <td
-                    :colspan="ORDER_LIST_COLUMNS.length"
+                    :colspan="visibleColumns.length"
                     class="text-center py-4 text-muted"
                     data-testid="orders-loading"
                   >
@@ -1521,15 +1549,15 @@ function rowProgress(row: OrderListItem) {
               <td>{{ $t('business-orders.list.summaryUncollected') }}</td>
               <td class="text-end">{{ formatMoney(summaryTotals.uncollected) }}</td>
             </tr>
-            <tr>
+            <tr v-if="showFinancials">
               <td>{{ $t('business-orders.list.summaryPayable') }}</td>
               <td class="text-end">{{ formatMoney(summaryTotals.payable) }}</td>
             </tr>
-            <tr>
+            <tr v-if="showFinancials">
               <td>{{ $t('business-orders.list.summaryUnpaid') }}</td>
               <td class="text-end">{{ formatMoney(summaryTotals.unpaid) }}</td>
             </tr>
-            <tr>
+            <tr v-if="showFinancials">
               <td>{{ $t('business-orders.list.summaryProfit') }}</td>
               <td class="text-end">{{ formatMoney(summaryTotals.profit) }}</td>
             </tr>

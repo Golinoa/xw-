@@ -322,14 +322,15 @@ async function loadOrderPanels() {
       body: {
         departureFrom: today,
         departureTo: nearDepartureTo,
+        includeFinancials: true,
         order: 'asc',
         page: 1,
         pageSize: 100,
         sort: 'departureDate',
       },
     }),
-    authStore.api.call('listOrders', { body: { order: 'desc', page: 1, pageSize: 20, sort: 'createdAt' } }),
-    authStore.api.call('listOrders', { body: { order: 'desc', page: 1, pageSize: 100, sort: 'updatedAt' } }),
+    authStore.api.call('listOrders', { body: { includeFinancials: true, order: 'desc', page: 1, pageSize: 20, sort: 'createdAt' } }),
+    authStore.api.call('listOrders', { body: { includeFinancials: true, order: 'desc', page: 1, pageSize: 100, sort: 'updatedAt' } }),
   ]);
   nearDepartureTotal.value = near.total;
   nearDepartureRows.value = orderTableRows(near.items.filter((order) => isValidOrder(order)));

@@ -186,3 +186,30 @@ export interface RoleAuthorization {
 export function authorizationForRole(role: AuthRole): RoleAuthorization {
   return ROLE_AUTHORIZATION[role];
 }
+
+/**
+ * 订单列表里「应付款 / 未付款 / 预估利润」三列以及付款进度的可见岗位。
+ *
+ * 客户口径：这三列与付款进度只对计调、管理员、财务展示；销售只在列表主表
+ * 看收款侧（订单金额 / 未收款 / 收款进度），自己的成本与利润明细仍可在
+ * 订单详情页和业绩统计中查看。operator 是存量通用业务员岗位，不在上述
+ * 三个岗位内，按同一收敛规则处理（不展示成本利润列）。
+ */
+export const ORDER_FINANCIAL_VISIBLE_ROLES = [
+  'admin',
+  'departure',
+  'finance',
+] as const satisfies readonly AuthRole[];
+
+export function canViewOrderListFinancials(role: AuthRole | null | undefined): boolean {
+  return (
+    role !== null &&
+    role !== undefined &&
+    (ORDER_FINANCIAL_VISIBLE_ROLES as readonly string[]).includes(role)
+  );
+}
+
+/** 付款进度与成本利润同一批岗位可见；销售只能看收款进度。 */
+export function canViewOrderPaymentProgress(role: AuthRole | null | undefined): boolean {
+  return canViewOrderListFinancials(role);
+}

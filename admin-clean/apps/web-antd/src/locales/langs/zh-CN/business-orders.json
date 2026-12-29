@@ -251,6 +251,7 @@
     "colUnpaid": "未付款",
     "colProfit": "预估利润",
     "colProgress": "收付款进度",
+    "colCollectionProgress": "收款进度",
     "colStatus": "状态",
     "colCreator": "创建人",
     "colTimes": "创建 · 修改时间",

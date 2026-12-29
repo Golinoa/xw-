@@ -301,6 +301,8 @@ async function fetchOrders(): Promise<{ rows: OrderListItem[]; truncated: boolea
         dateFrom: dates.from,
         dateTo: dates.to,
         dateType: endpointDateType.value,
+        // 经营分析按订单行聚合成本、利润与亏损单，显式请求完整财务字段。
+        includeFinancials: true,
         page,
         pageSize: 100,
       },

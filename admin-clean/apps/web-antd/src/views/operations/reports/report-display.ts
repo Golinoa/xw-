@@ -385,8 +385,9 @@ export function monthlyFlowIsEmpty(points: readonly MonthlyFlowPoint[]): boolean
 export interface OrderAggregateRow {
   adultCount: number;
   childCount: number;
-  payableTotal: number;
-  profit: number;
+  /** 列表接口对销售默认省略成本/利润字段；统计请求显式取回，缺失按 0 聚合。 */
+  payableTotal?: number;
+  profit?: number;
   receivableTotal: number;
   status: string;
   uncollectedAmount?: number;
@@ -435,8 +436,10 @@ export function aggregateOrders(
   let lossCount = 0;
   for (const row of kept) {
     const amount = Number.isFinite(row.receivableTotal) ? row.receivableTotal : 0;
-    const payable = Number.isFinite(row.payableTotal) ? row.payableTotal : 0;
-    const profit = Number.isFinite(row.profit) ? row.profit : 0;
+    const rawPayable = row.payableTotal ?? 0;
+    const rawProfit = row.profit ?? 0;
+    const payable = Number.isFinite(rawPayable) ? rawPayable : 0;
+    const profit = Number.isFinite(rawProfit) ? rawProfit : 0;
     orderCount += 1;
     orderTotal += amount;
     payableTotal += payable;

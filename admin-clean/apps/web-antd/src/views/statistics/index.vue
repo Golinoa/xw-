@@ -239,6 +239,8 @@ async function fetchOrders(): Promise<{ rows: OrderListItem[]; truncated: boolea
         dateFrom: dates.from,
         dateTo: dates.to,
         dateType: endpointDateType.value,
+        // 业绩统计需要按订单聚合成本与利润（销售只看 own 数据），显式请求完整财务字段。
+        includeFinancials: true,
         page,
         pageSize: ORDER_PAGE_SIZE,
         ...(filters.customerSourceId ? { customerSourceId: filters.customerSourceId } : {}),
