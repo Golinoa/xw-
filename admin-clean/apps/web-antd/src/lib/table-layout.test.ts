@@ -31,10 +31,10 @@ describe('全局表格操作列标记', () => {
     ]);
     enhanceTableLayout(document);
 
-    const headers = table.querySelectorAll('thead th');
+    const headers = table.querySelectorAll<HTMLTableCellElement>('thead th');
     expect(headers[0]?.dataset.omsActionCol).toBeUndefined();
     expect(headers[1]?.dataset.omsActionCol).toBe('true');
-    const rows = table.querySelectorAll('tbody tr');
+    const rows = table.querySelectorAll<HTMLTableRowElement>('tbody tr');
     expect(rows[0]?.cells[0]?.dataset.omsActionCol).toBeUndefined();
     expect(rows[0]?.cells[1]?.dataset.omsActionCol).toBe('true');
     expect(rows[1]?.cells[1]?.dataset.omsActionCol).toBe('true');
@@ -74,9 +74,9 @@ describe('全局表格操作列标记', () => {
       <tr><td>A</td><td><button>编辑</button></td></tr>
     </tbody></table>`;
     enhanceTableLayout(document);
-    const rows = document.querySelectorAll('tbody tr');
+    const rows = document.querySelectorAll<HTMLTableRowElement>('tbody tr');
     expect(rows[0]?.querySelectorAll(`[${TABLE_ACTION_COLUMN_ATTR}]`)).toHaveLength(0);
-    expect(rows[1]?.cells[1]?.getAttribute(TABLE_ACTION_COLUMN_ATTR)).toBe('true');
+    expect(rows[1]?.cells[1]?.dataset.omsActionCol).toBe('true');
   });
 
   it('表头变化后重新增强会清除旧标记并重新计算', () => {
