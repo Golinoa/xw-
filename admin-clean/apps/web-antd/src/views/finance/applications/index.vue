@@ -17,6 +17,7 @@ import {
 } from '@erp/contracts';
 import { InputSearch, message, Select, Textarea } from 'ant-design-vue';
 
+import { setPendingReviewCount } from '#/layouts/review-badge';
 import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
@@ -658,7 +659,8 @@ async function loadCounts(): Promise<void> {
   );
   if (seq !== countsSeq) return;
   for (const [tab, value] of results) tabCounts[tab] = value;
-}
+  // 侧栏角标与「待我处理」页签同源：审核数据每次刷新（含审批/驳回后的重新加载）都同步角标。
+  setPendingReviewCount(tabCounts.todo);}
 
 function openDictation(
   action: ApplicationAction,

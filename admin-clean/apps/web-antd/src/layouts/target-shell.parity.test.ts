@@ -62,16 +62,16 @@ describe('目标壳 · 标签页模式开关', () => {
 describe('目标壳 · 侧栏顺序与账号区对齐目标站', () => {
   const TARGET_NAV_ORDER = [
     '仪表盘',
+    'CRM管理',
+    '审核工作台',
     '新建订单',
     '订单中心',
     '收款管理',
     '付款管理',
     '批量结算',
     '账户余额',
-    '审核工作台',
     '经营分析',
     '业绩统计',
-    'CRM管理',
     '地区管理',
     '供应商管理',
     '线路管理',
@@ -97,6 +97,17 @@ describe('目标壳 · 侧栏顺序与账号区对齐目标站', () => {
       expect(index, `菜单 ${expected} 缺失或顺序错误，实际：${labels.join('/')}`).toBeGreaterThan(-1);
       cursor = index + 1;
     }
+  });
+
+  it('最顶部分组名称为「工作台」，其下依次为仪表盘、CRM管理、审核工作台', () => {
+    const labels = navLabels();
+    expect(labels.slice(0, 4)).toEqual(['工作台', '仪表盘', 'CRM管理', '审核工作台']);
+  });
+
+  it('审核工作台菜单项带待审核数量角标，数量为 0 时不渲染', () => {
+    expect(shellSource).toContain('data-testid="nav-review-badge"');
+    expect(shellSource).toContain('v-if="item.to === \'/review\' && pendingReviewCount > 0"');
+    expect(shellSource).toContain('pendingReviewCount');
   });
 
   it('不再使用自造的业务分组名与旧菜单名', () => {

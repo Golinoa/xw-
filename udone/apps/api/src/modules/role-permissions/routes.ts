@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
+import type { Permission, RolePermissionEntry } from '@erp/contracts';
 import {
   ERROR_CODES,
   PERMISSIONS,
@@ -17,6 +18,17 @@ import type { RolePermissionsRepository } from './role-permissions-service';
 
 export const rolePermissionsRoutes = new Hono<ApiEnvironment>();
 rolePermissionsRoutes.use('/api/organizations/*', requireAuth());
+
+/** 管理员拥有全部权限：租户覆盖不能裁剪管理员，读接口始终回全量、写接口强制写全量。 */
+const ALL_PERMISSIONS = Object.values(PERMISSIONS) as Permission[];
+
+function normalizeRolePermissions(entries: RolePermissionEntry[]): RolePermissionEntry[] {
+  return entries.map((entry) =>
+    entry.role === 'admin'
+      ? { ...entry, permissions: [...ALL_PERMISSIONS], dataScope: 'all' }
+      : entry,
+  );
+}
 
 type ApiContext = Context<ApiEnvironment>;
 
@@ -53,7 +65,7 @@ rolePermissionsRoutes.get(
     const { id: organizationId } = parseParams(context, rolePermissionsParamsSchema);
     selectedOrganization(context, organizationId);
     const roles = await repository(context).get(organizationId);
-    return respond(context, 'getRolePermissions', { roles });
+    return respond(context, 'getRolePermissions', { roles: normalizeRolePermissions(roles) });
   },
 );
 
@@ -64,7 +76,8 @@ rolePermissionsRoutes.patch(
     const { id: organizationId } = parseParams(context, rolePermissionsParamsSchema);
     selectedOrganization(context, organizationId);
     const { role, permissions } = await parseJson(context, updateRolePermissionsRequestSchema);
-    const roles = await repository(context).update(organizationId, role, permissions);
-    return respond(context, 'updateRolePermissions', { roles });
+    const effectivePermissions = role === 'admin' ? [...ALL_PERMISSIONS] : permissions;
+    const roles = await repository(context).update(organizationId, role, effectivePermissions);
+    return respond(context, 'updateRolePermissions', { roles: normalizeRolePermissions(roles) });
   },
 );

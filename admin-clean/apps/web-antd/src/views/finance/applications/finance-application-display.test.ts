@@ -1,6 +1,8 @@
 import { financeApplicationItemSchema, PERMISSIONS } from '@erp/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { permissionsForRole } from '#/router/route-access';
+
 import {
   actionNeedsReason,
   applicantLabelKey,
@@ -80,6 +82,23 @@ describe('审批动作可见性', () => {
 
   it('createdBy 为空时不算自审（系统创建的记录仍可审批）', () => {
     expect(canDecide(item({ createdBy: null }), approve, APPROVER)).toBe(true);
+  });
+
+  it('管理员拥有全部权限：财务可审的审核项管理员同样可审', () => {
+    const adminPermissions = permissionsForRole('admin');
+    const financePermissions = permissionsForRole('finance');
+    for (const row of [
+      item({ currentStep: 1 }),
+      item({ currentStep: 2 }),
+      item({ kind: 'payment' }),
+    ]) {
+      expect(canDecide(row, financePermissions, APPROVER)).toBe(true);
+      expect(canDecide(row, adminPermissions, APPROVER)).toBe(true);
+      expect(applicationActions(row, adminPermissions, APPROVER)).toEqual([
+        'approve',
+        'reject',
+      ]);
+    }
   });
 });
 

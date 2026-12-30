@@ -8,6 +8,11 @@ import { useAccessStore, useUserStore } from '@vben/stores';
 
 import NotificationDrawer from '#/components/notification-drawer.vue';
 import { activeNavTarget } from '#/layouts/nav-active';
+import {
+  pendingReviewCount,
+  refreshPendingReviewCount,
+  resetPendingReviewCount,
+} from '#/layouts/review-badge';
 import { $t } from '#/locales';
 import { canAccessTarget, permissionsForRole } from '#/router/route-access';
 import { useAuthStore } from '#/store';
@@ -32,12 +37,22 @@ interface NavNode {
 const nav: NavNode[] = [
   // 顺序取自目标站真实侧栏（evidence/pages/dashboard.json 的 nav）：本地扩展页按所属分组追加，
   // 目标站已有的项不改名、不换位——菜单是 1:1 验收里最容易被一眼看穿的地方。
+  // 置顶「工作台」分组：仪表盘、CRM管理、审核工作台三项按 owner 口径固定在最上面。
+  {
+    label: '工作台',
+    to: '',
+    icon: '',
+    children: [
+      { label: '仪表盘', to: '/', icon: 'bi-speedometer2' },
+      { label: 'CRM管理', to: '/leads', icon: 'bi-person-plus' },
+      { label: '审核工作台', to: '/review', icon: 'bi-check-circle' },
+    ],
+  },
   {
     label: '',
     to: '',
     icon: '',
     children: [
-      { label: '仪表盘', to: '/', icon: 'bi-speedometer2' },
       {
         label: '新建订单',
         to: '/orders/create',
@@ -57,10 +72,8 @@ const nav: NavNode[] = [
         icon: 'bi-calculator',
       },
       { label: '账户余额', to: '/account-balances', icon: 'bi-wallet2' },
-      { label: '审核工作台', to: '/review', icon: 'bi-check-circle' },
       { label: '经营分析', to: '/reports', icon: 'bi-bar-chart' },
       { label: '业绩统计', to: '/statistics', icon: 'bi-graph-up-arrow' },
-      { label: 'CRM管理', to: '/leads', icon: 'bi-person-plus' },
     ],
   },
   {
@@ -122,6 +135,20 @@ const nav: NavNode[] = [
 const rolePermissions = computed(() =>
   permissionsForRole(authStore.currentOrganization?.role),
 );
+
+/** 审核工作台入口是否对当前角色可见（管理员与财务可见，其余岗位不调用计数接口）。 */
+const canSeeReview = computed(() =>
+  canAccessTarget('/review', rolePermissions.value),
+);
+
+/** 角标：有新的待审核任务时在「审核工作台」上显示数量，无待审时不显示。 */
+async function loadReviewCount() {
+  if (!canSeeReview.value) {
+    resetPendingReviewCount();
+    return;
+  }
+  await refreshPendingReviewCount(authStore.api);
+}
 
 /**
  * 只渲染当前角色岗位可用的菜单与分组：无权限/与岗位无关的入口不显示，
@@ -255,6 +282,18 @@ watch(
     if (tabMode.value) rememberTab(path);
   },
 );
+watch(
+  () => route.fullPath,
+  () => {
+    void loadReviewCount();
+  },
+);
+watch(
+  () => authStore.currentOrganization?.organizationId,
+  () => {
+    void loadReviewCount();
+  },
+);
 
 async function logout() {
   await authStore.logout(false);
@@ -297,9 +336,13 @@ async function loadServiceExpiry() {
 function onRead(count: number) {
   unreadCount.value = Math.max(0, count);
 }
+/** 周期刷新待审核数量：新提交的审核任务无需手动刷新页面也会出现在角标上。 */
+let reviewBadgeTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
   void loadUnread();
+  void loadReviewCount();
+  reviewBadgeTimer = setInterval(() => void loadReviewCount(), 30_000);
   void loadServiceExpiry();
   try {
     tabMode.value = localStorage.getItem(TAB_MODE_KEY) === '1';
@@ -313,7 +356,10 @@ onMounted(() => {
     sidebarCollapsed.value = false;
   }
 });
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown);
+  if (reviewBadgeTimer) clearInterval(reviewBadgeTimer);
+});
 
 /* 账号下拉三个入口都先收起浮层：留着展开的菜单会挡住刚打开的页面标题。 */
 function goProfile() {
@@ -359,7 +405,7 @@ async function logoutFromMenu() {
         <div>有单·旅游管理系统</div>
       </div>
       <div class="sidebar-nav-wrap oms-sidebar-scroll">
-        <template v-for="group in visibleNav" :key="group.label">
+        <template v-for="(group, groupIndex) in visibleNav" :key="groupIndex">
           <div v-if="group.label" class="nav-section">
             {{ group.label }}
           </div>
@@ -374,6 +420,12 @@ async function logoutFromMenu() {
               @click="navTo(item.to)"
             >
               <i class="bi" :class="[item.icon]"></i> {{ item.label }}
+              <span
+                v-if="item.to === '/review' && pendingReviewCount > 0"
+                class="badge rounded-pill bg-danger ms-1"
+                data-testid="nav-review-badge"
+                >{{ pendingReviewCount }}</span
+              >
             </a>
           </template>
         </template>

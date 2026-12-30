@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext, RolePermissionEntry } from '@erp/contracts';
+import { PERMISSIONS } from '@erp/contracts';
 import { app } from '../../index';
 import type { ApiEnvironment } from '../../middleware/auth';
 import type { RolePermissionsRepository } from './role-permissions-service';
@@ -8,6 +9,8 @@ import type { RolePermissionsRepository } from './role-permissions-service';
 const ORG = 'a0000000-0000-4000-8000-000000000001';
 const OTHER_ORG = 'a0000000-0000-4000-8000-000000000009';
 const USER = 'a1000000-0000-4000-8000-000000000001';
+
+const ALL_PERMISSIONS = Object.values(PERMISSIONS);
 
 const admin: AuthContext = {
   userId: USER,
@@ -57,7 +60,7 @@ const authHeaders = { Authorization: 'Bearer valid-token', 'X-Organization-ID': 
 const jsonHeaders = { ...authHeaders, 'Content-Type': 'application/json' };
 
 describe('role permissions routes', () => {
-  it('reads the tenant role permission matrix', async () => {
+  it('reads the tenant role permission matrix and always returns full admin permissions', async () => {
     const { testApp, env } = setup(repositoryStub());
     const response = await testApp.request(
       '/api/organizations/' + ORG + '/role-permissions',
@@ -65,7 +68,33 @@ describe('role permissions routes', () => {
       env,
     );
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ roles: matrix });
+    const body = (await response.json()) as { roles: RolePermissionEntry[] };
+    expect(body.roles.find((entry) => entry.role === 'admin')).toEqual({
+      role: 'admin',
+      permissions: ALL_PERMISSIONS,
+      dataScope: 'all',
+    });
+    expect(body.roles.find((entry) => entry.role === 'operator')).toEqual(matrix[1]);
+  });
+
+  it('forces full permissions when writing the admin role', async () => {
+    const update = vi.fn().mockResolvedValue(matrix);
+    const { testApp, env } = setup(repositoryStub({ update }));
+    const response = await testApp.request(
+      '/api/organizations/' + ORG + '/role-permissions',
+      {
+        method: 'PATCH',
+        headers: jsonHeaders,
+        body: JSON.stringify({ role: 'admin', permissions: ['organization.read'] }),
+      },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(update).toHaveBeenCalledWith(ORG, 'admin', ALL_PERMISSIONS);
+    const body = (await response.json()) as { roles: RolePermissionEntry[] };
+    expect(body.roles.find((entry) => entry.role === 'admin')?.permissions).toEqual(
+      ALL_PERMISSIONS,
+    );
   });
 
   it('refuses reading the matrix without settings.manage', async () => {
@@ -190,7 +219,7 @@ describe('role permission routes without an injected repository', () => {
       'https://db.test/rest/v1/rpc/get_role_permissions',
     );
     expect(await response.json()).toEqual({
-      roles: [{ role: 'admin', permissions: ['organization.read'], dataScope: 'all' }],
+      roles: [{ role: 'admin', permissions: ALL_PERMISSIONS, dataScope: 'all' }],
     });
   });
 });

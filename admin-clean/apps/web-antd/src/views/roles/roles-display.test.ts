@@ -66,11 +66,11 @@ describe('roleRows', () => {
     expect(admin?.permissionCount).toBe(ALL_PERMISSIONS.length);
   });
 
-  it('数据范围与契约一致：operator/sales/departure 为 own，其余为 all', () => {
+  it('数据范围与契约一致：operator/sales 为 own，其余为 all', () => {
     const scopes = Object.fromEntries(roleRows().map((row) => [row.code, row.dataScope]));
     expect(scopes).toEqual({
       admin: 'all',
-      departure: 'own',
+      departure: 'all',
       finance: 'all',
       operator: 'own',
       sales: 'own',

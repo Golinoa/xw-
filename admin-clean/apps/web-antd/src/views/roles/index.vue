@@ -11,6 +11,7 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
 import {
+  ALL_PERMISSIONS,
   matrixSize,
   permissionGroups,
   permissionLabelKey,
@@ -95,12 +96,15 @@ const columns = [
 ];
 
 function isGranted(roleCode: string, permission: string): boolean {
+  // 管理员拥有全部权限：不受租户覆盖影响，矩阵里始终全选。
+  if (roleCode === 'admin') return true;
   return draft.value[roleCode as AuthRole]?.has(permission as Permission) ?? false;
 }
 
 function onPermissionToggle(roleCode: string, permission: string, event: Event): void {
   const target = event.target as HTMLInputElement;
-  if (!canEdit.value) return;
+  // 管理员权限不可裁剪：勾选被锁定，保存也不会提交管理员列。
+  if (!canEdit.value || roleCode === 'admin') return;
   const code = roleCode as AuthRole;
   const next = new Set(draft.value[code]);
   const value = permission as Permission;
@@ -116,9 +120,11 @@ function applyMatrix(roles: RolePermissionEntry[]): void {
   for (const entry of roles) {
     if (!(ROLE_CODES as readonly string[]).includes(entry.role)) continue;
     const code = entry.role as AuthRole;
-    next[code] = new Set(entry.permissions);
-    base[code] = new Set(entry.permissions);
-    nextScopes[code] = entry.dataScope;
+    const permissions =
+      code === 'admin' ? [...ALL_PERMISSIONS] : entry.permissions;
+    next[code] = new Set(permissions);
+    base[code] = new Set(permissions);
+    nextScopes[code] = code === 'admin' ? 'all' : entry.dataScope;
   }
   draft.value = next;
   original.value = base;
@@ -249,6 +255,7 @@ watch(organizationId, (id) => {
                         type="checkbox"
                         :aria-label="`${String(col.key).slice(5) } ${ row.permission}`"
                         :checked="isGranted(String(col.key).slice(5), row.permission)"
+                        :disabled="String(col.key).slice(5) === 'admin'"
                         @change="onPermissionToggle(String(col.key).slice(5), row.permission, $event)"
                       />
                     </template>

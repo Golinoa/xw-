@@ -169,6 +169,7 @@ describe('IA routes', () => {
       '供应商管理',
       '线路管理',
       '客户管理',
+      '产品类别',
     ]);
     expect(labels(system!, '/system')).toStrictEqual([
       '操作日志',

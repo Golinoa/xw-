@@ -15,6 +15,7 @@ import { useRouter } from 'vue-router';
 import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
 
 import NotificationDrawer from '#/components/notification-drawer.vue';
+import { setPendingReviewCount } from '#/layouts/review-badge';
 import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { canAccessTarget } from '#/router/route-access';
@@ -299,16 +300,18 @@ async function loadTodayValidOrders() {
 async function loadPendingApplications() {
   const [receipts, payments, all] = await Promise.all([
     authStore.api.call('listFinanceApplications', {
-      body: { kind: 'receipt', page: 1, pageSize: 5, status: 'pending' },
+      body: { kind: 'receipt', page: 1, pageSize: 15, status: 'pending' },
     }),
     authStore.api.call('listFinanceApplications', {
-      body: { kind: 'payment', page: 1, pageSize: 5, status: 'pending' },
+      body: { kind: 'payment', page: 1, pageSize: 15, status: 'pending' },
     }),
-    authStore.api.call('listFinanceApplications', { body: { page: 1, pageSize: 1, status: 'pending' } }),
+    authStore.api.call('listFinanceApplications', { body: { page: 1, pageSize: 15, status: 'pending' } }),
   ]);
   pendingReceiptRows.value = receipts.items.map((item) => toPendingRow(item));
   pendingPaymentRows.value = payments.items.map((item) => toPendingRow(item));
   pendingTotal.value = all.total;
+  // 仪表盘刷新时同步侧栏审核角标（非审批岗位不显示该入口，不写入）。
+  if (canApproveFinance.value) setPendingReviewCount(all.total);
 }
 async function loadOutstanding() {
   const [receivables, payables] = await Promise.all([

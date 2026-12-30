@@ -3,10 +3,10 @@ import { expect, type Page, test } from '@playwright/test';
 import { installAuthStub, signIn } from './support/session';
 
 /**
- * 侧边栏 1:1 回归（证据：udone/Docs/research/evidence/pages/dashboard.json 的导航文本）：
- * 目标站顺序是 仪表盘/新建订单/订单中心/收款管理/付款管理/批量结算/账户余额/审核工作台
- * /经营分析/业绩统计/CRM管理 → [基础数据] 地区/供应商/线路/客户 → 操作日志
- * → [系统设置] 系统设置/用户管理/角色权限。
+ * 侧边栏回归：最顶部为「工作台」分组，其下依次为 仪表盘 / CRM管理 / 审核工作台；
+ * 其余目标站菜单保持原顺序（新建订单/订单中心/收款管理/付款管理/批量结算/账户余额/
+ * 经营分析/业绩统计 → [基础数据] 地区/供应商/线路/客户 → 操作日志 →
+ * [系统设置] 系统设置/用户管理/角色权限）。
  * 本地在这套骨架里追加了扩展页（客户回收站、客户来源、地接业务六项），
  * 但目标站已有项不得改名、不得换位，也不引入 Vben 的嵌套设置子菜单。
  */
@@ -18,16 +18,16 @@ interface SidebarNode {
 
 const TARGET_LINKS = [
   '仪表盘',
+  'CRM管理',
+  '审核工作台',
   '新建订单',
   '订单中心',
   '收款管理',
   '付款管理',
   '批量结算',
   '账户余额',
-  '审核工作台',
   '经营分析',
   '业绩统计',
-  'CRM管理',
 ];
 
 async function readSidebar(page: Page): Promise<null | SidebarNode[]> {
@@ -39,7 +39,6 @@ async function readSidebar(page: Page): Promise<null | SidebarNode[]> {
       if (el.classList.contains('nav-section')) {
         sections.push({ label: (el.textContent ?? '').trim(), links: [] });
       } else if (el.classList.contains('nav-link')) {
-        // 第一组没有分组标题（目标站也是这样：仪表盘到 CRM管理 直接排在侧栏顶部）。
         sections[sections.length - 1]!.links.push((el.textContent ?? '').trim());
       }
     }
@@ -62,6 +61,10 @@ test('侧边栏 1:1 对齐目标站：目标项顺序与文案一致', async ({ 
 
   const tree = await readSidebar(page);
   expect(tree).not.toBeNull();
+  // 最顶部分组名称为「工作台」，其下前三个菜单依次为 仪表盘 / CRM管理 / 审核工作台。
+  expect(tree?.[1]?.label).toBe('工作台');
+  expect(tree?.[1]?.links.slice(0, 3)).toEqual(['仪表盘', 'CRM管理', '审核工作台']);
+
   const allLinks = (tree ?? []).flatMap((node) => node.links);
   // 目标站 11 个主菜单必须以同样顺序出现在侧栏里（本地扩展项只能追加在后面）。
   const positions = TARGET_LINKS.map((label) => allLinks.indexOf(label));
