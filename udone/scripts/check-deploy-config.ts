@@ -27,7 +27,7 @@ export const WRANGLER_REQUIREMENTS = [
   'main = "apps/api/src/index.ts"',
   `directory = "${FRONTEND_DIST}"`,
   'not_found_handling = "single-page-application"',
-  'run_worker_first = ["/api/*"]',
+  'run_worker_first = ["/api/*", "/.well-known/*"]',
   '[version_metadata]',
   'binding = "CF_VERSION_METADATA"',
   '[observability]',

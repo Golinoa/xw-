@@ -1,0 +1,14 @@
+# Cloudflare Workers Static Assets 响应头（只作用于静态资源响应）。
+# Worker 路由（/api/*、/.well-known/*）的同一组响应头在
+# udone/apps/api/src/middleware/security-headers.ts 中设置；
+# 两边由 udone/tests/tooling/security-headers.test.ts 断言保持一致，改动必须同步。
+/*
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' https://hm.baidu.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://uxshseqgleiqyopnmomt.supabase.co wss://uxshseqgleiqyopnmomt.supabase.co https://hm.baidu.com https://challenges.cloudflare.com https://api.iconify.design https://api.simplesvg.com https://api.unisvg.com https://up.qiniup.com; frame-src https://challenges.cloudflare.com; worker-src 'self' blob:; media-src 'self' blob: https:; manifest-src 'self'; upgrade-insecure-requests
+  Cross-Origin-Embedder-Policy: unsafe-none
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY

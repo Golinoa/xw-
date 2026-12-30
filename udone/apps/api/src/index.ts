@@ -4,8 +4,10 @@ import { errorHandler } from './middleware/error-handler';
 import { idempotency } from './middleware/idempotency';
 import { rateLimit } from './middleware/rate-limit';
 import { requestId } from './middleware/request-id';
+import { securityHeaders } from './middleware/security-headers';
 import type { ApiEnvironment } from './middleware/auth';
 import { healthRoutes } from './routes/health';
+import { securityTxtResponse } from './routes/security-txt';
 import { organizationRoutes } from './routes/organizations';
 import { memberRoutes } from './modules/members/routes';
 import { profileRoutes } from './modules/profile/routes';
@@ -59,11 +61,13 @@ import { opsAiRoutes } from './modules/ops/ai/routes';
 export const app = new Hono<ApiEnvironment>();
 
 // Order is fixed and documented in .harness/CONTRACTS.md:
-//   requestId -> cors -> rateLimit -> idempotency -> routes
-// Request IDs must exist before anything logs; CORS has to wrap every route so a
-// preflight never reaches auth; rate limiting runs before any work is done; the
-// idempotency cache only stores 2xx bodies, so an unauthenticated 401 stays out.
+//   requestId -> securityHeaders -> cors -> rateLimit -> idempotency -> routes
+// Request IDs must exist before anything logs; security headers wrap every later
+// middleware and every error response; CORS has to wrap every route so a preflight
+// never reaches auth; rate limiting runs before any work is done; the idempotency
+// cache only stores 2xx bodies, so an unauthenticated 401 stays out.
 app.use('*', requestId());
+app.use('*', securityHeaders());
 app.use('*', corsMiddleware());
 app.use('*', rateLimit());
 app.use('*', idempotency());
@@ -166,9 +170,19 @@ app.route('/', opsReportRoutes);
  * 触发器在 `wrangler.toml` 的 `[triggers]`，注意别把派发放进请求处理链——
  * 那等于让一个运营点按钮去触发下发。
  */
+const honoFetch = app.fetch;
 const worker: typeof app & {
   scheduled: (controller: unknown, env: ApiEnvironment['Bindings']) => Promise<void>;
 } = Object.assign(app, {
+  /**
+   * RFC 9116 security.txt 不是业务 API，不注册进 Hono 路由表（否则契约对账
+   * route-parity 会把它当成未声明端点），在入口按路径直接应答；响应头与
+   * securityHeaders 中间件共用同一组常量。
+   */
+  fetch: (request: Request, env?: ApiEnvironment['Bindings'], executionCtx?: ExecutionContext) =>
+    new URL(request.url).pathname === '/.well-known/security.txt'
+      ? securityTxtResponse()
+      : honoFetch(request, env, executionCtx),
   scheduled: async (_controller: unknown, env: ApiEnvironment['Bindings']) => {
     await runScheduledDispatch(env);
     // 每日首页提醒：按岗位写站内通知（函数内部按天幂等，多跑几次不会重复）。

@@ -78,13 +78,14 @@
 `apps/api/src/index.ts` 的注册顺序就是执行顺序，改动前先想清楚为什么：
 
 ```
-requestId → cors → rateLimit → idempotency → 路由（含 requireAuth）
+requestId → securityHeaders → cors → rateLimit → idempotency → 路由（含 requireAuth）
 ```
 
 | 位置 | 为什么不能挪 | 守卫 |
 |---|---|---|
 | `requestId` 第一 | 后面任何环节出错都要能带上 `requestId` 定位 | `middleware/error-handler.test.ts` |
-| `cors` 第二、早于鉴权 | 预检（`OPTIONS`）不带 `Authorization`；放到鉴权之后就永远过不了预检 | `middleware/cors.test.ts` |
+| `securityHeaders` 第二 | 包住后续所有中间件与错误响应，统一附加安全响应头 | `middleware/security-headers.test.ts` |
+| `cors` 早于鉴权 | 预检（`OPTIONS`）不带 `Authorization`；放到鉴权之后就永远过不了预检 | `middleware/cors.test.ts` |
 | `rateLimit` 早于业务 | 限流要挡住计算，而不是在算完之后才拒绝 | `middleware/rate-limit.test.ts` |
 | `idempotency` 只在 2xx 落库 | 4xx/5xx 必须保持可重试，回放错误会掩盖真实失败 | `middleware/idempotency.test.ts` |
 
