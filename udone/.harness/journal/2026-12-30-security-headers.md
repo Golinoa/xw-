@@ -9,6 +9,8 @@
 - `security.txt`：新增 `apps/api/src/routes/security-txt.ts`（RFC 9116 字段：Contact/Expires/Preferred-Languages/Canonical），在 Worker 入口按 `/.well-known/security.txt` 路径直接应答；`wrangler.toml` 的 `run_worker_first` 扩为 `["/api/*", "/.well-known/*"]`，`scripts/check-deploy-config.ts` 与 `tests/tooling/deploy-config.test.ts` 同步。
 - 测试：新增 `security-headers.test.ts`（中间件正常/错误/预检）、`security-txt.test.ts`、`tests/tooling/security-headers.test.ts`；全量 `pnpm test` 181 个文件 / 3086 条通过。
 - 本地门禁：`pnpm typecheck`、`pnpm build`、`pnpm lint`、`pnpm check:deploy`、`pnpm schema:check`、`pnpm api:coverage`、`pnpm contract:coverage` 均通过；改动文件 Prettier 通过。
+- 发布：代码提交 `0d815e1`、版本提交 `60c9e85`（`chore(release): udone 0.1.84`），tag `udone-v0.1.84`（GitHub `Golinoa/xw-` 与 Gitee 均推送）。GitHub `udone-ci`（52802174604、52802663857）与 Release 流水线（52803214818）全绿；Release 链接 https://github.com/Golinoa/xw-/releases/tag/udone-v0.1.84。
+- 线上验证：`/release.json` 显示 `udone 0.1.84`（commit `60c9e85...`，releasedAt `2026-12-30T17:36:28.297Z`）；`/`、`/login`、`/ops/`、`/release.json` 静态响应与 `/api/health`、`/.well-known/security.txt` 均返回 HSTS、CSP、X-Content-Type-Options、X-Frame-Options、Referrer-Policy、Permissions-Policy、COOP/CORP/COEP；`/.well-known/security.txt` 返回 200 且正文含 Contact/Expires/Preferred-Languages/Canonical。
 
 ## 关键决策
 
@@ -27,5 +29,5 @@
 ## 下一步计划
 
 - 推送 main 等 GitHub Actions `udone-ci` 全绿，再按流程 bump 0.1.84、打 tag `udone-v0.1.84` 发版，验证 Release 流水线与线上响应头。
-- 线上验证：`curl -I` 检查 `/`、`/login`、`/ops/`、`/api/health`、`/release.json` 的安全头；`curl / .well-known/security.txt` 确认 200 且带安全头。
+- 线上验证：`curl -I` 检查 `/`、`/login`、`/ops/`、`/api/health`、`/release.json` 的安全头；`curl /.well-known/security.txt` 确认 200 且带安全头。
 - 后续可评估收紧 CSP：给 `index.html` 内联脚本加 hash/nonce，去掉 `'unsafe-inline'`；若公司 Logo 外链范围可控，再收紧 `img-src`。
