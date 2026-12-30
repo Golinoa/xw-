@@ -100,9 +100,9 @@ export function parseInsufficientDetail(details: unknown): AiInsufficientDetail 
 export function resolveAiPanelState(input: {
   analyzing: boolean;
   failed: string;
+  hasResult: boolean;
   insufficient: AiInsufficientDetail | null;
   noticeNotConfigured: boolean;
-  hasResult: boolean;
 }): AiPanelState {
   if (input.analyzing) return 'analyzing';
   if (input.insufficient) return 'insufficient';

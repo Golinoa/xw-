@@ -330,8 +330,13 @@ test('解析失败只报错，表单保持原样，可点重试再发一次请�
   await expect(page.getByTestId('ai-apply')).toHaveCount(0);
   await expect(formItem(page, '成人人数').locator('input')).toHaveValue('1');
 
+  // api-client 对 5xx 会自动重试（默认 3 次），所以一次「点解析」可能发出多次请求；
+  // 这里只断言「再点重试确实又发起了新请求」，不假定具体次数。
+  const attemptsBeforeRetry = attempts;
+  expect(attemptsBeforeRetry).toBeGreaterThan(0);
+
   await page.getByTestId('ai-retry').click();
-  await expect.poll(() => attempts).toBe(2);
+  await expect.poll(() => attempts).toBeGreaterThan(attemptsBeforeRetry);
 });
 
 test('余额不足时在提交前拦住并显示「剩余 X，需要 Y」，不发解析请求', async ({ page }) => {
