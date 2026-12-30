@@ -102,6 +102,10 @@ export async function installAuthStub(
 
   await page.route('**/api/profile', (route) => fulfillJson(route, fixtureProfile));
 
+  // 侧栏「审核工作台」角标在壳层挂载时就会拉一次待审核总数（之后每 30s 轮询）。
+  // 这是顶栏常驻组件自己发起的请求，与未读数一样不属于任何用例的业务断言，
+  // 不打桩会让每条用例都带一次 502（vite proxy 打不到后端），把「页面无错误」断言打红。
+  await page.route('**/api/finance-applications?**', (route) => fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 }));
 }
 
 /** 统一的 JSON 回放。响应体建议先过契约再传进来（见文件头说明）。 */
