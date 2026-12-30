@@ -31,15 +31,15 @@ import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
-
-import RouteFormModal from '../routes/route-form-modal.vue';
-import SupplierFormModal from '../suppliers/supplier-form-modal.vue';
 import {
   hasRequiredReceivable,
   isSubmittablePayableRow,
   requiresOrderReceivable,
   showsOrderPayables,
 } from '#/views/orders/order-role-policy';
+
+import RouteFormModal from '../routes/route-form-modal.vue';
+import SupplierFormModal from '../suppliers/supplier-form-modal.vue';
 import { useCustomerOptions } from './customer-options';
 import { ORDER_TYPE_OPTIONS } from './order-display';
 

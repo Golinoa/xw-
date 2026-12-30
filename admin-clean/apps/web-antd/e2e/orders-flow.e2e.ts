@@ -358,7 +358,7 @@ test('销售新建订单：基础应付区块不显示，基础应收未填时�
   const posted = stubs.created[0]!;
   expect(posted.body.payables).toStrictEqual([]);
   expect(posted.body.receivables).toStrictEqual([
-    { amount: 10000, feeCategory: null, name: '团费' },
+    { amount: 10_000, feeCategory: null, name: '团费' },
   ]);
 });
 

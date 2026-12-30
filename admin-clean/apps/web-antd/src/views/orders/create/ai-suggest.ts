@@ -113,11 +113,13 @@ export function resolveAiPanelState(input: {
 }
 
 /** 本次解析的积分回执：本地规则/未配置不产生回执，模型成功才显示扣了多少。 */
-export function deductedSummary(credits: {
-  balanceAfter: null | number;
-  cost: number;
-  deducted: number;
-} | null): null | { balanceAfter: null | number; deducted: number } {
+export function deductedSummary(
+  credits: null | {
+    balanceAfter: null | number;
+    cost: number;
+    deducted: number;
+  },
+): null | { balanceAfter: null | number; deducted: number } {
   if (!credits || credits.deducted <= 0) return null;
   return { balanceAfter: credits.balanceAfter, deducted: credits.deducted };
 }
