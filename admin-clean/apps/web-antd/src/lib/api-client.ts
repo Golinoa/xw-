@@ -48,6 +48,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   MEMBER_EMAIL_IN_USE: '该邮箱已被其他账号占用：请更换邮箱，或先删除原员工账户后重新创建',
   MEMBER_SELF_DELETE: '不能删除自己的账号：请让另一位管理员操作',
   MEMBER_PASSWORD_REJECTED: '密码不符合要求（至少 8 位，且不能与旧密码相同）',
+  AI_CREDITS_INSUFFICIENT: 'AI 积分不足，请联系运营充值后再试',
   RATE_LIMITED: '操作过于频繁，请稍后再试',
   INTERNAL_ERROR: '服务暂时不可用，请稍后重试',
 };

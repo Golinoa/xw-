@@ -32,6 +32,7 @@
     "ticketList": "Ticket List",
     "governanceOperators": "Operators & Roles",
     "governanceSettings": "System Settings",
+    "governanceAi": "AI Access & Tenant Credits",
     "auditEvents": "Audit Events",
     "auditExports": "Export Tasks",
     "reportsReceivables": "Receivable Report",

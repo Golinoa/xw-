@@ -97,6 +97,7 @@ const suggestion = orderAiSuggestResponseSchema.parse({
   notices: ['customer_matched'],
   engine: 'llm',
   model: 'gpt-4o-mini',
+  credits: { cost: 10, deducted: 10, balanceAfter: 90 },
 });
 
 const createdOrder = orderDetailSchema.parse({
@@ -145,6 +146,10 @@ async function installStubs(page: Page) {
     }
     return fulfillJson(route, emptyPage);
   });
+
+  await page.route('**/api/orders/ai-credits', (route) =>
+    fulfillJson(route, { balance: 100, costPerParse: 10 }),
+  );
 
   // 后注册先匹配：通配桩已经把 ai-suggest 吞掉，这里必须排在它后面。
   await page.route('**/api/orders/ai-suggest', async (route) => {
@@ -202,6 +207,8 @@ test('粘贴聊天记录解析后，点「填入表单」才改表单，建单�
   // 引擎回执必须露出来：不写的话，「模型解析」和「正则解析」在页面上长得一样。
   await expect(page.getByTestId('ai-engine')).toContainText('gpt-4o-mini');
   await expect(page.getByTestId('ai-engine-configure')).toHaveCount(0);
+  await expect(page.getByTestId('ai-credit-receipt')).toContainText('10');
+  await expect(page.getByTestId('ai-credit-balance')).toContainText('90');
 
   // 字段三态是两列表格：9 个字段名必须唯一，「客户」和「联系电话」不能都叫「客户」。
   await expect(page.locator('.ai-field-row')).toHaveCount(9);
@@ -298,12 +305,17 @@ test('财务角色看不到可用的解析入口，也不会发解析请求', as
   expect(stubs.suggestions).toHaveLength(0);
 });
 
-test('解析失败只报错，表单保持原样', async ({ page }) => {
+test('解析失败只报错，表单保持原样，可点重试再发一次请求', async ({ page }) => {
   await installAuthStub(page);
+  let attempts = 0;
   await page.route('**/api/orders**', (route) => fulfillJson(route, emptyPage));
-  await page.route('**/api/orders/ai-suggest', (route) =>
-    fulfillJson(route, { code: 'INTERNAL_ERROR', message: '解析服务暂不可用' }, 500),
+  await page.route('**/api/orders/ai-credits', (route) =>
+    fulfillJson(route, { balance: 100, costPerParse: 10 }),
   );
+  await page.route('**/api/orders/ai-suggest', (route) => {
+    attempts += 1;
+    return fulfillJson(route, { code: 'INTERNAL_ERROR', message: '解析服务暂不可用' }, 500);
+  });
   await page.route('**/api/customers**', (route) => fulfillJson(route, customers));
   await page.route('**/api/routes**', (route) => fulfillJson(route, routeList));
   await page.route('**/api/suppliers**', (route) =>
@@ -317,4 +329,60 @@ test('解析失败只报错，表单保持原样', async ({ page }) => {
   await expect(page.getByTestId('ai-failed')).toBeVisible();
   await expect(page.getByTestId('ai-apply')).toHaveCount(0);
   await expect(formItem(page, '成人人数').locator('input')).toHaveValue('1');
+
+  await page.getByTestId('ai-retry').click();
+  await expect.poll(() => attempts).toBe(2);
+});
+
+test('余额不足时在提交前拦住并显示「剩余 X，需要 Y」，不发解析请求', async ({ page }) => {
+  await installAuthStub(page);
+  const stubs = await installStubs(page);
+  await page.unroute('**/api/orders/ai-credits');
+  await page.route('**/api/orders/ai-credits', (route) =>
+    fulfillJson(route, { balance: 3, costPerParse: 10 }),
+  );
+
+  await openCreate(page);
+  await expect(page.getByTestId('ai-credit-balance')).toContainText('3');
+  await page.getByTestId('ai-raw-text').fill(RAW_TEXT);
+  await page.getByTestId('ai-analyze').click();
+
+  await expect(page.getByTestId('ai-insufficient')).toBeVisible();
+  await expect(page.getByTestId('ai-insufficient')).toContainText('剩余 3 分');
+  await expect(page.getByTestId('ai-insufficient')).toContainText('需要 10 分');
+  expect(stubs.suggestions).toHaveLength(0);
+});
+
+test('未配置模型时给出明确引导，当前轮次用本地规则解析', async ({ page }) => {
+  await installAuthStub(page);
+  await page.route('**/api/orders**', (route) => fulfillJson(route, emptyPage));
+  await page.route('**/api/orders/ai-credits', (route) =>
+    fulfillJson(route, { balance: 100, costPerParse: 10 }),
+  );
+  await page.route('**/api/orders/ai-suggest', (route) =>
+    fulfillJson(
+      route,
+      orderAiSuggestResponseSchema.parse({
+        ...suggestion,
+        notices: ['ai_not_configured'],
+        engine: 'heuristic',
+        model: null,
+        credits: { cost: 0, deducted: 0, balanceAfter: null },
+      }),
+    ),
+  );
+  await page.route('**/api/customers**', (route) => fulfillJson(route, customers));
+  await page.route('**/api/routes**', (route) => fulfillJson(route, routeList));
+  await page.route('**/api/suppliers**', (route) =>
+    fulfillJson(route, { items: [], page: 1, pageSize: 100, total: 0 }),
+  );
+
+  await openCreate(page);
+  await page.getByTestId('ai-raw-text').fill(RAW_TEXT);
+  await page.getByTestId('ai-analyze').click();
+
+  await expect(page.getByTestId('ai-not-configured')).toBeVisible();
+  await expect(page.getByTestId('ai-not-configured')).toContainText('API Key');
+  await expect(page.getByTestId('ai-credit-receipt')).toHaveCount(0);
+  await expect(page.getByTestId('ai-apply')).toBeVisible();
 });

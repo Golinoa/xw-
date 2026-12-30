@@ -2,6 +2,7 @@
 import type {
   CreateOrderRequest,
   CustomerSource,
+  OrderAiCreditBalance,
   OrderAiFieldName,
   OrderAiFieldStatus,
   OrderAiNotice,
@@ -60,13 +61,17 @@ import {
   AI_FIELD_STATUS_LABEL_KEYS,
   AI_NOTICE_LABEL_KEYS,
   customerMatchOptions,
+  deductedSummary,
   draftToPatch,
   engineLabelKey,
+  hasEnoughAiCredits,
   isWarningNotice,
   missingRequiredFields,
   overwrittenFields,
+  parseInsufficientDetail,
   receivableFromDraft,
   recognizedFieldCount,
+  resolveAiPanelState,
   routeMatchOptions,
 } from './ai-suggest';
 import {
@@ -141,8 +146,24 @@ const aiRawText = ref('');
 const aiAnalyzing = ref(false);
 const aiFailed = ref('');
 const aiResult = ref<null | OrderAiSuggestResponse>(null);
+const aiCredits = ref<null | OrderAiCreditBalance>(null);
+const aiInsufficient = ref<null | { remaining: number; required: number }>(null);
+const aiCreditsLoadFailed = ref(false);
 
 const aiNoticeKeys = computed<OrderAiNotice[]>(() => aiResult.value?.notices ?? []);
+const aiHasNotConfigured = computed(() => aiNoticeKeys.value.includes('ai_not_configured'));
+const aiPanelState = computed(() =>
+  resolveAiPanelState({
+    analyzing: aiAnalyzing.value,
+    failed: aiFailed.value,
+    insufficient: aiInsufficient.value,
+    noticeNotConfigured: aiHasNotConfigured.value,
+    hasResult: aiResult.value !== null,
+  }),
+);
+const aiCanAfford = computed(() => hasEnoughAiCredits(aiCredits.value));
+/** 余额不足时按钮仍可点：点了会展示「剩余 X，需要 Y」的引导，而不是静默禁用。 */
+const aiCreditReceipt = computed(() => deductedSummary(aiResult.value?.credits ?? null));
 const aiFields = computed<{ key: OrderAiFieldName; status: OrderAiFieldStatus }[]>(() => {
   const fields = aiResult.value?.fields;
   if (!fields) return [];
@@ -223,18 +244,54 @@ function aiNoticeLabel(notice: OrderAiNotice): string {
   return $t(AI_NOTICE_LABEL_KEYS[notice]);
 }
 
+async function loadAiCredits() {
+  if (!canWrite.value) return;
+  aiCreditsLoadFailed.value = false;
+  try {
+    aiCredits.value = await authStore.api.call('getOrderAiCredits');
+  } catch {
+    // 余额读不到不阻断页面：解析时服务端仍会拦截余额不足。
+    aiCreditsLoadFailed.value = true;
+  }
+}
+
 async function analyze() {
   if (!canWrite.value || aiAnalyzing.value) return;
   aiFailed.value = '';
+  // 提交前就在前端拦住余额不足，并给出「剩余 X，需要 Y」。
+  if (!aiCanAfford.value && aiCredits.value) {
+    aiInsufficient.value = {
+      remaining: aiCredits.value.balance,
+      required: aiCredits.value.costPerParse,
+    };
+    return;
+  }
+  aiInsufficient.value = null;
   aiAnalyzing.value = true;
   try {
-    aiResult.value = await authStore.api.call('suggestOrderDraft', {
+    const result = await authStore.api.call('suggestOrderDraft', {
       body: { rawText: aiRawText.value },
     });
+    aiResult.value = result;
+    if (result.credits.balanceAfter !== null) {
+      aiCredits.value = {
+        balance: result.credits.balanceAfter,
+        costPerParse: result.credits.cost || aiCredits.value?.costPerParse || 0,
+      };
+    }
   } catch (error) {
     aiResult.value = null;
-    aiFailed.value =
-      error instanceof ApiClientError ? error.message : $t('business-orders.createOrder.aiFailed');
+    if (error instanceof ApiClientError && error.code === 'AI_CREDITS_INSUFFICIENT') {
+      const detail = parseInsufficientDetail(error.details);
+      aiInsufficient.value = detail ?? {
+        remaining: aiCredits.value?.balance ?? 0,
+        required: aiCredits.value?.costPerParse ?? 0,
+      };
+      void loadAiCredits();
+    } else {
+      aiFailed.value =
+        error instanceof ApiClientError ? error.message : $t('business-orders.createOrder.aiFailed');
+    }
   } finally {
     aiAnalyzing.value = false;
   }
@@ -1056,6 +1113,7 @@ onMounted(() => {
   void customerOptions.load();
   void loadRoutes();
   void loadSuppliers();
+  void loadAiCredits();
 });
 </script>
 <template>
@@ -1574,8 +1632,10 @@ onMounted(() => {
 
       <div class="col-lg-4">
         <div class="card oms-card mb-3 ai-card">
-          <div class="card-header ai-header py-2 px-3">
-            <span class="tx-md text-white"><i class="bi bi-stars me-1"></i>AI 智能填写</span>
+          <div class="card-header bg-white py-2 px-3">
+            <span class="tx-md c-text"
+              ><i class="bi bi-stars me-1 c-blue"></i>AI 智能填写</span
+            >
           </div>
           <div class="card-body py-3 px-3">
             <Textarea
@@ -1586,6 +1646,30 @@ onMounted(() => {
               data-testid="ai-raw-text"
               show-count
             />
+            <div
+              v-if="canWrite && aiCredits"
+              class="ai-credit-line mt-2 d-flex justify-content-between align-items-center gap-2"
+              :class="{ 'is-low': !aiCanAfford }"
+              data-testid="ai-credit-balance"
+            >
+              <span>{{
+                $t('business-orders.createOrder.aiCreditBalance', {
+                  balance: aiCredits.balance,
+                })
+              }}</span>
+              <span>{{
+                $t('business-orders.createOrder.aiCreditCost', {
+                  cost: aiCredits.costPerParse,
+                })
+              }}</span>
+            </div>
+            <div
+              v-else-if="canWrite && aiCreditsLoadFailed"
+              class="mt-2 small text-muted"
+              data-testid="ai-credit-unavailable"
+            >
+              {{ $t('business-orders.createOrder.aiCreditLoadFailed') }}
+            </div>
             <Button
               :disabled="!canWrite || aiAnalyzing || aiRawText.trim() === ''"
               :loading="aiAnalyzing"
@@ -1601,20 +1685,62 @@ onMounted(() => {
                   : $t('business-orders.createOrder.aiAnalyze')
               }}
             </Button>
+            <div
+              v-if="aiPanelState === 'analyzing'"
+              class="ai-status ai-status-processing mt-3"
+              data-testid="ai-analyzing"
+              role="status"
+              aria-live="polite"
+            >
+              <span class="ai-spinner" aria-hidden="true"></span>
+              <span>{{ $t('business-orders.createOrder.aiAnalyzingHint') }}</span>
+            </div>
             <Alert
-              v-if="aiFailed"
+              v-if="aiInsufficient"
               class="mt-3"
-              data-testid="ai-failed"
+              data-testid="ai-insufficient"
               role="alert"
               show-icon
-              type="error"
-              :message="aiFailed"
+              type="warning"
+              :message="
+                $t('business-orders.createOrder.aiInsufficient', {
+                  remaining: aiInsufficient.remaining,
+                  required: aiInsufficient.required,
+                })
+              "
             />
-            <template v-if="aiResult">
+            <div v-if="aiPanelState === 'failure'" class="mt-3">
+              <Alert
+                data-testid="ai-failed"
+                role="alert"
+                show-icon
+                type="error"
+                :message="aiFailed"
+              />
+              <Button
+                class="mt-2"
+                data-testid="ai-retry"
+                size="small"
+                @click="analyze"
+              >
+                {{ $t('business-orders.createOrder.aiRetry') }}
+              </Button>
+            </div>
+            <template v-if="aiResult && aiPanelState !== 'analyzing'">
+              <Alert
+                v-if="aiHasNotConfigured"
+                class="mt-3"
+                data-testid="ai-not-configured"
+                show-icon
+                type="warning"
+                :message="$t('business-orders.createOrder.aiNotConfigured')"
+              />
               <div class="mt-3 d-flex align-items-center gap-2" data-testid="ai-engine">
-                <span class="badge" :class="aiEngineIsLlm ? 'bg-primary' : 'bg-secondary'">{{
-                  aiEngineLabel
-                }}</span>
+                <span
+                  class="ai-status-chip"
+                  :class="aiEngineIsLlm ? 'is-success' : 'is-neutral'"
+                  >{{ aiEngineLabel }}</span
+                >
                 <button
                   v-if="!aiEngineIsLlm"
                   class="btn btn-link btn-sm p-0"
@@ -1624,6 +1750,22 @@ onMounted(() => {
                 >
                   {{ $t('business-orders.createOrder.aiEngineConfigure') }}
                 </button>
+              </div>
+              <div
+                v-if="aiCreditReceipt"
+                class="mt-2 small ai-credit-receipt"
+                data-testid="ai-credit-receipt"
+              >
+                {{
+                  aiCreditReceipt.balanceAfter === null
+                    ? $t('business-orders.createOrder.aiCreditReceiptOnly', {
+                        deducted: aiCreditReceipt.deducted,
+                      })
+                    : $t('business-orders.createOrder.aiCreditReceipt', {
+                        deducted: aiCreditReceipt.deducted,
+                        balance: aiCreditReceipt.balanceAfter,
+                      })
+                }}
               </div>
               <div class="mt-2 small text-muted">
                 {{ $t('business-orders.createOrder.aiRecognizedCount', { count: aiRecognized }) }}
@@ -1643,7 +1785,7 @@ onMounted(() => {
                 </li>
               </ul>
               <AlertBox
-                v-for="notice in aiNoticeKeys"
+                v-for="notice in aiNoticeKeys.filter((item) => item !== 'ai_not_configured')"
                 :key="notice"
                 class="mt-2"
                 show-icon
@@ -2194,12 +2336,68 @@ onMounted(() => {
   color: #94a3b8;
   font-size: 12px;
 }
-.ai-card .ai-header {
-  background: linear-gradient(90deg, #7c3aed, #6d28d9);
-}
+/*
+ * AI 卡片状态配色严格按共享色彩规范（udone/.harness/Design-system/color-system.md）：
+ * - 卡片头与其它分区一致用白底 + 品牌蓝图标，不用大面积紫色渐变；
+ * - 主按钮用蓝 600 #0077D6，不再覆盖成紫色；
+ * - 状态（解析中/成功/失败/余额不足/未配置）用「语义文字色 + 浅背景 + 边框 + 图标/文案」
+ *   的浅色提示块，禁用态一律中性色。
+ */
 .ai-card .ai-analyze {
-  background: #7c3aed;
-  border-color: #7c3aed;
+  background: #0077d6;
+  border-color: #0077d6;
+}
+.ai-credit-line {
+  font-size: 12px;
+  color: #4b5b68;
+}
+.ai-credit-line.is-low {
+  color: #9a4d00;
+}
+.ai-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #99d5ff;
+  border-radius: 4px;
+  background: #eaf6ff;
+  color: #005eaa;
+  font-size: 12px;
+}
+.ai-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #99d5ff;
+  border-top-color: #0077d6;
+  border-radius: 50%;
+  animation: ai-spin 0.8s linear infinite;
+}
+@keyframes ai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ai-status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.ai-status-chip.is-success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+.ai-status-chip.is-neutral {
+  border-color: #d7e0e8;
+  background: #f5f9fc;
+  color: #4b5b68;
+}
+.ai-credit-receipt {
+  color: #166534;
 }
 /* 识别结果按两列对齐，字段名与状态各占一栏，比一排彩色 badge 好扫。 */
 .ai-field-grid {
@@ -2229,13 +2427,13 @@ onMounted(() => {
   color: #475569;
 }
 .ai-field-state {
-  color: #94a3b8;
+  color: #4b5b68;
 }
 .ai-field-state.is-ok {
-  color: #15803d;
+  color: #166534;
 }
 .ai-field-state.is-required {
-  color: #b91c1c;
+  color: #b42318;
 }
 .oms-summary-block {
   border-radius: 8px;

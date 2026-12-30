@@ -19,6 +19,7 @@ import {
   updateLeadSettingsRequestSchema,
 } from './crm';
 import {
+  orderAiCreditBalanceSchema,
   orderAiProviderSchema,
   orderAiProviderTestResponseSchema,
   orderAiSuggestRequestSchema,
@@ -253,6 +254,17 @@ import {
   opsDeploymentVersionRecordListResponseSchema,
 } from './ops/deployment';
 import { opsOverviewQuerySchema, opsOverviewResponseSchema } from './ops/overview';
+import {
+  opsAiCreditGrantRequestSchema,
+  opsAiCreditGrantResponseSchema,
+  opsAiCreditLedgerQuerySchema,
+  opsAiCreditLedgerResponseSchema,
+  opsAiCreditListQuerySchema,
+  opsAiCreditListResponseSchema,
+  opsAiProviderSchema,
+  opsAiProviderTestResponseSchema,
+  updateOpsAiProviderRequestSchema,
+} from './ops/ai';
 import {
   opsDeploymentVersionReportQuerySchema,
   opsDeploymentVersionReportResponseSchema,
@@ -1167,6 +1179,12 @@ export const ROUTES = {
     path: '/api/orders/ai-provider/test',
     request: updateOrderAiProviderRequestSchema,
     response: orderAiProviderTestResponseSchema,
+  }),
+  /** 读取本租户的 AI 解析积分余额与单次消耗（新建订单页提交前拦截用）。 */
+  getOrderAiCredits: defineRoute({
+    method: 'GET',
+    path: '/api/orders/ai-credits',
+    response: orderAiCreditBalanceSchema,
   }),
   upsertResourceArrangement: defineRoute({
     method: 'POST',
@@ -2327,6 +2345,43 @@ export const OPS_ROUTES = {
     method: 'GET',
     path: '/api/v1/ops/settings',
     response: opsSettingsResponseSchema,
+  }),
+  /** 平台 AI 模型接入（R-ORDER-AI-02），需 settings.manage。 */
+  getOpsAiProvider: defineRoute({
+    method: 'GET',
+    path: '/api/v1/ops/ai-provider',
+    response: opsAiProviderSchema,
+  }),
+  updateOpsAiProvider: defineRoute({
+    method: 'PUT',
+    path: '/api/v1/ops/ai-provider',
+    request: updateOpsAiProviderRequestSchema,
+    response: opsAiProviderSchema,
+  }),
+  testOpsAiProvider: defineRoute({
+    method: 'POST',
+    path: '/api/v1/ops/ai-provider/test',
+    request: updateOpsAiProviderRequestSchema,
+    response: opsAiProviderTestResponseSchema,
+  }),
+  /** 租户 AI 积分：列表 / 充值调整 / 流水。 */
+  listOpsAiCredits: defineRoute({
+    method: 'GET',
+    path: '/api/v1/ops/ai-credits',
+    request: opsAiCreditListQuerySchema,
+    response: opsAiCreditListResponseSchema,
+  }),
+  grantOpsAiCredits: defineRoute({
+    method: 'POST',
+    path: '/api/v1/ops/ai-credits/:organizationId/grant',
+    request: opsAiCreditGrantRequestSchema,
+    response: opsAiCreditGrantResponseSchema,
+  }),
+  listOpsAiCreditLedger: defineRoute({
+    method: 'GET',
+    path: '/api/v1/ops/ai-credits/:organizationId/ledger',
+    request: opsAiCreditLedgerQuerySchema,
+    response: opsAiCreditLedgerResponseSchema,
   }),
   updateOpsSettings: defineRoute({
     method: 'PATCH',

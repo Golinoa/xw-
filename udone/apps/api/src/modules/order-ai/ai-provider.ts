@@ -220,6 +220,60 @@ export async function saveOrderAiProvider(
   return toView(value);
 }
 
+/** 平台级模型配置（运营后台维护），解析时作为租户未自配模型时的默认来源。 */
+export interface ResolvedPlatformAiProvider {
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  apiKey: string | null;
+  pointsPerParse: number;
+}
+
+interface PlatformProviderRow {
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  apiKeyCiphertext: string | null;
+  apiKeyHint: string | null;
+  pointsPerParse: number;
+  updatedAt: string | null;
+}
+
+/** 默认单次扣分：与 contracts 的 ORDER_AI_DEFAULT_POINTS_PER_PARSE 和迁移种子保持一致。 */
+export const DEFAULT_POINTS_PER_PARSE = 10;
+
+/**
+ * 读取平台模型配置（service_role 专用）。解密失败/行缺失都退回「未启用」，
+ * 让解析路由决定是走本地规则还是提示未配置，而不是在这里 500。
+ */
+export async function resolvePlatformOrderAiProvider(
+  environment: ApiEnvironment['Bindings'],
+): Promise<ResolvedPlatformAiProvider> {
+  const row = await createServiceRestClient(environment).rest<
+    PlatformProviderRow | PlatformProviderRow[] | null
+  >('rpc/resolve_platform_order_ai_provider', { method: 'POST' });
+  const value = Array.isArray(row) ? (row[0] ?? null) : row;
+  if (!value) {
+    return {
+      enabled: false,
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      apiKey: null,
+      pointsPerParse: DEFAULT_POINTS_PER_PARSE,
+    };
+  }
+  const apiKey = value.apiKeyCiphertext
+    ? await openApiKey(value.apiKeyCiphertext, environment)
+    : null;
+  return {
+    enabled: Boolean(value.enabled) && Boolean(apiKey),
+    baseUrl: value.baseUrl,
+    model: value.model,
+    apiKey,
+    pointsPerParse: value.pointsPerParse,
+  };
+}
+
 /**
  * 解析路径读取：service_role 专用函数，只回本租户。
  *

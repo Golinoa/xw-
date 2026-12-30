@@ -15,6 +15,16 @@ import { z } from 'zod';
  */
 export const OPS_AUDIT_ACTIONS = [
   {
+    code: 'ai.provider_updated',
+    description:
+      '更新平台 AI 模型接入配置：PUT /ai-provider 成功时落这个词，前后摘要带 enabled / baseUrl / model / pointsPerParse / hasKey（不记录明文密钥）。',
+  },
+  {
+    code: 'ai.credits_adjusted',
+    description:
+      '调整租户 AI 积分：POST /ai-credits/{organizationId}/grant 成功时落这个词，摘要带 organizationId / points / balanceBefore / balanceAfter / reason。',
+  },
+  {
     code: 'operator.invited',
     description: '邀请账号：POST /operators/invitations 成功写入成员行时落这个词。',
   },

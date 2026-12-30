@@ -6,4 +6,5 @@
  *
  * 当前只有 identity 域落地（会话/权限目录）；其余域见各自 README。
  */
+export * from './ai';
 export * from './identity';

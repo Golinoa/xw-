@@ -54,6 +54,7 @@ import { opsTenantIntegrationRoutes } from './modules/ops/tenant-integration/rou
 import { runScheduledDispatch } from './modules/ops/tenant-integration/dispatch';
 import { runHomeReminders } from './modules/notifications/home-reminders-job';
 import { opsTicketRoutes } from './modules/ops/tickets/routes';
+import { opsAiRoutes } from './modules/ops/ai/routes';
 
 export const app = new Hono<ApiEnvironment>();
 
@@ -145,6 +146,8 @@ app.route('/', opsTenantIntegrationRoutes);
 // 上线」正是它要回答的问题。两条线互不写对方的表。
 app.route('/', opsDeploymentRoutes);
 app.route('/', opsSettingsRoutes);
+// AI 模型接入与租户积分挂在设置页之后：与设置同属系统配置，权限同为 settings.manage。
+app.route('/', opsAiRoutes);
 // 导出接在设置页之后：它读的保留期（`retention.exportDays`）来自设置页，
 // 而设置页不依赖它——依赖方向仍然是自上而下。
 app.route('/', opsExportsRoutes);

@@ -403,7 +403,12 @@ describe('POST /api/orders/ai-suggest with a tenant model', () => {
           apiKeyCiphertext: sealed,
         }),
       },
+      {
+        match: 'rpc/reserve_order_ai_credit',
+        body: { status: 'reserved', ledgerId: 'ledger-1', cost: 10, balance: 90 },
+      },
       { match: 'chat/completions', body: chatBody(LLM_DRAFT) },
+      { match: 'rpc/settle_order_ai_credit', body: { status: 'completed', balance: 90, cost: 10 } },
     ]);
     const { testApp, env } = setup({
       customers: {
@@ -422,6 +427,7 @@ describe('POST /api/orders/ai-suggest with a tenant model', () => {
     expect(body.engine).toBe('llm');
     expect(body.model).toBe('deepseek-chat');
     expect(body.notices).toEqual([]);
+    expect(body.credits).toEqual({ cost: 10, deducted: 10, balanceAfter: 90 });
     expect(body.draft).toMatchObject({
       adultCount: 2,
       childCount: 1,
@@ -460,9 +466,17 @@ describe('POST /api/orders/ai-suggest with a tenant model', () => {
         }),
       },
       {
+        match: 'rpc/reserve_order_ai_credit',
+        body: { status: 'reserved', ledgerId: 'ledger-2', cost: 10, balance: 90 },
+      },
+      {
         match: 'chat/completions',
         status: 429,
         body: { error: { message: 'rate limited' } },
+      },
+      {
+        match: 'rpc/settle_order_ai_credit',
+        body: { status: 'refunded', balance: 100, refunded: 10 },
       },
     ]);
     const { testApp, env } = setup();
@@ -478,6 +492,7 @@ describe('POST /api/orders/ai-suggest with a tenant model', () => {
     expect(body.engine).toBe('heuristic');
     expect(body.model).toBeNull();
     expect(body.notices).toEqual(['ai_rule_fallback']);
+    expect(body.credits).toEqual({ cost: 10, deducted: 0, balanceAfter: 100 });
     expect(body.draft.adultCount).toBe(2);
     expect(console.warn).toHaveBeenCalledWith(
       'order-ai: llm failed, falling back to heuristic',
@@ -491,6 +506,18 @@ describe('POST /api/orders/ai-suggest with a tenant model', () => {
         match: 'rpc/resolve_order_ai_provider',
         body: providerRow({ enabled: false }),
       },
+      {
+        match: 'rpc/resolve_platform_order_ai_provider',
+        body: {
+          enabled: false,
+          baseUrl: 'https://api.openai.com/v1',
+          model: 'gpt-4o-mini',
+          apiKeyCiphertext: null,
+          apiKeyHint: null,
+          pointsPerParse: 10,
+          updatedAt: null,
+        },
+      },
     ]);
     const { testApp, env } = setup();
 
@@ -502,7 +529,8 @@ describe('POST /api/orders/ai-suggest with a tenant model', () => {
 
     const body = (await response.json()) as OrderAiSuggestResponse;
     expect(body.engine).toBe('heuristic');
-    expect(body.notices).toEqual([]);
+    expect(body.notices).toEqual(['ai_not_configured']);
+    expect(body.credits).toEqual({ cost: 0, deducted: 0, balanceAfter: null });
     expect(body.draft.routeName).toBe('云南六日游');
   });
 
@@ -519,7 +547,96 @@ describe('POST /api/orders/ai-suggest with a tenant model', () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as OrderAiSuggestResponse;
     expect(body.engine).toBe('heuristic');
-    expect(body.notices).toEqual([]);
+    expect(body.notices).toEqual(['ai_not_configured']);
+  });
+
+  it('falls back to the platform provider when the tenant has not configured one', async () => {
+    const sealed = await sealApiKey('sk-platform-abcdefgh', {
+      SUPABASE_SERVICE_ROLE_KEY: serviceSecret,
+    } as unknown as ApiEnvironment['Bindings']);
+    stubFetch([
+      { match: 'rpc/resolve_order_ai_provider', body: providerRow({ enabled: false }) },
+      {
+        match: 'rpc/resolve_platform_order_ai_provider',
+        body: {
+          enabled: true,
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-chat',
+          apiKeyCiphertext: sealed,
+          apiKeyHint: '••••efgh',
+          pointsPerParse: 10,
+          updatedAt: '2026-12-30T00:00:00.000Z',
+        },
+      },
+      {
+        match: 'rpc/reserve_order_ai_credit',
+        body: { status: 'reserved', ledgerId: 'ledger-p', cost: 10, balance: 40 },
+      },
+      { match: 'chat/completions', body: chatBody(LLM_DRAFT) },
+      { match: 'rpc/settle_order_ai_credit', body: { status: 'completed', balance: 40, cost: 10 } },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/orders/ai-suggest',
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ rawText: SAMPLE }) },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as OrderAiSuggestResponse;
+    expect(body.engine).toBe('llm');
+    expect(body.model).toBe('deepseek-chat');
+    expect(body.credits).toEqual({ cost: 10, deducted: 10, balanceAfter: 40 });
+  });
+
+  it('rejects with AI_CREDITS_INSUFFICIENT before calling the model when the balance is too low', async () => {
+    const sealed = await sealApiKey('sk-platform-abcdefgh', {
+      SUPABASE_SERVICE_ROLE_KEY: serviceSecret,
+    } as unknown as ApiEnvironment['Bindings']);
+    const calls = stubFetch([
+      { match: 'rpc/resolve_order_ai_provider', body: providerRow({ enabled: false }) },
+      {
+        match: 'rpc/resolve_platform_order_ai_provider',
+        body: {
+          enabled: true,
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-chat',
+          apiKeyCiphertext: sealed,
+          apiKeyHint: '••••efgh',
+          pointsPerParse: 10,
+          updatedAt: '2026-12-30T00:00:00.000Z',
+        },
+      },
+      {
+        match: 'rpc/reserve_order_ai_credit',
+        body: { status: 'insufficient', remaining: 3, required: 10 },
+      },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/orders/ai-suggest',
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ rawText: SAMPLE }) },
+      env,
+    );
+
+    expect(response.status).toBe(402);
+    expect(await response.json()).toMatchObject({
+      code: 'AI_CREDITS_INSUFFICIENT',
+      details: { remaining: 3, required: 10 },
+    });
+    expect(calls.some((call) => call.url.includes('chat/completions'))).toBe(false);
+  });
+
+  it('returns the tenant credit balance and per-parse cost', async () => {
+    stubFetch([{ match: 'rpc/get_order_ai_credit', body: { balance: 42, costPerParse: 10 } }]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request('/api/orders/ai-credits', { headers: authHeaders }, env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ balance: 42, costPerParse: 10 });
   });
 
   it('masks a candidate whose stored phone is empty using the parsed number', async () => {
@@ -602,5 +719,79 @@ describe('POST /api/orders/ai-suggest with a tenant model', () => {
       'customer-3',
       'customer-4',
     ]);
+  });
+});
+
+describe('AI credit settlement failures', () => {
+  it('keeps the llm result when settling the charge fails, reporting the held balance', async () => {
+    const sealed = await sealApiKey('sk-live-abcdefgh', {
+      SUPABASE_SERVICE_ROLE_KEY: serviceSecret,
+    } as unknown as ApiEnvironment['Bindings']);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubFetch([
+      {
+        match: 'rpc/resolve_order_ai_provider',
+        body: providerRow({ enabled: true, apiKeyCiphertext: sealed }),
+      },
+      {
+        match: 'rpc/reserve_order_ai_credit',
+        body: { status: 'reserved', ledgerId: 'l-1', cost: 10, balance: 90 },
+      },
+      { match: 'chat/completions', body: chatBody(LLM_DRAFT) },
+      { match: 'rpc/settle_order_ai_credit', status: 500, body: { message: 'db down' } },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/orders/ai-suggest',
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ rawText: SAMPLE }) },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as OrderAiSuggestResponse;
+    expect(body.engine).toBe('llm');
+    expect(body.credits).toEqual({ cost: 10, deducted: 10, balanceAfter: 90 });
+    expect(errorSpy).toHaveBeenCalledWith(
+      'order-ai: credit settle failed after llm success',
+      expect.anything(),
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('reports the pre-refund calculation when the refund call fails after an llm error', async () => {
+    const sealed = await sealApiKey('sk-live-abcdefgh', {
+      SUPABASE_SERVICE_ROLE_KEY: serviceSecret,
+    } as unknown as ApiEnvironment['Bindings']);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stubFetch([
+      {
+        match: 'rpc/resolve_order_ai_provider',
+        body: providerRow({ enabled: true, apiKeyCiphertext: sealed }),
+      },
+      {
+        match: 'rpc/reserve_order_ai_credit',
+        body: { status: 'reserved', ledgerId: 'l-1', cost: 10, balance: 90 },
+      },
+      { match: 'chat/completions', status: 429, body: { error: { message: 'rate limited' } } },
+      { match: 'rpc/settle_order_ai_credit', status: 500, body: { message: 'db down' } },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      '/api/orders/ai-suggest',
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ rawText: SAMPLE }) },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as OrderAiSuggestResponse;
+    expect(body.engine).toBe('heuristic');
+    expect(body.credits).toEqual({ cost: 10, deducted: 0, balanceAfter: 100 });
+    expect(errorSpy).toHaveBeenCalledWith(
+      'order-ai: credit refund failed after llm failure',
+      expect.anything(),
+    );
+    errorSpy.mockRestore();
   });
 });

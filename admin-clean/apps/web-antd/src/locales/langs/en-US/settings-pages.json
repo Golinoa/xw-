@@ -73,7 +73,7 @@
     "moveUp": "Move up",
     "moveDown": "Move down",
     "aiProviderTitle": "AI form filling · model access",
-    "aiProviderHint": "Any OpenAI-compatible endpoint works (OpenAI, DeepSeek, Qwen, Moonshot, a local vLLM). Without it the form falls back to the local rule parser, which recognises far less.",
+    "aiProviderHint": "Any OpenAI-compatible endpoint works (OpenAI, DeepSeek, Qwen, Moonshot, a local vLLM). When the operations console has configured a platform model, leaving this blank uses that model; an enabled tenant configuration overrides it. Without either, the form falls back to the local rule parser, which recognises far less; a successful platform-model parse deducts the configured credits.",
     "aiProviderOn": "Enabled",
     "aiProviderOff": "Not enabled",
     "aiProviderEnable": "Use the model for parsing",

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiEnvironment } from '../../middleware/auth';
-import { apiKeyHint, openApiKey, sealApiKey } from './ai-provider';
+import { apiKeyHint, openApiKey, resolvePlatformOrderAiProvider, sealApiKey } from './ai-provider';
 
 const env = { SUPABASE_SERVICE_ROLE_KEY: 'service-role-secret' } as ApiEnvironment['Bindings'];
 
@@ -41,5 +41,60 @@ describe('sealApiKey / openApiKey', () => {
 describe('apiKeyHint', () => {
   it('keeps only the last four characters', () => {
     expect(apiKeyHint('sk-live-1234567890')).toBe('••••7890');
+  });
+});
+
+describe('resolvePlatformOrderAiProvider', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('returns a disabled default when the platform row is missing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify(null), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    );
+    const bindings = {
+      SUPABASE_URL: 'https://supabase.test',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-role-secret',
+      RATE_LIMIT_PER_MINUTE: '100000',
+    } as unknown as ApiEnvironment['Bindings'];
+
+    await expect(resolvePlatformOrderAiProvider(bindings)).resolves.toEqual({
+      enabled: false,
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      apiKey: null,
+      pointsPerParse: 10,
+    });
+  });
+
+  it('treats an empty array platform payload as a missing row', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    );
+    const bindings = {
+      SUPABASE_URL: 'https://supabase.test',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-role-secret',
+      RATE_LIMIT_PER_MINUTE: '100000',
+    } as unknown as ApiEnvironment['Bindings'];
+
+    await expect(resolvePlatformOrderAiProvider(bindings)).resolves.toMatchObject({
+      enabled: false,
+      pointsPerParse: 10,
+    });
   });
 });

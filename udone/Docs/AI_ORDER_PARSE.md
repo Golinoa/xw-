@@ -1,5 +1,8 @@
 # AI 智能填写（订单解析）· 实现说明
 
+> **2026-12-30 更新（R-ORDER-AI-02）**：本文记录 R-ORDER-AI-01 的解析链路。新增的平台级 API Key（运营后台维护）、租户积分扣减/流水、解析面板五态与配色修复见
+> [`AI_ORDER_CREDITS.md`](AI_ORDER_CREDITS.md)。解析来源现为「租户自配模型 → 平台模型 → 本地规则」，未配置模型时返回 `ai_not_configured` 引导而不是静默兜底。
+
 > 目标站行为证据：`Docs/research/evidence/network_07_ai_parse.json`（POST https://trip.lipseo.com/orders/ai-parse，
 > body 只有 `raw_text`，响应体当时未存档）；页面证据：`Docs/research/evidence/pages/orders_create.json`。
 > 本文记录我们这边的真实实现，以及为什么和「一个正则」不一样。
@@ -56,7 +59,6 @@
 - 任何异常（非 JSON、字段类型全错）都抛 `LlmProviderError`，由路由退到正则，绝不让模型输出直接进表单。
 
 ## 6. 前端
-
 - 新建订单页 AI 卡：placeholder 与目标站一致（「在此粘贴客户聊天记录，AI 将自动识别并填入表单...」）；
   解析结果上方多一条引擎回执（`data-testid="ai-engine"`）：`大模型解析 · gpt-4o-mini` / `本地规则解析`，
   后者旁边给「去设置模型」直达 `/settings/order`。

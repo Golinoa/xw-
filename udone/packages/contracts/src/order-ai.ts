@@ -59,15 +59,22 @@ export const ORDER_AI_NOTICES = [
   'raw_text_truncated',
   /** 租户没配模型（或模型没开），本次由本地规则解析。 */
   'ai_rule_fallback',
+  /** 平台与租户都没有可用的模型配置，本次只能走本地规则；前端应引导联系运营或去设置。 */
+  'ai_not_configured',
 ] as const;
 export type OrderAiNotice = (typeof ORDER_AI_NOTICES)[number];
 
 export const ORDER_AI_RAW_TEXT_MAX = 8000;
 export const ORDER_AI_REMARK_MAX = 2000;
 
+/** 一次成功解析默认扣 10 分；运营后台可在 1–1000 间调整。 */
+export const ORDER_AI_DEFAULT_POINTS_PER_PARSE = 10;
+
 export const orderAiSuggestRequestSchema = z.object({
   /** 粘贴的聊天记录原文。上限 8000 字：一张订单的沟通记录通常不到 1000 字。 */
   rawText: z.string().trim().min(1).max(ORDER_AI_RAW_TEXT_MAX),
+  /** 若在编辑已有订单时解析，带上订单 ID 便于积分流水对账；新建订单为空。 */
+  orderId: z.string().trim().min(1).max(64).nullable().optional(),
 });
 export type OrderAiSuggestRequest = z.infer<typeof orderAiSuggestRequestSchema>;
 
@@ -120,8 +127,21 @@ export const orderAiSuggestResponseSchema = z.object({
   /** 本次实际使用的解析引擎与模型名（heuristic 时为 null）。 */
   engine: orderAiEngineSchema,
   model: z.string().nullable(),
+  /** 本次积分结算回执：扣了多少、扣完还剩多少。本地规则/未配置时为 0 与 null。 */
+  credits: z.object({
+    cost: z.number().int().min(0),
+    deducted: z.number().int().min(0),
+    balanceAfter: z.number().int().min(0).nullable(),
+  }),
 });
 export type OrderAiSuggestResponse = z.infer<typeof orderAiSuggestResponseSchema>;
+
+/** 租户 AI 积分余额（新建订单页在提交前先查，余额不足就不发解析请求）。 */
+export const orderAiCreditBalanceSchema = z.object({
+  balance: z.number().int().min(0),
+  costPerParse: z.number().int().min(1).max(1000),
+});
+export type OrderAiCreditBalance = z.infer<typeof orderAiCreditBalanceSchema>;
 
 /** 租户级模型接入配置（回给前端时不含密钥，只有末四位提示）。 */
 export const orderAiProviderSchema = z.object({

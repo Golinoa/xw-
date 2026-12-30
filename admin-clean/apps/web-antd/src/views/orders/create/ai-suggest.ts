@@ -46,7 +46,81 @@ export const AI_NOTICE_LABEL_KEYS: Record<OrderAiNotice, string> = {
   customer_matched: 'business-orders.createOrder.aiNoticeCustomerMatched',
   raw_text_truncated: 'business-orders.createOrder.aiNoticeTextTruncated',
   ai_rule_fallback: 'business-orders.createOrder.aiNoticeRuleFallback',
+  ai_not_configured: 'business-orders.createOrder.aiNoticeNotConfigured',
 };
+
+/** AI 面板五态状态机：空闲 → 解析中 → 成功 / 失败，外加余额不足与未配置两条引导分支。 */
+export const AI_PANEL_STATES = [
+  'idle',
+  'analyzing',
+  'success',
+  'failure',
+  'insufficient',
+  'not-configured',
+] as const;
+export type AiPanelState = (typeof AI_PANEL_STATES)[number];
+
+export interface AiCreditState {
+  balance: number;
+  costPerParse: number;
+}
+
+export interface AiInsufficientDetail {
+  remaining: number;
+  required: number;
+}
+
+/** 提交前拦截：余额是否够支付一次解析。余额未知（加载失败）时不拦，交给服务端判定。 */
+export function hasEnoughAiCredits(
+  credit: AiCreditState | null,
+  cost?: number,
+): boolean {
+  if (!credit) return true;
+  return credit.balance >= (cost ?? credit.costPerParse);
+}
+
+/** 从服务端错误 details 里取出 remaining/required；形状不对返回 null，不编数字。 */
+export function parseInsufficientDetail(details: unknown): AiInsufficientDetail | null {
+  if (!details || typeof details !== 'object') return null;
+  const record = details as Record<string, unknown>;
+  const remaining = record.remaining;
+  const required = record.required;
+  if (
+    typeof remaining !== 'number' ||
+    !Number.isFinite(remaining) ||
+    typeof required !== 'number' ||
+    !Number.isFinite(required)
+  ) {
+    return null;
+  }
+  return { remaining, required };
+}
+
+/** 当前面板应呈现的状态。优先级：解析中 > 余额不足 > 未配置 > 结果成功/失败 > 空闲。 */
+export function resolveAiPanelState(input: {
+  analyzing: boolean;
+  failed: string;
+  insufficient: AiInsufficientDetail | null;
+  noticeNotConfigured: boolean;
+  hasResult: boolean;
+}): AiPanelState {
+  if (input.analyzing) return 'analyzing';
+  if (input.insufficient) return 'insufficient';
+  if (input.noticeNotConfigured) return 'not-configured';
+  if (input.failed) return 'failure';
+  if (input.hasResult) return 'success';
+  return 'idle';
+}
+
+/** 本次解析的积分回执：本地规则/未配置不产生回执，模型成功才显示扣了多少。 */
+export function deductedSummary(credits: {
+  balanceAfter: null | number;
+  cost: number;
+  deducted: number;
+} | null): null | { balanceAfter: null | number; deducted: number } {
+  if (!credits || credits.deducted <= 0) return null;
+  return { balanceAfter: credits.balanceAfter, deducted: credits.deducted };
+}
 
 /**
  * 引擎回执：这次是谁解析的。
@@ -156,5 +230,9 @@ export function receivableFromDraft(
  * （他以为在用模型，其实没有——不标黄就永远发现不了）。
  */
 export function isWarningNotice(notice: OrderAiNotice): boolean {
-  return notice === 'date_order_reversed' || notice === 'ai_rule_fallback';
+  return (
+    notice === 'date_order_reversed' ||
+    notice === 'ai_rule_fallback' ||
+    notice === 'ai_not_configured'
+  );
 }

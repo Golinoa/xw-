@@ -7,13 +7,17 @@ import {
   AI_FORM_FIELDS,
   AI_NOTICE_LABEL_KEYS,
   customerMatchOptions,
+  deductedSummary,
   draftToPatch,
   engineLabelKey,
+  hasEnoughAiCredits,
   isWarningNotice,
   missingRequiredFields,
   overwrittenFields,
+  parseInsufficientDetail,
   receivableFromDraft,
   recognizedFieldCount,
+  resolveAiPanelState,
   routeMatchOptions,
 } from './ai-suggest';
 
@@ -214,6 +218,93 @@ describe('isWarningNotice', () => {
 
   it('treats a model fallback as a warning: it means the model was never used', () => {
     expect(isWarningNotice('ai_rule_fallback')).toBe(true);
+  });
+
+  it('treats a missing model configuration as a warning with guidance', () => {
+    expect(isWarningNotice('ai_not_configured')).toBe(true);
+  });
+});
+
+describe('AI 积分与面板状态机', () => {
+  it('余额足够时放行，余额不足时在提交前拦住', () => {
+    expect(hasEnoughAiCredits({ balance: 10, costPerParse: 10 })).toBe(true);
+    expect(hasEnoughAiCredits({ balance: 9, costPerParse: 10 })).toBe(false);
+    expect(hasEnoughAiCredits(null)).toBe(true);
+  });
+
+  it('只从结构正确的 details 里解析 remaining/required', () => {
+    expect(parseInsufficientDetail({ remaining: 3, required: 10 })).toEqual({
+      remaining: 3,
+      required: 10,
+    });
+    expect(parseInsufficientDetail({ remaining: '3' })).toBeNull();
+    expect(parseInsufficientDetail(null)).toBeNull();
+  });
+
+  it('五态优先级：解析中 > 余额不足 > 未配置 > 失败 > 成功 > 空闲', () => {
+    expect(
+      resolveAiPanelState({
+        analyzing: true,
+        failed: 'boom',
+        insufficient: { remaining: 0, required: 10 },
+        noticeNotConfigured: true,
+        hasResult: true,
+      }),
+    ).toBe('analyzing');
+    expect(
+      resolveAiPanelState({
+        analyzing: false,
+        failed: '',
+        insufficient: { remaining: 0, required: 10 },
+        noticeNotConfigured: true,
+        hasResult: true,
+      }),
+    ).toBe('insufficient');
+    expect(
+      resolveAiPanelState({
+        analyzing: false,
+        failed: '',
+        insufficient: null,
+        noticeNotConfigured: true,
+        hasResult: true,
+      }),
+    ).toBe('not-configured');
+    expect(
+      resolveAiPanelState({
+        analyzing: false,
+        failed: 'err',
+        insufficient: null,
+        noticeNotConfigured: false,
+        hasResult: false,
+      }),
+    ).toBe('failure');
+    expect(
+      resolveAiPanelState({
+        analyzing: false,
+        failed: '',
+        insufficient: null,
+        noticeNotConfigured: false,
+        hasResult: true,
+      }),
+    ).toBe('success');
+    expect(
+      resolveAiPanelState({
+        analyzing: false,
+        failed: '',
+        insufficient: null,
+        noticeNotConfigured: false,
+        hasResult: false,
+      }),
+    ).toBe('idle');
+  });
+
+  it('只有真正扣了分才显示积分回执', () => {
+    expect(deductedSummary({ cost: 10, deducted: 10, balanceAfter: 90 })).toEqual({
+      deducted: 10,
+      balanceAfter: 90,
+    });
+    expect(deductedSummary({ cost: 10, deducted: 0, balanceAfter: 100 })).toBeNull();
+    expect(deductedSummary(null)).toBeNull();
   });
 });
 

@@ -142,7 +142,7 @@ describe('POST /api/orders/ai-suggest', () => {
     const body = (await response.json()) as OrderAiSuggestResponse;
     expect(body.fields.customerName).toBe('required');
     expect(body.fields.returnDate).toBe('suggested');
-    expect(body.notices).toEqual([]);
+    expect(body.notices).toEqual(['ai_not_configured']);
   });
 
   it('offers an existing customer with the same phone as a candidate, masked', async () => {

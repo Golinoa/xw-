@@ -115,6 +115,13 @@ export const ERROR_CODES = {
   MEMBER_EMAIL_IN_USE: 'MEMBER_EMAIL_IN_USE',
   /** 管理员尝试删除自己的账号：必须由另一位管理员操作，避免把自己锁在系统外。 */
   MEMBER_SELF_DELETE: 'MEMBER_SELF_DELETE',
+  /**
+   * 租户 AI 积分不足以支付本次解析。
+   *
+   * details 固定带 `remaining` 与 `required`：前端要在提交前就显示「剩余 X，需要 Y」，
+   * 而不是只给一句「操作失败」。
+   */
+  AI_CREDITS_INSUFFICIENT: 'AI_CREDITS_INSUFFICIENT',
   /** 账号服务（Supabase Auth）拒绝了管理员设置的新密码（如弱密码/与原密码相同）。 */
   MEMBER_PASSWORD_REJECTED: 'MEMBER_PASSWORD_REJECTED',
 } as const;

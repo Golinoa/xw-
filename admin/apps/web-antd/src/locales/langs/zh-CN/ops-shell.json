@@ -32,6 +32,7 @@
     "ticketList": "工单列表",
     "governanceOperators": "账号与角色",
     "governanceSettings": "系统设置",
+    "governanceAi": "AI 接入与租户积分",
     "auditEvents": "审计日志",
     "auditExports": "导出任务",
     "reportsReceivables": "应收报表",

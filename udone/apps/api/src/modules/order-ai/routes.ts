@@ -12,7 +12,18 @@ import type { ApiEnvironment } from '../../middleware/auth';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { customerRepository, maskPhone } from '../customers/customer-service';
 import { tourRouteRepository } from '../routes/route-service';
-import { readOrderAiProvider, resolveOrderAiProvider, saveOrderAiProvider } from './ai-provider';
+import {
+  readOrderAiProvider,
+  resolveOrderAiProvider,
+  resolvePlatformOrderAiProvider,
+  saveOrderAiProvider,
+} from './ai-provider';
+import {
+  getOrderAiCredit,
+  insufficientCreditsError,
+  reserveOrderAiCredit,
+  settleOrderAiCredit,
+} from './credits';
 import { LlmProviderError, probeLlmConnection, suggestOrderDraftWithLlm } from './llm-suggester';
 import { fieldStatuses, parseOrderText } from './order-ai-service';
 import type { OrderAiSuggester, ParsedOrderText } from './order-ai-service';
@@ -81,12 +92,16 @@ interface SuggestOutcome {
   parsed: ParsedOrderText;
   engine: 'llm' | 'heuristic';
   model: string | null;
+  credits: { cost: number; deducted: number; balanceAfter: number | null };
 }
+
+const FREE_CREDITS: SuggestOutcome['credits'] = { cost: 0, deducted: 0, balanceAfter: null };
 
 /** 本地正则 + 兜底提醒：模型调不通时走这里。 */
 function heuristicOutcome(
   rawText: string,
   extraNotices: ParsedOrderText['notices'],
+  credits: SuggestOutcome['credits'] = FREE_CREDITS,
 ): SuggestOutcome {
   const parsed = parseOrderText(rawText);
   return {
@@ -96,10 +111,15 @@ function heuristicOutcome(
     },
     engine: 'heuristic',
     model: null,
+    credits,
   };
 }
 
-async function suggestForContext(context: ApiContext, rawText: string): Promise<SuggestOutcome> {
+async function suggestForContext(
+  context: ApiContext,
+  rawText: string,
+  orderId: string | null,
+): Promise<SuggestOutcome> {
   const injected: OrderAiSuggester | undefined = context.env.ORDER_AI_SUGGESTER;
   if (injected) {
     return {
@@ -109,34 +129,89 @@ async function suggestForContext(context: ApiContext, rawText: string): Promise<
       }),
       engine: 'heuristic',
       model: null,
+      credits: FREE_CREDITS,
     };
   }
 
-  let provider;
+  // 1) 租户自配模型优先（兼容既有设置页）；2) 未启用则回落到运营后台的平台模型配置。
+  let provider: { baseUrl: string; model: string; apiKey: string } | null = null;
   try {
-    provider = await resolveOrderAiProvider(context.env, context.get('auth').organizationId);
+    const tenant = await resolveOrderAiProvider(context.env, context.get('auth').organizationId);
+    if (tenant.enabled && tenant.apiKey) {
+      provider = { baseUrl: tenant.baseUrl, model: tenant.model, apiKey: tenant.apiKey };
+    }
   } catch {
-    // 迁移没应用或 service_role 没配：整条 AI 路由不该因此 500，退回正则即可。
-    // 这里**不打** ai_rule_fallback：用户根本没配模型，报「模型失败了」只会制造疑问。
-    return heuristicOutcome(rawText, []);
+    // 租户配置读不到不直接失败：平台配置仍可能可用。
   }
-  if (!provider.enabled || !provider.apiKey) {
-    return heuristicOutcome(rawText, []);
+  if (!provider) {
+    try {
+      const platform = await resolvePlatformOrderAiProvider(context.env);
+      if (platform.enabled && platform.apiKey) {
+        provider = {
+          baseUrl: platform.baseUrl,
+          model: platform.model,
+          apiKey: platform.apiKey,
+        };
+      }
+    } catch {
+      // 平台配置也读不到：按「未配置」走本地规则并明确提示。
+    }
+  }
+  if (!provider) {
+    return heuristicOutcome(rawText, ['ai_not_configured']);
+  }
+
+  // 用模型就必须先预扣积分：余额不足时在这里拦下，不调用模型。
+  const reserved = await reserveOrderAiCredit(context.env, context.get('authToken'), {
+    requestId: context.get('requestId'),
+    orderId,
+    actorId: context.get('auth').userId,
+  });
+  if (reserved.status === 'insufficient') {
+    throw insufficientCreditsError(reserved.remaining, reserved.required);
   }
 
   try {
-    const parsed = await suggestOrderDraftWithLlm(rawText, {
-      baseUrl: provider.baseUrl,
+    const parsed = await suggestOrderDraftWithLlm(rawText, provider);
+    let balanceAfter = reserved.balance;
+    try {
+      const settled = await settleOrderAiCredit(context.env, context.get('authToken'), {
+        ledgerId: reserved.ledgerId,
+        success: true,
+        actorId: context.get('auth').userId,
+      });
+      balanceAfter = settled.balance;
+    } catch (error) {
+      // 模型已成功但结算失败：记日志，流水停在 reserved，由运营侧对账后处理。
+      console.error('order-ai: credit settle failed after llm success', error);
+    }
+    return {
+      parsed,
+      engine: 'llm',
       model: provider.model,
-      apiKey: provider.apiKey,
-    });
-    return { parsed, engine: 'llm', model: provider.model };
+      credits: { cost: reserved.cost, deducted: reserved.cost, balanceAfter },
+    };
   } catch (error) {
     /* v8 ignore start -- suggestOrderDraftWithLlm 只抛 LlmProviderError，非 Error 的右臂取不到 */
     const detail = error instanceof LlmProviderError ? error.message : '模型调用失败';
     /* v8 ignore stop */
     console.warn('order-ai: llm failed, falling back to heuristic', detail);
-    return heuristicOutcome(rawText, ['ai_rule_fallback']);
+    let balanceAfter = reserved.balance + reserved.cost;
+    try {
+      const settled = await settleOrderAiCredit(context.env, context.get('authToken'), {
+        ledgerId: reserved.ledgerId,
+        success: false,
+        actorId: context.get('auth').userId,
+      });
+      balanceAfter = settled.balance;
+    } catch (settleError) {
+      console.error('order-ai: credit refund failed after llm failure', settleError);
+    }
+    return heuristicOutcome(rawText, ['ai_rule_fallback'], {
+      cost: reserved.cost,
+      deducted: 0,
+      balanceAfter,
+    });
   }
 }
 
@@ -205,7 +280,7 @@ orderAiRoutes.post(
   requirePermission(PERMISSIONS.ORDER_WRITE),
   async (context) => {
     const body = await parseJson(context, orderAiSuggestRequestSchema);
-    const outcome = await suggestForContext(context, body.rawText);
+    const outcome = await suggestForContext(context, body.rawText, body.orderId ?? null);
     // 两个查询互不依赖，并发即可；任一失败都不该让整条建议消失——候选是加分项，
     // 草稿才是主产物。所以用 allSettled 并在失败时退回空候选。
     const [customers, routes] = await Promise.allSettled([
@@ -220,6 +295,17 @@ orderAiRoutes.post(
       notices: outcome.parsed.notices,
       engine: outcome.engine,
       model: outcome.model,
+      credits: outcome.credits,
     });
+  },
+);
+
+orderAiRoutes.get(
+  ROUTES.getOrderAiCredits.path,
+  requireAuth(),
+  requirePermission(PERMISSIONS.ORDER_WRITE),
+  async (context) => {
+    const credit = await getOrderAiCredit(context.env, context.get('authToken'));
+    return respond(context, 'getOrderAiCredits', credit);
   },
 );

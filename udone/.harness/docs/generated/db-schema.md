@@ -3,10 +3,10 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 130
-- Tables discovered: 86
-- Functions discovered: 401
-- Indexes discovered: 138
+- Migration sources scanned: 131
+- Tables discovered: 89
+- Functions discovered: 412
+- Indexes discovered: 139
 - RLS policies discovered: 125
 - Triggers discovered: 17
 
@@ -142,3 +142,4 @@
 | `20261227000001_home_reminders_weekdays.sql` | — | `public.notify_home_reminders` | — | — | — |
 | `20261229000001_member_account_closed_loop.sql` | — | `public.list_organization_member_accounts`, `public.get_organization_member_account`, `public.create_organization_member_account`, `public.find_reclaimable_member_account`, `public.soft_delete_organization_member`, `public.record_member_password_reset`, `public.update_organization_member`, `public.set_member_display_name`, `public.accept_organization_invitation` | — | `organization_members_select_current_org`, `organization_members_select_self` | — |
 | `20261229000002_fix_member_account_email_cast.sql` | — | `public.list_organization_member_accounts`, `public.get_organization_member_account` | — | — | — |
+| `20261230000001_order_ai_platform_credits.sql` | `ops.ai_provider`, `public.organization_ai_credits`, `public.organization_ai_credit_ledger` | `public.order_ai_points_per_parse`, `public.get_order_ai_credit`, `public.reserve_order_ai_credit`, `public.settle_order_ai_credit`, `public.resolve_platform_order_ai_provider`, `ops.ai_provider_view`, `ops.get_ops_ai_provider`, `ops.set_ops_ai_provider`, `ops.list_ops_ai_credits`, `ops.grant_ops_ai_credits`, `ops.list_ops_ai_credit_ledger` | `organization_ai_credit_ledger_org_created_idx` | — | — |

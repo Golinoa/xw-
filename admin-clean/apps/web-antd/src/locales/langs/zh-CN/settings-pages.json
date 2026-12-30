@@ -73,7 +73,7 @@
     "moveUp": "上移",
     "moveDown": "下移",
     "aiProviderTitle": "AI 智能填写 · 模型接入",
-    "aiProviderHint": "填 OpenAI 兼容接口即可（OpenAI、DeepSeek、通义、Moonshot、本地 vLLM 都行）。不填就走本地规则解析，识别率差很多。",
+    "aiProviderHint": "填 OpenAI 兼容接口即可（OpenAI、DeepSeek、通义、Moonshot、本地 vLLM 都行）。运营后台已接入平台模型时，这里不填也会使用平台模型；本租户保存并启用后会覆盖平台配置。两者都没有时走本地规则解析，识别率差很多，且平台模型解析每次成功会按运营配置的积分扣分。",
     "aiProviderOn": "已启用",
     "aiProviderOff": "未启用",
     "aiProviderEnable": "启用模型解析",

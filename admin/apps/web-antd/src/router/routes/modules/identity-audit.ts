@@ -61,6 +61,17 @@ const routes: RouteRecordRaw[] = [
         name: 'GovernanceSettings',
         path: '/governance/settings',
       },
+      {
+        component: () => import('#/views/ops/identity-audit/ai-settings.vue'),
+        meta: {
+          authority: [OPS_PERMISSION.SETTINGS_MANAGE],
+          icon: 'lucide:sparkles',
+          order: 3,
+          title: $t('ops-shell.menu.governanceAi'),
+        },
+        name: 'GovernanceAi',
+        path: '/governance/ai',
+      },
     ],
   },
   {
