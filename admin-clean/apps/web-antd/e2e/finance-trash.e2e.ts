@@ -102,8 +102,10 @@ test('回收站页面能恢复软删的申请：POST batch restore', async ({ pa
       batchBodies.push(request.postDataJSON() as Record<string, unknown>);
       return fulfillJson(route, { affected: 1 });
     }
-    // 回收站只认 trashed=true
-    expect(request.url()).toContain('trashed=true');
+    // 壳层审核角标会常驻请求一次待审核计数（不带 trashed），与本用例的回收站断言无关。
+    if (!request.url().includes('trashed=true')) {
+      return fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 });
+    }
     return fulfillJson(route, {
       items: [{ ...receipt, deletedAt: '2026-12-08T01:00:00Z' }],
       page: 1,

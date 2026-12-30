@@ -103,10 +103,21 @@ export async function installAuthStub(
   await page.route('**/api/profile', (route) => fulfillJson(route, fixtureProfile));
 
   // 侧栏审核角标在壳层挂载时就会拉一次待审核总数（之后每 30s 轮询）。
-  // 只兜底未打桩页面的角标请求：具体用例自己 route 了 trashed=true 等变体时不抢答。
-  await page.route('**/api/finance-applications?**', (route) => {
-    const url = route.request().url();
-    if (url.includes('trashed=true') || url.includes('/batch')) return route.fallback();
+  // 只兜底这一条未打桩的计数请求（GET page=1&pageSize=15&status=pending，无 kind/trashed），
+  // 其余 finance-applications 请求一律 fallback 给用例自己注册的路由，避免抢答破断言。
+  await page.route('**/api/finance-applications**', (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const isBadgeCount =
+      request.method() === 'GET' &&
+      url.searchParams.get('page') === '1' &&
+      url.searchParams.get('pageSize') === '15' &&
+      url.searchParams.get('status') === 'pending' &&
+      !url.searchParams.has('kind') &&
+      !url.searchParams.has('trashed') &&
+      !url.searchParams.has('sort') &&
+      !url.searchParams.has('order');
+    if (!isBadgeCount) return route.fallback();
     return fulfillJson(route, { items: [], page: 1, pageSize: 15, total: 0 });
   });
 }
