@@ -257,7 +257,7 @@ describe('新建订单页结构与目标站一致', () => {
       '订单阶段</span>',
       '客户与联系人</span>',
       '线路与团期</span>',
-      '基础应收费用</span',
+      '基础应收费用',
       '基础应付成本<span',
       'contract-attachment-card',
       'summary-card',
@@ -286,6 +286,13 @@ describe('新建订单页结构与目标站一致', () => {
 
   it('基础应付有快捷加供应商', () => {
     expect(createSource).toContain('quick-supplier-button');
+  });
+
+  it('基础应付不再标记必填，按岗位对销售隐藏；基础应收对销售必填', () => {
+    expect(createSource).not.toContain('*必填');
+    expect(createSource).toContain('v-if="showPayables"');
+    expect(createSource).toContain('receivable-required-mark');
+    expect(createSource).toContain('receivable-required-error');
   });
 
   it('?business_type=local_tour 有可见提示', () => {

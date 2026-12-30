@@ -58,6 +58,13 @@ import {
   toCount,
 } from '../order-calc';
 import {
+  hasRequiredReceivable,
+  isIncompletePayableRow,
+  requiresOrderReceivable,
+  showsOrderPayables,
+  submittablePayableRows,
+} from '../order-role-policy';
+import {
   AI_FIELD_STATUS_LABEL_KEYS,
   AI_NOTICE_LABEL_KEYS,
   customerMatchOptions,
@@ -118,14 +125,19 @@ const router = useRouter();
 const route = useRoute();
 const authStore = useAuthStore();
 
+const currentRole = computed(() => authStore.currentOrganization?.role);
 const permissions = computed<readonly string[]>(() => {
-  const role = authStore.currentOrganization?.role;
+  const role = currentRole.value;
   return role ? authorizationForRole(role).permissions : [];
 });
 const canWrite = computed(() => permissions.value.includes(PERMISSIONS.ORDER_WRITE));
 const canCreateCustomer = computed(() => permissions.value.includes(PERMISSIONS.CUSTOMER_WRITE));
 const canCreateRoute = computed(() => permissions.value.includes(PERMISSIONS.ROUTE_WRITE));
 const canCreateSupplier = computed(() => permissions.value.includes(PERMISSIONS.SUPPLIER_WRITE));
+/** 基础应付成本属于计调工作，销售端不展示也不校验。 */
+const showPayables = computed(() => showsOrderPayables(currentRole.value));
+/** 基础应收费用对销售必填。 */
+const receivablesRequired = computed(() => requiresOrderReceivable(currentRole.value));
 
 const customerOptions = useCustomerOptions();
 
@@ -790,13 +802,10 @@ function receivableError(index: number): string {
   );
 }
 
-function payableError(index: number): string {
-  return (
-    fieldErrors[rowKey('payable', index, 'supplier')] ??
-    fieldErrors[rowKey('payable', index, 'name')] ??
-    fieldErrors[rowKey('payable', index, 'amount')] ??
-    ''
-  );
+function payableHint(index: number): string {
+  const row = payables.value[index];
+  if (!row || !showPayables.value) return '';
+  return isIncompletePayableRow(row) ? $t('business-orders.createOrder.payableIncompleteHint') : '';
 }
 
 async function loadRoutes() {
@@ -884,26 +893,11 @@ function validate(): boolean {
       );
     }
   });
-  payables.value.forEach((row, index) => {
-    if (!row.name.trim()) {
-      fieldErrors[rowKey('payable', index, 'name')] = $t(
-        'business-orders.createOrder.lineNameRequired',
-        { line: index + 1 },
-      );
-    }
-    if (!row.supplierId) {
-      fieldErrors[rowKey('payable', index, 'supplier')] = $t(
-        'business-orders.createOrder.lineSupplierRequired',
-        { line: index + 1 },
-      );
-    }
-    if (!isValidAmount(row.amount)) {
-      fieldErrors[rowKey('payable', index, 'amount')] = $t(
-        'business-orders.createOrder.lineAmountInvalid',
-        { line: index + 1 },
-      );
-    }
-  });
+  if (!hasRequiredReceivable(receivables.value, currentRole.value)) {
+    fieldErrors.receivables = $t('business-orders.createOrder.receivableRequired');
+  }
+  // 基础应付成本不阻塞提交：销售端整体不展示也不校验；
+  // 计调/管理员/operator 留空或行内未选供应商都放行，未填完整的行由 buildBody 忽略。
   const issueCount = Object.keys(fieldErrors).length;
   if (issueCount > 0) {
     submitFailed.value = $t('business-orders.createOrder.validationFailed', {
@@ -921,7 +915,7 @@ function buildBody(): CreateOrderRequest {
     customerId: form.customerId ?? '',
     departureDate: form.departureDate ?? null,
     orderType: form.orderType,
-    payables: payables.value.map((row) => ({
+    payables: submittablePayableRows(payables.value, currentRole.value).map((row) => ({
       amount: row.amount ?? 0,
       name: row.name.trim(),
       supplierId: row.supplierId ?? '',
@@ -1112,7 +1106,7 @@ function back() {
 onMounted(() => {
   void customerOptions.load();
   void loadRoutes();
-  void loadSuppliers();
+  if (showPayables.value) void loadSuppliers();
   void loadAiCredits();
 });
 </script>
@@ -1390,7 +1384,12 @@ onMounted(() => {
         <div class="card oms-card oms-filter-card mb-3">
           <div class="card-header bg-white py-2 px-3">
             <span class="tx-md c-text"
-              ><i class="bi bi-cash-coin me-1 c-green"></i>基础应收费用</span
+              ><i class="bi bi-cash-coin me-1 c-green"></i>基础应收费用<span
+                v-if="receivablesRequired"
+                class="text-danger small ms-1"
+                data-testid="receivable-required-mark"
+                >{{ $t('business-orders.createOrder.requiredMark') }}</span
+              ></span
             >
           </div>
           <div class="card-body py-3 px-3">
@@ -1454,15 +1453,21 @@ onMounted(() => {
               >{{ $t('business-orders.createOrder.addReceivable') }}
 </Button
             >
+            <span
+              v-if="fieldErrors.receivables"
+              class="d-block mt-2 text-xs text-red-600"
+              data-testid="receivable-required-error"
+              >{{ fieldErrors.receivables }}</span
+            >
           </div>
         </div>
 
-        <div class="card oms-card oms-filter-card mb-3">
+        <div v-if="showPayables" class="card oms-card oms-filter-card mb-3" data-testid="payable-section">
           <div class="card-header bg-white py-2 px-3">
             <span class="tx-md c-text"
               ><i class="bi bi-wallet2 me-1 c-amber"></i>基础应付成本<span
-                class="text-danger small ms-1"
-                >*必填</span
+                class="text-muted small ms-1"
+                >（{{ $t('business-orders.createOrder.payableSectionHint') }}）</span
               ></span
             >
           </div>
@@ -1512,9 +1517,12 @@ onMounted(() => {
 </Button>
 </Popconfirm
               >
-              <span v-if="payableError(index)" class="w-full text-xs text-red-600">{{
-                payableError(index)
-              }}</span>
+              <span
+                v-if="payableHint(index)"
+                class="w-full text-xs text-amber-600"
+                data-testid="payable-incomplete-hint"
+                >{{ payableHint(index) }}</span
+              >
             </div>
             <Button
               class="mt-2"
@@ -1897,7 +1905,7 @@ onMounted(() => {
                 <span>应收合计</span><span>{{ formatMoney(measure.receivableTotal) }}</span>
               </div>
             </div>
-            <div class="oms-summary-block payable">
+            <div v-if="showPayables" class="oms-summary-block payable">
               <div class="d-flex justify-content-between small">
                 <span>成本应付</span><span>{{ formatMoney(basePayable) }}</span>
               </div>
@@ -1909,13 +1917,13 @@ onMounted(() => {
               </div>
             </div>
             <dl class="oms-summary-dl mb-0">
-              <div class="d-flex justify-content-between">
+              <div v-if="showPayables" class="d-flex justify-content-between">
                 <dt>预计利润</dt>
                 <dd :class="measure.profit < 0 ? 'c-danger' : 'c-success'">
                   {{ formatMoney(measure.profit) }}
                 </dd>
               </div>
-              <div class="d-flex justify-content-between">
+              <div v-if="showPayables" class="d-flex justify-content-between">
                 <dt>利润率</dt>
                 <dd>{{ marginText }}</dd>
               </div>

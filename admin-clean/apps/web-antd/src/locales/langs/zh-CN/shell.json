@@ -749,6 +749,7 @@
     "payablesSection": "应付明细",
     "personHint": "成人 + 儿童，由服务端生成，不单独提交",
     "personUnit": "人",
+    "receivableRequired": "请至少填写一行有效的应收费用（项目名称和大于 0 的金额）",
     "receivablesSection": "应收明细",
     "reasonOptionalLabel": "操作原因（选填）",
     "reasonOptionalPlaceholder": "可留空",

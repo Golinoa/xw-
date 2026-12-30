@@ -93,6 +93,24 @@ describe('createOrderRequestSchema', () => {
     // 新建时行还不存在，id 只能是误传；把它留下来会让调用方以为自己指定了行号。
     expect(parsed.data.receivables[0]).not.toHaveProperty('id');
   });
+
+  it('accepts empty payables (基础应付选填) and requires a supplier on any submitted payable line', () => {
+    // 基础应付成本是计调稍后补充的选填内容：销售不传、计调未填完的行由前端忽略，
+    // 因此空的 payables 数组必须合法。
+    const emptyPayables = createOrderRequestSchema.safeParse({
+      ...base,
+      receivables: [{ name: '团费', amount: 10000 }],
+      payables: [],
+    });
+    expect(emptyPayables.success).toBe(true);
+
+    // 但一旦提交了应付行，服务端契约仍要求非空 supplierId（结算/月结筛选依赖它）。
+    const missingSupplier = createOrderRequestSchema.safeParse({
+      ...base,
+      payables: [{ name: '地接', amount: 4800, supplierId: '' }],
+    });
+    expect(missingSupplier.success).toBe(false);
+  });
 });
 
 /**

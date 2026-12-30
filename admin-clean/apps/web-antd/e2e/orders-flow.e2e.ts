@@ -316,6 +316,118 @@ async function pickDate(page: Page, label: string, value: string) {
   await cell.evaluate((target) => target.click());
 }
 
+test('销售新建订单：基础应付区块不显示，基础应收未填时阻止提交并提示，填了有效应收后可提交', async ({
+  page,
+}) => {
+  await installAuthStub(page, {
+    memberships: [{ organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'sales' }],
+  });
+  const stubs = await installOrderStubs(page, orderWith({}));
+
+  await signInAndOpen(page, '/orders/create');
+
+  // 销售端不展示基础应付成本，也没有任何必填标记。
+  await expect(page.getByText('基础应付成本')).toHaveCount(0);
+  await expect(page.getByTestId('payable-section')).toHaveCount(0);
+  await expect(page.getByTestId('receivable-required-mark')).toBeVisible();
+  // 页面上只有一个必填标记，属于基础应收费用。
+  await expect(page.getByText('*必填')).toHaveCount(1);
+
+  await formItem(page, '客户').locator('.ant-select').click();
+  await page.locator('.ant-select-dropdown:visible').getByText('张伟', { exact: true }).click();
+
+  // 未填应收：阻止提交并给出明确提示。
+  await page.getByRole('button', { name: '提交订单' }).click();
+  await expect(page.getByTestId('receivable-required-error')).toContainText(
+    '请至少填写一行有效的应收费用',
+  );
+  expect(stubs.created).toHaveLength(0);
+
+  // 只有金额为 0 的应收仍然不算有效应收。
+  await page.getByRole('button', { name: '添加应收行' }).click();
+  await page.getByPlaceholder('如 团费、门票、车费').first().fill('团费');
+  await page.getByPlaceholder('金额').first().fill('0');
+  await page.getByRole('button', { name: '提交订单' }).click();
+  await expect(page.getByTestId('receivable-required-error')).toBeVisible();
+  expect(stubs.created).toHaveLength(0);
+
+  await page.getByPlaceholder('金额').first().fill('10000');
+  await page.getByRole('button', { name: '提交订单' }).click();
+
+  await expect.poll(() => stubs.created.length).toBe(1);
+  const posted = stubs.created[0]!;
+  expect(posted.body.payables).toStrictEqual([]);
+  expect(posted.body.receivables).toStrictEqual([
+    { amount: 10000, feeCategory: null, name: '团费' },
+  ]);
+});
+
+test('计调新建订单：基础应付可见且不标记必填，留空或未选供应商均不阻塞提交', async ({
+  page,
+}) => {
+  await installAuthStub(page, {
+    memberships: [
+      { organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'departure' },
+    ],
+  });
+  const stubs = await installOrderStubs(page, orderWith({}));
+
+  await signInAndOpen(page, '/orders/create');
+
+  await expect(page.getByTestId('payable-section')).toBeVisible();
+  await expect(page.getByTestId('receivable-required-mark')).toHaveCount(0);
+
+  await formItem(page, '客户').locator('.ant-select').click();
+  await page.locator('.ant-select-dropdown:visible').getByText('张伟', { exact: true }).click();
+
+  await page.getByRole('button', { name: '添加应付行' }).click();
+  await page.getByPlaceholder('如 团费、门票、车费').first().fill('地接团费');
+  await page.getByPlaceholder('金额').first().fill('4800');
+
+  // 未选供应商只给温和提示，不再出现阻塞性的「第 1 行请选择供应商」红色报错。
+  await expect(page.getByTestId('payable-incomplete-hint')).toContainText('本次提交时会跳过');
+  await expect(page.getByText('第 1 行请选择供应商')).toHaveCount(0);
+
+  await page.getByRole('button', { name: '提交订单' }).click();
+
+  await expect.poll(() => stubs.created.length).toBe(1);
+  const posted = stubs.created[0]!;
+  // 未填完整的应付行被忽略，不阻塞提交；非销售岗位不强制应收。
+  expect(posted.body.payables).toStrictEqual([]);
+  expect(posted.body.receivables).toStrictEqual([]);
+});
+
+test('计调新建订单：选齐供应商与金额的应付行正常提交', async ({ page }) => {
+  await installAuthStub(page, {
+    memberships: [
+      { organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'operator' },
+    ],
+  });
+  const stubs = await installOrderStubs(page, orderWith({}));
+
+  await signInAndOpen(page, '/orders/create');
+
+  await formItem(page, '客户').locator('.ant-select').click();
+  await page.locator('.ant-select-dropdown:visible').getByText('张伟', { exact: true }).click();
+
+  await page.getByRole('button', { name: '添加应收行' }).click();
+  await page.getByPlaceholder('如 团费、门票、车费').first().fill('团费');
+  await page.getByPlaceholder('金额').first().fill('7500');
+
+  await page.getByRole('button', { name: '添加应付行' }).click();
+  await page.locator('.ant-select.w-44').first().click();
+  await page.locator('.ant-select-dropdown:visible').getByText('山水国旅', { exact: true }).click();
+  await page.getByPlaceholder('如 团费、门票、车费').nth(1).fill('地接团费');
+  await page.getByPlaceholder('金额').nth(1).fill('4800');
+
+  await page.getByRole('button', { name: '提交订单' }).click();
+
+  await expect.poll(() => stubs.created.length).toBe(1);
+  expect(stubs.created[0]!.body.payables).toStrictEqual([
+    { amount: 4800, name: '地接团费', supplierId: SUPPLIER_ID },
+  ]);
+});
+
 test('新建订单：摘要按 §4 口径显示利润/毛利率/客单价，提交体带人数、明细与幂等键', async ({
   page,
 }) => {

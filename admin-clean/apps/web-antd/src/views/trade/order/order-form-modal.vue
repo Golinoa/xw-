@@ -34,6 +34,12 @@ import { useAuthStore } from '#/store';
 
 import RouteFormModal from '../routes/route-form-modal.vue';
 import SupplierFormModal from '../suppliers/supplier-form-modal.vue';
+import {
+  hasRequiredReceivable,
+  isSubmittablePayableRow,
+  requiresOrderReceivable,
+  showsOrderPayables,
+} from '#/views/orders/order-role-policy';
 import { useCustomerOptions } from './customer-options';
 import { ORDER_TYPE_OPTIONS } from './order-display';
 
@@ -64,8 +70,14 @@ const routeModalOpen = ref(false);
 const supplierModalOpen = ref(false);
 const pendingSupplierRow = ref<null | PayableRow>(null);
 
+const currentRole = computed(() => authStore.currentOrganization?.role);
+/** 基础应付成本属于计调工作：销售端不展示、不校验、不提交。 */
+const showPayables = computed(() => showsOrderPayables(currentRole.value));
+/** 基础应收费用对销售必填。 */
+const receivablesRequired = computed(() => requiresOrderReceivable(currentRole.value));
+
 const canCreateRoute = computed(() => {
-  const role = authStore.currentOrganization?.role;
+  const role = currentRole.value;
   return role ? authorizationForRole(role).permissions.includes(PERMISSIONS.ROUTE_WRITE) : false;
 });
 
@@ -223,7 +235,7 @@ watch(
 
     void loadCustomers();
     if (order) void ensureCustomer(order.customerId, order.customerName);
-    void loadSuppliers();
+    if (showPayables.value) void loadSuppliers();
     // 历史订单可能存着没建档的线路名：钉住它，否则下拉空白、一保存就被清掉。
     if (order?.routeName && !routeOptions.value.some((item) => item.value === order.routeName)) {
       routeOptions.value = [
@@ -245,6 +257,10 @@ watch(
 );
 
 function buildReceivables(): null | UpdateReceivableLineInput[] {
+  if (!hasRequiredReceivable([...baseReceivables.value, ...otherReceivables.value], currentRole.value)) {
+    formError.value = $t('shell.orders.receivableRequired');
+    return null;
+  }
   const lines: UpdateReceivableLineInput[] = [];
   const groups = [
     { key: 'shell.orders.baseReceivable', rows: baseReceivables.value },
@@ -277,7 +293,24 @@ function buildReceivables(): null | UpdateReceivableLineInput[] {
   return lines;
 }
 
-function buildPayables(): null | UpdatePayableLineInput[] {
+function buildPayables(): UpdatePayableLineInput[] {
+  /**
+   * 销售端不接触基础应付成本：
+   * - 新建时没有应付行，提交空数组；
+   * - 编辑已有订单时原样保留已有应付行（更新接口「请求即最终状态」，
+   *   传空数组会把已有应付删掉），但不展示也不校验。
+   */
+  if (!showPayables.value) {
+    return (props.order?.payables ?? [])
+      .filter((line) => Boolean(line.supplierId))
+      .map((line) => ({
+        id: line.id,
+        amount: line.amount,
+        name: line.name,
+        supplierId: line.supplierId as string,
+      }));
+  }
+
   const lines: UpdatePayableLineInput[] = [];
   const groups = [
     { key: 'shell.orders.basePayable', rows: basePayables.value },
@@ -285,15 +318,9 @@ function buildPayables(): null | UpdatePayableLineInput[] {
   ];
   for (const group of groups) {
     for (const [index, row] of group.rows.entries()) {
+      // 应付选填：留空或未选供应商都不阻塞提交，只跳过未填完整的行。
+      if (!isSubmittablePayableRow(row)) continue;
       const name = row.name.trim();
-      if (!name) {
-        formError.value = $t('shell.orders.lineNameRequired', { group: $t(group.key), line: index + 1 });
-        return null;
-      }
-      if (!row.supplierId) {
-        formError.value = $t('shell.orders.lineSupplierRequired', { group: $t(group.key), line: index + 1 });
-        return null;
-      }
       const amount = row.amount ?? 0;
       if (row.paidAmount && amount < row.paidAmount) {
         formError.value = $t('shell.orders.lineAmountBelowPaid', {
@@ -301,9 +328,9 @@ function buildPayables(): null | UpdatePayableLineInput[] {
           line: index + 1,
           paid: formatMoney(row.paidAmount),
         });
-        return null;
+        return [];
       }
-      lines.push({ ...(row.id ? { id: row.id } : {}), amount, name, supplierId: row.supplierId });
+      lines.push({ ...(row.id ? { id: row.id } : {}), amount, name, supplierId: row.supplierId as string });
     }
   }
   return lines;
@@ -336,7 +363,7 @@ async function submit() {
   const receivables = buildReceivables();
   if (!receivables) return;
   const payables = buildPayables();
-  if (!payables) return;
+  if (formError.value) return;
 
   const body: CreateOrderRequest = {
     adultCount: Math.max(0, Math.trunc(form.adultCount ?? 0)),
@@ -485,7 +512,10 @@ function onSupplierSaved(supplier: { id: string; name: string }) {
         </FormItem>
       </div>
 
-      <h4 class="mb-3 mt-4 text-sm font-semibold">{{ $t('shell.orders.receivablesSection') }}</h4>
+      <h4 class="mb-3 mt-4 text-sm font-semibold">
+        {{ $t('shell.orders.receivablesSection') }}
+        <span v-if="receivablesRequired" class="text-danger">*</span>
+      </h4>
       <div
 v-for="group in [
         { key: 'baseReceivable', rows: baseReceivables },
@@ -520,52 +550,54 @@ v-for="group in [
         </div>
       </div>
 
-      <h4 class="mb-3 mt-4 text-sm font-semibold">{{ $t('shell.orders.payablesSection') }}</h4>
-      <div
+      <template v-if="showPayables">
+        <h4 class="mb-3 mt-4 text-sm font-semibold">{{ $t('shell.orders.payablesSection') }}</h4>
+        <div
 v-for="group in [
-        { key: 'basePayable', rows: basePayables },
-        { key: 'otherPayable', rows: otherPayables },
-      ]" :key="group.key" class="mb-3">
-        <div class="mb-1 flex items-center justify-between">
-          <span class="text-sm font-semibold">{{ $t(`shell.orders.${group.key}`) }}</span>
-          <Button size="small" type="link" @click="group.rows.push(newPayableRow())">
-            {{ $t('shell.orders.addLine', { group: $t(`shell.orders.${group.key}`) }) }}
-          </Button>
+          { key: 'basePayable', rows: basePayables },
+          { key: 'otherPayable', rows: otherPayables },
+        ]" :key="group.key" class="mb-3">
+          <div class="mb-1 flex items-center justify-between">
+            <span class="text-sm font-semibold">{{ $t(`shell.orders.${group.key}`) }}</span>
+            <Button size="small" type="link" @click="group.rows.push(newPayableRow())">
+              {{ $t('shell.orders.addLine', { group: $t(`shell.orders.${group.key}`) }) }}
+            </Button>
+          </div>
+          <div v-for="(row, index) in group.rows" :key="row.key" class="mb-2 flex items-center gap-2">
+            <Select
+              v-model:value="row.supplierId"
+              class="w-44"
+              :loading="suppliersLoading"
+              :options="supplierOptions"
+              :placeholder="$t('shell.orders.supplierPlaceholder')"
+              show-search
+            />
+            <Input v-model:value="row.name" class="flex-1" :maxlength="100" :placeholder="$t('shell.orders.lineNamePlaceholder')" />
+            <InputNumber v-model:value="row.amount" class="w-32" :max="999999999999.99" :min="0" :precision="2" />
+            <Button size="small" type="link" @click="openSupplierModal(row)">{{ $t('shell.orders.newSupplier') }}</Button>
+            <Button
+              danger
+              :disabled="Boolean(row.paidAmount)"
+              size="small"
+              type="text"
+              @click="group.rows.splice(index, 1)"
+            >
+              {{ $t('shell.tourists.delete') }}
+            </Button>
+          </div>
         </div>
-        <div v-for="(row, index) in group.rows" :key="row.key" class="mb-2 flex items-center gap-2">
-          <Select
-            v-model:value="row.supplierId"
-            class="w-44"
-            :loading="suppliersLoading"
-            :options="supplierOptions"
-            :placeholder="$t('shell.orders.supplierPlaceholder')"
-            show-search
-          />
-          <Input v-model:value="row.name" class="flex-1" :maxlength="100" :placeholder="$t('shell.orders.lineNamePlaceholder')" />
-          <InputNumber v-model:value="row.amount" class="w-32" :max="999999999999.99" :min="0" :precision="2" />
-          <Button size="small" type="link" @click="openSupplierModal(row)">{{ $t('shell.orders.newSupplier') }}</Button>
-          <Button
-            danger
-            :disabled="Boolean(row.paidAmount)"
-            size="small"
-            type="text"
-            @click="group.rows.splice(index, 1)"
-          >
-            {{ $t('shell.tourists.delete') }}
-          </Button>
-        </div>
-      </div>
+      </template>
 
       <div class="mb-3 flex flex-wrap gap-6 rounded bg-muted p-3">
         <div>
           <span class="block text-xs text-muted-foreground">{{ $t('shell.orders.colReceivableTotal') }}</span>
           <span class="font-semibold">{{ formatMoney(receivableTotal) }}</span>
         </div>
-        <div>
+        <div v-if="showPayables">
           <span class="block text-xs text-muted-foreground">{{ $t('shell.orders.colPayableTotal') }}</span>
           <span class="font-semibold">{{ formatMoney(payableTotal) }}</span>
         </div>
-        <div>
+        <div v-if="showPayables">
           <span class="block text-xs text-muted-foreground">{{ $t('shell.orders.colProfit') }}</span>
           <span :class="profit < 0 ? 'text-red-600' : 'text-green-600'" class="font-semibold">{{ formatMoney(profit) }}</span>
         </div>
