@@ -85,7 +85,7 @@ function stubNotifications(
   const fixture = options.fixture ?? notifications;
   const listQueries: URLSearchParams[] = [];
   const markBodies: unknown[] = [];
-  const readAllCalls: Array<{ method: string; body: null | string }> = [];
+  const readAllCalls: Array<{ body: null | string; method: string }> = [];
   const serverErrors: number[] = [];
   let unread = options.unread ?? 1;
   let currentFixture = fixture;
@@ -107,7 +107,7 @@ function stubNotifications(
       return fulfillJson(route, { count: unread });
     }
     if (url.pathname.endsWith('/read-all') && request.method() === 'PATCH') {
-      readAllCalls.push({ method: request.method(), body: request.postData() });
+      readAllCalls.push({ body: request.postData(), method: request.method() });
       const updated = unread;
       unread = 0;
       currentFixture = {
