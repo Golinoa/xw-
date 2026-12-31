@@ -1,6 +1,11 @@
 import type { OrderExportRow } from '@erp/contracts';
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
+
+import { ApiClientError } from '#/lib/api-client';
 
 import {
   availableOrderActions,
@@ -20,6 +25,7 @@ import {
   ORDER_TYPE_OPTIONS,
   orderExportCell,
   orderLogActionLabel,
+  orderTransitionErrorText,
   requiresReason,
   toCsv,
 } from './order-display';
@@ -361,5 +367,133 @@ describe('导出单元格的枚举与数值兜底', () => {
     expect(orderExportCell({ days: '3' } as never, count, translate)).toBe('');
     expect(orderExportCell({ days: Number.NaN } as never, count, translate)).toBe('');
     expect(orderExportCell({ days: 3 } as never, count, translate)).toBe('3');
+  });
+});
+
+/**
+ * 订单动作失败文案：api-client 会把 VALIDATION_ERROR 的 message 统一换成
+ * 「提交的内容不合法」，具体原因只在 details.reason 里——这里用真实的 zh-CN
+ * 语言包验证「读 details.reason → 给具体中文」这条链路，而不是只断言 key 名。
+ */
+const zhShell = JSON.parse(
+  readFileSync(
+    resolve(process.cwd(), 'src/locales/langs/zh-CN/shell.json'),
+    'utf8',
+  ),
+) as { orders: Record<string, string> };
+
+const zhTranslate = (key: string, vars?: Record<string, unknown>): string => {
+  const path = key.startsWith('shell.orders.')
+    ? key.slice('shell.orders.'.length)
+    : key;
+  const template = zhShell.orders[path] ?? key;
+  return template.replaceAll(/\{(\w+)\}/g, (_, name: string) =>
+    String(vars?.[name] ?? ''),
+  );
+};
+
+function validationError(details?: unknown): ApiClientError {
+  return new ApiClientError(
+    'VALIDATION_ERROR',
+    '提交的内容不合法，请检查后重试',
+    409,
+    'req-1',
+    details,
+  );
+}
+
+describe('订单状态迁移失败的具体原因', () => {
+  it('ITINERARY_REQUIRED 确认出团：给出含「行程」的具体文案，不再说「提交的内容不合法」', () => {
+    const text = orderTransitionErrorText(
+      validationError({ reason: 'ITINERARY_REQUIRED' }),
+      zhTranslate,
+      'confirm',
+    );
+    expect(text).toContain('行程');
+    expect(text).toContain('确认出团');
+    expect(text).not.toContain('提交的内容不合法');
+  });
+
+  it('ITINERARY_REQUIRED 锁团：措辞按动作切换为锁团', () => {
+    const text = orderTransitionErrorText(
+      validationError({ reason: 'ITINERARY_REQUIRED' }),
+      zhTranslate,
+      'lock',
+    );
+    expect(text).toContain('行程');
+    expect(text).toContain('锁团');
+  });
+
+  it('其余已知 reason 也各给具体文案', () => {
+    expect(
+      orderTransitionErrorText(
+        validationError({ reason: 'SALES_OWNER_INVALID' }),
+        zhTranslate,
+        'confirm',
+      ),
+    ).toContain('销售');
+    expect(
+      orderTransitionErrorText(
+        validationError({ reason: 'DEPARTURE_OWNER_INVALID' }),
+        zhTranslate,
+        'confirm',
+      ),
+    ).toContain('计调');
+    expect(
+      orderTransitionErrorText(
+        validationError({ reason: 'PAYABLE_NOT_FOUND' }),
+        zhTranslate,
+        'confirm',
+      ),
+    ).toContain('应付');
+    expect(
+      orderTransitionErrorText(
+        validationError({ reason: 'INVALID_RESOURCE_TYPE' }),
+        zhTranslate,
+        'confirm',
+      ),
+    ).toContain('资源类型');
+    expect(
+      orderTransitionErrorText(
+        validationError({ reason: 'INVALID_STATUS' }),
+        zhTranslate,
+        'confirm',
+      ),
+    ).toContain('状态');
+  });
+
+  it('未知 reason 或没有 details 时回退到 error.message', () => {
+    const unknown = validationError({ reason: 'SOMETHING_NEW' });
+    expect(orderTransitionErrorText(unknown, zhTranslate, 'confirm')).toBe(
+      '提交的内容不合法，请检查后重试',
+    );
+    const noDetails = validationError();
+    expect(orderTransitionErrorText(noDetails, zhTranslate, 'confirm')).toBe(
+      '提交的内容不合法，请检查后重试',
+    );
+    const nonStringReason = validationError({ reason: 42 });
+    expect(orderTransitionErrorText(nonStringReason, zhTranslate, 'confirm')).toBe(
+      '提交的内容不合法，请检查后重试',
+    );
+  });
+
+  it('未传 action 时行程文案默认按「确认出团」措辞', () => {
+    const text = orderTransitionErrorText(
+      validationError({ reason: 'ITINERARY_REQUIRED' }),
+      zhTranslate,
+    );
+    expect(text).toContain('行程');
+    expect(text).toContain('确认出团');
+  });
+
+  it('非 VALIDATION_ERROR 原样返回 message，不套用 reason 映射', () => {
+    const conflict = new ApiClientError(
+      'ORDER_STATE_CONFLICT',
+      '当前订单状态不允许该操作，请刷新后重试',
+      409,
+    );
+    expect(orderTransitionErrorText(conflict, zhTranslate, 'confirm')).toBe(
+      '当前订单状态不允许该操作，请刷新后重试',
+    );
   });
 });

@@ -554,6 +554,41 @@ test('预订单确认出团：只给「确认出团」一个动作，请求体 a
   await expect(drawer.getByRole('button', { name: /锁\s*团/ })).toBeVisible();
 });
 
+test('确认出团被服务端以 ITINERARY_REQUIRED 拒绝时，弹窗给出「缺少行程」的具体原因', async ({
+  page,
+}) => {
+  await installAuthStub(page);
+  await installOrderStubs(page, orderWith({ status: 'booking', version: 2 }));
+
+  // 后注册的桩优先：只拦 transition，回 409 + VALIDATION_ERROR + details.reason。
+  await page.route('**/api/orders/*/transition', (route) =>
+    fulfillJson(
+      route,
+      {
+        code: 'VALIDATION_ERROR',
+        details: { reason: 'ITINERARY_REQUIRED' },
+        message:
+          'Add at least one itinerary day and upload a travel document before confirming or locking the order',
+        requestId: 'req-itinerary-required',
+      },
+      409,
+    ),
+  );
+
+  await signInAndOpen(page, '/orders');
+  const drawer = await openOrderDrawer(page);
+
+  await drawer.getByRole('button', { name: '确认出团' }).click();
+  const modal = page.locator('.ant-modal');
+  // 该订单没有行程与行程单附件：弹窗先给黄色提示，不用等点了确认才报错。
+  await expect(modal.getByTestId('itinerary-missing-hint')).toContainText('行程');
+  await modal.getByRole('button', { name: '确认出团' }).click();
+
+  const alert = modal.locator('.alert-danger');
+  await expect(alert).toContainText('缺少行程');
+  await expect(alert).not.toContainText('提交的内容不合法');
+});
+
 test('锁团必须先填原因：空原因拦住且不发请求，填了才发 action=lock + reason', async ({
   page,
 }) => {

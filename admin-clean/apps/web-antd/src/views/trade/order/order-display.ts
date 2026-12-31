@@ -1,3 +1,5 @@
+import type { ApiClientError } from '#/lib/api-client';
+
 import {
   ORDER_STATUSES,
   ORDER_TYPES,
@@ -391,4 +393,55 @@ export function orderLogActionLabel(
 ): string {
   const key = ORDER_LOG_ACTION_LABEL_KEYS[action];
   return key ? translate(key) : action;
+}
+
+/* ------------------------------------------------------- 订单动作失败原因 */
+
+/**
+ * 后端 `mutationError` 在 `details.reason` 里给出的具体原因 → 中文文案键。
+ *
+ * 这些错误码都是 `VALIDATION_ERROR`，而 `api-client` 会把 `message` 统一换成
+ * 「提交的内容不合法，请检查后重试」——所以只有读 `details.reason` 才能说清
+ * 到底哪里不合法。键与 `udone/apps/api/src/modules/orders/routes.ts` 的
+ * `mutationError` 一一对应。
+ */
+export const ORDER_TRANSITION_REASON_KEYS: Readonly<Record<string, string>> = {
+  DEPARTURE_OWNER_INVALID: 'shell.orders.transitionErrorDepartureOwnerInvalid',
+  INVALID_RESOURCE_TYPE: 'shell.orders.transitionErrorInvalidResourceType',
+  INVALID_STATUS: 'shell.orders.transitionErrorInvalidStatus',
+  ITINERARY_REQUIRED: 'shell.orders.transitionErrorItinerary',
+  PAYABLE_NOT_FOUND: 'shell.orders.transitionErrorPayableNotFound',
+  SALES_OWNER_INVALID: 'shell.orders.transitionErrorSalesOwnerInvalid',
+};
+
+export type OrderTranslate = (
+  key: string,
+  vars?: Record<string, unknown>,
+) => string;
+
+/**
+ * 订单状态迁移失败时给用户看的具体原因。
+ *
+ * 只在 `VALIDATION_ERROR` 且 `details.reason` 命中已知原因时换成具体文案；
+ * 其余情况原样回退到 `error.message`，保持既有行为不变。
+ * 行程未就绪按动作区分措辞（确认出团 / 锁团）。
+ */
+export function orderTransitionErrorText(
+  error: ApiClientError,
+  t: OrderTranslate,
+  action?: OrderAction,
+): string {
+  if (error.code !== 'VALIDATION_ERROR') return error.message;
+  const details = error.details as null | undefined | { reason?: unknown };
+  const reason = details?.reason;
+  if (typeof reason !== 'string') return error.message;
+  const key = ORDER_TRANSITION_REASON_KEYS[reason];
+  if (!key) return error.message;
+  if (reason === 'ITINERARY_REQUIRED') {
+    const actionLabel = action
+      ? t(ORDER_ACTION_LABEL_KEYS[action])
+      : t(ORDER_ACTION_LABEL_KEYS.confirm);
+    return t(key, { action: actionLabel });
+  }
+  return t(key);
 }

@@ -31,6 +31,7 @@ import {
   ORDER_STATUS_LABEL_KEYS,
   ORDER_TYPE_LABEL_KEYS,
   orderLogActionLabel,
+  orderTransitionErrorText,
   requiresReason,
 } from './order-display';
 import OrderItinerarySection from './order-itinerary-section.vue';
@@ -71,6 +72,8 @@ const pendingAction = ref<null | OrderAction>(null);
 const reason = ref('');
 const transitionError = ref('');
 const transitioning = ref(false);
+/** 确认出团 / 锁团前先查行程是否就绪，缺了就在弹窗里提前给黄色提示。 */
+const itineraryMissing = ref(false);
 
 /**
  * 封团后修改申请（客户确认稿 订单管理）：「封团后如需修改，要先提交申请，
@@ -395,10 +398,33 @@ function startEdit() {
   if (detail.value) emit('edit', detail.value);
 }
 
+async function checkItinerary(orderId: string, action: OrderAction) {
+  try {
+    const [itinerary, attachments] = await Promise.all([
+      authStore.api.call('listOrderItinerary', { params: { orderId } }),
+      authStore.api.call('listTenantAttachments', {
+        body: { entityType: 'order_itinerary', entityId: orderId },
+      }),
+    ]);
+    if (pendingAction.value !== action) return;
+    const hasDay = itinerary.days.length > 0;
+    const hasStored = attachments.items.some((item) => item.status === 'stored');
+    itineraryMissing.value = !(hasDay && hasStored);
+  } catch {
+    // 预检只是提前提示；查不到就交给服务端在提交时判定。
+    if (pendingAction.value !== action) return;
+    itineraryMissing.value = false;
+  }
+}
+
 function startAction(action: OrderAction) {
   pendingAction.value = action;
   reason.value = '';
   transitionError.value = '';
+  itineraryMissing.value = false;
+  if ((action === 'confirm' || action === 'lock') && detail.value) {
+    void checkItinerary(detail.value.id, action);
+  }
 }
 
 function closeAction() {
@@ -442,7 +468,9 @@ async function confirmAction() {
       return;
     }
     transitionError.value =
-      error_ instanceof ApiClientError ? error_.message : $t('shell.orders.actionFailed');
+      error_ instanceof ApiClientError
+        ? orderTransitionErrorText(error_, $t, action)
+        : $t('shell.orders.actionFailed');
   } finally {
     transitioning.value = false;
   }
@@ -1023,6 +1051,14 @@ const financeRows = computed(() => {
   >
     <template v-if="pendingAction">
       <p class="mb-3">{{ $t(ORDER_ACTION_EFFECT_KEYS[pendingAction]) }}</p>
+      <div
+        v-if="itineraryMissing"
+        class="alert alert-warning mb-3"
+        data-testid="itinerary-missing-hint"
+        role="status"
+      >
+        {{ $t('shell.orders.itineraryMissingHint') }}
+      </div>
       <Form layout="vertical">
         <FormItem
           :label="
