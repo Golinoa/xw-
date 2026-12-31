@@ -265,7 +265,7 @@ describe('收付款申请走真实 PostgREST', () => {
     expect(response.body.code).toBe('FINANCE_AMOUNT_EXCEEDS_AVAILABLE');
   });
 
-  it('同人审批被拒：自己提交的申请不能自己批', async () => {
+  it('管理员自审开关默认打开：管理员可审核自己提交的申请', async () => {
     // 管理员既有 finance.write 也有 finance.approve，正好构成自审场景。
     const created = await call<ApplicationEnvelope>('/api/finance-applications', {
       method: 'POST',
@@ -281,7 +281,7 @@ describe('收付款申请走真实 PostgREST', () => {
     });
     expectStatus(created, 201);
 
-    const decided = await call<ErrorBody>(
+    const decided = await call<ApplicationEnvelope>(
       `/api/finance-applications/${created.body.application.id}`,
       {
         method: 'PATCH',
@@ -290,8 +290,65 @@ describe('收付款申请走真实 PostgREST', () => {
       },
     );
 
-    expectStatus(decided, 403);
-    expect(decided.body.code).toBe('FINANCE_SELF_APPROVAL_FORBIDDEN');
+    expectStatus(decided, 200);
+    expect(decided.body.application.status).toBe('approved');
+  });
+
+  it('关闭管理员自审开关后同人审批被拒，恢复默认开关后正常', async () => {
+    const steps = [
+      { step: 1, permission: 'finance.approve' },
+      { step: 2, permission: 'settings.manage' },
+    ];
+    const disabled = await call('/api/approvals/flow', {
+      method: 'PATCH',
+      actor: 'admin',
+      body: {
+        steps,
+        allowSelfApproval: false,
+        allowAdminSelfApproval: false,
+        allowWithdraw: true,
+      },
+    });
+    expectStatus(disabled, 200);
+
+    try {
+      const created = await call<ApplicationEnvelope>('/api/finance-applications', {
+        method: 'POST',
+        actor: 'admin',
+        body: {
+          kind: 'receipt',
+          orderId,
+          lineId: receivableId,
+          amount: 100,
+          method: 'cash',
+          occurredOn: '2027-01-08',
+        },
+      });
+      expectStatus(created, 201);
+
+      const decided = await call<ErrorBody>(
+        `/api/finance-applications/${created.body.application.id}`,
+        {
+          method: 'PATCH',
+          actor: 'admin',
+          body: { action: 'approve', version: created.body.application.version },
+        },
+      );
+      expectStatus(decided, 403);
+      expect(decided.body.code).toBe('FINANCE_SELF_APPROVAL_FORBIDDEN');
+    } finally {
+      const restored = await call('/api/approvals/flow', {
+        method: 'PATCH',
+        actor: 'admin',
+        body: {
+          steps,
+          allowSelfApproval: false,
+          allowAdminSelfApproval: true,
+          allowWithdraw: true,
+        },
+      });
+      expectStatus(restored, 200);
+    }
   });
 
   it('付款路径与收款对称：在途走应付侧', async () => {
