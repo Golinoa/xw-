@@ -291,7 +291,9 @@ describe('收付款申请走真实 PostgREST', () => {
     );
 
     expectStatus(decided, 200);
-    expect(decided.body.application.status).toBe('approved');
+    // 默认两级审批：管理员自审通过第 1 级后推进到第 2 级，仍在途。
+    expect(decided.body.application.status).toBe('pending');
+    expect(decided.body.application.currentStep).toBe(2);
   });
 
   it('关闭管理员自审开关后同人审批被拒，恢复默认开关后正常', async () => {
