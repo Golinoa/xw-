@@ -15,6 +15,8 @@ export const NOTIFICATION_TYPES = [
   'application_approved',
   'application_rejected',
   'settlement_confirmed',
+  'departure_reminder',
+  'payment_reminder',
 ] as const;
 export const notificationTypeSchema = z.enum(NOTIFICATION_TYPES);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
@@ -44,7 +46,7 @@ export type NotificationListResponse = z.infer<typeof notificationListResponseSc
 export const notificationUnreadResponseSchema = z.object({ count: z.number().int().min(0) });
 export type NotificationUnreadResponse = z.infer<typeof notificationUnreadResponseSchema>;
 
-/** 标记已读只接受 id 列表，不做「全部已读」——那会让用户错过没看到的通知。 */
+/** 按 id 批量标记已读（单次最多 100 条）；「全部已读」走独立的服务端接口，见下。 */
 export const markNotificationsReadRequestSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(100),
 });
@@ -52,3 +54,15 @@ export type MarkNotificationsReadRequest = z.infer<typeof markNotificationsReadR
 
 export const markNotificationsReadResponseSchema = z.object({ updated: z.number().int().min(0) });
 export type MarkNotificationsReadResponse = z.infer<typeof markNotificationsReadResponseSchema>;
+
+/**
+ * 全部已读：服务端一次性把当前用户所有未读通知置为已读。
+ *
+ * 不让前端循环拼 100 条 id：通知有分页和单次上限，循环会漏标，而且会发 N 次请求。
+ */
+export const markAllNotificationsReadResponseSchema = z.object({
+  updated: z.number().int().min(0),
+});
+export type MarkAllNotificationsReadResponse = z.infer<
+  typeof markAllNotificationsReadResponseSchema
+>;

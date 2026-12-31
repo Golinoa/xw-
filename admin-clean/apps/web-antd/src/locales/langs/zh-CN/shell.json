@@ -192,6 +192,8 @@
     "markSelected": "标记所选为已读",
     "markRead": "标为已读",
     "markedRead": "已标记为已读",
+    "markAll": "全部已读",
+    "markedAllRead": "已全部标记为已读",
     "actionFailed": "操作失败，请重试",
     "loadFailed": "加载失败，请重试",
     "empty": "暂无通知",
@@ -207,6 +209,8 @@
     "typePending": "待审批",
     "typeApproved": "申请已通过",
     "typeRejected": "申请被驳回",
+    "typeDeparture": "出团提醒",
+    "typePayment": "付款提醒",
     "typeSettlement": "结算已确认"
   },
   "companySettings": {
