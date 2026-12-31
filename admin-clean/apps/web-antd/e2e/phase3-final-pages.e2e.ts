@@ -309,6 +309,28 @@ test('订单锁团必须先填原因，填了才带进请求体', async ({ page 
 
 test('申请禁止自审：自己提交的那条不显示通过与驳回', async ({ page }) => {
   await installAuthStub(page);
+  // 管理员自审开关默认开；要验证「禁止自审」的场景，显式把两个自审开关都桩成关闭。
+  await page.route('**/api/approvals/flow**', (route) =>
+    fulfillJson(route, {
+      allowAdminSelfApproval: false,
+      allowSelfApproval: false,
+      allowWithdraw: true,
+      steps: [{ permission: 'finance.approve', step: 1 }],
+      streams: {
+        payment: {
+          executor: { enabled: false, role: null },
+          steps: [{ permission: 'finance.approve', step: 1 }],
+        },
+        receipt: {
+          executor: { enabled: false, role: null },
+          steps: [{ permission: 'finance.approve', step: 1 }],
+        },
+      },
+    }),
+  );
+  await page.route('**/api/suppliers**', (route) =>
+    fulfillJson(route, { items: [], page: 1, pageSize: 100, total: 0 }),
+  );
   // createdBy 用 fixture 用户 id：当前用户就是申请人。
   const mine = {
     amount: 1000,
@@ -338,10 +360,11 @@ test('申请禁止自审：自己提交的那条不显示通过与驳回', async
   await signIn(page);
   await page.goto('/review');
   await expect(page.getByText('OD-20261124-001')).toBeVisible();
-  // 自己是申请人 ⇒ 只有「撤回」，没有「通过/驳回」。
+  // 自己是申请人且自审被禁用 ⇒ 只有「撤回」，没有「通过/驳回」，行内给提示与设置入口。
   await expect(page.getByRole('button', { name: '撤回' })).toBeVisible();
   await expect(page.getByRole('button', { name: '通过' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '驳回' })).toHaveCount(0);
+  await expect(page.getByTestId('review-self-approval-blocked')).toBeVisible();
 });
 
 test('结算作废：已确认批次不填原因时前端拦住', async ({ page }) => {
