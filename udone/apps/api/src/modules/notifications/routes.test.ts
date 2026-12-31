@@ -36,6 +36,7 @@ function repositoryStub(overrides: Partial<NotificationRepository> = {}): Notifi
     list: vi.fn().mockResolvedValue({ items: [notification()], total: 1, page: 1, pageSize: 15 }),
     unreadCount: vi.fn().mockResolvedValue(1),
     markRead: vi.fn().mockResolvedValue(1),
+    markAllRead: vi.fn().mockResolvedValue(1),
     ...overrides,
   };
 }
@@ -115,5 +116,37 @@ describe('notification routes', () => {
     );
     expect(response.status).toBe(400);
     expect(markRead).not.toHaveBeenCalled();
+  });
+
+  it('marks all unread notifications read in one request', async () => {
+    const markAllRead = vi.fn().mockResolvedValue(4);
+    const { testApp, env } = setup(repositoryStub({ markAllRead }));
+    const response = await testApp.request(
+      '/api/notifications/read-all',
+      { method: 'PATCH', headers },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ updated: 4 });
+    expect(markAllRead).toHaveBeenCalledWith(ORG, USER);
+  });
+
+  // 回归：DB 早已允许出团/付款提醒两种类型，契约枚举落后会让出站校验 500，
+  // 前端把整页显示成「服务暂时不可用」。这两条行必须能通过 listNotifications 的契约校验。
+  it('returns reminder notification types through the response contract', async () => {
+    const list = vi.fn().mockResolvedValue({
+      items: [
+        notification({ id: 'n-dep', type: 'departure_reminder' }),
+        notification({ id: 'n-pay', type: 'payment_reminder' }),
+      ],
+      total: 2,
+      page: 1,
+      pageSize: 15,
+    });
+    const { testApp, env } = setup(repositoryStub({ list }));
+    const response = await testApp.request('/api/notifications', { headers }, env);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { items: Array<{ type: string }> };
+    expect(body.items.map((item) => item.type)).toEqual(['departure_reminder', 'payment_reminder']);
   });
 });

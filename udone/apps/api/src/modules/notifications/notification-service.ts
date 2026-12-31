@@ -23,6 +23,7 @@ export interface NotificationRepository {
   ): Promise<NotificationListResponse>;
   unreadCount(organizationId: string, userId: string): Promise<number>;
   markRead(ids: string[], organizationId: string, userId: string): Promise<number>;
+  markAllRead(organizationId: string, userId: string): Promise<number>;
 }
 
 function toNotification(row: NotificationRow): Notification {
@@ -88,6 +89,21 @@ export function notificationRepository(
         // 必须显式要回行：PostgREST 的 PATCH 默认 `Prefer: return=minimal`（204 + 空 body），
         // 而下面要拿 `rows.length` 当 updated 计数。漏这个头就是 204 → undefined → 读 .length 抛
         // TypeError → 500「服务暂时不可用」，用户点「标记已读」永远失败。
+        headers: { Prefer: 'return=representation' },
+        body: { read_at: new Date().toISOString() },
+      });
+      return rows.length;
+    },
+
+    async markAllRead(organizationId, userId) {
+      const query = new URLSearchParams();
+      query.set('organization_id', `eq.${organizationId}`);
+      query.set('recipient_id', `eq.${userId}`);
+      query.set('read_at', 'is.null');
+      const rows = await client.rest<Array<{ id: string }>>(`notifications?${query.toString()}`, {
+        method: 'PATCH',
+        organizationId,
+        // 与 markRead 同理：PATCH 默认 204 + 空 body，必须显式要回行才能拿到 updated 计数。
         headers: { Prefer: 'return=representation' },
         body: { read_at: new Date().toISOString() },
       });

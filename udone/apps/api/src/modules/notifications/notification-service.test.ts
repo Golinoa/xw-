@@ -53,6 +53,35 @@ describe('notification repository', () => {
     ).resolves.toBe(0);
   });
 
+  it('marks all unread notifications read in one PATCH with return=representation', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(json([{ id: 'n1' }, { id: 'n2' }, { id: 'n3' }]));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(notificationRepository(environment, 'jwt').markAllRead(ORG, USER)).resolves.toBe(
+      3,
+    );
+
+    const [url, init] = fetcher.mock.calls[0] as [string, RequestInit];
+    expect(String(url)).toContain('/rest/v1/notifications?');
+    expect(init.method).toBe('PATCH');
+    const headers = new Headers(init.headers);
+    expect(headers.get('Prefer')).toBe('return=representation');
+    expect(headers.get('X-Organization-ID')).toBe(ORG);
+    const parsed = new URL(String(url));
+    expect(parsed.searchParams.get('organization_id')).toBe(`eq.${ORG}`);
+    expect(parsed.searchParams.get('recipient_id')).toBe(`eq.${USER}`);
+    expect(parsed.searchParams.get('read_at')).toBe('is.null');
+    expect(parsed.searchParams.get('id')).toBeNull();
+    expect(JSON.parse(String(init.body))).toEqual({ read_at: expect.any(String) });
+  });
+
+  it('reports 0 when there is nothing unread to mark', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json([])));
+    await expect(notificationRepository(environment, 'jwt').markAllRead(ORG, USER)).resolves.toBe(
+      0,
+    );
+  });
+
   it('lists only the caller rows with the requested paging and ordering', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(
       json(

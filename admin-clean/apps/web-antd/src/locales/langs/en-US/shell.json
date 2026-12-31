@@ -192,6 +192,8 @@
     "markSelected": "Mark selected as read",
     "markRead": "Mark as read",
     "markedRead": "Marked as read",
+    "markAll": "Mark all as read",
+    "markedAllRead": "All notifications marked as read",
     "actionFailed": "Action failed. Try again.",
     "loadFailed": "Failed to load. Try again.",
     "empty": "No notifications",
@@ -207,6 +209,8 @@
     "typePending": "Pending approval",
     "typeApproved": "Application approved",
     "typeRejected": "Application rejected",
+    "typeDeparture": "Departure reminder",
+    "typePayment": "Payment reminder",
     "typeSettlement": "Settlement confirmed"
   },
   "companySettings": {

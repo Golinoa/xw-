@@ -90,6 +90,7 @@ import {
   replaceOrderItineraryResponseSchema,
 } from './order-itinerary';
 import {
+  markAllNotificationsReadResponseSchema,
   markNotificationsReadRequestSchema,
   markNotificationsReadResponseSchema,
   notificationListQuerySchema,
@@ -695,6 +696,11 @@ export const ROUTES = {
     path: '/api/notifications/read',
     request: markNotificationsReadRequestSchema,
     response: markNotificationsReadResponseSchema,
+  }),
+  markAllNotificationsRead: defineRoute({
+    method: 'PATCH',
+    path: '/api/notifications/read-all',
+    response: markAllNotificationsReadResponseSchema,
   }),
   getCompanySettings: defineRoute({
     method: 'GET',

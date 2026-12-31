@@ -42,3 +42,9 @@ notificationRoutes.patch(ROUTES.markNotificationsRead.path, requireAuth(), async
   const updated = await repository(context).markRead(body.ids, auth.organizationId, auth.userId);
   return respond(context, 'markNotificationsRead', { updated });
 });
+
+notificationRoutes.patch(ROUTES.markAllNotificationsRead.path, requireAuth(), async (context) => {
+  const auth = context.get('auth');
+  const updated = await repository(context).markAllRead(auth.organizationId, auth.userId);
+  return respond(context, 'markAllNotificationsRead', { updated });
+});
