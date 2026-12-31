@@ -50,4 +50,21 @@ describe('approval stream helpers', () => {
       payment: { steps, executor: { enabled: false, role: null } },
     });
   });
+
+  it('defaults allowAdminSelfApproval to true for legacy flows and preserves false', () => {
+    const legacy = approvalFlowSchema.parse({
+      steps,
+      allowSelfApproval: false,
+      allowWithdraw: true,
+    });
+    expect(legacy.allowAdminSelfApproval).toBe(true);
+
+    const disabled = approvalFlowSchema.parse({
+      steps,
+      allowSelfApproval: false,
+      allowAdminSelfApproval: false,
+      allowWithdraw: true,
+    });
+    expect(disabled.allowAdminSelfApproval).toBe(false);
+  });
 });

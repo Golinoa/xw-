@@ -20,6 +20,8 @@
     "saveFailed": "审批流保存失败，请重试",
     "saved": "审批流已保存",
     "selfApproval": "允许申请人自审",
+    "adminSelfApproval": "允许管理员自审",
+    "adminSelfApprovalHint": "关闭后，管理员自己提交的申请需由他人审核。",
     "stepIndex": "第 {index} 级",
     "stepsTitle": "审批级次",
     "withdraw": "允许撤回",

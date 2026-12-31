@@ -4,6 +4,7 @@ import { call, expectStatus } from './harness';
 interface ApprovalFlowBody {
   steps: { step: number; permission: string }[];
   allowSelfApproval: boolean;
+  allowAdminSelfApproval?: boolean;
   allowWithdraw: boolean;
 }
 
@@ -18,6 +19,40 @@ describe('审批流配置走真实 PostgREST', () => {
     expectStatus(response, 200);
     expect(response.body.steps).toEqual(DEFAULT_STEPS);
     expect(response.body.allowSelfApproval).toBe(false);
+    // 管理员自审开关默认打开（owner 2026-12-31）。
+    expect(response.body.allowAdminSelfApproval).toBe(true);
+  });
+
+  it('管理员自审开关可关闭并在回读时保持', async () => {
+    const saved = await call<ApprovalFlowBody>('/api/approvals/flow', {
+      method: 'PATCH',
+      actor: 'admin',
+      body: {
+        steps: DEFAULT_STEPS,
+        allowSelfApproval: false,
+        allowAdminSelfApproval: false,
+        allowWithdraw: true,
+      },
+    });
+    expectStatus(saved, 200);
+    expect(saved.body.allowAdminSelfApproval).toBe(false);
+
+    const reread = await call<ApprovalFlowBody>('/api/approvals/flow', { actor: 'admin' });
+    expectStatus(reread, 200);
+    expect(reread.body.allowAdminSelfApproval).toBe(false);
+
+    const restored = await call<ApprovalFlowBody>('/api/approvals/flow', {
+      method: 'PATCH',
+      actor: 'admin',
+      body: {
+        steps: DEFAULT_STEPS,
+        allowSelfApproval: false,
+        allowAdminSelfApproval: true,
+        allowWithdraw: true,
+      },
+    });
+    expectStatus(restored, 200);
+    expect(restored.body.allowAdminSelfApproval).toBe(true);
   });
 
   it('管理员保存后回读到新配置', async () => {

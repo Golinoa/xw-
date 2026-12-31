@@ -235,6 +235,7 @@ describe('describeFlow', () => {
   it('三级摘要：最后一级带终审', () => {
     expect(
       describeFlow({
+        allowAdminSelfApproval: true,
         allowSelfApproval: true,
         allowWithdraw: false,
         steps: [
@@ -247,9 +248,44 @@ describe('describeFlow', () => {
   });
 
   it('空步骤如实说未配置，不编造级次', () => {
-    expect(describeFlow({ allowSelfApproval: false, allowWithdraw: true, steps: [] })).toBe(
+    expect(
+      describeFlow({
+        allowAdminSelfApproval: true,
+        allowSelfApproval: false,
+        allowWithdraw: true,
+        steps: [],
+      }),
+    ).toBe(
       '未配置审批级次，不允许自审，允许撤回',
     );
+  });
+
+  it('describeFlow 在 flow 缺少管理员自审字段时也不抛', () => {
+    expect(
+      describeFlow({
+        allowSelfApproval: false,
+        allowWithdraw: true,
+        steps: [],
+      } as never),
+    ).toBe('未配置审批级次，不允许自审，允许撤回');
+  });
+
+  it('默认流允许管理员自审，toApprovalFlow 缺省保持 true 且可传 false', () => {
+    expect(DEFAULT_APPROVAL_FLOW.allowAdminSelfApproval).toBe(true);
+    const streams = dualStreams([step(1, 'finance.approve')]);
+    expect(toApprovalFlow(streams, false, true).allowAdminSelfApproval).toBe(true);
+    expect(toApprovalFlow(streams, false, true, false).allowAdminSelfApproval).toBe(false);
+  });
+
+  it('管理员自审开关不是布尔值时被契约拒绝', () => {
+    const result = isFlowValid({
+      allowAdminSelfApproval: 'yes',
+      allowSelfApproval: false,
+      allowWithdraw: true,
+      steps: [step(1, 'finance.approve')],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('布尔值');
   });
 
   it('flow 为 null 时也不抛', () => {

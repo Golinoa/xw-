@@ -23,6 +23,7 @@ describe('approval flow repository', () => {
     const stored = {
       steps: [{ step: 1, permission: 'finance.approve' }],
       allowSelfApproval: true,
+      allowAdminSelfApproval: false,
       allowWithdraw: false,
       streams: {
         receipt: {
@@ -64,10 +65,25 @@ describe('approval flow repository', () => {
       { step: 2, permission: 'settings.manage' },
     ]);
     expect(result.allowSelfApproval).toBe(false);
+    expect(result.allowAdminSelfApproval).toBe(true);
     expect(result.allowWithdraw).toBe(true);
     expect(result.streams?.receipt.steps).toEqual(result.steps);
     expect(result.streams?.payment.steps).toEqual(result.steps);
     expect(result.streams?.receipt.executor).toEqual({ enabled: false, role: null });
+  });
+
+  it('defaults allowAdminSelfApproval to true when the stored RPC payload is older', async () => {
+    const legacy = {
+      steps: [{ step: 1, permission: 'finance.approve' }],
+      allowSelfApproval: false,
+      allowWithdraw: true,
+    };
+    const fetcher = vi.fn().mockResolvedValueOnce(json(legacy));
+    vi.stubGlobal('fetch', fetcher);
+
+    const result = await approvalFlowRepository(environment, 'jwt').get(ORG);
+
+    expect(result.allowAdminSelfApproval).toBe(true);
   });
 
   it('writes through set_approval_flow so the RPC keeps validating the chain', async () => {
@@ -77,6 +93,7 @@ describe('approval flow repository', () => {
     const flow = {
       steps: [{ step: 1, permission: 'settings.manage' as const }],
       allowSelfApproval: true,
+      allowAdminSelfApproval: false,
       allowWithdraw: false,
       streams: {
         receipt: {
@@ -99,6 +116,7 @@ describe('approval flow repository', () => {
       requested_steps: flow.steps,
       requested_allow_self_approval: true,
       requested_allow_withdraw: false,
+      requested_allow_admin_self_approval: false,
       requested_streams: flow.streams,
     });
   });

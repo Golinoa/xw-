@@ -84,9 +84,11 @@ const initial = toApprovalFlow(
   approvalStreamsOf(DEFAULT_APPROVAL_FLOW),
   DEFAULT_APPROVAL_FLOW.allowSelfApproval,
   DEFAULT_APPROVAL_FLOW.allowWithdraw,
+  DEFAULT_APPROVAL_FLOW.allowAdminSelfApproval,
 );
 
 const form = reactive<ApprovalForm>({
+  allowAdminSelfApproval: initial.allowAdminSelfApproval,
   allowSelfApproval: initial.allowSelfApproval,
   allowWithdraw: initial.allowWithdraw,
   steps: initial.steps,
@@ -111,7 +113,9 @@ function fill(flow: ApprovalFlow): void {
     approvalStreamsOf(flow),
     flow.allowSelfApproval,
     flow.allowWithdraw,
+    flow.allowAdminSelfApproval ?? true,
   );
+  form.allowAdminSelfApproval = normalized.allowAdminSelfApproval;
   form.allowSelfApproval = normalized.allowSelfApproval;
   form.allowWithdraw = normalized.allowWithdraw;
   form.streams = {
@@ -230,7 +234,12 @@ function onExecutorRoleChange(key: ApprovalStreamKey, value: unknown): void {
 function askSave(): void {
   errorText.value = '';
   const validation = isStreamValid(
-    toApprovalFlow(form.streams, form.allowSelfApproval, form.allowWithdraw),
+    toApprovalFlow(
+      form.streams,
+      form.allowSelfApproval,
+      form.allowWithdraw,
+      form.allowAdminSelfApproval,
+    ),
   );
   if (!validation.ok) {
     errorText.value = validation.message;
@@ -250,7 +259,12 @@ async function submit(): Promise<void> {
   saving.value = true;
   errorText.value = '';
   try {
-    const body = toApprovalFlow(form.streams, form.allowSelfApproval, form.allowWithdraw);
+    const body = toApprovalFlow(
+      form.streams,
+      form.allowSelfApproval,
+      form.allowWithdraw,
+      form.allowAdminSelfApproval,
+    );
     const saved = await authStore.api.call('updateApprovalFlow', { body });
     fill(saved);
     message.success($t('settings-pages.approval.saved'));
@@ -408,8 +422,23 @@ onMounted(() => {
           <hr class="my-4" />
 
           <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <Switch v-model:checked="form.allowSelfApproval" :disabled="!canManage" />
+            <Switch
+              v-model:checked="form.allowSelfApproval"
+              :disabled="!canManage"
+              data-testid="approval-allow-self-approval"
+            />
             <span>{{ $t('settings-pages.approval.selfApproval') }}</span>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <Switch
+              v-model:checked="form.allowAdminSelfApproval"
+              :disabled="!canManage"
+              data-testid="approval-allow-admin-self-approval"
+            />
+            <span>{{ $t('settings-pages.approval.adminSelfApproval') }}</span>
+            <span class="text-muted small">{{
+              $t('settings-pages.approval.adminSelfApprovalHint')
+            }}</span>
           </div>
           <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
             <Switch v-model:checked="form.allowWithdraw" :disabled="!canManage" />

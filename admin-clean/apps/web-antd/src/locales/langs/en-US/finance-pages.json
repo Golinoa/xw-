@@ -381,6 +381,8 @@
     "query": "Search",
     "reset": "Reset",
     "reviewAction": "Review",
+    "selfApprovalBlocked": "This request was submitted by you; someone else must review it",
+    "selfApprovalSettingsLink": "Approval settings",
     "supplierAll": "All suppliers",
     "orderStatusActive": "In progress",
     "orderStatusBooking": "Pending",

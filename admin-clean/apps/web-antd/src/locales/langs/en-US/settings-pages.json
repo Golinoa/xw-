@@ -20,6 +20,8 @@
     "saveFailed": "Failed to save the approval flow. Please retry.",
     "saved": "Approval flow saved",
     "selfApproval": "Allow the requester to approve their own request",
+    "adminSelfApproval": "Allow administrators to approve their own requests",
+    "adminSelfApprovalHint": "When off, requests submitted by an administrator must be approved by someone else.",
     "stepIndex": "Level {index}",
     "stepsTitle": "Approval levels",
     "withdraw": "Allow withdrawal",

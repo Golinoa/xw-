@@ -20,6 +20,7 @@ const DEFAULT_FLOW: ApprovalFlow = approvalFlowSchema.parse({
     { step: 2, permission: 'settings.manage' },
   ],
   allowSelfApproval: false,
+  allowAdminSelfApproval: true,
   allowWithdraw: true,
   streams: {
     receipt: {
@@ -72,6 +73,7 @@ export function approvalFlowRepository(
           requested_steps: flow.steps,
           requested_allow_self_approval: flow.allowSelfApproval,
           requested_allow_withdraw: flow.allowWithdraw,
+          requested_allow_admin_self_approval: flow.allowAdminSelfApproval,
           requested_streams: flow.streams,
         },
       });

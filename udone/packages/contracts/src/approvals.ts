@@ -118,6 +118,12 @@ export const approvalFlowSchema = z
      */
     steps: orderedSteps,
     allowSelfApproval: z.boolean(),
+    /**
+     * 允许组织管理员（role = admin 且 active）审核自己提交的申请。
+     * 独立于 allowSelfApproval（那是全员放开自审），默认打开；
+     * 关闭时管理员自己提交的待审单必须交给他人审核。
+     */
+    allowAdminSelfApproval: z.boolean().default(true),
     allowWithdraw: z.boolean(),
     /** 收款流与付款流。缺省时按 `steps` 补齐（见 `approvalStreamsOf`）。 */
     streams: approvalStreamsSchema.optional(),

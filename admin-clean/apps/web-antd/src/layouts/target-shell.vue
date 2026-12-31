@@ -125,6 +125,7 @@ const nav: NavNode[] = [
     icon: '',
     children: [
       { label: '系统设置', to: '/settings/company', icon: 'bi-gear' },
+      { label: '审批设置', to: '/settings/approval', icon: 'bi-list-check' },
       { label: '用户管理', to: '/users', icon: 'bi-people' },
       { label: '角色权限', to: '/roles', icon: 'bi-shield-lock' },
     ],

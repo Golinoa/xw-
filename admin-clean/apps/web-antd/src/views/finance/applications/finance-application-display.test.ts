@@ -18,6 +18,7 @@ import {
   isArchivedStatus,
   isStatusFilter,
   orderGroupsOf,
+  selfApprovalBlocked,
   stepChainOf,
   submitterName,
   sumPendingAmount,
@@ -82,6 +83,37 @@ describe('审批动作可见性', () => {
 
   it('createdBy 为空时不算自审（系统创建的记录仍可审批）', () => {
     expect(canDecide(item({ createdBy: null }), approve, APPROVER)).toBe(true);
+  });
+
+  it('管理员自审开关打开时管理员可审自己提交的待审单', () => {
+    expect(canDecide(item(), approve, APPLICANT, false, true, true)).toBe(true);
+  });
+
+  it('管理员自审开关关闭时管理员不可审自己提交的待审单', () => {
+    expect(canDecide(item(), approve, APPLICANT, false, false, true)).toBe(false);
+    // 开关关着也仍然可以审别人提交的申请。
+    expect(canDecide(item(), approve, APPROVER, false, false, true)).toBe(true);
+  });
+
+  it('非管理员自己提交的申请即使开关打开也不可审', () => {
+    expect(canDecide(item(), approve, APPLICANT, false, true, false)).toBe(false);
+    expect(applicationActions(item(), approve, APPLICANT, false, true, false)).toEqual([
+      'withdraw',
+    ]);
+  });
+
+  it('被自审规则挡住时给出「自己提交」标记（用于行内提示），其他人不受影响', () => {
+    expect(selfApprovalBlocked(item(), approve, APPLICANT, false, false, true)).toBe(true);
+    expect(selfApprovalBlocked(item(), approve, APPLICANT, false, true, true)).toBe(false);
+    expect(selfApprovalBlocked(item(), approve, APPLICANT, false, true, false)).toBe(true);
+    expect(selfApprovalBlocked(item(), approve, APPROVER, false, false, true)).toBe(false);
+    expect(selfApprovalBlocked(item(), noApprove, APPLICANT, false, false, true)).toBe(false);
+    expect(
+      selfApprovalBlocked(item({ status: 'approved' }), approve, APPLICANT, false, false, true),
+    ).toBe(false);
+    expect(
+      selfApprovalBlocked(item({ createdBy: null }), approve, APPLICANT, false, false, true),
+    ).toBe(false);
   });
 
   it('管理员拥有全部权限：财务可审的审核项管理员同样可审', () => {

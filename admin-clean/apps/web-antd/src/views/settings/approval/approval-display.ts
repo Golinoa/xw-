@@ -43,8 +43,9 @@ const DEFAULT_STEPS: ApprovalStep[] = [
 
 const DEFAULT_EXECUTOR = { enabled: false, role: null };
 
-/** 与 public.default_approval_flow() 一致：财务审批 → 管理员终审，不许自审，允许撤回。 */
+/** 与 public.default_approval_flow() 一致：财务审批 → 管理员终审，不许自审，允许管理员自审，允许撤回。 */
 export const DEFAULT_APPROVAL_FLOW: ApprovalFlow = {
+  allowAdminSelfApproval: true,
   allowSelfApproval: false,
   allowWithdraw: true,
   steps: DEFAULT_STEPS.map((step) => ({ ...step })),
@@ -191,9 +192,11 @@ export function toApprovalFlow(
   streams: ApprovalStreams,
   allowSelfApproval: boolean,
   allowWithdraw: boolean,
+  allowAdminSelfApproval = true,
 ): ApprovalFlow {
   const normalized = normalizeStreams(streams);
   return {
+    allowAdminSelfApproval,
     allowSelfApproval,
     allowWithdraw,
     steps: normalizeSteps(normalized.receipt.steps),
@@ -266,8 +269,12 @@ function explainFlowIssue(issues: readonly FlowIssueLike[]): string {
     if (path[2] === 'executor') return `${streamName}执行人配置不合法，请检查开关和角色`;
     return `${streamName}配置不合法，请检查后再保存`;
   }
-  if (path[0] === 'allowSelfApproval' || path[0] === 'allowWithdraw') {
-    return '自审与撤回开关必须是布尔值';
+  if (
+    path[0] === 'allowSelfApproval' ||
+    path[0] === 'allowAdminSelfApproval' ||
+    path[0] === 'allowWithdraw'
+  ) {
+    return '自审、管理员自审与撤回开关必须是布尔值';
   }
   return '审批配置不合法，请检查后再保存';
 }

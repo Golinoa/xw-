@@ -150,6 +150,7 @@ for (const role of ['operator', 'finance', 'sales', 'departure'] as const) {
     await expect(sidebar.locator('.nav-link')).toHaveText([...ROLE_MENUS[role]]);
     // 非管理员一律看不到系统设置/用户管理/角色权限与操作日志（财务除外）
     await expect(sidebar).not.toContainText('系统设置');
+    await expect(sidebar).not.toContainText('审批设置');
     await expect(sidebar).not.toContainText('用户管理');
     await expect(sidebar).not.toContainText('角色权限');
     if (role !== 'finance') {
@@ -185,9 +186,10 @@ test('admin 保持全部菜单与工作台快捷入口', async ({ page }) => {
   await loginAs(page, 'admin');
   const sidebar = page.locator('.sidebar-nav-wrap');
   await expect(sidebar).toContainText('系统设置');
+  await expect(sidebar).toContainText('审批设置');
   await expect(sidebar).toContainText('用户管理');
   await expect(sidebar).toContainText('角色权限');
-  await expect(page.locator('.sidebar-nav-wrap .nav-link')).toHaveCount(27);
+  await expect(page.locator('.sidebar-nav-wrap .nav-link')).toHaveCount(28);
   for (const key of ['createOrder', 'createReceipt', 'createPayment', 'review', 'reports']) {
     await expect(page.getByTestId(`dashboard-quick-${key}`)).toBeVisible();
   }

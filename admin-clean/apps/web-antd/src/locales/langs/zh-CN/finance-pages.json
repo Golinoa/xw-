@@ -381,6 +381,8 @@
     "query": "查询",
     "reset": "重置",
     "reviewAction": "审核",
+    "selfApprovalBlocked": "这是你提交的申请，需他人审核",
+    "selfApprovalSettingsLink": "去审批设置",
     "supplierAll": "全部供应商",
     "orderStatusActive": "进行中",
     "orderStatusBooking": "待确认",

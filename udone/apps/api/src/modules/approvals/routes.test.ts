@@ -32,6 +32,7 @@ function flow(overrides: Partial<ApprovalFlow> = {}): ApprovalFlow {
       { step: 2, permission: 'settings.manage' },
     ],
     allowSelfApproval: false,
+    allowAdminSelfApproval: true,
     allowWithdraw: true,
     ...overrides,
   };
@@ -162,6 +163,7 @@ describe('approval flow routes', () => {
     return {
       steps: receiptSteps.map(({ step, permission }) => ({ step, permission })),
       allowSelfApproval: false,
+      allowAdminSelfApproval: true,
       allowWithdraw: true,
       streams: {
         receipt: { steps: receiptSteps, executor: { enabled: false, role: null } },
@@ -188,6 +190,7 @@ describe('approval flow routes', () => {
         store.current = {
           steps: body.requested_steps,
           allowSelfApproval: body.requested_allow_self_approval,
+          allowAdminSelfApproval: body.requested_allow_admin_self_approval,
           allowWithdraw: body.requested_allow_withdraw,
           streams: body.requested_streams,
         };
@@ -253,6 +256,19 @@ describe('approval flow routes', () => {
         payment: { executor: { enabled: false, role: 'admin' } },
       },
     });
+  });
+
+  it('persists allowAdminSelfApproval through set_approval_flow and re-reads it', async () => {
+    const { calls, store } = restStub();
+    const repository = approvalFlowRepository(
+      { SUPABASE_URL: 'https://fixture.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'fixture-key' },
+      'caller-token',
+    );
+    const dual = dualFlow();
+    dual.allowAdminSelfApproval = false;
+    await repository.save(ORG, dual);
+    expect(calls[0]?.body).toMatchObject({ requested_allow_admin_self_approval: false });
+    expect(store.current).toMatchObject({ allowAdminSelfApproval: false });
   });
 
   it('parses the RPC result through approvalFlowSchema on get', async () => {

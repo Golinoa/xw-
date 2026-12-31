@@ -75,18 +75,18 @@ test('侧边栏 1:1 对齐目标站：目标项顺序与文案一致', async ({ 
   const basic = (tree ?? []).find((node) => node.label === '基础数据');
   expect(basic?.links.slice(0, 4)).toEqual(['地区管理', '供应商管理', '线路管理', '客户管理']);
 
-  // 系统设置分组只有目标站那三项，不含 Vben 的嵌套设置子菜单。
+  // 系统设置分组：目标站三项 + 本地补的「审批设置」（owner 2026-12-31），不含 Vben 的嵌套设置子菜单。
   const system = (tree ?? []).find((node) => node.label === '系统设置');
-  expect(system?.links).toEqual(['系统设置', '用户管理', '角色权限']);
+  expect(system?.links).toEqual(['系统设置', '审批设置', '用户管理', '角色权限']);
 });
 
 test('系统设置不出现目标站没有的嵌套子菜单', async ({ page }) => {
   await login(page);
   const tree = await readSidebar(page);
   const system = tree?.find((node) => node.label === '系统设置');
-  expect(system?.links).toEqual(['系统设置', '用户管理', '角色权限']);
+  expect(system?.links).toEqual(['系统设置', '审批设置', '用户管理', '角色权限']);
   const nested = (tree ?? []).flatMap((node) => node.links).filter((link) => link.startsWith('- '));
   expect(nested).toEqual([]);
-  // 目标站 19 项 + 本地扩展（客户回收站/客户来源 + 地接业务 6 项）= 27。
-  await expect(page.locator('.sidebar-nav-wrap .nav-link')).toHaveCount(27);
+  // 目标站 19 项 + 本地扩展（审批设置 + 客户回收站/客户来源 + 地接业务 6 项）= 28。
+  await expect(page.locator('.sidebar-nav-wrap .nav-link')).toHaveCount(28);
 });

@@ -178,8 +178,10 @@ export function hasPermission(
 }
 
 /**
- * 能不能审批这一条：状态待审 + 有 finance.approve + 不是自己提交的。
- * 服务端会拒绝自审（SELF_APPROVAL_FORBIDDEN），前端也挡一下，别让人点开才被拒。
+ * 能不能审批这一条：状态待审 + 有 finance.approve + 满足自审规则。
+ * - allowSelfApproval：全员放开自审（原开关）；
+ * - allowAdminSelfApproval + isAdmin：组织管理员可审核自己提交的申请（默认打开）。
+ * 服务端同样判定（SELF_APPROVAL_FORBIDDEN），前端挡一下，别让人点开才被拒。
  */
 export function canDecide(
   item: FinanceApplicationItem,
@@ -187,11 +189,44 @@ export function canDecide(
   currentUserId: null | string,
   /** 组织审批流配置 allowSelfApproval：放开后本人也能审自己的记录。 */
   allowSelfApproval = false,
+  /** 组织审批流配置 allowAdminSelfApproval：管理员自审开关，默认打开。 */
+  allowAdminSelfApproval = true,
+  /** 当前用户是否 active 管理员（组织 role = admin）。 */
+  isAdmin = false,
 ): boolean {
   if (item.status !== 'pending') return false;
   if (!hasPermission(permissions, PERMISSIONS.FINANCE_APPROVE)) return false;
   if (allowSelfApproval) return true;
+  if (allowAdminSelfApproval && isAdmin) return true;
   return item.createdBy === null || item.createdBy !== currentUserId;
+}
+
+/**
+ * 被自审规则挡住的「自己提交的待审单」：有审批权限、自己提交，但当前配置不让自审。
+ * 操作列据此给出提示与审批设置入口，而不是让审核按钮凭空消失。
+ */
+export function selfApprovalBlocked(
+  item: FinanceApplicationItem,
+  permissions: readonly Permission[],
+  currentUserId: null | string,
+  allowSelfApproval = false,
+  allowAdminSelfApproval = true,
+  isAdmin = false,
+): boolean {
+  return (
+    item.status === 'pending' &&
+    hasPermission(permissions, PERMISSIONS.FINANCE_APPROVE) &&
+    item.createdBy !== null &&
+    item.createdBy === currentUserId &&
+    !canDecide(
+      item,
+      permissions,
+      currentUserId,
+      allowSelfApproval,
+      allowAdminSelfApproval,
+      isAdmin,
+    )
+  );
 }
 
 /** 撤回只给创建人，且只对待审有效。 */
@@ -268,9 +303,20 @@ export function applicationActions(
   permissions: readonly Permission[],
   currentUserId: null | string,
   allowSelfApproval = false,
+  allowAdminSelfApproval = true,
+  isAdmin = false,
 ): ApplicationAction[] {
   const actions: ApplicationAction[] = [];
-  if (canDecide(item, permissions, currentUserId, allowSelfApproval))
+  if (
+    canDecide(
+      item,
+      permissions,
+      currentUserId,
+      allowSelfApproval,
+      allowAdminSelfApproval,
+      isAdmin,
+    )
+  )
     actions.push('approve', 'reject');
   if (canWithdraw(item, currentUserId)) actions.push('withdraw');
   if (canUndo(item, permissions)) actions.push('undo');
@@ -283,10 +329,18 @@ export function hasRowActions(
   permissions: readonly Permission[],
   currentUserId: null | string,
   allowSelfApproval = false,
+  allowAdminSelfApproval = true,
+  isAdmin = false,
 ): boolean {
   return (
-    applicationActions(item, permissions, currentUserId, allowSelfApproval)
-      .length > 0
+    applicationActions(
+      item,
+      permissions,
+      currentUserId,
+      allowSelfApproval,
+      allowAdminSelfApproval,
+      isAdmin,
+    ).length > 0
   );
 }
 

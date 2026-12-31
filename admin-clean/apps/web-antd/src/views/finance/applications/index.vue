@@ -45,6 +45,7 @@ import {
   PAYMENT_METHOD_LABEL_KEYS,
   PAYMENT_METHODS_ORDER,
   selectableIdsOf,
+  selfApprovalBlocked,
   signedAmountOf,
   submitterIdsOf,
   submitterName,
@@ -82,15 +83,20 @@ const canRead = computed(() =>
   permissions.value.includes(PERMISSIONS.ORDER_READ),
 );
 const currentUserId = computed(() => authStore.session?.user.id ?? null);
-/** 组织审批流是否放开自审；读不到配置时按关闭处理（与库函数默认一致）。 */
+const isAdmin = computed(() => authStore.currentOrganization?.role === 'admin');
+/** 组织审批流是否放开全员自审；读不到配置时按关闭处理（与库函数默认一致）。 */
 const allowSelfApproval = ref(false);
+/** 组织审批流是否允许管理员自审；读不到配置时按默认打开处理（与库函数默认一致）。 */
+const allowAdminSelfApproval = ref(true);
 
 async function loadApprovalFlow(): Promise<void> {
   try {
     const flow = await authStore.api.call('getApprovalFlow');
     allowSelfApproval.value = Boolean(flow.allowSelfApproval);
+    allowAdminSelfApproval.value = flow.allowAdminSelfApproval ?? true;
   } catch {
     allowSelfApproval.value = false;
+    allowAdminSelfApproval.value = true;
   }
 }
 
@@ -544,7 +550,21 @@ function canReview(row: FinanceApplicationItem): boolean {
     permissions.value,
     currentUserId.value,
     allowSelfApproval.value,
+    allowAdminSelfApproval.value,
+    isAdmin.value,
   ).includes('approve');
+}
+
+/** 自己提交、有待审权限却被自审开关挡住：行内给提示与审批设置入口，而不是让按钮消失。 */
+function isSelfApprovalBlocked(row: FinanceApplicationItem): boolean {
+  return selfApprovalBlocked(
+    row,
+    permissions.value,
+    currentUserId.value,
+    allowSelfApproval.value,
+    allowAdminSelfApproval.value,
+    isAdmin.value,
+  );
 }
 
 /** 目标站每行只露一个「审核」；驳回降级成同排图标按钮，撤回/撤销终审仍走文字按钮。 */
@@ -559,6 +579,8 @@ function secondaryActions(row: FinanceApplicationItem): ApplicationAction[] {
     permissions.value,
     currentUserId.value,
     allowSelfApproval.value,
+    allowAdminSelfApproval.value,
+    isAdmin.value,
   ).filter(
     (action) => action !== 'approve',
   );
@@ -979,6 +1001,8 @@ const detailCanResubmit = computed(() => {
     permissions.value,
     currentUserId.value,
     allowSelfApproval.value,
+    allowAdminSelfApproval.value,
+    isAdmin.value,
   ).includes('resubmit');
 });
 /** 只把改动过的字段发出去：服务端 coalesce 保留未传项，传空串才是清空。 */
@@ -1348,6 +1372,20 @@ async function submitResubmit(): Promise<void> {
                             <i class="bi bi-shield-check me-1"></i
                             >{{ $t('finance-pages.applications.reviewAction') }}
                           </button>
+                          <span
+                            v-else-if="isSelfApprovalBlocked(row)"
+                            class="rv-self-approval-hint d-inline-flex flex-wrap align-items-center gap-1 tx-xs c-muted"
+                            data-testid="review-self-approval-blocked"
+                          >
+                            {{ $t('finance-pages.applications.selfApprovalBlocked') }}
+                            <router-link
+                              class="rv-self-approval-link"
+                              data-testid="review-self-approval-settings-link"
+                              to="/settings/approval"
+                            >
+                              {{ $t('finance-pages.applications.selfApprovalSettingsLink') }}
+                            </router-link>
+                          </span>
                           <button
                             v-for="action in visibleSecondaryActions(row)"
                             :key="action"
