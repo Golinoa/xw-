@@ -20,6 +20,7 @@ import { useAuthStore } from '#/store';
 
 import { flattenRegionRecords } from '../../regions/regions-display';
 import { useCustomerOptions } from './customer-options';
+import { fetchAllPages } from './lookup-options';
 import OrderDetailDrawer from './order-detail-drawer.vue';
 import {
   csvDocument,
@@ -480,10 +481,13 @@ async function loadFilterOptions() {
   await Promise.all([
     (async () => {
       try {
-        const result = await authStore.api.call('listSuppliers', {
-          body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
-        });
-        supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+        // 供应商可能超过一页 100 家：原生 <select> 只能全量上，逐页拉全后第 101 家才在选项里。
+        const items = await fetchAllPages((page, pageSize) =>
+          authStore.api.call('listSuppliers', {
+            body: { order: 'asc', page, pageSize, sort: 'name' },
+          }),
+        );
+        supplierOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
       } catch {
         supplierOptions.value = [];
       }
@@ -527,12 +531,15 @@ async function loadFilterOptions() {
     })(),
     (async () => {
       try {
-        const result = await authStore.api.call('listRoutes', {
-          body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
-        });
+        // 线路类型/历史地区选项从线路主数据去重生成：超过一页 100 条时要拉全，否则后面线路漏项。
+        const items = await fetchAllPages((page, pageSize) =>
+          authStore.api.call('listRoutes', {
+            body: { order: 'asc', page, pageSize, sort: 'name' },
+          }),
+        );
         const types = new Set<string>();
         const legacyRegions = new Set<string>();
-        for (const item of result.items) {
+        for (const item of items) {
           if (item.routeType) types.add(item.routeType);
           if (item.region) legacyRegions.add(item.region);
         }

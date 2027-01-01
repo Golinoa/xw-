@@ -17,6 +17,7 @@ import { ApiClientError } from '#/lib/api-client';
 import { formatMoney, formatRatio } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import { fetchAllPages } from '#/views/trade/order/lookup-options';
 
 import { aggregateOrders, quickRangeOf } from '../operations/reports/report-display';
 import {
@@ -179,11 +180,15 @@ async function loadOptions(): Promise<void> {
           value: item.id,
         }));
       }),
-    authStore
-      .api.call('listSuppliers', { body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' } })
-      .then((result) => {
-        supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+    // 供应商可能超过一页 100 家：逐页拉全，配合 Select 的 option-filter-prop="label"
+    // 做本地中文名过滤，第 101 家及以后也能筛到。
+    fetchAllPages((page, pageSize) =>
+      authStore.api.call('listSuppliers', {
+        body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
+    ).then((items) => {
+      supplierOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
+    }),
   ];
   if (organizationId) {
     tasks.push(
@@ -468,7 +473,7 @@ onMounted(async () => {
               class="statistics-filter"
               data-testid="statistics-filter-source"
               show-search
-              :filter-option="true"
+              option-filter-prop="label"
               @change="load"
             />
             <Select
@@ -479,7 +484,7 @@ onMounted(async () => {
               class="statistics-filter"
               data-testid="statistics-filter-creator"
               show-search
-              :filter-option="true"
+              option-filter-prop="label"
               @change="load"
             />
             <Select
@@ -523,7 +528,7 @@ onMounted(async () => {
               class="statistics-filter"
               data-testid="statistics-filter-supplier"
               show-search
-              :filter-option="true"
+              option-filter-prop="label"
               @change="load"
             />
           </div>

@@ -22,6 +22,7 @@ import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import { fetchAllPages } from '#/views/trade/order/lookup-options';
 
 import AttachmentPanel from '../attachment-panel.vue';
 import {
@@ -510,12 +511,16 @@ const supplierOptions = ref<Array<{ label: string; value: string }>>([]);
 async function loadSuppliers(): Promise<void> {
   if (!canRead.value) return;
   try {
-    const page = await authStore.api.call('listSuppliers', {
-      body: { order: 'asc' as SortOrder, page: 1, pageSize: 100, sort: 'name' },
-    });
+    // 供应商可能超过一页 100 家：逐页拉全，配合 Select 的 option-filter-prop="label"
+    // 做本地中文名过滤，第 101 家及以后也能筛到。
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listSuppliers', {
+        body: { order: 'asc' as SortOrder, page, pageSize, sort: 'name' },
+      }),
+    );
     supplierOptions.value = [
       { label: $t('finance-pages.applications.supplierAll'), value: '' },
-      ...page.items.map((item) => ({ label: item.name, value: item.id })),
+      ...items.map((item) => ({ label: item.name, value: item.id })),
     ];
   } catch {
     supplierOptions.value = [

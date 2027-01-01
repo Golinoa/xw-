@@ -13,6 +13,7 @@ import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import { fetchAllPages } from '#/views/trade/order/lookup-options';
 
 import ExpenseDecideModal from './expense-decide-modal.vue';
 import ExpenseFormModal from './expense-form-modal.vue';
@@ -101,10 +102,13 @@ const pageSizeOptions = EXPENSE_PAGE_SIZES.map(String);
 
 async function loadGuides() {
   try {
-    const result = await authStore.api.call('listGuides', {
-      body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
-    });
-    guides.value = result.items;
+    // 导游超过一页 100 人时逐页拉全，否则后面的人在下拉里永远选不到。
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listGuides', {
+        body: { order: 'asc', page, pageSize, sort: 'name' },
+      }),
+    );
+    guides.value = items;
   } catch (error_) {
     if (error_ instanceof ApiClientError && error_.status === 403) forbidden.value = true;
   }
@@ -286,6 +290,7 @@ onMounted(() => {
               :options="guideOptions"
               :placeholder="$t('business-resources.guideFundRecords.guidePlaceholder')"
               :value="state.guideId || undefined"
+              option-filter-prop="label"
               show-search
               style="min-width: 180px"
               @change="onGuideChange"

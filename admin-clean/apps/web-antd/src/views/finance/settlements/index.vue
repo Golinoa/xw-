@@ -27,6 +27,7 @@ import { formatDateTime, formatMoney } from '#/lib/format';
 import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import { fetchAllPages } from '#/views/trade/order/lookup-options';
 
 import { PAYMENT_METHOD_LABEL_KEYS } from '../finance-application-display';
 import {
@@ -104,10 +105,14 @@ const settlementTypeOptions = computed(() =>
 
 async function loadSuppliers(): Promise<void> {
   try {
-    const result = await authStore.api.call('listSuppliers', {
-      body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
-    });
-    supplierOptions.value = result.items.map((item) => ({
+    // 供应商超过一页 100 家时，只拉第一页会让筛选和创建弹窗都选不到后面的供应商；
+    // 逐页拉全后由 Select 按 label 做中文名本地过滤（筛选区与创建弹窗共用这份选项）。
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listSuppliers', {
+        body: { order: 'asc', page, pageSize, sort: 'name' },
+      }),
+    );
+    supplierOptions.value = items.map((item) => ({
       label: item.name,
       value: item.id,
     }));
@@ -624,8 +629,8 @@ onMounted(async () => {
               <Select
                 id="settle-supplier"
                 v-model:value="supplierId"
-                :filter-option="true"
                 :options="supplierOptions"
+                option-filter-prop="label"
                 :placeholder="$t('finance-pages.settlements.supplierPicker')"
                 allow-clear
                 data-testid="settle-supplier"

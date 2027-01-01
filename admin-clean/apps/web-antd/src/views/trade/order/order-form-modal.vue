@@ -41,6 +41,7 @@ import {
 import RouteFormModal from '../routes/route-form-modal.vue';
 import SupplierFormModal from '../suppliers/supplier-form-modal.vue';
 import { useCustomerOptions } from './customer-options';
+import { fetchAllPages } from './lookup-options';
 import { ORDER_TYPE_OPTIONS } from './order-display';
 
 const props = defineProps<{ open: boolean; order: null | OrderDetail }>();
@@ -97,14 +98,17 @@ const guidesLoading = ref(false);
 /**
  * 派团导游只列在岗的：停用的导游不能再接新团，历史订单若挂在停用导游上，
  * 由 watch 里单独钉一条选项，免得下拉空白把原来的导游洗掉。
+ * 逐页拉全：单页 100 是契约上限，导游超过 100 人时后面的人也得能选到。
  */
 async function loadGuides() {
   guidesLoading.value = true;
   try {
-    const result = await authStore.api.call('listGuides', {
-      body: { order: 'asc', page: 1, pageSize: 100, sort: 'name', status: 'active' },
-    });
-    guideOptions.value = result.items.map((guide: Guide) => ({
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listGuides', {
+        body: { order: 'asc', page, pageSize, sort: 'name', status: 'active' },
+      }),
+    );
+    guideOptions.value = items.map((guide: Guide) => ({
       label: guide.name,
       value: guide.id,
     }));
@@ -120,10 +124,12 @@ const suppliersLoading = ref(false);
 async function loadRoutes() {
   routesLoading.value = true;
   try {
-    const result = await authStore.api.call('listRoutes', {
-      body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
-    });
-    routeOptions.value = result.items.map((item) => ({ label: item.name, value: item.name }));
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listRoutes', {
+        body: { order: 'asc', page, pageSize, sort: 'name' },
+      }),
+    );
+    routeOptions.value = items.map((item) => ({ label: item.name, value: item.name }));
   } catch {
     routeOptions.value = [];
   } finally {
@@ -134,10 +140,12 @@ async function loadRoutes() {
 async function loadSuppliers() {
   suppliersLoading.value = true;
   try {
-    const result = await authStore.api.call('listSuppliers', {
-      body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
-    });
-    supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listSuppliers', {
+        body: { order: 'asc', page, pageSize, sort: 'name' },
+      }),
+    );
+    supplierOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
   } catch {
     supplierOptions.value = [];
   } finally {
@@ -475,9 +483,9 @@ function onSupplierSaved(supplier: { id: string; name: string }) {
               id="order-route"
               v-model:value="form.routeName"
               allow-clear
-              :filter-option="false"
               :loading="routesLoading"
               :options="routeOptions"
+              option-filter-prop="label"
               class="flex-1"
               :placeholder="$t('shell.orders.routePlaceholder')"
               show-search
@@ -501,9 +509,9 @@ function onSupplierSaved(supplier: { id: string; name: string }) {
               v-model:value="form.guideId"
               allow-clear
               class="flex-1"
-              :filter-option="false"
               :loading="guidesLoading"
               :options="guideOptions"
+              option-filter-prop="label"
               :placeholder="$t('business-resources.guides.searchPlaceholder')"
               show-search
             />
@@ -569,6 +577,7 @@ v-for="group in [
               class="w-44"
               :loading="suppliersLoading"
               :options="supplierOptions"
+              option-filter-prop="label"
               :placeholder="$t('shell.orders.supplierPlaceholder')"
               show-search
             />

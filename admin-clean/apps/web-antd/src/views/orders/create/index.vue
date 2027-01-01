@@ -47,6 +47,7 @@ import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import { useCustomerOptions } from '#/views/trade/order/customer-options';
+import { fetchAllPages } from '#/views/trade/order/lookup-options';
 
 import {
   canAppendLine,
@@ -811,12 +812,15 @@ function payableHint(index: number): string {
 async function loadRoutes() {
   routeLoading.value = true;
   try {
-    const result = await authStore.api.call('listRoutes', {
-      body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
-    });
+    // 单页 100 是契约上限：线路超过一页时逐页拉全，否则后面的线路选不到。
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listRoutes', {
+        body: { order: 'asc', page, pageSize, sort: 'name' },
+      }),
+    );
     // 订单只保存线路名快照，因此 label 与 value 都用名称，不引用线路 id。
-    routeOptions.value = result.items.map((item) => ({ label: item.name, value: item.name }));
-    routeRecords.value = result.items.map((item) => ({
+    routeOptions.value = items.map((item) => ({ label: item.name, value: item.name }));
+    routeRecords.value = items.map((item) => ({
       departureCity: item.departureCity,
       days: item.days,
       id: item.id,
@@ -837,10 +841,14 @@ async function loadRoutes() {
 async function loadSuppliers() {
   supplierLoading.value = true;
   try {
-    const result = await authStore.api.call('listSuppliers', {
-      body: { order: 'asc', page: 1, pageSize: 100, sort: 'name' },
-    });
-    supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+    // 供应商可能远超一页 100 家：逐页拉全，配合 Select 的 option-filter-prop="label"
+    // 做本地中文名过滤，第 101 家也能选到。
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listSuppliers', {
+        body: { order: 'asc', page, pageSize, sort: 'name' },
+      }),
+    );
+    supplierOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
   } catch (error) {
     lookupFailed.value =
       error instanceof ApiClientError
@@ -1487,6 +1495,7 @@ onMounted(() => {
                 class="oms-supplier-select w-44"
                 :loading="supplierLoading"
                 :options="supplierOptions"
+                option-filter-prop="label"
                 :placeholder="$t('business-orders.createOrder.lineSupplierPlaceholder')"
                 show-search
               />

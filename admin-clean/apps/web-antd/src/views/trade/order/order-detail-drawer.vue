@@ -35,6 +35,7 @@ import {
   requiresReason,
 } from './order-display';
 import OrderItinerarySection from './order-itinerary-section.vue';
+import { fetchAllPages } from './lookup-options';
 import OrderOwnershipModal from './order-ownership-modal.vue';
 import ResourceArrangementModal from './resource-arrangement-modal.vue';
 import TouristRosterSection from './tourist-roster-section.vue';
@@ -196,12 +197,16 @@ async function loadSettlements(order: OrderDetail, seq: number) {
     return;
   }
   try {
-    const result = await authStore.api.call('listSuppliers', {
-      body: { activeOnly: 'true', page: 1, pageSize: 100 },
-    });
+    // 单页 100 是契约上限；只取第一页会让第 101 家及以后供应商的结算方式查不到。
+    // 供应商没有按 id 单查的读取端点，只能逐页拉全后按 id 过滤出本单涉及的几家。
+    const items = await fetchAllPages((page, pageSize) =>
+      authStore.api.call('listSuppliers', {
+        body: { activeOnly: 'true', page, pageSize },
+      }),
+    );
     if (seq !== requestSeq) return;
     const map: Record<string, 'monthly' | 'per_trip'> = {};
-    for (const supplier of result.items) {
+    for (const supplier of items) {
       if (supplierIds.has(supplier.id)) map[supplier.id] = supplier.settlement;
     }
     settlementById.value = map;
