@@ -12,7 +12,7 @@ import { loadMemberDisplayNames, toNumber } from '../../lib/member-names';
  */
 
 const COLUMNS =
-  'id,name,route_type,region,departure_city,days,is_self_group,is_active,remark,min_participants,group_deadline,group_status,created_by,created_at,updated_at';
+  'id,name,route_type,region,departure_city,days,is_self_group,is_active,remark,min_participants,group_deadline,group_status,itinerary_version,itinerary_updated_at,created_by,created_at,updated_at';
 
 const SORT_COLUMNS: Record<string, string> = {
   name: 'name',
@@ -36,6 +36,8 @@ type TourRouteRow = {
   min_participants: number | null;
   group_deadline: string | null;
   group_status: TourRouteGroupStatus;
+  itinerary_version?: number | null;
+  itinerary_updated_at?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -126,13 +128,19 @@ export class TourRouteNameConflictError extends Error {
   }
 }
 
-function optional(value: string | null): string | undefined {
+function optional(value: string | null | undefined): string | undefined {
   return value === null || value === '' ? undefined : value;
 }
 
 type RouteMetrics = { orderCount: number; orderAmount: number };
+type RouteItineraryMetrics = { dayCount: number; itemCount: number };
 
-function toRecord(row: TourRouteRow, metrics?: RouteMetrics, createdByName?: string): TourRoute {
+function toRecord(
+  row: TourRouteRow,
+  metrics?: RouteMetrics,
+  createdByName?: string,
+  itineraryMetrics?: RouteItineraryMetrics,
+): TourRoute {
   return {
     id: row.id,
     name: row.name,
@@ -150,6 +158,10 @@ function toRecord(row: TourRouteRow, metrics?: RouteMetrics, createdByName?: str
     createdByName,
     orderCount: metrics?.orderCount ?? 0,
     orderAmount: metrics?.orderAmount ?? 0,
+    itineraryDayCount: itineraryMetrics?.dayCount ?? 0,
+    itineraryItemCount: itineraryMetrics?.itemCount ?? 0,
+    itineraryVersion: row.itinerary_version ?? 0,
+    itineraryUpdatedAt: optional(row.itinerary_updated_at),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -186,6 +198,30 @@ export async function loadRouteMetrics(
   return metrics;
 }
 
+async function loadRouteItineraryMetrics(
+  client: ReturnType<typeof createRestClient>,
+  organizationId: string,
+  routeIds: string[],
+): Promise<Map<string, RouteItineraryMetrics>> {
+  const metrics = new Map<string, RouteItineraryMetrics>();
+  const ids = [...new Set(routeIds.filter(Boolean))];
+  if (ids.length === 0) return metrics;
+  const rows = await client.rest<
+    Array<{ route_id: string; day_count: number | string; item_count: number | string }>
+  >('rpc/list_route_itinerary_metrics', {
+    method: 'POST',
+    organizationId,
+    body: { p_route_ids: ids },
+  });
+  for (const row of rows ?? []) {
+    metrics.set(String(row.route_id), {
+      dayCount: toNumber(row.day_count),
+      itemCount: toNumber(row.item_count),
+    });
+  }
+  return metrics;
+}
+
 /** 单测入口：row → 契约类型 的纯映射（新增列都在这里，见 *_metrics.test.ts）。 */
 export { toRecord as mapTourRouteRow };
 
@@ -198,11 +234,16 @@ export function createSupabaseTourRouteRepository(
   /** 列表 / 新建 / 更新共用：一次补齐聚合列与添加人。 */
   async function decorate(organizationId: string, rows: TourRouteRow[]): Promise<TourRoute[]> {
     if (rows.length === 0) return [];
-    const [metrics, names] = await Promise.all([
+    const [metrics, itineraryMetrics, names] = await Promise.all([
       loadRouteMetrics(
         client,
         organizationId,
         rows.map((row) => row.name),
+      ),
+      loadRouteItineraryMetrics(
+        client,
+        organizationId,
+        rows.map((row) => row.id),
       ),
       loadMemberDisplayNames(
         client,
@@ -211,7 +252,12 @@ export function createSupabaseTourRouteRepository(
       ),
     ]);
     return rows.map((row) =>
-      toRecord(row, metrics.get(row.name), row.created_by ? names.get(row.created_by) : undefined),
+      toRecord(
+        row,
+        metrics.get(row.name),
+        row.created_by ? names.get(row.created_by) : undefined,
+        itineraryMetrics.get(row.id),
+      ),
     );
   }
 

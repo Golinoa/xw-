@@ -12,6 +12,9 @@ import {
   CUSTOMER_ATTACHMENT_POLICY,
   FINANCE_VOUCHER_ATTACHMENT_POLICY,
   ORDER_CONTRACT_ATTACHMENT_POLICY,
+  ROUTE_COVER_ATTACHMENT_POLICY,
+  ROUTE_ITINERARY_DAY_ATTACHMENT_POLICY,
+  ROUTE_ITINERARY_ITEM_ATTACHMENT_POLICY,
   SETTLEMENT_VOUCHER_ATTACHMENT_POLICY,
 } from '@erp/contracts';
 import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract';
@@ -42,6 +45,10 @@ const permissionByEntityType = {
   supplier_image: { read: PERMISSIONS.ORDER_READ, write: PERMISSIONS.ORDER_WRITE },
   // 客户附件：能看客户的人能看附件，能改客户的人才能传/删。
   customer: { read: PERMISSIONS.CUSTOMER_READ, write: PERMISSIONS.CUSTOMER_WRITE },
+  // 线路图片：读 route.read、写 route.write；销售无 route.write 不能上传/删除线路模板图。
+  route_cover: { read: PERMISSIONS.ROUTE_READ, write: PERMISSIONS.ROUTE_WRITE },
+  route_itinerary_day: { read: PERMISSIONS.ROUTE_READ, write: PERMISSIONS.ROUTE_WRITE },
+  route_itinerary_item: { read: PERMISSIONS.ROUTE_READ, write: PERMISSIONS.ROUTE_WRITE },
 } as const;
 
 type ApiContext = Context<ApiEnvironment>;
@@ -181,7 +188,13 @@ tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), a
           ? SETTLEMENT_VOUCHER_ATTACHMENT_POLICY
           : body.entityType === 'customer'
             ? CUSTOMER_ATTACHMENT_POLICY
-            : attachmentPolicyOf(settings.data);
+            : body.entityType === 'route_cover'
+              ? ROUTE_COVER_ATTACHMENT_POLICY
+              : body.entityType === 'route_itinerary_day'
+                ? ROUTE_ITINERARY_DAY_ATTACHMENT_POLICY
+                : body.entityType === 'route_itinerary_item'
+                  ? ROUTE_ITINERARY_ITEM_ATTACHMENT_POLICY
+                  : attachmentPolicyOf(settings.data);
   if (body.byteSize > policy.maxBytes) {
     throw new ApiHttpError(
       400,

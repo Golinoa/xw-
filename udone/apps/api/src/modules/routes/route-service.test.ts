@@ -99,6 +99,7 @@ describe('tour route repository list', () => {
     const { calls } = stubFetch([
       { body: [routeRow, legacyRow], headers: { 'Content-Range': '0-1/2' } },
       { body: [{ route_name: '南美 30 天', order_count: '2', order_amount: '88000.50' }] },
+      { body: [{ route_id: ROUTE, day_count: '4', item_count: '9' }] },
       { body: [{ user_id: USER, display_name: '王经理' }] },
     ]);
     const result = await tourRouteRepository(env, 'token-abc').list({
@@ -116,7 +117,7 @@ describe('tour route repository list', () => {
     expect(params.get('organization_id')).toBe('eq.' + ORG);
     expect(params.get('deleted_at')).toBe('is.null');
     expect(params.get('select')).toBe(
-      'id,name,route_type,region,departure_city,days,is_self_group,is_active,remark,min_participants,group_deadline,group_status,created_by,created_at,updated_at',
+      'id,name,route_type,region,departure_city,days,is_self_group,is_active,remark,min_participants,group_deadline,group_status,itinerary_version,itinerary_updated_at,created_by,created_at,updated_at',
     );
     expect(params.get('order')).toBe('days.desc');
     expect(params.get('limit')).toBe('15');
@@ -128,7 +129,11 @@ describe('tour route repository list', () => {
     // 线路按名称聚合订单：orders 只存 route_name 快照。
     expect(calls[1].url).toBe('https://example.supabase.co/rest/v1/rpc/list_route_metrics');
     expect(calls[1].body).toEqual({ p_route_names: ['南美 30 天', '印加古道'] });
-    expect(calls[2].url).toBe('https://example.supabase.co/rest/v1/rpc/list_member_display_names');
+    expect(calls[2].url).toBe(
+      'https://example.supabase.co/rest/v1/rpc/list_route_itinerary_metrics',
+    );
+    expect(calls[2].body).toEqual({ p_route_ids: [ROUTE, ROUTE2] });
+    expect(calls[3].url).toBe('https://example.supabase.co/rest/v1/rpc/list_member_display_names');
 
     expect(result.total).toBe(2);
     expect(result.items[0]).toMatchObject({
@@ -145,6 +150,9 @@ describe('tour route repository list', () => {
       createdByName: '王经理',
       orderCount: 2,
       orderAmount: 88000.5,
+      itineraryDayCount: 4,
+      itineraryItemCount: 9,
+      itineraryVersion: 0,
     });
     expect(result.items[0].remark).toBeUndefined();
     // 老行：空串/null 转 undefined，缺失的 group_status 回退成 forming。
@@ -204,6 +212,7 @@ describe('tour route repository create', () => {
     const { calls } = stubFetch([
       { body: [routeRow] },
       { body: [{ route_name: '南美 30 天', order_count: 1, order_amount: 1200 }] },
+      { body: [{ route_id: ROUTE, day_count: 2, item_count: 5 }] },
       { body: [{ user_id: USER, display_name: '王经理' }] },
     ]);
     const route = await createSupabaseTourRouteRepository(env, 'token-abc').create(ORG, {
@@ -239,11 +248,18 @@ describe('tour route repository create', () => {
       createdByName: '王经理',
       orderCount: 1,
       orderAmount: 1200,
+      itineraryDayCount: 2,
+      itineraryItemCount: 5,
     });
   });
 
   it('defaults the optional columns when only a name is given', async () => {
-    const { calls } = stubFetch([{ body: [routeRow] }, { body: [] }, { body: [] }]);
+    const { calls } = stubFetch([
+      { body: [routeRow] },
+      { body: [] },
+      { body: [] },
+      { body: [] },
+    ]);
     await createSupabaseTourRouteRepository(env, 'token-abc').create(ORG, { name: '新线路' });
     expect(calls[0].body).toEqual({
       organization_id: ORG,
@@ -289,6 +305,7 @@ describe('tour route repository update', () => {
     const { calls } = stubFetch([
       { body: [routeRow] },
       { body: [{ route_name: '南美 30 天', order_count: 3, order_amount: 900 }] },
+      { body: [{ route_id: ROUTE, day_count: 3, item_count: 7 }] },
       { body: [{ user_id: USER, display_name: '王经理' }] },
     ]);
     const route = await createSupabaseTourRouteRepository(env, 'token-abc').update(ORG, ROUTE, {
@@ -326,7 +343,12 @@ describe('tour route repository update', () => {
   });
 
   it('sends only updated_at when no field is provided', async () => {
-    const { calls } = stubFetch([{ body: [routeRow] }, { body: [] }, { body: [] }]);
+    const { calls } = stubFetch([
+      { body: [routeRow] },
+      { body: [] },
+      { body: [] },
+      { body: [] },
+    ]);
     await createSupabaseTourRouteRepository(env, 'token-abc').update(ORG, ROUTE, {});
     expect(Object.keys(calls[0].body ?? {})).toEqual(['updated_at']);
   });

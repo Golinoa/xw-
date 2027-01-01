@@ -88,13 +88,20 @@ describe('GET /api/orders/:orderId/itinerary', () => {
             id: DAY_ID,
             day_index: 1,
             travel_date: '2026-12-20',
+            title: null,
+            summary: null,
             description: '抵达昆明',
             accommodation: null,
             meals: '早',
+            transport: null,
             note: null,
+            source_route_id: null,
+            source_route_version: null,
+            source_day_index: null,
           },
         ],
       },
+      { match: 'order_itinerary_items?', rows: [] },
     ]);
     const { testApp, env } = setup();
 
@@ -111,15 +118,22 @@ describe('GET /api/orders/:orderId/itinerary', () => {
           id: DAY_ID,
           dayIndex: 1,
           travelDate: '2026-12-20',
+          title: null,
+          summary: null,
           description: '抵达昆明',
           accommodation: null,
           meals: '早',
+          transport: null,
           note: null,
+          sourceRouteId: null,
+          sourceRouteVersion: null,
+          sourceDayIndex: null,
         },
       ],
+      items: [],
     });
     expect(captured[0]?.url).toBe(
-      `https://supabase.test/rest/v1/order_itinerary_days?order_id=eq.${ORDER_ID}&select=id,day_index,travel_date,description,accommodation,meals,note&order=day_index.asc`,
+      `https://supabase.test/rest/v1/order_itinerary_days?order_id=eq.${ORDER_ID}&select=id,day_index,travel_date,title,summary,description,accommodation,meals,transport,note,source_route_id,source_route_version,source_day_index&order=day_index.asc`,
     );
   });
 
@@ -173,7 +187,12 @@ describe('PUT /api/orders/:orderId/itinerary', () => {
     expect(await response.json()).toEqual({ insertedCount: 2 });
     const rpc = captured.find((request) => request.url.includes('rpc/replace_order_itinerary'));
     expect(rpc?.method).toBe('POST');
-    expect(rpc?.body).toEqual({ requested_order_id: ORDER_ID, requested_days: days });
+    expect(rpc?.body).toEqual({
+      requested_order_id: ORDER_ID,
+      requested_days: days,
+      requested_items: null,
+      requested_expected_version: null,
+    });
   });
 
   it('maps ORDER_NOT_FOUND to 404', async () => {

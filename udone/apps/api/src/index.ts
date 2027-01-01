@@ -26,6 +26,7 @@ import { orderRoutes } from './modules/orders/routes';
 import { orderAiRoutes } from './modules/order-ai/routes';
 import { supplierRoutes } from './modules/suppliers/routes';
 import { routeRoutes } from './modules/routes/routes';
+import { routeItineraryRoutes } from './modules/route-itinerary/routes';
 import { regionRoutes } from './modules/regions/routes';
 import { productCategoryRoutes } from './modules/product-categories/routes';
 import { settlementRoutes } from './modules/settlements/routes';
@@ -96,6 +97,8 @@ app.route('/', orderRoutes);
 app.route('/', supplierRoutes);
 // 线路接在供应商之后：两者都是订单引用的主数据，读顺序与依赖顺序一致。
 app.route('/', routeRoutes);
+// 线路模板行程是线路的子资源，紧随线路路由挂载；路径 /api/routes/:routeId/itinerary 不与其它固定子路径冲突。
+app.route('/', routeItineraryRoutes);
 // 地区挂在路线之后：地区是线路的基础资料（线路的 region 列直接引用地区名），
 // 挂载顺序与依赖顺序一致。它的路径只有 /api/regions 与 /api/regions/:regionId，
 // 没有固定子路径，所以不存在被 :regionId 吃掉的注册顺序问题。

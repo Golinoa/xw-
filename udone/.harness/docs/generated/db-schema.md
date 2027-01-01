@@ -3,11 +3,11 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 133
-- Tables discovered: 89
-- Functions discovered: 420
-- Indexes discovered: 139
-- RLS policies discovered: 125
+- Migration sources scanned: 137
+- Tables discovered: 93
+- Functions discovered: 433
+- Indexes discovered: 146
+- RLS policies discovered: 129
 - Triggers discovered: 17
 
 | Migration | Tables | Functions | Indexes | Policies | Triggers |
@@ -145,3 +145,7 @@
 | `20261230000001_order_ai_platform_credits.sql` | `ops.ai_provider`, `public.organization_ai_credits`, `public.organization_ai_credit_ledger` | `public.order_ai_points_per_parse`, `public.get_order_ai_credit`, `public.reserve_order_ai_credit`, `public.settle_order_ai_credit`, `public.resolve_platform_order_ai_provider`, `ops.ai_provider_view`, `ops.get_ops_ai_provider`, `ops.set_ops_ai_provider`, `ops.list_ops_ai_credits`, `ops.grant_ops_ai_credits`, `ops.list_ops_ai_credit_ledger` | `organization_ai_credit_ledger_org_created_idx` | — | — |
 | `20261230000002_admin_all_permissions.sql` | — | `public.has_permission`, `public.get_role_permissions`, `public.get_current_auth_context`, `public.set_role_permissions` | — | — | — |
 | `20261231000001_admin_self_approval.sql` | — | `public.default_approval_flow`, `public.effective_approval_flow`, `public.set_approval_flow`, `public.decide_finance_application` | — | — | — |
+| `20270101000001_route_itinerary_template.sql` | `public.route_itinerary_days`, `public.route_itinerary_items` | `public.replace_route_itinerary`, `public.list_route_itinerary_metrics` | `route_itinerary_days_org_route_idx`, `route_itinerary_days_org_client_key_idx`, `route_itinerary_items_org_route_idx` | `route_itinerary_days_select_reader`, `route_itinerary_items_select_reader` | — |
+| `20270101000002_order_itinerary_items.sql` | `public.order_itinerary_items` | `public.replace_order_itinerary`, `public.copy_route_itinerary_to_order`, `public.create_order_with_items` | `order_itinerary_items_order_idx`, `order_modify_requests_one_pending_idx` | `order_itinerary_items_select_reader` | — |
+| `20270101000003_route_attachment_entities.sql` | — | `public.tenant_attachment_required_permission`, `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment`, `public.complete_tenant_attachment`, `public.delete_tenant_attachment` | — | — | — |
+| `20270101000004_share_links.sql` | `public.share_links` | `public.create_share_link`, `public.revoke_share_link`, `public.resolve_share_link` | `share_links_entity_idx`, `share_links_expires_idx` | `share_links_select_reader` | — |

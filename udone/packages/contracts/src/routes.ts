@@ -90,6 +90,11 @@ import {
   replaceOrderItineraryResponseSchema,
 } from './order-itinerary';
 import {
+  replaceRouteItineraryRequestSchema,
+  routeItineraryParamsSchema,
+  routeItineraryResponseSchema,
+} from './route-itinerary';
+import {
   markAllNotificationsReadResponseSchema,
   markNotificationsReadRequestSchema,
   markNotificationsReadResponseSchema,
@@ -1395,6 +1400,19 @@ export const ROUTES = {
     path: '/api/routes/:routeId/restore',
     request: tourRouteParamsSchema,
     response: tourRouteRestoredResponseSchema,
+  }),
+  /** 线路模板行程（M1）：读 route.read / 写 route.write；整份覆盖 + expectedVersion 乐观锁。 */
+  getRouteItinerary: defineRoute({
+    method: 'GET',
+    path: '/api/routes/:routeId/itinerary',
+    request: routeItineraryParamsSchema,
+    response: routeItineraryResponseSchema,
+  }),
+  replaceRouteItinerary: defineRoute({
+    method: 'PUT',
+    path: '/api/routes/:routeId/itinerary',
+    request: replaceRouteItineraryRequestSchema,
+    response: routeItineraryResponseSchema,
   }),
   /**
    * 地区主数据（R-REGION-01）。四条端点合起来就是 /regions 页的整棵树：

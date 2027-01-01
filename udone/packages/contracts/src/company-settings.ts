@@ -79,7 +79,7 @@ export const companySettingsDataSchema = z
     /** 附件策略：容量、格式、每实体张数都可编辑；缺省值见 DEFAULT_ATTACHMENT_POLICY。 */
     attachmentPolicy: z
       .object({
-        maxBytes: z.number().int().min(1024).max(26_214_400).optional(),
+        maxBytes: z.number().int().min(1024).max(15 * 1024 * 1024).optional(),
         allowedTypes: z
           .array(
             z.enum([

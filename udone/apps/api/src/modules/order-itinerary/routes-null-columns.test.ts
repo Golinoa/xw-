@@ -24,8 +24,11 @@ function setup(rows: Array<Record<string, unknown>>) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init: init ?? {} });
-      return new Response(JSON.stringify(rows), {
+      const url = String(input);
+      calls.push({ url, init: init ?? {} });
+      // 行程 GET 现在并发读 days 与 items；这里的夹具只描述 days 行。
+      const body = url.includes('order_itinerary_items?') ? [] : rows;
+      return new Response(JSON.stringify(body), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -51,10 +54,16 @@ describe('GET order itinerary day columns', () => {
         id: '7f6d5a4b-3c2d-4e1f-8a9b-0c1d2e3f4a5b',
         day_index: 2,
         travel_date: null,
+        title: null,
+        summary: null,
         description: '自由活动',
         accommodation: null,
         meals: null,
+        transport: null,
         note: null,
+        source_route_id: null,
+        source_route_version: null,
+        source_day_index: null,
       },
     ]);
 
@@ -71,12 +80,19 @@ describe('GET order itinerary day columns', () => {
           id: '7f6d5a4b-3c2d-4e1f-8a9b-0c1d2e3f4a5b',
           dayIndex: 2,
           travelDate: null,
+          title: null,
+          summary: null,
           description: '自由活动',
           accommodation: null,
           meals: null,
+          transport: null,
           note: null,
+          sourceRouteId: null,
+          sourceRouteVersion: null,
+          sourceDayIndex: null,
         },
       ],
+      items: [],
     });
   });
 
@@ -86,10 +102,16 @@ describe('GET order itinerary day columns', () => {
         id: '7f6d5a4b-3c2d-4e1f-8a9b-0c1d2e3f4a5b',
         day_index: 1,
         travel_date: '2026-12-20',
+        title: '抵达昆明',
+        summary: '接机入住',
         description: '抵达昆明',
         accommodation: '昆明花之城酒店',
         meals: '晚',
+        transport: '专车',
         note: '接机 18:00',
+        source_route_id: null,
+        source_route_version: 2,
+        source_day_index: 1,
       },
     ]);
 
@@ -106,12 +128,19 @@ describe('GET order itinerary day columns', () => {
           id: '7f6d5a4b-3c2d-4e1f-8a9b-0c1d2e3f4a5b',
           dayIndex: 1,
           travelDate: '2026-12-20',
+          title: '抵达昆明',
+          summary: '接机入住',
           description: '抵达昆明',
           accommodation: '昆明花之城酒店',
           meals: '晚',
+          transport: '专车',
           note: '接机 18:00',
+          sourceRouteId: null,
+          sourceRouteVersion: 2,
+          sourceDayIndex: 1,
         },
       ],
+      items: [],
     });
   });
 });

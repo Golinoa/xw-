@@ -222,6 +222,8 @@ const dateOrderIssue = {
 export const createOrderRequestSchema = z
   .object({
     ...orderFieldsShape,
+    /** 来源线路 id：服务端在建单同一事务内快照模板行程（owner 决策 1，方案 B）。 */
+    routeId: z.uuid().nullable().optional(),
     receivables: z.array(receivableLineInputSchema).max(50),
     payables: z.array(payableLineInputSchema).max(50),
   })

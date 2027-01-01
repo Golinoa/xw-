@@ -15,12 +15,43 @@ export const TENANT_ATTACHMENT_ENTITY_TYPES = [
   'supplier_image',
   /** 客户详情里的证件/合同扫描件。权限走客户域（customer.read / customer.write）。 */
   'customer',
+  /** 线路封面（entity_id = routes.id）。权限走线路域（route.read / route.write）。 */
+  'route_cover',
+  /** 模板每日配图（entity_id = route_itinerary_days.client_key，不是 day.id）。 */
+  'route_itinerary_day',
+  /** 模板单项配图（entity_id = route_itinerary_items.id，M4 后置）。 */
+  'route_itinerary_item',
 ] as const;
 
 export const tenantAttachmentEntityTypeSchema = z.enum(TENANT_ATTACHMENT_ENTITY_TYPES);
 export type TenantAttachmentEntityType = z.infer<typeof tenantAttachmentEntityTypeSchema>;
 
-export const TENANT_ATTACHMENT_MAX_BYTES = 26_214_400;
+/** 与数据库 create_tenant_attachment 硬上限、公司设置上限统一为 15MB（M11）。 */
+export const TENANT_ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
+
+/** 线路图片白名单（只收图片）。 */
+const ROUTE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+
+/** 线路封面：每条线路只允许 1 张（不吃租户统一附件策略，M10）。 */
+export const ROUTE_COVER_ATTACHMENT_POLICY = {
+  allowedTypes: ROUTE_IMAGE_TYPES,
+  maxBytes: 15 * 1024 * 1024,
+  maxPerEntity: 1,
+} as const;
+
+/** 模板每日配图：每天最多 6 张（M10）。 */
+export const ROUTE_ITINERARY_DAY_ATTACHMENT_POLICY = {
+  allowedTypes: ROUTE_IMAGE_TYPES,
+  maxBytes: 15 * 1024 * 1024,
+  maxPerEntity: 6,
+} as const;
+
+/** 模板单项配图（M4 后置）。 */
+export const ROUTE_ITINERARY_ITEM_ATTACHMENT_POLICY = {
+  allowedTypes: ROUTE_IMAGE_TYPES,
+  maxBytes: 15 * 1024 * 1024,
+  maxPerEntity: 6,
+} as const;
 
 /**
  * 合同附件不吃公司配置里的「附件策略」。

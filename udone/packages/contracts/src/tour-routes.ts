@@ -48,6 +48,14 @@ export const tourRouteSchema = z.object({
   orderCount: z.number().int().min(0).default(0),
   /** 订单金额合计：这些订单的应收总额之和。 */
   orderAmount: z.number().min(0).default(0),
+  /** 模板行程天数（列表「行程」徽标用）；老夹具缺字段时默认 0。 */
+  itineraryDayCount: z.number().int().min(0).optional(),
+  /** 模板行程项数。 */
+  itineraryItemCount: z.number().int().min(0).optional(),
+  /** 模板行程版本（仅行程内容变更时 +1）。 */
+  itineraryVersion: z.number().int().min(0).optional(),
+  /** 最近一次模板行程内容保存时间；从未配置时缺省。 */
+  itineraryUpdatedAt: z.string().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

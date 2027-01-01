@@ -29,6 +29,7 @@ export * from './orders';
 export * from './order-modify-requests';
 export * from './order-calendar';
 export * from './order-itinerary';
+export * from './route-itinerary';
 export * from './ops';
 export * from './organizations';
 export * from './pagination';

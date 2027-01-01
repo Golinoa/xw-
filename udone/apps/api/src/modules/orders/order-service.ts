@@ -299,6 +299,8 @@ export interface OrderWriteInput {
    */
   guideId?: string | null;
   routeName?: string | null;
+  /** 来源线路 id：仅创建时透传给 create_order_with_items，在同事务内快照模板行程。 */
+  routeId?: string | null;
   departureDate?: string | null;
   returnDate?: string | null;
   /** 团号来源：国家代码与类别代码。三者齐备时由创建函数自动生成团号。 */
@@ -1370,7 +1372,7 @@ export function createSupabaseOrderRepository(
         newId = await client.rest<string | null>('rpc/create_order_with_items', {
           method: 'POST',
           organizationId,
-          body: rpcBody(input),
+          body: { ...rpcBody(input), requested_route_id: input.routeId ?? null },
         });
       } catch (cause) {
         // 函数用 23503 报「客户或供应商不属于本组织」，PostgREST 会转成 409。
