@@ -612,6 +612,7 @@
     "edit": "Edit",
     "loading": "Loading…",
     "lookupPartialFailed": "Some options failed to load ({count} loaded, others may be missing). Retry is available.",
+    "lookupPagingAbnormal": "Server paging is abnormal: only {count} items were loaded, others may be missing. Retry or contact an administrator.",
     "lookupTruncated": "Too many options: only the first {count} are shown. Narrow the list by keyword."
   },
   "orders": {

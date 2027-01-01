@@ -19,6 +19,7 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import {
   fetchAllPagesDetailed,
+  lookupTruncatedMessageKey,
   partialItemsOf,
 } from '#/views/trade/order/lookup-options';
 
@@ -193,7 +194,10 @@ async function loadOptions(): Promise<void> {
     .then((result) => {
       supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
       if (result.truncated) {
-        lookupNotices.suppliers = $t('shell.common.lookupTruncated', { count: result.items.length });
+        lookupNotices.suppliers = $t(
+          lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+          { count: result.items.length },
+        );
       }
     })
     .catch((error_) => {
@@ -241,9 +245,10 @@ async function loadOptions(): Promise<void> {
     .then((routeResult) => {
       pushRoutes(routeResult.items);
       if (routeResult.truncated) {
-        lookupNotices.routes = $t('shell.common.lookupTruncated', {
-          count: routeResult.items.length,
-        });
+        lookupNotices.routes = $t(
+          lookupTruncatedMessageKey(routeResult) ?? 'shell.common.lookupTruncated',
+          { count: routeResult.items.length },
+        );
       }
     })
     .catch((error_) => {

@@ -22,7 +22,7 @@ import { useAuthStore } from '#/store';
 
 import AttachmentPanel from '../../finance/attachment-panel.vue';
 import FinanceApplicationFormModal from '../../finance/finance-application-form-modal.vue';
-import { fetchAllPagesDetailed, partialItemsOf } from './lookup-options';
+import { fetchAllPagesDetailed, lookupTruncatedMessageKey, partialItemsOf } from './lookup-options';
 import {
   availableOrderActions,
   isEditable,
@@ -228,12 +228,15 @@ async function loadSettlements(order: OrderDetail, seq: number) {
       // 这里只做结算方式匹配（订单里出现过的 supplierId），不渲染下拉列表；
       // 但截断/分页异常必须显式消费，不能默默丢弃：挂一条非阻塞提示，便于排查
       // 「某个供应商的结算方式不显示」是数据没取全而不是没配置。
+      // 分页异常（duplicate_page/total_mismatch）用「分页异常」文案，超过上限（page_limit）用「选项过多」文案。
       settlementLookupNotice.value =
-        result.reason === 'duplicate_page'
+        result.reason === 'duplicate_page' || result.reason === 'total_mismatch'
           ? $t('business-orders.detail.settlementLookupIncomplete', {
               count: result.items.length,
             })
-          : $t('shell.common.lookupTruncated', { count: result.items.length });
+          : $t(lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated', {
+              count: result.items.length,
+            });
     }
   } catch (error_) {
     // 中途失败也保留已成功页里能匹配到的结算方式；这只是备注附加信息，不影响订单主体。
@@ -284,6 +287,9 @@ async function load(orderId: string) {
   const seq = ++requestSeq;
   loading.value = detail.value === null;
   error.value = '';
+  // 切换/重新加载时先清掉上一单的结算方式提示与映射，避免在新 getOrder 返回前短暂显示旧提示（M2）。
+  settlementLookupNotice.value = '';
+  settlementById.value = {};
   try {
     const result = await authStore.api.call('getOrder', {
       params: { orderId },
@@ -327,6 +333,9 @@ watch(
       logs.value = [];
       logsError.value = '';
       applyPickerKind.value = '';
+      // 关闭时清掉上一单的结算方式提示与数据，避免重开另一单时短暂显示旧提示（M2）。
+      settlementLookupNotice.value = '';
+      settlementById.value = {};
       return;
     }
     if (!orderId) return;

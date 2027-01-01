@@ -23,6 +23,7 @@ import {
   fetchAllPagesDetailed,
   LOOKUP_MAX_PAGES,
   LOOKUP_PAGE_SIZE,
+  lookupTruncatedMessageKey,
   partialItemsOf,
 } from '#/views/trade/order/lookup-options';
 
@@ -206,9 +207,10 @@ async function load() {
         const result = await fetchAllPagesDetailed(routePageLoader());
         collected = result.items;
         if (result.truncated) {
-          lookupWarning.value = $t('shell.common.lookupTruncated', {
-            count: result.items.length,
-          });
+          lookupWarning.value = $t(
+            lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+            { count: result.items.length },
+          );
         }
       } catch (error_) {
         const partial = partialItemsOf<TourRoute>(error_);
@@ -569,7 +571,11 @@ async function openStats() {
     const result = await fetchAllPagesDetailed(routePageLoader());
     stats.value = selfGroupStats(result.items);
     if (result.truncated) {
-      message.warning($t('shell.common.lookupTruncated', { count: result.items.length }));
+      message.warning(
+        $t(lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated', {
+          count: result.items.length,
+        }),
+      );
     }
   } catch (error) {
     stats.value = selfGroupStats([]);

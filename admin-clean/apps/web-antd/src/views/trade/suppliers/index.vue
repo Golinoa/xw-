@@ -22,6 +22,7 @@ import { useAuthStore } from '#/store';
 import AttachmentPanel from '#/views/finance/attachment-panel.vue';
 import {
   fetchAllPagesDetailed,
+  lookupTruncatedMessageKey,
   partialItemsOf,
 } from '#/views/trade/order/lookup-options';
 
@@ -163,9 +164,10 @@ async function load() {
         );
         collected = result.items;
         if (result.truncated) {
-          lookupWarning.value = $t('shell.common.lookupTruncated', {
-            count: result.items.length,
-          });
+          lookupWarning.value = $t(
+            lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+            { count: result.items.length },
+          );
         }
       } catch (error_) {
         // 中途失败时保留已成功页，否则此前多页请求等于白拉；0 条时仍走下方整体错误态。

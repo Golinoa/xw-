@@ -42,6 +42,22 @@ export type LookupTruncatedReason =
   | 'page_limit'
   | 'total_mismatch';
 
+/**
+ * 面向用户的提示文案 key 选择（zh/en 同键）：
+ * - page_limit → `lookupTruncated`：选项超过上限（仅显示前 N 条，请用关键词缩小范围）；
+ * - duplicate_page / total_mismatch → `lookupPagingAbnormal`：服务端分页异常（还有数据没取到），
+ *   不能提示成「选项过多」，否则误导用户以为缩小关键词即可。
+ * 未截断或 reason 缺失时返回 null（调用方不提示）。
+ */
+export function lookupTruncatedMessageKey(
+  result: Pick<FetchAllPagesResult<unknown>, 'reason' | 'truncated'>,
+): 'shell.common.lookupPagingAbnormal' | 'shell.common.lookupTruncated' | null {
+  if (!result.truncated) return null;
+  return result.reason === 'duplicate_page' || result.reason === 'total_mismatch'
+    ? 'shell.common.lookupPagingAbnormal'
+    : 'shell.common.lookupTruncated';
+}
+
 export interface FetchAllPagesResult<T> {
   items: T[];
   /** 还有数据没拿到：调用方必须提示用户（「仅显示前 N 条，请用关键词搜索缩小范围」）。 */
@@ -90,14 +106,17 @@ function defaultKey<T>(item: T): string {
  * 逐页拉全，并返回是否因绝对安全上限被截断。
  *
  * 终止/继续规则（有意不把 total 当唯一判据）：
- * - 本页为空：结束，按「已收条数 vs total」判是否截断；
+ * - 本页为空：结束，按「已收条数 vs 曾见过的最大 total」判是否截断（total_mismatch）；
  * - 整页都是已见过的 key（服务端忽略 page 参数重复返回同一页）：立即结束，避免拼出重复数据；
- *   同时这是「服务端分页异常」而不是「已经取完」—— 只要 total 说还有没拿到的数据，
- *   必须标记 truncated=true（reason=duplicate_page），否则数据静默丢失、页面也不提示；
- * - 本页不足 pageSize：若已收条数已覆盖 total 则结束，否则继续翻一页确认（防止首屏 total 偏小）；
+ *   同时这是「服务端分页异常」而不是「已经取完」—— 只要 total 说还有没拿到的数据、或 total 缺失
+ *   无法确认已取全，必须标记 truncated=true（reason=duplicate_page），否则数据静默丢失、页面也不提示；
+ * - 本页不足 pageSize：若已收条数已覆盖本页 total（且本页 total 不是归零抖动）则结束，否则继续翻一页确认（防止首屏 total 偏小）；
  * - 本页满 pageSize：无论 total 多少都继续下一页（total 可能滞后/偏小）；
- * - 跑到 maxPages 仍为满页：只有当「已收条数 < total」或「最后一页仍是满页、可能还有下一页」时
- *   才返回 truncated=true（reason=page_limit）；恰好 maxPages × pageSize 条且 total 相符不算截断。
+ * - 跑到 maxPages：若「已收条数 < 曾见过的最大 total」、或 total 始终缺失、或末页满页但最新 total 明显
+ *   小于已收（total 少报）、或末页满页但去重后增量不足一页（与前页重叠），返回 truncated=true
+ *   （reason=page_limit）；恰好 maxPages × pageSize 条且 total 相符（已知且被已收条数覆盖、末页无重叠）不算截断。
+ * - reportedTotal 只增不减（曾见过的最大有限 total），lastTotal 为最新有限 total（归零抖动不覆盖）；
+ *   某页把 total 归零/缺失不能覆盖之前可信的 total，而 total 正常缩小（500→150）也不误报。
  *
  * 代价：串行翻页最多 maxPages 次请求（默认 100 次），10000 条选项时首屏要等 100 个往返。
  * 这里不做并发预取：单次 load 之间可能失败/截断，并发会把「失败时保留已成功页」的 partial 语义
@@ -113,8 +132,23 @@ export async function fetchAllPagesDetailed<T>(
   const keyOf = options.getKey ?? defaultKey;
   const collected: T[] = [];
   const seen = new Set<string>();
-  /** 服务端最近一次报告的 total；用于「已收条数 < total」判断是否还有没拿到的数据。 */
+  /**
+   * 曾见过的最大的有限 total（只增不减）。用于判断「服务端是否说过还有没拿到的数据」：
+   * 某一页把 total 归零/缺失（抖动、统计异常）不能覆盖之前可信的 total，否则截断会被吞掉；
+   * 而 total 缩小（如 500→150，服务端重新统计）也不应误报——所以「是否已取全」用最大值判，
+   * 「是否超过上限」另用最新值 lastTotal 判（见末尾）。
+   */
   let reportedTotal = 0;
+  /** 最近一次返回的有限 total（允许缩小）。只用于跑满 maxPages 时判断「total 少报」。 */
+  let lastTotal = 0;
+  /** 本页 total 是否为 0 抖动（服务端归零）：归零时不覆盖 lastTotal，并禁止短页提前判定已取全。 */
+  let totalWasReset = false;
+  /** 是否至少有一页返回了有限 total；total 缺失时无法确认是否取全，需保守判截断。 */
+  let totalKnown = false;
+  /** 最后一页实际返回的条数（去重前）。用来判断跑满 maxPages 时是否「仍为满页」。 */
+  let lastPageCount = 0;
+  /** 最后一页去重后新增的条数。满页但增量为 0/不足一页 = 末页与前页重叠。 */
+  let addedOnLastPage = 0;
 
   const finish = (
     reason: LookupTruncatedReason | null,
@@ -124,7 +158,7 @@ export async function fetchAllPagesDetailed<T>(
     reason,
   });
 
-  /** 没触发任何异常终止时，按「已收条数 < 服务端 total」兜底判断有没有漏数据。 */
+  /** 没触发任何异常终止时，按「已收条数 < 曾见过的最大 total」兜底判断有没有漏数据。 */
   const finishByTotal = (): FetchAllPagesResult<T> =>
     finish(collected.length < reportedTotal ? 'total_mismatch' : null);
 
@@ -135,8 +169,21 @@ export async function fetchAllPagesDetailed<T>(
     } catch (error_) {
       throw new LookupFetchError(error_, [...collected]);
     }
-    if (Number.isFinite(result.total)) reportedTotal = result.total;
+    const total = result.total;
+    totalWasReset = false;
+    if (typeof total === 'number' && Number.isFinite(total)) {
+      totalKnown = true;
+      // 归零视为「抖动/统计异常」：已经见过正数 total 时不再用 0 覆盖 lastTotal，
+      // 否则末页满页 + total 归零会被误判成「恰好整页」而漏报 page_limit。
+      if (total === 0 && lastTotal > 0) {
+        totalWasReset = true;
+      } else {
+        lastTotal = total;
+      }
+      if (total > reportedTotal) reportedTotal = total;
+    }
     const items = result.items;
+    lastPageCount = items.length;
     if (items.length === 0) return finishByTotal();
 
     let added = 0;
@@ -147,26 +194,43 @@ export async function fetchAllPagesDetailed<T>(
       collected.push(item);
       added += 1;
     }
+    addedOnLastPage = added;
     if (added === 0) {
       // 整页重复 = 服务端分页异常（offset 没前进 / 忽略 page 参数），不是「已经取完」。
-      // 服务端 total 说还有没拿到的数据时，必须明确标截断，否则调用页面不会提示、数据静默丢失。
+      // 只有 total 已知且明确覆盖已收条数（collected >= total）时才认为已取完；
+      // total 缺失、归零/抖动、或 collected < total 时一律标 duplicate_page，避免数据静默丢失。
       return finish(
-        collected.length < reportedTotal ? 'duplicate_page' : null,
+        !totalKnown || collected.length < reportedTotal || lastTotal <= 0
+          ? 'duplicate_page'
+          : null,
       );
     }
 
     if (items.length < pageSize) {
-      if (collected.length >= reportedTotal) return finish(null);
+      // 短页：已收条数覆盖 total 即停（total 缩小 500→150 时 collected(150) >= 150，不误报）；
+      // 但本页 total 归零（抖动）时不能确认已取全，继续翻一页确认，翻到空页/重复页再按兜底判截断。
+      // total 全程缺失时仍按「collected >= reportedTotal(0)」停，避免空 total 导致多翻一页（原行为）。
+      // 注意：这里的比较对象是「本页 total」（lastTotal），total 缩小后以最新值覆盖，而不是历史上更大的值。
+      if (collected.length >= lastTotal && !totalWasReset) return finish(null);
       continue;
     }
     // 满页：继续下一页；只有循环自然结束（达到 maxPages）才判断是否截断。
   }
 
-  // 跑满 maxPages：只有「已收 < total」或「最后一页仍满页（可能还有下一页）」才算截断。
-  // 恰好 maxPages × pageSize 条且 total 相符时数据已全，不误报。
+  // 跑满 maxPages：判截断的条件：
+  // - 已收 < 曾见过的最大 total（total 说还有剩余）；
+  // - total 不可信（全程缺失）；
+  // - 末页是满页，但最新 total 明显小于已收（total 少报/失真，例如一直报 100），
+  //   无法确认「恰好整页」是否就是边界 → 保守标 page_limit；
+  // - 末页原始满页但去重后增量不足一页：末页与前页重叠，边界处可能有漏项 → 保守标 page_limit。
+  // 恰好 maxPages × pageSize 条且 total 相符（已收 === total 且末页无重叠）→ 不误报。
+  const lastPageWasFull = lastPageCount === pageSize;
+  const lastPageWasDeduplicated = lastPageWasFull && addedOnLastPage < pageSize;
   return finish(
     collected.length < reportedTotal ||
-      collected.length % pageSize === 0
+      !totalKnown ||
+      (lastPageWasFull && lastTotal < collected.length) ||
+      lastPageWasDeduplicated
       ? 'page_limit'
       : null,
   );

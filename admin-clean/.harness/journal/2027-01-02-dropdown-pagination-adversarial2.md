@@ -8,7 +8,7 @@
   - 整页重复（服务端 offset 未前进 / 忽略 page 参数）时，只要 `collected.length < reportedTotal`，返回 `truncated=true, reason='duplicate_page'` —— 分页异常必须让页面照常提示「仅显示前 N 条，请用关键词搜索」，不再静默丢数据。
   - 空页终止与短页终止后，按「已收条数 < 服务端最近一次 total」兜底：`truncated=true, reason='total_mismatch'`。禁止在 total 明显大于已收条数时返回 `truncated=false`。
   - 短页终止（`items.length < pageSize`）仍按 total 覆盖判断，不因本次修改误报：`collected >= reportedTotal` 时 `truncated=false`。
-- **S1**：跑到 `maxPages` 后不再无条件 `truncated=true`：只有「已收条数 < total」或「最后一页仍满页（`collected % pageSize === 0`，可能还有下一页）」才标 `page_limit`；恰好 10000 条且 total=10000 时 `truncated=false`。
+- **S1**：跑到 `maxPages` 后不再无条件 `truncated=true`；当时的实现以「已收条数 < total」或「末页仍满页（`collected % pageSize === 0`）」判 `page_limit`。**该写法在恰好 10000 条（100 满页，total=10000）时恒为 true，仍会误报 truncated=true——与「恰好 10000 条且 total 相符不误报」的承诺矛盾，属第三轮复核 B1，已在下一轮修复（见 `2027-01-02-dropdown-pagination-adversarial3.md`）。**
 - **S2**：`order-detail-drawer.vue` 的 `loadSettlements` 显式消费 `truncated`：新增 `settlementLookupNotice` 状态 + 应付区块内 `detail-settlement-lookup-notice` 非阻塞提示（`duplicate_page` 用新文案 `business-orders.detail.settlementLookupIncomplete`，其余用 `lookupTruncated`；部分失败用 `lookupPartialFailed`）；同时中英文 locale 同步新增该 key。
 - **S3**：多数据源共用提示字符串的页面改为按数据源分字段、computed 合并展示（`'；'` 连接）：
   - `statistics/index.vue`：`lookupNotices = reactive({ routes, suppliers })` → `lookupWarning` computed；
@@ -16,6 +16,7 @@
   - `orders/create/index.vue`：`lookupNotices = reactive({ routes, suppliers })` → `lookupFailed` computed。
 - **S4**：在 `lookup-options.ts` 注释里写清串行 100 页的代价与取舍（不做并发预取：会破坏「部分失败仍保留已成功页」的 partial 语义；正常应在服务端提供带关键词的下拉搜索）。并把互不依赖的主数据改为并行：统计页 `supplierTask`/`sourceTask`/`memberTask`/`routeTask` 同时发起后 `Promise.allSettled`；编辑弹窗新增 `loadLookups()` 并行发起 guides/routes/suppliers；新建订单页新增 `loadLookups()` 并行发起 routes/suppliers。每路内部仍逐页串行，互不影响。
 - 二轮对抗测试 `lookup-options.adversarial2.test.ts` 的 4 个探针按 P1 新契约更新断言（原「整页重复/空页 + total 偏大 → truncated=false」的断言正是 P1 证据，改为期望 `true` + 对应 `reason`），并新增「短页 + total 恰好等于已收 + 下一页空 → 不误报」探针。其余断言未动。
+- 注意：当时 `adversarial2` 中「恰好 10000 条」探针仍断言 `truncated=true`（与 S1 承诺矛盾），已在第三轮修复时按 S1 契约改为 `truncated=false`。
 
 ## 验证
 

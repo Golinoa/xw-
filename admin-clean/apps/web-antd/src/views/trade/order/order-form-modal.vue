@@ -44,6 +44,7 @@ import { useCustomerOptions } from './customer-options';
 import {
   fetchAllPagesDetailed,
   type LookupOption,
+  lookupTruncatedMessageKey,
   optionsWithPins,
   partialItemsOf,
 } from './lookup-options';
@@ -164,7 +165,10 @@ async function loadGuides() {
       value: guide.id,
     }));
     if (result.truncated) {
-      lookupNotices.guides = $t('shell.common.lookupTruncated', { count: result.items.length });
+      lookupNotices.guides = $t(
+        lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+        { count: result.items.length },
+      );
     }
   } catch (error_) {
     const partial = partialItemsOf<Guide>(error_);
@@ -188,7 +192,10 @@ async function loadRoutes() {
     );
     routeBaseOptions.value = result.items.map((item) => ({ label: item.name, value: item.name }));
     if (result.truncated) {
-      lookupNotices.routes = $t('shell.common.lookupTruncated', { count: result.items.length });
+      lookupNotices.routes = $t(
+        lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+        { count: result.items.length },
+      );
     }
   } catch (error_) {
     const partial = partialItemsOf<{ name: string }>(error_);
@@ -212,7 +219,10 @@ async function loadSuppliers() {
     );
     supplierBaseOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
     if (result.truncated) {
-      lookupNotices.suppliers = $t('shell.common.lookupTruncated', { count: result.items.length });
+      lookupNotices.suppliers = $t(
+        lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+        { count: result.items.length },
+      );
     }
   } catch (error_) {
     const partial = partialItemsOf<{ id: string; name: string }>(error_);

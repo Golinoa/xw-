@@ -113,7 +113,7 @@ describe('对抗（二轮）：终止规则在 total 异常下的行为', () => 
     expect(fetchPage).toHaveBeenCalledTimes(1);
   });
 
-  it('【期望·失败即漏修】短页 + total 偏大 + 第 2 页全是已见项（offset 未前进）但 total 说还有 100 条：整页重复即停、不报 truncated，后续数据静默丢失', async () => {
+  it('【已修】短页 + total 偏大 + 第 2 页全是已见项（offset 未前进）：整页重复即停并标 duplicate_page，不再静默截断', async () => {
     const all = range(1, 200);
     const fetchPage = vi.fn(async (page: number) => {
       if (page === 1) return { items: all.slice(0, 99), total: 200 };
@@ -175,7 +175,7 @@ describe('对抗（二轮）：重复页 / 部分重复页 / 服务端忽略 pag
 });
 
 describe('对抗（二轮）：10000 / 10001 条与 truncated 判定', () => {
-  it('【现状】恰好 10000 条（100 页满页，total=10000）：truncated=true（误报？）', async () => {
+  it('恰好 10000 条（100 页满页，total=10000）：total 相符，truncated=false（S1 契约）', async () => {
     const all = range(1, 10_000);
     const fetchPage = vi.fn(async (page: number, pageSize: number) => ({
       items: all.slice((page - 1) * pageSize, page * pageSize),
@@ -184,8 +184,9 @@ describe('对抗（二轮）：10000 / 10001 条与 truncated 判定', () => {
     const result = await fetchAllPagesDetailed(fetchPage);
     expect(result.items).toHaveLength(10_000);
     expect(fetchPage).toHaveBeenCalledTimes(LOOKUP_MAX_PAGES);
-    // 数据其实已全（collected >= total），但循环自然结束仍标 truncated=true
-    expect(result.truncated).toBe(true);
+    // 数据其实已全（collected >= total 且 total 已知）：恰好 100 满页不算截断（S1 契约升级）。
+    expect(result.truncated).toBe(false);
+    expect(result.reason).toBeNull();
   });
 
   it('10001 条：第 101 页起被丢弃，truncated=true', async () => {

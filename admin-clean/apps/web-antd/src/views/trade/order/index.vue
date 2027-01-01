@@ -27,7 +27,11 @@ import { useAuthStore } from '#/store';
 
 import { flattenRegionRecords } from '../../regions/regions-display';
 import { useCustomerOptions } from './customer-options';
-import { fetchAllPagesDetailed, partialItemsOf } from './lookup-options';
+import {
+  fetchAllPagesDetailed,
+  lookupTruncatedMessageKey,
+  partialItemsOf,
+} from './lookup-options';
 import OrderDetailDrawer from './order-detail-drawer.vue';
 import {
   csvDocument,
@@ -506,9 +510,10 @@ async function loadFilterOptions() {
         );
         supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
         if (result.truncated) {
-          filterLookupNotices.suppliers = $t('shell.common.lookupTruncated', {
-            count: result.items.length,
-          });
+          filterLookupNotices.suppliers = $t(
+            lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+            { count: result.items.length },
+          );
         }
       } catch (error_) {
         const partial = partialItemsOf<Supplier>(error_);
@@ -582,9 +587,10 @@ async function loadFilterOptions() {
         );
         applyRoutes(result.items);
         if (result.truncated) {
-          filterLookupNotices.routes = $t('shell.common.lookupTruncated', {
-            count: result.items.length,
-          });
+          filterLookupNotices.routes = $t(
+            lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+            { count: result.items.length },
+          );
         }
       } catch (error_) {
         const partial = partialItemsOf<TourRoute>(error_);

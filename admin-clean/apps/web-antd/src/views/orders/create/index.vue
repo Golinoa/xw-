@@ -49,6 +49,7 @@ import { useAuthStore } from '#/store';
 import { useCustomerOptions } from '#/views/trade/order/customer-options';
 import {
   fetchAllPagesDetailed,
+  lookupTruncatedMessageKey,
   partialItemsOf,
 } from '#/views/trade/order/lookup-options';
 
@@ -865,7 +866,10 @@ async function loadRoutes() {
       routeType: item.routeType,
     }));
     if (result.truncated) {
-      lookupNotices.routes = $t('shell.common.lookupTruncated', { count: items.length });
+      lookupNotices.routes = $t(
+        lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+        { count: items.length },
+      );
     }
   } catch (error_) {
     const partial = partialItemsOf<{
@@ -905,7 +909,10 @@ async function loadSuppliers() {
     );
     supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
     if (result.truncated) {
-      lookupNotices.suppliers = $t('shell.common.lookupTruncated', { count: result.items.length });
+      lookupNotices.suppliers = $t(
+        lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+        { count: result.items.length },
+      );
     }
   } catch (error_) {
     const partial = partialItemsOf<{ id: string; name: string }>(error_);

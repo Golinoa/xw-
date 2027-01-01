@@ -16,6 +16,7 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import {
   fetchAllPagesDetailed,
+  lookupTruncatedMessageKey,
   partialItemsOf,
 } from '#/views/trade/order/lookup-options';
 
@@ -131,7 +132,9 @@ async function loadSuppliers() {
     );
     suppliers.value = asMap(result.items);
     supplierFailed.value = result.truncated
-      ? $t('shell.common.lookupTruncated', { count: result.items.length })
+      ? $t(lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated', {
+          count: result.items.length,
+        })
       : '';
   } catch (error_) {
     // 供应商目录失败不影响资源主体：联系人列退化成「—」，已成功页仍保留联系方式，

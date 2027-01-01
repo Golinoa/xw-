@@ -15,6 +15,7 @@ import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import {
   fetchAllPagesDetailed,
+  lookupTruncatedMessageKey,
   partialItemsOf,
 } from '#/views/trade/order/lookup-options';
 
@@ -115,9 +116,10 @@ async function loadGuides() {
     );
     guides.value = result.items;
     if (result.truncated) {
-      guideLookupWarning.value = $t('shell.common.lookupTruncated', {
-        count: result.items.length,
-      });
+      guideLookupWarning.value = $t(
+        lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
+        { count: result.items.length },
+      );
     }
   } catch (error_) {
     if (error_ instanceof ApiClientError && error_.status === 403) {
