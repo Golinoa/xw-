@@ -120,6 +120,10 @@ const guideOptions = computed(() =>
 
 /** 下拉部分失败/截断的非阻塞提示；每类选项独立记录，成功的一类不会把失败的一类洗掉。 */
 const lookupNotices = reactive({ guides: '', routes: '', suppliers: '' });
+/** 三类下拉各自的请求序号：重复打开/重试时，慢返回的旧响应不能覆盖新一轮的选项与提示。 */
+let guidesLookupSeq = 0;
+let routesLookupSeq = 0;
+let suppliersLookupSeq = 0;
 const lookupWarning = computed(() =>
   [lookupNotices.guides, lookupNotices.routes, lookupNotices.suppliers]
     .filter(Boolean)
@@ -152,6 +156,7 @@ function loadLookups() {
  * 任一页失败时保留已成功页（LookupFetchError.partial），不清空整个下拉。
  */
 async function loadGuides() {
+  const seq = ++guidesLookupSeq;
   guidesLoading.value = true;
   lookupNotices.guides = '';
   try {
@@ -160,6 +165,7 @@ async function loadGuides() {
         body: { order: 'asc', page, pageSize, sort: 'name', status: 'active' },
       }),
     );
+    if (seq !== guidesLookupSeq) return;
     guideBaseOptions.value = result.items.map((guide: Guide) => ({
       label: guide.name,
       value: guide.id,
@@ -171,17 +177,19 @@ async function loadGuides() {
       );
     }
   } catch (error_) {
+    if (seq !== guidesLookupSeq) return;
     const partial = partialItemsOf<Guide>(error_);
     if (partial.length > 0) {
       guideBaseOptions.value = partial.map((guide) => ({ label: guide.name, value: guide.id }));
     }
     lookupNotices.guides = noticeOfFailure(error_, partial);
   } finally {
-    guidesLoading.value = false;
+    if (seq === guidesLookupSeq) guidesLoading.value = false;
   }
 }
 
 async function loadRoutes() {
+  const seq = ++routesLookupSeq;
   routesLoading.value = true;
   lookupNotices.routes = '';
   try {
@@ -190,6 +198,7 @@ async function loadRoutes() {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
+    if (seq !== routesLookupSeq) return;
     routeBaseOptions.value = result.items.map((item) => ({ label: item.name, value: item.name }));
     if (result.truncated) {
       lookupNotices.routes = $t(
@@ -198,17 +207,19 @@ async function loadRoutes() {
       );
     }
   } catch (error_) {
+    if (seq !== routesLookupSeq) return;
     const partial = partialItemsOf<{ name: string }>(error_);
     if (partial.length > 0) {
       routeBaseOptions.value = partial.map((item) => ({ label: item.name, value: item.name }));
     }
     lookupNotices.routes = noticeOfFailure(error_, partial);
   } finally {
-    routesLoading.value = false;
+    if (seq === routesLookupSeq) routesLoading.value = false;
   }
 }
 
 async function loadSuppliers() {
+  const seq = ++suppliersLookupSeq;
   suppliersLoading.value = true;
   lookupNotices.suppliers = '';
   try {
@@ -217,6 +228,7 @@ async function loadSuppliers() {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
+    if (seq !== suppliersLookupSeq) return;
     supplierBaseOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
     if (result.truncated) {
       lookupNotices.suppliers = $t(
@@ -225,13 +237,14 @@ async function loadSuppliers() {
       );
     }
   } catch (error_) {
+    if (seq !== suppliersLookupSeq) return;
     const partial = partialItemsOf<{ id: string; name: string }>(error_);
     if (partial.length > 0) {
       supplierBaseOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
     }
     lookupNotices.suppliers = noticeOfFailure(error_, partial);
   } finally {
-    suppliersLoading.value = false;
+    if (seq === suppliersLookupSeq) suppliersLoading.value = false;
   }
 }
 

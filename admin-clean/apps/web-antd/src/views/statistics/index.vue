@@ -79,6 +79,8 @@ const routeCatalog = ref<Array<{ name: string; region: string; routeType: string
  * 共用一个字符串时，后加载成功的一路会把先加载失败的一路提示洗掉（用户只看到最后一条）。
  */
 const lookupNotices = reactive({ routes: '', suppliers: '' });
+/** 主数据下拉的请求序号：组织切换/重复触发时旧响应晚到不能回写提示与选项。 */
+let lookupRequestSeq = 0;
 const lookupWarning = computed(() =>
   [lookupNotices.suppliers, lookupNotices.routes].filter(Boolean).join('；'),
 );
@@ -182,6 +184,7 @@ function quickLabel(key: QuickRangeKey): string {
 
 async function loadOptions(): Promise<void> {
   const organizationId = authStore.currentOrganization?.organizationId;
+  const seq = ++lookupRequestSeq;
   lookupNotices.suppliers = '';
   lookupNotices.routes = '';
   // 供应商与线路两份主数据互相独立：并行拉取（各自内部仍是逐页串行），
@@ -192,6 +195,7 @@ async function loadOptions(): Promise<void> {
     }),
   )
     .then((result) => {
+      if (seq !== lookupRequestSeq) return;
       supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
       if (result.truncated) {
         lookupNotices.suppliers = $t(
@@ -201,6 +205,7 @@ async function loadOptions(): Promise<void> {
       }
     })
     .catch((error_) => {
+      if (seq !== lookupRequestSeq) return;
       const partial = partialItemsOf<{ id: string; name: string }>(error_);
       if (partial.length > 0) {
         supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
@@ -243,6 +248,7 @@ async function loadOptions(): Promise<void> {
     }),
   )
     .then((routeResult) => {
+      if (seq !== lookupRequestSeq) return;
       pushRoutes(routeResult.items);
       if (routeResult.truncated) {
         lookupNotices.routes = $t(
@@ -252,6 +258,7 @@ async function loadOptions(): Promise<void> {
       }
     })
     .catch((error_) => {
+      if (seq !== lookupRequestSeq) return;
       const partial = partialItemsOf<{
         name: string;
         region?: null | string;
@@ -264,6 +271,8 @@ async function loadOptions(): Promise<void> {
     });
 
   await Promise.allSettled([sourceTask, supplierTask, memberTask, routeTask]);
+  // 过期的一轮不再收尾：否则旧轮次会把新一轮刚拉到的线路目录/选项盖回旧数据。
+  if (seq !== lookupRequestSeq) return;
   routeCatalog.value = routes;
   routeOptions.value = routes.map((route) => ({ label: route.name, value: route.name }));
   const regions = new Set<string>();

@@ -158,9 +158,20 @@ export async function fetchAllPagesDetailed<T>(
     reason,
   });
 
-  /** 没触发任何异常终止时，按「已收条数 < 曾见过的最大 total」兜底判断有没有漏数据。 */
-  const finishByTotal = (): FetchAllPagesResult<T> =>
-    finish(collected.length < reportedTotal ? 'total_mismatch' : null);
+  /**
+   * 没触发任何异常终止时，按「已收条数 < 应信 total」兜底判断有没有漏数据。
+   *
+   * 应信 total = `min(reportedTotal, lastTotal>0 ? lastTotal : reportedTotal)`：
+   * - reportedTotal 是「曾见过的最大 total」，只在 total 归零/缺失时兜底用（抖动不能吞掉截断）；
+   * - lastTotal 是「最新有限 total」，total 合法缩小（500→150）时以它为准。
+   * 取两者较小者后，第四轮复核问题 3 的路径（第 1 页 total=500 → 第 2 页 total=150 仍满页 →
+   * 第 3 页空页）按 150 判，`collected(200) >= 150` → 不误报 total_mismatch。
+   * total 归零抖动（lastTotal 被保留为旧正数）时该值等于 min(最大, 最新正数)，截断仍会被报出。
+   */
+  const finishByTotal = (): FetchAllPagesResult<T> => {
+    const trustedTotal = Math.min(reportedTotal, lastTotal > 0 ? lastTotal : reportedTotal);
+    return finish(collected.length < trustedTotal ? 'total_mismatch' : null);
+  };
 
   for (let page = 1; page <= maxPages; page += 1) {
     let result: LookupPage<T>;
@@ -209,8 +220,11 @@ export async function fetchAllPagesDetailed<T>(
     if (items.length < pageSize) {
       // 短页：已收条数覆盖 total 即停（total 缩小 500→150 时 collected(150) >= 150，不误报）；
       // 但本页 total 归零（抖动）时不能确认已取全，继续翻一页确认，翻到空页/重复页再按兜底判截断。
-      // total 全程缺失时仍按「collected >= reportedTotal(0)」停，避免空 total 导致多翻一页（原行为）。
       // 注意：这里的比较对象是「本页 total」（lastTotal），total 缩小后以最新值覆盖，而不是历史上更大的值。
+      // 【已知取舍 · 第四轮复核问题 4】total 全程缺失时 lastTotal / reportedTotal 都是 0，
+      // `collected.length >= 0` 恒真 → 短页即停且不标截断（不回头多翻一页确认）。
+      // 这是有意为之：契约 `LookupPage.total` 是必填 number，正常不会缺失；为了一个协议外的
+      // 异常输入让每次正常加载都多打一次空页请求不值当。若将来把 total 改成可选，这里要一起收紧。
       if (collected.length >= lastTotal && !totalWasReset) return finish(null);
       continue;
     }

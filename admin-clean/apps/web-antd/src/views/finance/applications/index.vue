@@ -512,8 +512,11 @@ const guideRows = ref<readonly unknown[]>([]);
 
 const supplierOptions = ref<Array<{ label: string; value: string }>>([]);
 const supplierLookupWarning = ref('');
+/** 供应商下拉的请求序号：重复触发时，慢返回的旧响应不能覆盖新一轮的选项与提示。 */
+let supplierLookupSeq = 0;
 
 async function loadSuppliers(): Promise<void> {
+  const seq = ++supplierLookupSeq;
   if (!canRead.value) return;
   const allOption = { label: $t('finance-pages.applications.supplierAll'), value: '' };
   supplierLookupWarning.value = '';
@@ -525,6 +528,7 @@ async function loadSuppliers(): Promise<void> {
         body: { order: 'asc' as SortOrder, page, pageSize, sort: 'name' },
       }),
     );
+    if (seq !== supplierLookupSeq) return;
     supplierOptions.value = [
       allOption,
       ...result.items.map((item) => ({ label: item.name, value: item.id })),
@@ -536,6 +540,7 @@ async function loadSuppliers(): Promise<void> {
       );
     }
   } catch (error_) {
+    if (seq !== supplierLookupSeq) return;
     const partial = partialItemsOf<{ id: string; name: string }>(error_);
     if (partial.length > 0) {
       supplierOptions.value = [

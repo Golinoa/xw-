@@ -88,6 +88,8 @@ const progressTotal = ref(0);
 /** 区间内订单数超过单次上限时的真实总数，>0 就在页面上说明被截断了。 */
 const truncatedTotal = ref(0);
 let requestSeq = 0;
+/** 供应商目录单独计数：重试按钮可以绕过 load() 直接重拉，旧响应不能覆盖新结果/新提示。 */
+let supplierRequestSeq = 0;
 
 const rangeValue = computed<[string, string]>(() => [state.from ?? '', state.to ?? '']);
 
@@ -112,6 +114,10 @@ function contactOf(row: ResourceRow): string {
 }
 
 async function loadSuppliers() {
+  const seq = ++supplierRequestSeq;
+  // 每次重拉先清上一轮提示：否则新请求往返期间会残留上一轮的「分页异常/部分失败」，
+  // 且无权限分支提前 return 时旧提示会一直挂着。
+  supplierFailed.value = '';
   if (!canReadSupplier.value) {
     suppliers.value = new Map();
     return;
@@ -130,6 +136,9 @@ async function loadSuppliers() {
     const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listSuppliers', { body: { page, pageSize } }),
     );
+    // 慢响应守卫：期间又发起了新一轮（重试/筛选切换），这份结果直接丢弃，
+    // 不能把旧目录和旧提示写回页面。
+    if (seq !== supplierRequestSeq) return;
     suppliers.value = asMap(result.items);
     supplierFailed.value = result.truncated
       ? $t(lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated', {
@@ -137,6 +146,8 @@ async function loadSuppliers() {
         })
       : '';
   } catch (error_) {
+    // 失败分支同样守卫：过期请求的错误不能盖掉新一轮的目录/提示。
+    if (seq !== supplierRequestSeq) return;
     // 供应商目录失败不影响资源主体：联系人列退化成「—」，已成功页仍保留联系方式，
     // 同时在筛选条上方讲明白原因，不把一次失败伪装成「供应商没有联系人」。
     const partial = partialItemsOf<{

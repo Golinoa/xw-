@@ -128,6 +128,8 @@ const canRestore = computed(() =>
 );
 
 const pageSizeOptions = PAGE_SIZE_OPTIONS.map(String);
+/** 线路列表的请求序号：筛选/翻页连续触发时，慢返回的旧响应不能覆盖新一轮的列表与提示。 */
+let listRequestSeq = 0;
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(total.value / pageSize.value)),
 );
@@ -191,6 +193,7 @@ function routePageLoader() {
 }
 
 async function load() {
+  const seq = ++listRequestSeq;
   if (!canRead.value) {
     items.value = [];
     total.value = 0;
@@ -205,6 +208,7 @@ async function load() {
       let collected: TourRoute[] = [];
       try {
         const result = await fetchAllPagesDetailed(routePageLoader());
+        if (seq !== listRequestSeq) return;
         collected = result.items;
         if (result.truncated) {
           lookupWarning.value = $t(
@@ -213,6 +217,7 @@ async function load() {
           );
         }
       } catch (error_) {
+        if (seq !== listRequestSeq) return;
         const partial = partialItemsOf<TourRoute>(error_);
         if (partial.length === 0) throw error_;
         collected = partial;
@@ -235,10 +240,12 @@ async function load() {
           ...(keyword.value ? { keyword: keyword.value } : {}),
         },
       });
+      if (seq !== listRequestSeq) return;
       items.value = result.items;
       total.value = result.total;
     }
   } catch (error) {
+    if (seq !== listRequestSeq) return;
     items.value = [];
     total.value = 0;
     loadFailed.value =
@@ -246,7 +253,7 @@ async function load() {
         ? error.message
         : $t('business-resources.routes.loadFailed');
   } finally {
-    loading.value = false;
+    if (seq === listRequestSeq) loading.value = false;
   }
 }
 

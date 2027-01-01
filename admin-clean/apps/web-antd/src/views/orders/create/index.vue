@@ -155,6 +155,9 @@ const supplierLoading = ref(false);
  * 共用一个字符串时，后加载成功的一路会把先失败的一路提示洗掉（用户只看到最后一条）。
  */
 const lookupNotices = reactive({ routes: '', suppliers: '' });
+/** 线路/供应商下拉各自的请求序号：重试或重复触发时，慢返回的旧响应不能覆盖新一轮的选项与提示。 */
+let routeLookupSeq = 0;
+let supplierLookupSeq = 0;
 const lookupFailed = computed(() =>
   [lookupNotices.routes, lookupNotices.suppliers].filter(Boolean).join('；'),
 );
@@ -846,7 +849,10 @@ function loadLookups() {
 }
 
 async function loadRoutes() {
+  const seq = ++routeLookupSeq;
   routeLoading.value = true;
+  // 先清上一轮的提示：新请求往返期间不残留旧提示，失败/截断分支再写入本轮结果。
+  lookupNotices.routes = '';
   try {
     // 单页 100 是契约上限：线路超过一页时逐页拉全，否则后面的线路选不到。
     const result = await fetchAllPagesDetailed((page, pageSize) =>
@@ -854,6 +860,7 @@ async function loadRoutes() {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
+    if (seq !== routeLookupSeq) return;
     const items = result.items;
     // 订单只保存线路名快照，因此 label 与 value 都用名称，不引用线路 id。
     routeOptions.value = items.map((item) => ({ label: item.name, value: item.name }));
@@ -872,6 +879,7 @@ async function loadRoutes() {
       );
     }
   } catch (error_) {
+    if (seq !== routeLookupSeq) return;
     const partial = partialItemsOf<{
       days: number;
       departureCity: null | string;
@@ -893,12 +901,14 @@ async function loadRoutes() {
     }
     lookupNotices.routes = lookupFailureMessage(error_, partial);
   } finally {
-    routeLoading.value = false;
+    if (seq === routeLookupSeq) routeLoading.value = false;
   }
 }
 
 async function loadSuppliers() {
+  const seq = ++supplierLookupSeq;
   supplierLoading.value = true;
+  lookupNotices.suppliers = '';
   try {
     // 供应商可能远超一页 100 家：逐页拉全，配合 Select 的 option-filter-prop="label"
     // 做本地中文名过滤，第 101 家也能选到。
@@ -907,6 +917,7 @@ async function loadSuppliers() {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
+    if (seq !== supplierLookupSeq) return;
     supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
     if (result.truncated) {
       lookupNotices.suppliers = $t(
@@ -915,13 +926,14 @@ async function loadSuppliers() {
       );
     }
   } catch (error_) {
+    if (seq !== supplierLookupSeq) return;
     const partial = partialItemsOf<{ id: string; name: string }>(error_);
     if (partial.length > 0) {
       supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
     }
     lookupNotices.suppliers = lookupFailureMessage(error_, partial);
   } finally {
-    supplierLoading.value = false;
+    if (seq === supplierLookupSeq) supplierLoading.value = false;
   }
 }
 

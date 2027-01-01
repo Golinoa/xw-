@@ -108,7 +108,11 @@ const settlementTypeOptions = computed(() =>
   ),
 );
 
+/** 供应商下拉的请求序号：重复触发时，慢返回的旧响应不能覆盖新一轮的选项与提示。 */
+let supplierLookupSeq = 0;
+
 async function loadSuppliers(): Promise<void> {
+  const seq = ++supplierLookupSeq;
   supplierLookupWarning.value = '';
   try {
     // 供应商超过一页 100 家时，只拉第一页会让筛选和创建弹窗都选不到后面的供应商；
@@ -118,6 +122,7 @@ async function loadSuppliers(): Promise<void> {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
+    if (seq !== supplierLookupSeq) return;
     supplierOptions.value = result.items.map((item) => ({
       label: item.name,
       value: item.id,
@@ -129,6 +134,7 @@ async function loadSuppliers(): Promise<void> {
       );
     }
   } catch (error_) {
+    if (seq !== supplierLookupSeq) return;
     const partial = partialItemsOf<{ id: string; name: string }>(error_);
     if (partial.length > 0) {
       supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));

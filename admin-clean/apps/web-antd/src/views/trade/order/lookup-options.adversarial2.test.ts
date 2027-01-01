@@ -125,6 +125,9 @@ describe('对抗（二轮）：终止规则在 total 异常下的行为', () => 
     // 期望：既然 total(200) > collected(99)，停的时候应标记 truncated 让页面提示，而不是静默截断
     expect(result.items).toHaveLength(99);
     expect(result.truncated).toBe(true);
+    // 标题承诺「标 duplicate_page」：reason 决定页面文案（分页异常 vs 选项过多），必须断言，
+    // 否则 reason 回归时本用例仍会通过。
+    expect(result.reason).toBe('duplicate_page');
   });
 });
 

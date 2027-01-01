@@ -100,6 +100,8 @@ const recycleLoading = ref(false);
 const recycleFailed = ref('');
 const recycleBusyId = ref('');
 let recycleRequestSeq = 0;
+/** 供应商列表的请求序号：筛选/翻页连续触发时，慢返回的旧响应不能覆盖新一轮的列表与提示。 */
+let listRequestSeq = 0;
 const recycleTotalPages = computed(() =>
   Math.max(1, Math.ceil(recycleTotal.value / recyclePageSize.value)),
 );
@@ -137,6 +139,7 @@ const allSelected = computed(
 );
 
 async function load() {
+  const seq = ++listRequestSeq;
   if (!canRead.value) {
     items.value = [];
     total.value = 0;
@@ -162,6 +165,7 @@ async function load() {
             },
           }),
         );
+        if (seq !== listRequestSeq) return;
         collected = result.items;
         if (result.truncated) {
           lookupWarning.value = $t(
@@ -170,6 +174,7 @@ async function load() {
           );
         }
       } catch (error_) {
+        if (seq !== listRequestSeq) return;
         // 中途失败时保留已成功页，否则此前多页请求等于白拉；0 条时仍走下方整体错误态。
         const partial = partialItemsOf<Supplier>(error_);
         if (partial.length === 0) throw error_;
@@ -195,10 +200,12 @@ async function load() {
           ...(keyword.value ? { keyword: keyword.value } : {}),
         },
       });
+      if (seq !== listRequestSeq) return;
       items.value = result.items;
       total.value = result.total;
     }
   } catch (error) {
+    if (seq !== listRequestSeq) return;
     items.value = [];
     total.value = 0;
     // 失败不等于空列表：必须让用户看到「没加载成功」而不是「没有供应商」。
@@ -207,7 +214,7 @@ async function load() {
         ? error.message
         : $t('business-resources.suppliers.loadFailed');
   } finally {
-    loading.value = false;
+    if (seq === listRequestSeq) loading.value = false;
   }
 }
 

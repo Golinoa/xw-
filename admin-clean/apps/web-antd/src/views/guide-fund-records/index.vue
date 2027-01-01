@@ -105,7 +105,11 @@ const kindOptions = [
 
 const pageSizeOptions = EXPENSE_PAGE_SIZES.map(String);
 
+/** 导游下拉的请求序号：重复触发时，慢返回的旧响应不能覆盖新一轮的选项与提示。 */
+let guideLookupSeq = 0;
+
 async function loadGuides() {
+  const seq = ++guideLookupSeq;
   guideLookupWarning.value = '';
   try {
     // 导游超过一页 100 人时逐页拉全，否则后面的人在下拉里永远选不到。
@@ -114,6 +118,7 @@ async function loadGuides() {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
+    if (seq !== guideLookupSeq) return;
     guides.value = result.items;
     if (result.truncated) {
       guideLookupWarning.value = $t(
@@ -122,6 +127,7 @@ async function loadGuides() {
       );
     }
   } catch (error_) {
+    if (seq !== guideLookupSeq) return;
     if (error_ instanceof ApiClientError && error_.status === 403) {
       forbidden.value = true;
       return;

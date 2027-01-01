@@ -484,6 +484,8 @@ const routeTypeOptions = ref<string[]>([]);
  * 共用一个字符串会让先失败的那个提示被后成功的一个洗掉（用户只看到最后一条）。
  */
 const filterLookupNotices = reactive({ routes: '', suppliers: '' });
+/** 筛选下拉的请求序号：组织切换/重复触发时旧响应晚到不能回写提示与选项。 */
+let filterLookupSeq = 0;
 const filterLookupWarning = computed(() =>
   [filterLookupNotices.suppliers, filterLookupNotices.routes].filter(Boolean).join('；'),
 );
@@ -497,6 +499,7 @@ const filterLookupWarning = computed(() =>
  */
 async function loadFilterOptions() {
   const organizationId = authStore.currentOrganization?.organizationId;
+  const seq = ++filterLookupSeq;
   filterLookupNotices.suppliers = '';
   filterLookupNotices.routes = '';
   await Promise.all([
@@ -508,6 +511,7 @@ async function loadFilterOptions() {
             body: { order: 'asc', page, pageSize, sort: 'name' },
           }),
         );
+        if (seq !== filterLookupSeq) return;
         supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
         if (result.truncated) {
           filterLookupNotices.suppliers = $t(
@@ -516,6 +520,7 @@ async function loadFilterOptions() {
           );
         }
       } catch (error_) {
+        if (seq !== filterLookupSeq) return;
         const partial = partialItemsOf<Supplier>(error_);
         if (partial.length > 0) {
           supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
@@ -531,6 +536,7 @@ async function loadFilterOptions() {
         const result = await authStore.api.call('listMembers', {
           params: { id: organizationId },
         });
+        if (seq !== filterLookupSeq) return;
         creatorOptions.value = result.members
           .filter((member) => member.status === 'active')
           .map((member) => ({
@@ -538,27 +544,32 @@ async function loadFilterOptions() {
             value: member.userId,
           }));
       } catch {
+        if (seq !== filterLookupSeq) return;
         creatorOptions.value = [];
       }
     })(),
     (async () => {
       try {
         const result = await authStore.api.call('listCustomerSources', { body: {} });
+        if (seq !== filterLookupSeq) return;
         sourceOptions.value = result.sources
           .filter((source) => source.isActive)
           .map((source) => ({ label: source.name, value: source.id }));
       } catch {
+        if (seq !== filterLookupSeq) return;
         sourceOptions.value = [];
       }
     })(),
     (async () => {
       try {
         const result = await authStore.api.call('listRegions', { body: {} });
+        if (seq !== filterLookupSeq) return;
         regionOptions.value = flattenRegionRecords(result.items).map((row) => ({
           label: `${'\u3000'.repeat(row.level)}${row.name}`,
           value: row.key,
         }));
       } catch {
+        if (seq !== filterLookupSeq) return;
         regionOptions.value = [];
       }
     })(),
@@ -585,6 +596,7 @@ async function loadFilterOptions() {
             body: { order: 'asc', page, pageSize, sort: 'name' },
           }),
         );
+        if (seq !== filterLookupSeq) return;
         applyRoutes(result.items);
         if (result.truncated) {
           filterLookupNotices.routes = $t(
@@ -593,6 +605,7 @@ async function loadFilterOptions() {
           );
         }
       } catch (error_) {
+        if (seq !== filterLookupSeq) return;
         const partial = partialItemsOf<TourRoute>(error_);
         if (partial.length > 0) applyRoutes(partial);
         filterLookupNotices.routes = $t('shell.common.lookupPartialFailed', {
