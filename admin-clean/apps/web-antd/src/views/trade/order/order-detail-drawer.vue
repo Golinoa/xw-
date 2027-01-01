@@ -22,6 +22,7 @@ import { useAuthStore } from '#/store';
 
 import AttachmentPanel from '../../finance/attachment-panel.vue';
 import FinanceApplicationFormModal from '../../finance/finance-application-form-modal.vue';
+import { fetchAllPagesDetailed, partialItemsOf } from './lookup-options';
 import {
   availableOrderActions,
   isEditable,
@@ -35,7 +36,6 @@ import {
   requiresReason,
 } from './order-display';
 import OrderItinerarySection from './order-itinerary-section.vue';
-import { fetchAllPages } from './lookup-options';
 import OrderOwnershipModal from './order-ownership-modal.vue';
 import ResourceArrangementModal from './resource-arrangement-modal.vue';
 import TouristRosterSection from './tourist-roster-section.vue';
@@ -190,6 +190,17 @@ async function loadFinance(orderId: string, seq: number) {
   }
 }
 
+function settlementMapOf(
+  items: ReadonlyArray<{ id: string; settlement: 'monthly' | 'per_trip' }>,
+  supplierIds: ReadonlySet<string>,
+): Record<string, 'monthly' | 'per_trip'> {
+  const map: Record<string, 'monthly' | 'per_trip'> = {};
+  for (const supplier of items) {
+    if (supplierIds.has(supplier.id)) map[supplier.id] = supplier.settlement;
+  }
+  return map;
+}
+
 async function loadSettlements(order: OrderDetail, seq: number) {
   const supplierIds = new Set(order.payables.map((line) => line.supplierId));
   if (supplierIds.size === 0) {
@@ -198,21 +209,21 @@ async function loadSettlements(order: OrderDetail, seq: number) {
   }
   try {
     // 单页 100 是契约上限；只取第一页会让第 101 家及以后供应商的结算方式查不到。
-    // 供应商没有按 id 单查的读取端点，只能逐页拉全后按 id 过滤出本单涉及的几家。
-    const items = await fetchAllPages((page, pageSize) =>
+    // 这里按订单里已有的 supplierId 匹配，不能传 activeOnly：已停用/软删供应商的历史单据仍要显示结算方式。
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listSuppliers', {
-        body: { activeOnly: 'true', page, pageSize },
+        body: { page, pageSize },
       }),
     );
     if (seq !== requestSeq) return;
-    const map: Record<string, 'monthly' | 'per_trip'> = {};
-    for (const supplier of items) {
-      if (supplierIds.has(supplier.id)) map[supplier.id] = supplier.settlement;
-    }
-    settlementById.value = map;
-  } catch {
-    // 结算方式只是备注里的附加信息，取不到就不写，不影响订单主体。
-    if (seq === requestSeq) settlementById.value = {};
+    settlementById.value = settlementMapOf(result.items, supplierIds);
+  } catch (error_) {
+    // 中途失败也保留已成功页里能匹配到的结算方式；这只是备注附加信息，不影响订单主体。
+    if (seq !== requestSeq) return;
+    settlementById.value = settlementMapOf(
+      partialItemsOf<{ id: string; settlement: 'monthly' | 'per_trip' }>(error_),
+      supplierIds,
+    );
   }
 }
 

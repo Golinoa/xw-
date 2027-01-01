@@ -22,7 +22,10 @@ import { ApiClientError } from '#/lib/api-client';
 import { formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
-import { fetchAllPages } from '#/views/trade/order/lookup-options';
+import {
+  fetchAllPagesDetailed,
+  partialItemsOf,
+} from '#/views/trade/order/lookup-options';
 
 import AttachmentPanel from '../attachment-panel.vue';
 import {
@@ -507,25 +510,42 @@ const submitterOptions = computed(() => [
 const guideRows = ref<readonly unknown[]>([]);
 
 const supplierOptions = ref<Array<{ label: string; value: string }>>([]);
+const supplierLookupWarning = ref('');
 
 async function loadSuppliers(): Promise<void> {
   if (!canRead.value) return;
+  const allOption = { label: $t('finance-pages.applications.supplierAll'), value: '' };
+  supplierLookupWarning.value = '';
   try {
     // 供应商可能超过一页 100 家：逐页拉全，配合 Select 的 option-filter-prop="label"
     // 做本地中文名过滤，第 101 家及以后也能筛到。
-    const items = await fetchAllPages((page, pageSize) =>
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listSuppliers', {
         body: { order: 'asc' as SortOrder, page, pageSize, sort: 'name' },
       }),
     );
     supplierOptions.value = [
-      { label: $t('finance-pages.applications.supplierAll'), value: '' },
-      ...items.map((item) => ({ label: item.name, value: item.id })),
+      allOption,
+      ...result.items.map((item) => ({ label: item.name, value: item.id })),
     ];
-  } catch {
-    supplierOptions.value = [
-      { label: $t('finance-pages.applications.supplierAll'), value: '' },
-    ];
+    if (result.truncated) {
+      supplierLookupWarning.value = $t('shell.common.lookupTruncated', {
+        count: result.items.length,
+      });
+    }
+  } catch (error_) {
+    const partial = partialItemsOf<{ id: string; name: string }>(error_);
+    if (partial.length > 0) {
+      supplierOptions.value = [
+        allOption,
+        ...partial.map((item) => ({ label: item.name, value: item.id })),
+      ];
+    } else if (supplierOptions.value.length === 0) {
+      supplierOptions.value = [allOption];
+    }
+    supplierLookupWarning.value = $t('shell.common.lookupPartialFailed', {
+      count: partial.length,
+    });
   }
 }
 
@@ -1169,6 +1189,17 @@ async function submitResubmit(): Promise<void> {
           </button>
         </div>
       </form>
+
+      <div
+        v-if="supplierLookupWarning"
+        class="alert alert-warning py-2 d-flex align-items-center gap-2"
+        role="alert"
+      >
+        <span>{{ supplierLookupWarning }}</span>
+        <button class="btn btn-sm btn-link p-0" type="button" @click="loadSuppliers">
+          {{ $t('shell.common.retry') }}
+        </button>
+      </div>
 
       <div v-if="selectedCount > 0" class="rv-batch-bar" data-testid="review-batch-bar">
         <span class="rv-batch-count">{{

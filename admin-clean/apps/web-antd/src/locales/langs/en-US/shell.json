@@ -610,7 +610,9 @@
     "save": "Save",
     "action": "Action",
     "edit": "Edit",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "lookupPartialFailed": "Some options failed to load ({count} loaded, others may be missing). Retry is available.",
+    "lookupTruncated": "Too many options: only the first {count} are shown. Narrow the list by keyword."
   },
   "orders": {
     "actionCancel": "Cancel order",

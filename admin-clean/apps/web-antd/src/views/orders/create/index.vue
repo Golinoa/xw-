@@ -47,7 +47,10 @@ import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import { useCustomerOptions } from '#/views/trade/order/customer-options';
-import { fetchAllPages } from '#/views/trade/order/lookup-options';
+import {
+  fetchAllPagesDetailed,
+  partialItemsOf,
+} from '#/views/trade/order/lookup-options';
 
 import {
   canAppendLine,
@@ -809,15 +812,31 @@ function payableHint(index: number): string {
   return isIncompletePayableRow(row) ? $t('business-orders.createOrder.payableIncompleteHint') : '';
 }
 
+function lookupFailureMessage(error_: unknown, partial: readonly unknown[]): string {
+  if (partial.length > 0) {
+    return $t('shell.common.lookupPartialFailed', { count: partial.length });
+  }
+  return error_ instanceof ApiClientError
+    ? error_.message
+    : $t('business-orders.createOrder.lookupFailed');
+}
+
+function retryLookups() {
+  lookupFailed.value = '';
+  void loadRoutes();
+  if (showPayables.value) void loadSuppliers();
+}
+
 async function loadRoutes() {
   routeLoading.value = true;
   try {
     // 单页 100 是契约上限：线路超过一页时逐页拉全，否则后面的线路选不到。
-    const items = await fetchAllPages((page, pageSize) =>
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listRoutes', {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
+    const items = result.items;
     // 订单只保存线路名快照，因此 label 与 value 都用名称，不引用线路 id。
     routeOptions.value = items.map((item) => ({ label: item.name, value: item.name }));
     routeRecords.value = items.map((item) => ({
@@ -828,11 +847,30 @@ async function loadRoutes() {
       region: item.region,
       routeType: item.routeType,
     }));
-  } catch (error) {
-    lookupFailed.value =
-      error instanceof ApiClientError
-        ? error.message
-        : $t('business-orders.createOrder.lookupFailed');
+    if (result.truncated) {
+      lookupFailed.value = $t('shell.common.lookupTruncated', { count: items.length });
+    }
+  } catch (error_) {
+    const partial = partialItemsOf<{
+      days: number;
+      departureCity: null | string;
+      id: string;
+      name: string;
+      region: null | string;
+      routeType: null | string;
+    }>(error_);
+    if (partial.length > 0) {
+      routeOptions.value = partial.map((item) => ({ label: item.name, value: item.name }));
+      routeRecords.value = partial.map((item) => ({
+        departureCity: item.departureCity ?? undefined,
+        days: item.days,
+        id: item.id,
+        name: item.name,
+        region: item.region ?? undefined,
+        routeType: item.routeType ?? undefined,
+      }));
+    }
+    lookupFailed.value = lookupFailureMessage(error_, partial);
   } finally {
     routeLoading.value = false;
   }
@@ -843,17 +881,21 @@ async function loadSuppliers() {
   try {
     // 供应商可能远超一页 100 家：逐页拉全，配合 Select 的 option-filter-prop="label"
     // 做本地中文名过滤，第 101 家也能选到。
-    const items = await fetchAllPages((page, pageSize) =>
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listSuppliers', {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
-    supplierOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
-  } catch (error) {
-    lookupFailed.value =
-      error instanceof ApiClientError
-        ? error.message
-        : $t('business-orders.createOrder.lookupFailed');
+    supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+    if (result.truncated) {
+      lookupFailed.value = $t('shell.common.lookupTruncated', { count: result.items.length });
+    }
+  } catch (error_) {
+    const partial = partialItemsOf<{ id: string; name: string }>(error_);
+    if (partial.length > 0) {
+      supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
+    }
+    lookupFailed.value = lookupFailureMessage(error_, partial);
   } finally {
     supplierLoading.value = false;
   }
@@ -1162,7 +1204,13 @@ onMounted(() => {
       type="error"
       :message="submitFailed"
     />
-    <Alert v-if="lookupFailed" class="mb-3" show-icon type="warning" :message="lookupFailed" />
+    <Alert v-if="lookupFailed" class="mb-3" show-icon type="warning" :message="lookupFailed">
+      <template #action>
+        <Button size="small" type="link" @click="retryLookups">
+          {{ $t('shell.common.retry') }}
+        </Button>
+      </template>
+    </Alert>
 
     <div class="row g-3">
       <div class="col-lg-8">

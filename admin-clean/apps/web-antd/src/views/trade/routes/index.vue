@@ -19,6 +19,12 @@ import { ApiClientError } from '#/lib/api-client';
 import { formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import {
+  fetchAllPagesDetailed,
+  LOOKUP_MAX_PAGES,
+  LOOKUP_PAGE_SIZE,
+  partialItemsOf,
+} from '#/views/trade/order/lookup-options';
 
 import { regionNameChoices } from '../../regions/regions-display';
 import {
@@ -58,6 +64,7 @@ const items = ref<TourRoute[]>([]);
 const total = ref(0);
 const loading = ref(true);
 const loadFailed = ref('');
+const lookupWarning = ref('');
 const selected = ref<Set<string>>(new Set());
 const busy = ref(false);
 
@@ -103,9 +110,6 @@ let recycleRequestSeq = 0;
 const recycleTotalPages = computed(() =>
   Math.max(1, Math.ceil(recycleTotal.value / recyclePageSize.value)),
 );
-
-const FILTER_MAX_PAGES = 10;
-const FILTER_PAGE_SIZE = 100;
 
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
@@ -174,20 +178,15 @@ async function ensureRegion(name: string) {
   }
 }
 
-async function fetchAllPages(): Promise<TourRoute[]> {
-  const collected: TourRoute[] = [];
-  for (let index = 1; index <= FILTER_MAX_PAGES; index += 1) {
-    const result = await authStore.api.call('listRoutes', {
+function routePageLoader() {
+  return (page: number, pageSize: number) =>
+    authStore.api.call('listRoutes', {
       body: {
-        page: index,
-        pageSize: FILTER_PAGE_SIZE,
+        page,
+        pageSize,
         ...(keyword.value ? { keyword: keyword.value } : {}),
       },
     });
-    collected.push(...result.items);
-    if (collected.length >= result.total) break;
-  }
-  return collected;
 }
 
 async function load() {
@@ -199,9 +198,27 @@ async function load() {
   }
   loading.value = true;
   loadFailed.value = '';
+  lookupWarning.value = '';
   try {
     if (filterActive.value) {
-      const filtered = filterRoutes(await fetchAllPages(), {
+      let collected: TourRoute[] = [];
+      try {
+        const result = await fetchAllPagesDetailed(routePageLoader());
+        collected = result.items;
+        if (result.truncated) {
+          lookupWarning.value = $t('shell.common.lookupTruncated', {
+            count: result.items.length,
+          });
+        }
+      } catch (error_) {
+        const partial = partialItemsOf<TourRoute>(error_);
+        if (partial.length === 0) throw error_;
+        collected = partial;
+        lookupWarning.value = $t('shell.common.lookupPartialFailed', {
+          count: partial.length,
+        });
+      }
+      const filtered = filterRoutes(collected, {
         region: regionFilter.value,
         type: typeFilter.value,
       });
@@ -549,7 +566,11 @@ async function openStats() {
   statsOpen.value = true;
   statsLoading.value = true;
   try {
-    stats.value = selfGroupStats(await fetchAllPages());
+    const result = await fetchAllPagesDetailed(routePageLoader());
+    stats.value = selfGroupStats(result.items);
+    if (result.truncated) {
+      message.warning($t('shell.common.lookupTruncated', { count: result.items.length }));
+    }
   } catch (error) {
     stats.value = selfGroupStats([]);
     message.error(
@@ -722,6 +743,16 @@ onMounted(() => {
       <div v-if="loadFailed" class="alert alert-danger" role="alert">
         {{ loadFailed }}
         <button class="btn btn-sm btn-light ms-2" type="button" @click="load">
+          {{ $t('business-resources.routes.retry') }}
+        </button>
+      </div>
+      <div
+        v-if="lookupWarning"
+        class="alert alert-warning py-2 d-flex align-items-center gap-2"
+        role="alert"
+      >
+        <span>{{ lookupWarning }}</span>
+        <button class="btn btn-sm btn-link p-0" type="button" @click="load">
           {{ $t('business-resources.routes.retry') }}
         </button>
       </div>
@@ -1132,7 +1163,7 @@ onMounted(() => {
             stats.total === 0
               ? $t('business-resources.routes.statsEmpty')
               : $t('business-resources.routes.statsNote', {
-                  limit: FILTER_MAX_PAGES * FILTER_PAGE_SIZE,
+                  limit: LOOKUP_MAX_PAGES * LOOKUP_PAGE_SIZE,
                 })
           }}
         </p>

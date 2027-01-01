@@ -41,7 +41,12 @@ import {
 import RouteFormModal from '../routes/route-form-modal.vue';
 import SupplierFormModal from '../suppliers/supplier-form-modal.vue';
 import { useCustomerOptions } from './customer-options';
-import { fetchAllPages } from './lookup-options';
+import {
+  fetchAllPagesDetailed,
+  type LookupOption,
+  optionsWithPins,
+  partialItemsOf,
+} from './lookup-options';
 import { ORDER_TYPE_OPTIONS } from './order-display';
 
 const props = defineProps<{ open: boolean; order: null | OrderDetail }>();
@@ -90,48 +95,96 @@ const {
   select: selectCustomer,
 } = useCustomerOptions();
 
-const routeOptions = ref<{ label: string; value: string }[]>([]);
-const supplierOptions = ref<{ label: string; value: string }[]>([]);
-const guideOptions = ref<{ label: string; value: string }[]>([]);
+const routeBaseOptions = ref<LookupOption[]>([]);
+const supplierBaseOptions = ref<LookupOption[]>([]);
+const guideBaseOptions = ref<LookupOption[]>([]);
 const guidesLoading = ref(false);
+const routesLoading = ref(false);
+const suppliersLoading = ref(false);
+
+/** 历史订单已选但已停用/已改名/已软删的线路、导游、供应商钉在这里，异步加载回来不会被覆盖。 */
+const pinnedRoute = ref<LookupOption | null>(null);
+const pinnedGuide = ref<LookupOption | null>(null);
+const pinnedSuppliers = ref<LookupOption[]>([]);
+
+const routeOptions = computed(() =>
+  optionsWithPins(routeBaseOptions.value, pinnedRoute.value ? [pinnedRoute.value] : []),
+);
+const supplierOptions = computed(() =>
+  optionsWithPins(supplierBaseOptions.value, pinnedSuppliers.value),
+);
+const guideOptions = computed(() =>
+  optionsWithPins(guideBaseOptions.value, pinnedGuide.value ? [pinnedGuide.value] : []),
+);
+
+/** 下拉部分失败/截断的非阻塞提示；每类选项独立记录，成功的一类不会把失败的一类洗掉。 */
+const lookupNotices = reactive({ guides: '', routes: '', suppliers: '' });
+const lookupWarning = computed(() =>
+  [lookupNotices.guides, lookupNotices.routes, lookupNotices.suppliers]
+    .filter(Boolean)
+    .join('；'),
+);
+
+function noticeOfFailure(error_: unknown, partial: readonly unknown[]): string {
+  if (partial.length > 0) {
+    return $t('shell.common.lookupPartialFailed', { count: partial.length });
+  }
+  return error_ instanceof ApiClientError
+    ? error_.message
+    : $t('business-orders.createOrder.lookupFailed');
+}
 
 /**
- * 派团导游只列在岗的：停用的导游不能再接新团，历史订单若挂在停用导游上，
- * 由 watch 里单独钉一条选项，免得下拉空白把原来的导游洗掉。
+ * 派团导游只列在岗的：停用的导游不能再接新团，历史订单若挂在停用导游上由 pinnedGuide 钉住。
  * 逐页拉全：单页 100 是契约上限，导游超过 100 人时后面的人也得能选到。
+ * 任一页失败时保留已成功页（LookupFetchError.partial），不清空整个下拉。
  */
 async function loadGuides() {
   guidesLoading.value = true;
+  lookupNotices.guides = '';
   try {
-    const items = await fetchAllPages((page, pageSize) =>
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listGuides', {
         body: { order: 'asc', page, pageSize, sort: 'name', status: 'active' },
       }),
     );
-    guideOptions.value = items.map((guide: Guide) => ({
+    guideBaseOptions.value = result.items.map((guide: Guide) => ({
       label: guide.name,
       value: guide.id,
     }));
-  } catch {
-    guideOptions.value = [];
+    if (result.truncated) {
+      lookupNotices.guides = $t('shell.common.lookupTruncated', { count: result.items.length });
+    }
+  } catch (error_) {
+    const partial = partialItemsOf<Guide>(error_);
+    if (partial.length > 0) {
+      guideBaseOptions.value = partial.map((guide) => ({ label: guide.name, value: guide.id }));
+    }
+    lookupNotices.guides = noticeOfFailure(error_, partial);
   } finally {
     guidesLoading.value = false;
   }
 }
-const routesLoading = ref(false);
-const suppliersLoading = ref(false);
 
 async function loadRoutes() {
   routesLoading.value = true;
+  lookupNotices.routes = '';
   try {
-    const items = await fetchAllPages((page, pageSize) =>
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listRoutes', {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
-    routeOptions.value = items.map((item) => ({ label: item.name, value: item.name }));
-  } catch {
-    routeOptions.value = [];
+    routeBaseOptions.value = result.items.map((item) => ({ label: item.name, value: item.name }));
+    if (result.truncated) {
+      lookupNotices.routes = $t('shell.common.lookupTruncated', { count: result.items.length });
+    }
+  } catch (error_) {
+    const partial = partialItemsOf<{ name: string }>(error_);
+    if (partial.length > 0) {
+      routeBaseOptions.value = partial.map((item) => ({ label: item.name, value: item.name }));
+    }
+    lookupNotices.routes = noticeOfFailure(error_, partial);
   } finally {
     routesLoading.value = false;
   }
@@ -139,18 +192,35 @@ async function loadRoutes() {
 
 async function loadSuppliers() {
   suppliersLoading.value = true;
+  lookupNotices.suppliers = '';
   try {
-    const items = await fetchAllPages((page, pageSize) =>
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listSuppliers', {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
-    supplierOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
-  } catch {
-    supplierOptions.value = [];
+    supplierBaseOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+    if (result.truncated) {
+      lookupNotices.suppliers = $t('shell.common.lookupTruncated', { count: result.items.length });
+    }
+  } catch (error_) {
+    const partial = partialItemsOf<{ id: string; name: string }>(error_);
+    if (partial.length > 0) {
+      supplierBaseOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
+    }
+    lookupNotices.suppliers = noticeOfFailure(error_, partial);
   } finally {
     suppliersLoading.value = false;
   }
+}
+
+function retryLookups() {
+  lookupNotices.guides = '';
+  lookupNotices.routes = '';
+  lookupNotices.suppliers = '';
+  void loadRoutes();
+  void loadGuides();
+  if (showPayables.value) void loadSuppliers();
 }
 
 const form = reactive({
@@ -241,25 +311,26 @@ watch(
     }));
     otherPayables.value = [];
 
+    // 历史订单可能存着没建档/已改名的线路、已停用或已删的导游/供应商：
+    // 钉在 optionsWithPins 的 pinned 里，异步 load 回来由 computed 合并，不会被覆盖。
+    pinnedRoute.value = order?.routeName
+      ? { label: order.routeName, value: order.routeName }
+      : null;
+    pinnedGuide.value = order?.guideId
+      ? { label: order.guideName ?? order.guideId.slice(0, 8), value: order.guideId }
+      : null;
+    pinnedSuppliers.value = (order?.payables ?? [])
+      .filter((line) => Boolean(line.supplierId))
+      .map((line) => ({
+        label: line.supplierName || (line.supplierId as string).slice(0, 8),
+        value: line.supplierId as string,
+      }));
+
     void loadCustomers();
     if (order) void ensureCustomer(order.customerId, order.customerName);
     if (showPayables.value) void loadSuppliers();
-    // 历史订单可能存着没建档的线路名：钉住它，否则下拉空白、一保存就被清掉。
-    if (order?.routeName && !routeOptions.value.some((item) => item.value === order.routeName)) {
-      routeOptions.value = [
-        { label: order.routeName, value: order.routeName },
-        ...routeOptions.value,
-      ];
-    }
     void loadRoutes();
     void loadGuides();
-    // 历史订单挂在已停用/已删的导游上：钉子选项，否则下拉显示空白、一保存就把导游清掉。
-    if (order?.guideId && !guideOptions.value.some((item) => item.value === order.guideId)) {
-      guideOptions.value = [
-        { label: order.guideName ?? order.guideId.slice(0, 8), value: order.guideId },
-        ...guideOptions.value,
-      ];
-    }
   },
   { immediate: true },
 );
@@ -416,13 +487,19 @@ function openSupplierModal(row: PayableRow) {
 }
 
 function onRouteSaved(route: TourRoute) {
-  routeOptions.value = [{ label: route.name, value: route.name }, ...routeOptions.value];
+  routeBaseOptions.value = [
+    { label: route.name, value: route.name },
+    ...routeBaseOptions.value.filter((item) => item.value !== route.name),
+  ];
   form.routeName = route.name;
   routeModalOpen.value = false;
 }
 
 function onSupplierSaved(supplier: { id: string; name: string }) {
-  supplierOptions.value = [{ label: supplier.name, value: supplier.id }, ...supplierOptions.value];
+  supplierBaseOptions.value = [
+    { label: supplier.name, value: supplier.id },
+    ...supplierBaseOptions.value.filter((item) => item.value !== supplier.id),
+  ];
   if (pendingSupplierRow.value) pendingSupplierRow.value.supplierId = supplier.id;
   pendingSupplierRow.value = null;
   supplierModalOpen.value = false;
@@ -443,6 +520,13 @@ function onSupplierSaved(supplier: { id: string; name: string }) {
     @ok="submit"
   >
     <Alert v-if="formError" class="mb-4" show-icon type="error" :message="formError" role="alert" />
+    <Alert v-if="lookupWarning" class="mb-4" show-icon type="warning" :message="lookupWarning">
+      <template #action>
+        <Button size="small" type="link" @click="retryLookups">
+          {{ $t('shell.common.retry') }}
+        </Button>
+      </template>
+    </Alert>
 
     <Form layout="vertical" :model="form">
       <h4 class="mb-3 mt-2 text-sm font-semibold">{{ $t('shell.orders.sectionCustomer') }}</h4>

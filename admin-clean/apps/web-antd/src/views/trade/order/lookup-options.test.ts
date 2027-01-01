@@ -59,17 +59,20 @@ describe('fetchAllPages：逐页拉全，超过单页 100 条不再丢项', () =
     expect(fetchPage).toHaveBeenNthCalledWith(2, 2, 100);
   });
 
-  it('服务端 total 偏小但本页仍有数据时，仍以 total 为准停止', async () => {
-    // total=50 但第 1 页给了 100 条：已拿够 >= total，不再翻页。
-    const fetchPage = vi.fn(async () => ({
-      items: Array.from({ length: 100 }, (_, index) => ({ id: `id-${index}`, name: `项${index}` })),
+  it('服务端 total 偏小但本页满页且后续页仍有数据时，继续翻页而不是以 total 提前停止', async () => {
+    // total=50 但第 1 页满 100 条、第 2 页还有 20 条：不再把 total 当唯一判据。
+    const fetchPage = vi.fn(async (page: number) => ({
+      items:
+        page === 1
+          ? Array.from({ length: 100 }, (_, index) => ({ id: `id-${index + 1}`, name: `项${index + 1}` }))
+          : Array.from({ length: 20 }, (_, index) => ({ id: `id-${101 + index}`, name: `项${101 + index}` })),
       total: 50,
     }));
 
     const result = await fetchAllPages(fetchPage);
 
-    expect(result).toHaveLength(100);
-    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(result).toHaveLength(120);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
   });
 
   it('超过翻页上限就停，防止异常 total 死循环', async () => {

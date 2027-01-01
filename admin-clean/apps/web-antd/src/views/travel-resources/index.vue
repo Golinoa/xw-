@@ -14,6 +14,10 @@ import { ApiClientError } from '#/lib/api-client';
 import { displayText } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
+import {
+  fetchAllPagesDetailed,
+  partialItemsOf,
+} from '#/views/trade/order/lookup-options';
 
 import {
   BATCH_SIZE,
@@ -111,25 +115,44 @@ async function loadSuppliers() {
     suppliers.value = new Map();
     return;
   }
-  try {
-    const page = await authStore.api.call('listSuppliers', {
-      body: { page: 1, pageSize: ORDER_PAGE_SIZE },
-    });
-    suppliers.value = new Map(
-      page.items.map((supplier) => [
+  const asMap = (
+    items: ReadonlyArray<{ contactName?: null | string; id: string; phone?: null | string }>,
+  ) =>
+    new Map(
+      items.map((supplier) => [
         supplier.id,
         { contactName: supplier.contactName ?? null, phone: supplier.phone ?? null },
       ]),
     );
-    supplierFailed.value = '';
+  try {
+    // 供应商目录同样按契约逐页拉全：只拉 100 家会让第 101 家起的联系人列全部退化成「—」。
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
+      authStore.api.call('listSuppliers', { body: { page, pageSize } }),
+    );
+    suppliers.value = asMap(result.items);
+    supplierFailed.value = result.truncated
+      ? $t('shell.common.lookupTruncated', { count: result.items.length })
+      : '';
   } catch (error_) {
-    // 供应商目录失败不影响资源主体：联系人列退化成「—」，同时在筛选条上方讲明白原因，
-    // 不把一次失败伪装成「供应商没有联系人」。
-    suppliers.value = new Map();
-    supplierFailed.value =
-      error_ instanceof ApiClientError
-        ? error_.message
-        : $t('business-resources.travelResources.loadFailed');
+    // 供应商目录失败不影响资源主体：联系人列退化成「—」，已成功页仍保留联系方式，
+    // 同时在筛选条上方讲明白原因，不把一次失败伪装成「供应商没有联系人」。
+    const partial = partialItemsOf<{
+      contactName?: null | string;
+      id: string;
+      phone?: null | string;
+    }>(error_);
+    if (partial.length > 0) {
+      suppliers.value = asMap(partial);
+      supplierFailed.value = $t('shell.common.lookupPartialFailed', {
+        count: partial.length,
+      });
+    } else {
+      suppliers.value = new Map();
+      supplierFailed.value =
+        error_ instanceof ApiClientError
+          ? error_.message
+          : $t('business-resources.travelResources.loadFailed');
+    }
   }
 }
 
@@ -274,6 +297,13 @@ onMounted(load);
       </div>
       <div v-if="supplierFailed" class="alert alert-warning" role="alert">
         <i class="bi bi-exclamation-triangle me-2"></i>{{ supplierFailed }}
+        <button
+          class="btn btn-sm btn-link p-0 ms-2 align-baseline"
+          type="button"
+          @click="loadSuppliers"
+        >
+          {{ $t('shell.common.retry') }}
+        </button>
       </div>
       <div v-if="truncatedTotal > 0" class="alert alert-warning" role="alert">
         <i class="bi bi-exclamation-triangle me-2"></i>

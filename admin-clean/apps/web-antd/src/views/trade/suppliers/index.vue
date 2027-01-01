@@ -20,6 +20,10 @@ import { formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 import AttachmentPanel from '#/views/finance/attachment-panel.vue';
+import {
+  fetchAllPagesDetailed,
+  partialItemsOf,
+} from '#/views/trade/order/lookup-options';
 
 import {
   filterSuppliers,
@@ -55,6 +59,7 @@ const items = ref<Supplier[]>([]);
 const total = ref(0);
 const loading = ref(true);
 const loadFailed = ref('');
+const lookupWarning = ref('');
 const selected = ref<Set<string>>(new Set());
 const busy = ref(false);
 
@@ -98,10 +103,6 @@ const recycleTotalPages = computed(() =>
   Math.max(1, Math.ceil(recycleTotal.value / recyclePageSize.value)),
 );
 
-/** 过滤要拉全部页；上限写死 10 页 × 100 条，超了就明说范围。 */
-const FILTER_MAX_PAGES = 10;
-const FILTER_PAGE_SIZE = 100;
-
 const permissions = computed<readonly Permission[]>(() => {
   const role = authStore.currentOrganization?.role;
   return role ? authorizationForRole(role).permissions : [];
@@ -143,21 +144,37 @@ async function load() {
   }
   loading.value = true;
   loadFailed.value = '';
+  lookupWarning.value = '';
   try {
     if (filterActive.value) {
-      const collected: Supplier[] = [];
-      for (let index = 1; index <= FILTER_MAX_PAGES; index += 1) {
-        const result = await authStore.api.call('listSuppliers', {
-          body: {
-            order: 'desc',
-            page: index,
-            pageSize: FILTER_PAGE_SIZE,
-            sort: 'createdAt',
-            ...(keyword.value ? { keyword: keyword.value } : {}),
-          },
+      // 与统一下拉加载器一致：逐页拉全、按 id 去重、重复页即停，超绝对上限才标 truncated。
+      let collected: Supplier[] = [];
+      try {
+        const result = await fetchAllPagesDetailed((index, pageSize) =>
+          authStore.api.call('listSuppliers', {
+            body: {
+              order: 'desc',
+              page: index,
+              pageSize,
+              sort: 'createdAt',
+              ...(keyword.value ? { keyword: keyword.value } : {}),
+            },
+          }),
+        );
+        collected = result.items;
+        if (result.truncated) {
+          lookupWarning.value = $t('shell.common.lookupTruncated', {
+            count: result.items.length,
+          });
+        }
+      } catch (error_) {
+        // 中途失败时保留已成功页，否则此前多页请求等于白拉；0 条时仍走下方整体错误态。
+        const partial = partialItemsOf<Supplier>(error_);
+        if (partial.length === 0) throw error_;
+        collected = partial;
+        lookupWarning.value = $t('shell.common.lookupPartialFailed', {
+          count: partial.length,
         });
-        collected.push(...result.items);
-        if (collected.length >= result.total) break;
       }
       const filtered = filterSuppliers(collected, {
         settlement: settlementFilter.value,
@@ -667,6 +684,16 @@ onMounted(load);
       <div v-if="loadFailed" class="alert alert-danger" role="alert">
         {{ loadFailed }}
         <button class="btn btn-sm btn-light ms-2" type="button" @click="load">
+          {{ $t('business-resources.suppliers.retry') }}
+        </button>
+      </div>
+      <div
+        v-if="lookupWarning"
+        class="alert alert-warning py-2 d-flex align-items-center gap-2"
+        role="alert"
+      >
+        <span>{{ lookupWarning }}</span>
+        <button class="btn btn-sm btn-link p-0" type="button" @click="load">
           {{ $t('business-resources.suppliers.retry') }}
         </button>
       </div>

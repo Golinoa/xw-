@@ -27,7 +27,10 @@ import { formatDateTime, formatMoney } from '#/lib/format';
 import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
-import { fetchAllPages } from '#/views/trade/order/lookup-options';
+import {
+  fetchAllPagesDetailed,
+  partialItemsOf,
+} from '#/views/trade/order/lookup-options';
 
 import { PAYMENT_METHOD_LABEL_KEYS } from '../finance-application-display';
 import {
@@ -86,6 +89,7 @@ const viewState = ref<'forbidden' | 'loading' | 'ready'>('loading');
 
 /* ---------------- 供应商 ---------------- */
 const supplierOptions = ref<{ label: string; value: string }[]>([]);
+const supplierLookupWarning = ref('');
 const supplierId = ref<string>(query.supplierId ?? '');
 const keyword = ref<string>('');
 
@@ -104,20 +108,34 @@ const settlementTypeOptions = computed(() =>
 );
 
 async function loadSuppliers(): Promise<void> {
+  supplierLookupWarning.value = '';
   try {
     // 供应商超过一页 100 家时，只拉第一页会让筛选和创建弹窗都选不到后面的供应商；
     // 逐页拉全后由 Select 按 label 做中文名本地过滤（筛选区与创建弹窗共用这份选项）。
-    const items = await fetchAllPages((page, pageSize) =>
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listSuppliers', {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
-    supplierOptions.value = items.map((item) => ({
+    supplierOptions.value = result.items.map((item) => ({
       label: item.name,
       value: item.id,
     }));
-  } catch {
-    supplierOptions.value = [];
+    if (result.truncated) {
+      supplierLookupWarning.value = $t('shell.common.lookupTruncated', {
+        count: result.items.length,
+      });
+    }
+  } catch (error_) {
+    const partial = partialItemsOf<{ id: string; name: string }>(error_);
+    if (partial.length > 0) {
+      supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
+    } else if (supplierOptions.value.length === 0) {
+      supplierOptions.value = [];
+    }
+    supplierLookupWarning.value = $t('shell.common.lookupPartialFailed', {
+      count: partial.length,
+    });
   }
 }
 
@@ -604,6 +622,16 @@ onMounted(async () => {
     </div>
 
     <template v-else>
+      <div
+        v-if="supplierLookupWarning"
+        class="alert alert-warning py-2 d-flex align-items-center gap-2"
+        role="alert"
+      >
+        <span>{{ supplierLookupWarning }}</span>
+        <button class="btn btn-sm btn-link p-0" type="button" @click="loadSuppliers">
+          {{ $t('shell.common.retry') }}
+        </button>
+      </div>
       <div class="card oms-card mb-3">
         <div class="card-body">
           <div class="d-flex flex-wrap align-items-end gap-2">

@@ -17,7 +17,10 @@ import { ApiClientError } from '#/lib/api-client';
 import { formatMoney, formatRatio } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
-import { fetchAllPages } from '#/views/trade/order/lookup-options';
+import {
+  fetchAllPagesDetailed,
+  partialItemsOf,
+} from '#/views/trade/order/lookup-options';
 
 import { aggregateOrders, quickRangeOf } from '../operations/reports/report-display';
 import {
@@ -45,7 +48,6 @@ const authStore = useAuthStore();
 
 const MAX_ORDER_PAGES = 10;
 const ORDER_PAGE_SIZE = 100;
-const MAX_ROUTE_PAGES = 5;
 const PRESET_KEYS: PresetRangeKey[] = ['year', 'month', 'lastMonth', 'quarter'];
 
 const today = dayjs().format('YYYY-MM-DD');
@@ -71,6 +73,7 @@ const routeOptions = ref<Array<{ label: string; value: string }>>([]);
 const regionOptions = ref<Array<{ label: string; value: string }>>([]);
 const routeTypeOptions = ref<Array<{ label: string; value: string }>>([]);
 const routeCatalog = ref<Array<{ name: string; region: string; routeType: string }>>([]);
+const lookupWarning = ref('');
 
 const rows = ref<OrderListItem[]>([]);
 const loading = ref(true);
@@ -181,14 +184,25 @@ async function loadOptions(): Promise<void> {
         }));
       }),
     // 供应商可能超过一页 100 家：逐页拉全，配合 Select 的 option-filter-prop="label"
-    // 做本地中文名过滤，第 101 家及以后也能筛到。
-    fetchAllPages((page, pageSize) =>
+    // 做本地中文名过滤，第 101 家及以后也能筛到；失败时保留已成功页并给出可重试提示。
+    fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listSuppliers', {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
-    ).then((items) => {
-      supplierOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
-    }),
+    )
+      .then((result) => {
+        supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+        if (result.truncated) {
+          lookupWarning.value = $t('shell.common.lookupTruncated', { count: result.items.length });
+        }
+      })
+      .catch((error_) => {
+        const partial = partialItemsOf<{ id: string; name: string }>(error_);
+        if (partial.length > 0) {
+          supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
+        }
+        lookupWarning.value = $t('shell.common.lookupPartialFailed', { count: partial.length });
+      }),
   ];
   if (organizationId) {
     tasks.push(
@@ -201,22 +215,39 @@ async function loadOptions(): Promise<void> {
     );
   }
   const routes: Array<{ name: string; region: string; routeType: string }> = [];
-  try {
-    for (let page = 1; page <= MAX_ROUTE_PAGES; page += 1) {
-      const result = await authStore.api.call('listRoutes', {
-        body: { order: 'asc', page, pageSize: 100, sort: 'name' },
+  const pushRoutes = (
+    items: ReadonlyArray<{ name: string; region?: null | string; routeType?: null | string }>,
+  ) => {
+    for (const item of items) {
+      routes.push({
+        name: item.name,
+        region: (item.region ?? '').trim(),
+        routeType: (item.routeType ?? '').trim(),
       });
-      for (const item of result.items) {
-        routes.push({
-          name: item.name,
-          region: (item.region ?? '').trim(),
-          routeType: (item.routeType ?? '').trim(),
-        });
-      }
-      if (routes.length >= result.total || result.items.length === 0) break;
     }
-  } catch {
-    // 线路主数据失败只影响线路/地区/类型三个下拉，不影响订单聚合本身。
+  };
+  try {
+    // 与供应商等下拉统一走 fetchAllPagesDetailed，删掉本地 MAX_ROUTE_PAGES=5（只拉 500 条会漏线路）。
+    const routeResult = await fetchAllPagesDetailed((page, pageSize) =>
+      authStore.api.call('listRoutes', {
+        body: { order: 'asc', page, pageSize, sort: 'name' },
+      }),
+    );
+    pushRoutes(routeResult.items);
+    if (routeResult.truncated) {
+      lookupWarning.value = $t('shell.common.lookupTruncated', { count: routeResult.items.length });
+    }
+  } catch (error_) {
+    // 线路主数据失败只影响线路/地区/类型三个下拉，不影响订单聚合本身；已成功页仍保留。
+    const partial = partialItemsOf<{
+      name: string;
+      region?: null | string;
+      routeType?: null | string;
+    }>(error_);
+    if (partial.length > 0) {
+      pushRoutes(partial);
+      lookupWarning.value = $t('shell.common.lookupPartialFailed', { count: partial.length });
+    }
   }
   routeCatalog.value = routes;
   routeOptions.value = routes.map((route) => ({ label: route.name, value: route.name }));
@@ -539,6 +570,16 @@ onMounted(async () => {
           </p>
           <p v-if="rangeError" class="mb-0 text-danger small" role="alert" data-testid="statistics-range-error">
             {{ rangeError }}
+          </p>
+          <p v-if="lookupWarning" class="mb-0 text-warning small" data-testid="statistics-lookup-warning">
+            {{ lookupWarning }}
+            <button
+              class="btn btn-link btn-sm p-0 ms-1 align-baseline"
+              type="button"
+              @click="loadOptions"
+            >
+              {{ $t('shell.common.retry') }}
+            </button>
           </p>
           <p v-if="truncated" class="mb-0 text-warning small" data-testid="statistics-truncated">
             {{ $t('reports.ordersTruncated', { count: MAX_ORDER_PAGES * ORDER_PAGE_SIZE }) }}

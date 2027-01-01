@@ -13,7 +13,10 @@ import { ApiClientError } from '#/lib/api-client';
 import { displayText, formatDateTime, formatMoney } from '#/lib/format';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
-import { fetchAllPages } from '#/views/trade/order/lookup-options';
+import {
+  fetchAllPagesDetailed,
+  partialItemsOf,
+} from '#/views/trade/order/lookup-options';
 
 import ExpenseDecideModal from './expense-decide-modal.vue';
 import ExpenseFormModal from './expense-form-modal.vue';
@@ -66,6 +69,7 @@ const items = ref<GuideExpense[]>([]);
 const total = ref(0);
 const loading = ref(false);
 const loadFailed = ref('');
+const guideLookupWarning = ref('');
 const forbidden = ref(false);
 const createOpen = ref(false);
 const decideOpen = ref(false);
@@ -101,16 +105,28 @@ const kindOptions = [
 const pageSizeOptions = EXPENSE_PAGE_SIZES.map(String);
 
 async function loadGuides() {
+  guideLookupWarning.value = '';
   try {
     // 导游超过一页 100 人时逐页拉全，否则后面的人在下拉里永远选不到。
-    const items = await fetchAllPages((page, pageSize) =>
+    const result = await fetchAllPagesDetailed((page, pageSize) =>
       authStore.api.call('listGuides', {
         body: { order: 'asc', page, pageSize, sort: 'name' },
       }),
     );
-    guides.value = items;
+    guides.value = result.items;
+    if (result.truncated) {
+      guideLookupWarning.value = $t('shell.common.lookupTruncated', {
+        count: result.items.length,
+      });
+    }
   } catch (error_) {
-    if (error_ instanceof ApiClientError && error_.status === 403) forbidden.value = true;
+    if (error_ instanceof ApiClientError && error_.status === 403) {
+      forbidden.value = true;
+      return;
+    }
+    const partial = partialItemsOf<Guide>(error_);
+    if (partial.length > 0) guides.value = partial;
+    guideLookupWarning.value = $t('shell.common.lookupPartialFailed', { count: partial.length });
   }
 }
 
@@ -277,6 +293,16 @@ onMounted(() => {
     <template v-else>
       <div v-if="loadFailed" class="alert alert-danger" role="alert">
         <i class="bi bi-x-circle me-2"></i>{{ loadFailed }}
+      </div>
+      <div
+        v-if="guideLookupWarning"
+        class="alert alert-warning py-2 d-flex align-items-center gap-2"
+        role="alert"
+      >
+        <span>{{ guideLookupWarning }}</span>
+        <Button size="small" type="link" @click="loadGuides">
+          {{ $t('shell.common.retry') }}
+        </Button>
       </div>
 
       <div class="card oms-card oms-filter-card">

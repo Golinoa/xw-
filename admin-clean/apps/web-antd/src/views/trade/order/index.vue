@@ -1,5 +1,12 @@
 <script lang="ts" setup>
-import type { OrderDetail, OrderListItem, OrderType, Permission } from '@erp/contracts';
+import type {
+  OrderDetail,
+  OrderListItem,
+  OrderType,
+  Permission,
+  Supplier,
+  TourRoute,
+} from '@erp/contracts';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -20,7 +27,7 @@ import { useAuthStore } from '#/store';
 
 import { flattenRegionRecords } from '../../regions/regions-display';
 import { useCustomerOptions } from './customer-options';
-import { fetchAllPages } from './lookup-options';
+import { fetchAllPagesDetailed, partialItemsOf } from './lookup-options';
 import OrderDetailDrawer from './order-detail-drawer.vue';
 import {
   csvDocument,
@@ -468,6 +475,7 @@ const creatorOptions = ref<LookupOption[]>([]);
 const sourceOptions = ref<LookupOption[]>([]);
 const regionOptions = ref<LookupOption[]>([]);
 const routeTypeOptions = ref<string[]>([]);
+const filterLookupWarning = ref('');
 
 /**
  * 供应商 / 创建人 / 客户来源 / 地区走各自的真接口：
@@ -478,18 +486,30 @@ const routeTypeOptions = ref<string[]>([]);
  */
 async function loadFilterOptions() {
   const organizationId = authStore.currentOrganization?.organizationId;
+  filterLookupWarning.value = '';
   await Promise.all([
     (async () => {
       try {
         // 供应商可能超过一页 100 家：原生 <select> 只能全量上，逐页拉全后第 101 家才在选项里。
-        const items = await fetchAllPages((page, pageSize) =>
+        const result = await fetchAllPagesDetailed((page, pageSize) =>
           authStore.api.call('listSuppliers', {
             body: { order: 'asc', page, pageSize, sort: 'name' },
           }),
         );
-        supplierOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
-      } catch {
-        supplierOptions.value = [];
+        supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+        if (result.truncated) {
+          filterLookupWarning.value = $t('shell.common.lookupTruncated', {
+            count: result.items.length,
+          });
+        }
+      } catch (error_) {
+        const partial = partialItemsOf<Supplier>(error_);
+        if (partial.length > 0) {
+          supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
+        }
+        filterLookupWarning.value = $t('shell.common.lookupPartialFailed', {
+          count: partial.length,
+        });
       }
     })(),
     (async () => {
@@ -530,13 +550,7 @@ async function loadFilterOptions() {
       }
     })(),
     (async () => {
-      try {
-        // 线路类型/历史地区选项从线路主数据去重生成：超过一页 100 条时要拉全，否则后面线路漏项。
-        const items = await fetchAllPages((page, pageSize) =>
-          authStore.api.call('listRoutes', {
-            body: { order: 'asc', page, pageSize, sort: 'name' },
-          }),
-        );
+      const applyRoutes = (items: ReadonlyArray<{ region?: null | string; routeType?: null | string }>) => {
         const types = new Set<string>();
         const legacyRegions = new Set<string>();
         for (const item of items) {
@@ -550,8 +564,26 @@ async function loadFilterOptions() {
           .toSorted((a, b) => a.localeCompare(b))
           .map((name) => ({ label: name, value: name }));
         regionOptions.value = [...regionOptions.value, ...extra];
-      } catch {
-        routeTypeOptions.value = [];
+      };
+      try {
+        // 线路类型/历史地区选项从线路主数据去重生成：超过一页 100 条时要拉全，否则后面线路漏项。
+        const result = await fetchAllPagesDetailed((page, pageSize) =>
+          authStore.api.call('listRoutes', {
+            body: { order: 'asc', page, pageSize, sort: 'name' },
+          }),
+        );
+        applyRoutes(result.items);
+        if (result.truncated) {
+          filterLookupWarning.value = $t('shell.common.lookupTruncated', {
+            count: result.items.length,
+          });
+        }
+      } catch (error_) {
+        const partial = partialItemsOf<TourRoute>(error_);
+        if (partial.length > 0) applyRoutes(partial);
+        filterLookupWarning.value = $t('shell.common.lookupPartialFailed', {
+          count: partial.length,
+        });
       }
     })(),
   ]);
@@ -1179,6 +1211,17 @@ function rowProgress(row: OrderListItem) {
 
       <div v-if="loadFailed" class="alert alert-danger" data-testid="orders-load-failed">
         {{ loadFailed }}
+      </div>
+      <div
+        v-if="filterLookupWarning"
+        class="alert alert-warning py-2 d-flex align-items-center gap-2"
+        data-testid="orders-filter-lookup-warning"
+        role="alert"
+      >
+        <span>{{ filterLookupWarning }}</span>
+        <button class="btn btn-sm btn-link p-0" type="button" @click="loadFilterOptions">
+          {{ $t('shell.common.retry') }}
+        </button>
       </div>
 
       <template v-if="state.view === 'list'">

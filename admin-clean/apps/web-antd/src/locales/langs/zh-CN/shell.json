@@ -610,7 +610,9 @@
     "save": "保存",
     "action": "操作",
     "edit": "编辑",
-    "loading": "加载中…"
+    "loading": "加载中…",
+    "lookupPartialFailed": "部分选项加载失败（已加载 {count} 条，其余可能缺失），可重试。",
+    "lookupTruncated": "选项过多，仅显示前 {count} 条，请用关键词搜索缩小范围。"
   },
   "orders": {
     "actionCancel": "取消订单",
