@@ -31,6 +31,7 @@ import {
   routeTypeLabel,
   selfGroupStats,
 } from './route-display';
+import RouteItineraryDrawer from './route-itinerary-drawer.vue';
 
 defineOptions({ name: 'TradeRoutes' });
 
@@ -75,6 +76,13 @@ const form = reactive({
   remark: '',
   routeType: '',
 });
+
+/**
+ * 行程抽屉：只看线路的只读角色也要能开（route.read 就够），
+ * 所以入口按钮**不在** v-if="canWrite" 那个操作块里，能不能写由抽屉自己拿 canWrite 控制。
+ */
+const itineraryOpen = ref(false);
+const itineraryRoute = ref<null | TourRoute>(null);
 
 const statsOpen = ref(false);
 const statsLoading = ref(false);
@@ -363,6 +371,16 @@ function openCreate() {
   });
   formError.value = '';
   formOpen.value = true;
+}
+
+function openItinerary(route: TourRoute) {
+  itineraryRoute.value = route;
+  itineraryOpen.value = true;
+}
+
+/** 行程保存后重拉列表：操作列的天数徽标读的是 listRoutes 的行程计数。 */
+function onItinerarySaved() {
+  void load();
 }
 
 function openEdit(route: TourRoute) {
@@ -808,43 +826,63 @@ onMounted(() => {
                   </span>
                 </td>
                 <td>
-                  <div v-if="canWrite" class="d-flex flex-wrap gap-1">
+                  <div class="d-flex flex-wrap gap-1">
+                    <!--
+                      行程入口对「有 route.read 的所有角色」可见（销售/财务只读看行程），
+                      所以它不能放进下面 v-if="canWrite" 的写操作块里。
+                    -->
                     <button
+                      v-if="canRead"
                       class="btn btn-sm btn-light"
+                      data-testid="route-itinerary-open"
                       type="button"
-                      @click="openEdit(route)"
+                      @click="openItinerary(route)"
                     >
-                      {{ $t('business-resources.routes.edit') }}
-                    </button>
-                    <button
-                      class="btn btn-sm btn-light"
-                      type="button"
-                      @click="toggleActive(route)"
-                    >
-                      {{
-                        route.isActive
-                          ? $t('business-resources.routes.disable')
-                          : $t('business-resources.routes.enable')
-                      }}
-                    </button>
-                    <Popconfirm
-                      :ok-text="$t('business-resources.routes.delete')"
-                      :title="
-                        $t('business-resources.routes.deleteConfirm', {
-                          name: route.name,
-                        })
-                      "
-                      @confirm="remove(route)"
-                    >
-                      <button
-                        class="btn btn-sm btn-outline-danger"
-                        type="button"
+                      {{ $t('business-resources.routes.itinerary.entry') }}
+                      <span
+                        v-if="(route.itineraryDayCount ?? 0) > 0"
+                        class="badge bg-info-subtle text-info-emphasis ms-1"
                       >
-                        {{ $t('business-resources.routes.delete') }}
+                        {{ route.itineraryDayCount }}
+                      </span>
+                    </button>
+                    <template v-if="canWrite">
+                      <button
+                        class="btn btn-sm btn-light"
+                        type="button"
+                        @click="openEdit(route)"
+                      >
+                        {{ $t('business-resources.routes.edit') }}
                       </button>
-                    </Popconfirm>
+                      <button
+                        class="btn btn-sm btn-light"
+                        type="button"
+                        @click="toggleActive(route)"
+                      >
+                        {{
+                          route.isActive
+                            ? $t('business-resources.routes.disable')
+                            : $t('business-resources.routes.enable')
+                        }}
+                      </button>
+                      <Popconfirm
+                        :ok-text="$t('business-resources.routes.delete')"
+                        :title="
+                          $t('business-resources.routes.deleteConfirm', {
+                            name: route.name,
+                          })
+                        "
+                        @confirm="remove(route)"
+                      >
+                        <button
+                          class="btn btn-sm btn-outline-danger"
+                          type="button"
+                        >
+                          {{ $t('business-resources.routes.delete') }}
+                        </button>
+                      </Popconfirm>
+                    </template>
                   </div>
-                  <span v-else class="text-muted">-</span>
                 </td>
               </tr>
               <tr v-if="loading">
@@ -1263,5 +1301,12 @@ onMounted(() => {
         </button>
       </div>
     </Modal>
+
+    <RouteItineraryDrawer
+      v-model:open="itineraryOpen"
+      :can-write="canWrite"
+      :route="itineraryRoute"
+      @saved="onItinerarySaved"
+    />
   </div>
 </template>

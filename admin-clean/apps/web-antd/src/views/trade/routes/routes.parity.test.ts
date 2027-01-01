@@ -97,4 +97,15 @@ describe('线路管理页与目标站对齐（证据 pages/routes.json）', () =
     expect(source).toContain('PERMISSIONS.ROUTE_WRITE');
     expect(source).toContain('routes-no-permission');
   });
+
+  it('行程入口对 route.read 可见，不藏在 v-if="canWrite" 块里', () => {
+    expect(source).toContain('data-testid="route-itinerary-open"');
+    expect(source).toContain('RouteItineraryDrawer');
+    // 入口按钮自己带 canRead 守卫；写操作（编辑/启停/删除）仍在 canWrite 块内。
+    const entry = source.indexOf('data-testid="route-itinerary-open"');
+    const writeBlock = source.indexOf('<template v-if="canWrite">');
+    expect(entry).toBeGreaterThan(0);
+    expect(writeBlock).toBeGreaterThan(entry);
+    expect(source).toContain('v-if="canRead"');
+  });
 });
