@@ -18,6 +18,7 @@
     "logActionUpdated": "修改订单",
     "logsEmpty": "暂无操作日志",
     "logsFailed": "操作日志加载失败",
+    "settlementLookupIncomplete": "供应商列表分页异常，已取到 {count} 家，部分供应商的结算方式可能不显示。",
     "logTitle": "操作日志",
     "payableTitle": "应付项目（{amount}）",
     "pickPayable": "选择应付项目",

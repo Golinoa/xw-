@@ -135,6 +135,17 @@ function noticeOfFailure(error_: unknown, partial: readonly unknown[]): string {
 }
 
 /**
+ * 导游 / 线路 / 供应商三份主数据互不依赖：`loadLookups` 并行发起三路，
+ * 每路内部仍是逐页串行，互不阻塞（否则三路串行翻页会让弹窗首屏等三倍时间）。
+ * 任一路失败只影响它自己那一类下拉，提示也分开记，成功的一类不会把失败的一类洗掉。
+ */
+function loadLookups() {
+  void loadGuides();
+  void loadRoutes();
+  if (showPayables.value) void loadSuppliers();
+}
+
+/**
  * 派团导游只列在岗的：停用的导游不能再接新团，历史订单若挂在停用导游上由 pinnedGuide 钉住。
  * 逐页拉全：单页 100 是契约上限，导游超过 100 人时后面的人也得能选到。
  * 任一页失败时保留已成功页（LookupFetchError.partial），不清空整个下拉。
@@ -218,9 +229,7 @@ function retryLookups() {
   lookupNotices.guides = '';
   lookupNotices.routes = '';
   lookupNotices.suppliers = '';
-  void loadRoutes();
-  void loadGuides();
-  if (showPayables.value) void loadSuppliers();
+  loadLookups();
 }
 
 const form = reactive({
@@ -328,9 +337,7 @@ watch(
 
     void loadCustomers();
     if (order) void ensureCustomer(order.customerId, order.customerName);
-    if (showPayables.value) void loadSuppliers();
-    void loadRoutes();
-    void loadGuides();
+    loadLookups();
   },
   { immediate: true },
 );

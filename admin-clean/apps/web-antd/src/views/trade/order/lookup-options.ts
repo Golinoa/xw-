@@ -29,10 +29,25 @@ export interface FetchAllPagesOptions<T> {
   pageSize?: number;
 }
 
+/**
+ * 截断原因。调用方只需要「是否有数据没拿到」时看 `truncated` 即可；
+ * 需要细分文案或埋点时再看 `reason`。
+ * - page_limit：翻到绝对页数上限仍没取完（数据可能真的超过 10000 条）；
+ * - duplicate_page：整页都是已见过的 key（服务端分页异常：offset 未前进/忽略了 page 参数），
+ *   且服务端 total 说还有没拿到的数据 —— 属于「分页异常」，不是「已经取完」；
+ * - total_mismatch：没有触发上面两种终止，但收到的条数仍少于服务端 total。
+ */
+export type LookupTruncatedReason =
+  | 'duplicate_page'
+  | 'page_limit'
+  | 'total_mismatch';
+
 export interface FetchAllPagesResult<T> {
   items: T[];
-  /** 达到绝对页数上限且最后一页仍为满页：还有数据未拉取，调用方需要提示用户。 */
+  /** 还有数据没拿到：调用方必须提示用户（「仅显示前 N 条，请用关键词搜索缩小范围」）。 */
   truncated: boolean;
+  /** truncated 为 true 时说明原因；未截断时为 null。 */
+  reason: LookupTruncatedReason | null;
 }
 
 /**
@@ -75,11 +90,19 @@ function defaultKey<T>(item: T): string {
  * 逐页拉全，并返回是否因绝对安全上限被截断。
  *
  * 终止/继续规则（有意不把 total 当唯一判据）：
- * - 本页为空：结束；
+ * - 本页为空：结束，按「已收条数 vs total」判是否截断；
  * - 整页都是已见过的 key（服务端忽略 page 参数重复返回同一页）：立即结束，避免拼出重复数据；
+ *   同时这是「服务端分页异常」而不是「已经取完」—— 只要 total 说还有没拿到的数据，
+ *   必须标记 truncated=true（reason=duplicate_page），否则数据静默丢失、页面也不提示；
  * - 本页不足 pageSize：若已收条数已覆盖 total 则结束，否则继续翻一页确认（防止首屏 total 偏小）；
  * - 本页满 pageSize：无论 total 多少都继续下一页（total 可能滞后/偏小）；
- * - 跑到 maxPages 仍为满页：返回 truncated=true，由页面提示「仅显示前 N 条，请用关键词搜索」。
+ * - 跑到 maxPages 仍为满页：只有当「已收条数 < total」或「最后一页仍是满页、可能还有下一页」时
+ *   才返回 truncated=true（reason=page_limit）；恰好 maxPages × pageSize 条且 total 相符不算截断。
+ *
+ * 代价：串行翻页最多 maxPages 次请求（默认 100 次），10000 条选项时首屏要等 100 个往返。
+ * 这里不做并发预取：单次 load 之间可能失败/截断，并发会把「失败时保留已成功页」的 partial 语义
+ * 变成「整批失败或整批丢弃」，且 10000 条下拉本身已是异常规模（正常应在数据源加关键词搜索）。
+ * 若以后确实要优化，先在服务端提供带关键词的下拉搜索接口，而不是把 100 个请求并发打出去。
  */
 export async function fetchAllPagesDetailed<T>(
   fetchPage: (page: number, pageSize: number) => Promise<LookupPage<T>>,
@@ -90,6 +113,20 @@ export async function fetchAllPagesDetailed<T>(
   const keyOf = options.getKey ?? defaultKey;
   const collected: T[] = [];
   const seen = new Set<string>();
+  /** 服务端最近一次报告的 total；用于「已收条数 < total」判断是否还有没拿到的数据。 */
+  let reportedTotal = 0;
+
+  const finish = (
+    reason: LookupTruncatedReason | null,
+  ): FetchAllPagesResult<T> => ({
+    items: collected,
+    truncated: reason !== null,
+    reason,
+  });
+
+  /** 没触发任何异常终止时，按「已收条数 < 服务端 total」兜底判断有没有漏数据。 */
+  const finishByTotal = (): FetchAllPagesResult<T> =>
+    finish(collected.length < reportedTotal ? 'total_mismatch' : null);
 
   for (let page = 1; page <= maxPages; page += 1) {
     let result: LookupPage<T>;
@@ -98,8 +135,9 @@ export async function fetchAllPagesDetailed<T>(
     } catch (error_) {
       throw new LookupFetchError(error_, [...collected]);
     }
+    if (Number.isFinite(result.total)) reportedTotal = result.total;
     const items = result.items;
-    if (items.length === 0) return { items: collected, truncated: false };
+    if (items.length === 0) return finishByTotal();
 
     let added = 0;
     for (const item of items) {
@@ -109,15 +147,29 @@ export async function fetchAllPagesDetailed<T>(
       collected.push(item);
       added += 1;
     }
-    if (added === 0) return { items: collected, truncated: false };
+    if (added === 0) {
+      // 整页重复 = 服务端分页异常（offset 没前进 / 忽略 page 参数），不是「已经取完」。
+      // 服务端 total 说还有没拿到的数据时，必须明确标截断，否则调用页面不会提示、数据静默丢失。
+      return finish(
+        collected.length < reportedTotal ? 'duplicate_page' : null,
+      );
+    }
 
     if (items.length < pageSize) {
-      if (collected.length >= result.total) return { items: collected, truncated: false };
+      if (collected.length >= reportedTotal) return finish(null);
       continue;
     }
-    // 满页：继续下一页；只有循环自然结束（达到 maxPages）才标记截断。
+    // 满页：继续下一页；只有循环自然结束（达到 maxPages）才判断是否截断。
   }
-  return { items: collected, truncated: true };
+
+  // 跑满 maxPages：只有「已收 < total」或「最后一页仍满页（可能还有下一页）」才算截断。
+  // 恰好 maxPages × pageSize 条且 total 相符时数据已全，不误报。
+  return finish(
+    collected.length < reportedTotal ||
+      collected.length % pageSize === 0
+      ? 'page_limit'
+      : null,
+  );
 }
 
 /** 兼容旧调用方的数组返回值形态；需要 truncated 标记的调用方用 fetchAllPagesDetailed。 */

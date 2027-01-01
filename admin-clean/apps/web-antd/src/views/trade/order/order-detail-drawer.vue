@@ -89,6 +89,12 @@ const modifyReason = ref('');
 const modifySaving = ref(false);
 const modifyError = ref('');
 
+/**
+ * 供应商结算方式补查的非阻塞提示：结算方式只是附加信息（用来区分月结/单团结算），
+ * 拉不全时不阻塞订单主体，但要显式告诉用户「可能缺失」而不是默默当没有。
+ */
+const settlementLookupNotice = ref('');
+
 /** 最近一条申请（按时间倒序的第一条）。 */
 const latestModifyRequest = computed(() => modifyRequests.value[0] ?? null);
 
@@ -203,6 +209,7 @@ function settlementMapOf(
 
 async function loadSettlements(order: OrderDetail, seq: number) {
   const supplierIds = new Set(order.payables.map((line) => line.supplierId));
+  settlementLookupNotice.value = '';
   if (supplierIds.size === 0) {
     settlementById.value = {};
     return;
@@ -217,13 +224,25 @@ async function loadSettlements(order: OrderDetail, seq: number) {
     );
     if (seq !== requestSeq) return;
     settlementById.value = settlementMapOf(result.items, supplierIds);
+    if (result.truncated) {
+      // 这里只做结算方式匹配（订单里出现过的 supplierId），不渲染下拉列表；
+      // 但截断/分页异常必须显式消费，不能默默丢弃：挂一条非阻塞提示，便于排查
+      // 「某个供应商的结算方式不显示」是数据没取全而不是没配置。
+      settlementLookupNotice.value =
+        result.reason === 'duplicate_page'
+          ? $t('business-orders.detail.settlementLookupIncomplete', {
+              count: result.items.length,
+            })
+          : $t('shell.common.lookupTruncated', { count: result.items.length });
+    }
   } catch (error_) {
     // 中途失败也保留已成功页里能匹配到的结算方式；这只是备注附加信息，不影响订单主体。
     if (seq !== requestSeq) return;
-    settlementById.value = settlementMapOf(
-      partialItemsOf<{ id: string; settlement: 'monthly' | 'per_trip' }>(error_),
-      supplierIds,
-    );
+    const partial = partialItemsOf<{ id: string; settlement: 'monthly' | 'per_trip' }>(error_);
+    settlementById.value = settlementMapOf(partial, supplierIds);
+    settlementLookupNotice.value = $t('shell.common.lookupPartialFailed', {
+      count: partial.length,
+    });
   }
 }
 
@@ -876,6 +895,13 @@ const financeRows = computed(() => {
 
       <section data-testid="detail-payables">
         <h4 class="oms-section-title">{{ payableTitle }}</h4>
+        <p
+          v-if="settlementLookupNotice"
+          class="text-warning small mb-2"
+          data-testid="detail-settlement-lookup-notice"
+        >
+          {{ settlementLookupNotice }}
+        </p>
         <div class="oms-table-scroll">
           <table class="table table-hover oms-data-table mb-0">
             <thead>

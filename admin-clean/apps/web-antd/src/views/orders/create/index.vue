@@ -149,7 +149,14 @@ const routeOptions = ref<LookupOption[]>([]);
 const routeLoading = ref(false);
 const supplierOptions = ref<LookupOption[]>([]);
 const supplierLoading = ref(false);
-const lookupFailed = ref('');
+/**
+ * 线路与供应商是两份独立的主数据，分别记提示再合并展示：
+ * 共用一个字符串时，后加载成功的一路会把先失败的一路提示洗掉（用户只看到最后一条）。
+ */
+const lookupNotices = reactive({ routes: '', suppliers: '' });
+const lookupFailed = computed(() =>
+  [lookupNotices.routes, lookupNotices.suppliers].filter(Boolean).join('；'),
+);
 
 /**
  * AI 辅助下单（R-ORDER-AI-01）。
@@ -822,7 +829,17 @@ function lookupFailureMessage(error_: unknown, partial: readonly unknown[]): str
 }
 
 function retryLookups() {
-  lookupFailed.value = '';
+  lookupNotices.routes = '';
+  lookupNotices.suppliers = '';
+  void loadRoutes();
+  if (showPayables.value) void loadSuppliers();
+}
+
+/**
+ * 线路与供应商互不依赖：这里并行发起两路（各自内部逐页串行），
+ * 免得页面首屏把两份主数据的翻页时间叠在一起。任一路失败只影响自己那类下拉。
+ */
+function loadLookups() {
   void loadRoutes();
   if (showPayables.value) void loadSuppliers();
 }
@@ -848,7 +865,7 @@ async function loadRoutes() {
       routeType: item.routeType,
     }));
     if (result.truncated) {
-      lookupFailed.value = $t('shell.common.lookupTruncated', { count: items.length });
+      lookupNotices.routes = $t('shell.common.lookupTruncated', { count: items.length });
     }
   } catch (error_) {
     const partial = partialItemsOf<{
@@ -870,7 +887,7 @@ async function loadRoutes() {
         routeType: item.routeType ?? undefined,
       }));
     }
-    lookupFailed.value = lookupFailureMessage(error_, partial);
+    lookupNotices.routes = lookupFailureMessage(error_, partial);
   } finally {
     routeLoading.value = false;
   }
@@ -888,14 +905,14 @@ async function loadSuppliers() {
     );
     supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
     if (result.truncated) {
-      lookupFailed.value = $t('shell.common.lookupTruncated', { count: result.items.length });
+      lookupNotices.suppliers = $t('shell.common.lookupTruncated', { count: result.items.length });
     }
   } catch (error_) {
     const partial = partialItemsOf<{ id: string; name: string }>(error_);
     if (partial.length > 0) {
       supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
     }
-    lookupFailed.value = lookupFailureMessage(error_, partial);
+    lookupNotices.suppliers = lookupFailureMessage(error_, partial);
   } finally {
     supplierLoading.value = false;
   }
@@ -1155,8 +1172,7 @@ function back() {
 
 onMounted(() => {
   void customerOptions.load();
-  void loadRoutes();
-  if (showPayables.value) void loadSuppliers();
+  loadLookups();
   void loadAiCredits();
 });
 </script>

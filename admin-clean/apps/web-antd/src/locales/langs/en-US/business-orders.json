@@ -18,6 +18,7 @@
     "logActionUpdated": "Order updated",
     "logsEmpty": "No operation logs yet",
     "logsFailed": "Failed to load operation logs",
+    "settlementLookupIncomplete": "Supplier list paging is abnormal: only {count} suppliers were loaded, so some settlement methods may be missing.",
     "logTitle": "Operation log",
     "payableTitle": "Payable items ({amount})",
     "pickPayable": "Choose a payable item",

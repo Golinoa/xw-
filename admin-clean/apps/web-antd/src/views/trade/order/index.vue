@@ -475,7 +475,14 @@ const creatorOptions = ref<LookupOption[]>([]);
 const sourceOptions = ref<LookupOption[]>([]);
 const regionOptions = ref<LookupOption[]>([]);
 const routeTypeOptions = ref<string[]>([]);
-const filterLookupWarning = ref('');
+/**
+ * 各数据源的下拉提示分开记：供应商与线路是两次独立请求，谁后回来谁覆盖，
+ * 共用一个字符串会让先失败的那个提示被后成功的一个洗掉（用户只看到最后一条）。
+ */
+const filterLookupNotices = reactive({ routes: '', suppliers: '' });
+const filterLookupWarning = computed(() =>
+  [filterLookupNotices.suppliers, filterLookupNotices.routes].filter(Boolean).join('；'),
+);
 
 /**
  * 供应商 / 创建人 / 客户来源 / 地区走各自的真接口：
@@ -486,7 +493,8 @@ const filterLookupWarning = ref('');
  */
 async function loadFilterOptions() {
   const organizationId = authStore.currentOrganization?.organizationId;
-  filterLookupWarning.value = '';
+  filterLookupNotices.suppliers = '';
+  filterLookupNotices.routes = '';
   await Promise.all([
     (async () => {
       try {
@@ -498,7 +506,7 @@ async function loadFilterOptions() {
         );
         supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
         if (result.truncated) {
-          filterLookupWarning.value = $t('shell.common.lookupTruncated', {
+          filterLookupNotices.suppliers = $t('shell.common.lookupTruncated', {
             count: result.items.length,
           });
         }
@@ -507,7 +515,7 @@ async function loadFilterOptions() {
         if (partial.length > 0) {
           supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
         }
-        filterLookupWarning.value = $t('shell.common.lookupPartialFailed', {
+        filterLookupNotices.suppliers = $t('shell.common.lookupPartialFailed', {
           count: partial.length,
         });
       }
@@ -574,14 +582,14 @@ async function loadFilterOptions() {
         );
         applyRoutes(result.items);
         if (result.truncated) {
-          filterLookupWarning.value = $t('shell.common.lookupTruncated', {
+          filterLookupNotices.routes = $t('shell.common.lookupTruncated', {
             count: result.items.length,
           });
         }
       } catch (error_) {
         const partial = partialItemsOf<TourRoute>(error_);
         if (partial.length > 0) applyRoutes(partial);
-        filterLookupWarning.value = $t('shell.common.lookupPartialFailed', {
+        filterLookupNotices.routes = $t('shell.common.lookupPartialFailed', {
           count: partial.length,
         });
       }

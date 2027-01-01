@@ -73,7 +73,14 @@ const routeOptions = ref<Array<{ label: string; value: string }>>([]);
 const regionOptions = ref<Array<{ label: string; value: string }>>([]);
 const routeTypeOptions = ref<Array<{ label: string; value: string }>>([]);
 const routeCatalog = ref<Array<{ name: string; region: string; routeType: string }>>([]);
-const lookupWarning = ref('');
+/**
+ * 供应商与线路是两份独立的主数据，分别记提示：
+ * 共用一个字符串时，后加载成功的一路会把先加载失败的一路提示洗掉（用户只看到最后一条）。
+ */
+const lookupNotices = reactive({ routes: '', suppliers: '' });
+const lookupWarning = computed(() =>
+  [lookupNotices.suppliers, lookupNotices.routes].filter(Boolean).join('；'),
+);
 
 const rows = ref<OrderListItem[]>([]);
 const loading = ref(true);
@@ -174,46 +181,45 @@ function quickLabel(key: QuickRangeKey): string {
 
 async function loadOptions(): Promise<void> {
   const organizationId = authStore.currentOrganization?.organizationId;
-  const tasks: Promise<unknown>[] = [
-    authStore
-      .api.call('listCustomerSources', { body: { includeInactive: '1' } })
-      .then((result) => {
-        sourceOptions.value = (result.sources ?? []).map((item) => ({
-          label: item.name,
-          value: item.id,
-        }));
-      }),
-    // 供应商可能超过一页 100 家：逐页拉全，配合 Select 的 option-filter-prop="label"
-    // 做本地中文名过滤，第 101 家及以后也能筛到；失败时保留已成功页并给出可重试提示。
-    fetchAllPagesDetailed((page, pageSize) =>
-      authStore.api.call('listSuppliers', {
-        body: { order: 'asc', page, pageSize, sort: 'name' },
-      }),
-    )
-      .then((result) => {
-        supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
-        if (result.truncated) {
-          lookupWarning.value = $t('shell.common.lookupTruncated', { count: result.items.length });
-        }
-      })
-      .catch((error_) => {
-        const partial = partialItemsOf<{ id: string; name: string }>(error_);
-        if (partial.length > 0) {
-          supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
-        }
-        lookupWarning.value = $t('shell.common.lookupPartialFailed', { count: partial.length });
-      }),
-  ];
-  if (organizationId) {
-    tasks.push(
-      authStore.api.call('listMembers', { params: { id: organizationId } }).then((result) => {
+  lookupNotices.suppliers = '';
+  lookupNotices.routes = '';
+  // 供应商与线路两份主数据互相独立：并行拉取（各自内部仍是逐页串行），
+  // 一路失败/截断不影响另一路，提示也分开记，互不覆盖。
+  const supplierTask = fetchAllPagesDetailed((page, pageSize) =>
+    authStore.api.call('listSuppliers', {
+      body: { order: 'asc', page, pageSize, sort: 'name' },
+    }),
+  )
+    .then((result) => {
+      supplierOptions.value = result.items.map((item) => ({ label: item.name, value: item.id }));
+      if (result.truncated) {
+        lookupNotices.suppliers = $t('shell.common.lookupTruncated', { count: result.items.length });
+      }
+    })
+    .catch((error_) => {
+      const partial = partialItemsOf<{ id: string; name: string }>(error_);
+      if (partial.length > 0) {
+        supplierOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
+      }
+      lookupNotices.suppliers = $t('shell.common.lookupPartialFailed', { count: partial.length });
+    });
+  const sourceTask = authStore
+    .api.call('listCustomerSources', { body: { includeInactive: '1' } })
+    .then((result) => {
+      sourceOptions.value = (result.sources ?? []).map((item) => ({
+        label: item.name,
+        value: item.id,
+      }));
+    });
+  const memberTask = organizationId
+    ? authStore.api.call('listMembers', { params: { id: organizationId } }).then((result) => {
         memberOptions.value = (result.members ?? []).map((member) => ({
           label: member.displayName ?? member.userId.slice(0, 8),
           value: member.userId,
         }));
-      }),
-    );
-  }
+      })
+    : Promise.resolve();
+
   const routes: Array<{ name: string; region: string; routeType: string }> = [];
   const pushRoutes = (
     items: ReadonlyArray<{ name: string; region?: null | string; routeType?: null | string }>,
@@ -226,29 +232,33 @@ async function loadOptions(): Promise<void> {
       });
     }
   };
-  try {
-    // 与供应商等下拉统一走 fetchAllPagesDetailed，删掉本地 MAX_ROUTE_PAGES=5（只拉 500 条会漏线路）。
-    const routeResult = await fetchAllPagesDetailed((page, pageSize) =>
-      authStore.api.call('listRoutes', {
-        body: { order: 'asc', page, pageSize, sort: 'name' },
-      }),
-    );
-    pushRoutes(routeResult.items);
-    if (routeResult.truncated) {
-      lookupWarning.value = $t('shell.common.lookupTruncated', { count: routeResult.items.length });
-    }
-  } catch (error_) {
-    // 线路主数据失败只影响线路/地区/类型三个下拉，不影响订单聚合本身；已成功页仍保留。
-    const partial = partialItemsOf<{
-      name: string;
-      region?: null | string;
-      routeType?: null | string;
-    }>(error_);
-    if (partial.length > 0) {
-      pushRoutes(partial);
-      lookupWarning.value = $t('shell.common.lookupPartialFailed', { count: partial.length });
-    }
-  }
+  // 线路主数据与供应商并行拉；线路失败只影响线路/地区/类型三个下拉，不影响订单聚合本身。
+  const routeTask = fetchAllPagesDetailed((page, pageSize) =>
+    authStore.api.call('listRoutes', {
+      body: { order: 'asc', page, pageSize, sort: 'name' },
+    }),
+  )
+    .then((routeResult) => {
+      pushRoutes(routeResult.items);
+      if (routeResult.truncated) {
+        lookupNotices.routes = $t('shell.common.lookupTruncated', {
+          count: routeResult.items.length,
+        });
+      }
+    })
+    .catch((error_) => {
+      const partial = partialItemsOf<{
+        name: string;
+        region?: null | string;
+        routeType?: null | string;
+      }>(error_);
+      if (partial.length > 0) {
+        pushRoutes(partial);
+        lookupNotices.routes = $t('shell.common.lookupPartialFailed', { count: partial.length });
+      }
+    });
+
+  await Promise.allSettled([sourceTask, supplierTask, memberTask, routeTask]);
   routeCatalog.value = routes;
   routeOptions.value = routes.map((route) => ({ label: route.name, value: route.name }));
   const regions = new Set<string>();
@@ -263,7 +273,6 @@ async function loadOptions(): Promise<void> {
   routeTypeOptions.value = [...types]
     .map((value) => ({ label: value, value }))
     .toSorted((left, right) => left.label.localeCompare(right.label, 'zh-CN'));
-  await Promise.allSettled(tasks);
 }
 
 /** 逐页拉取区间内真实订单行，最多 1000 行；返回是否被截断。 */
