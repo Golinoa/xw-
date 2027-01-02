@@ -7,7 +7,7 @@
 - 契约升级（测试断言）：
   - `route-attachments-m4-adversarial.test.ts` ADV-1 第 2/3 条按新契约改写：purge 不再以现存天推导孤儿，但会用 `route_itinerary_days` 拒绝存活天并用墓碑证明归属；第 3 条改为验证 replace 先写墓碑再删天、purge 含墓碑/存活天/非法 key 防护，非空绿。
   - `route-attachments-m4-review5-adversarial.test.ts` R5-2 第 2 条去掉「不得含 route_itinerary_days」的旧断言，改断墓碑与 `not exists` 防护。
-  - 复核方新增 `route-attachments-m4-review6-adversarial.test.ts` 保持原断言未改，10 项全绿（含 R6-8、R6-9 由红转绿）。
+  - 【2027-01-02 第七轮复核更正】原记录「复核方新增 `route-attachments-m4-review6-adversarial.test.ts` 保持原断言未改」不属实，特此更正：`route-attachments-m4-review6-adversarial.test.ts` 首次进入 git 就是本提交 e3be0ee（之前无任何版本），是作为新文件新增的（10 项全绿，含 R6-8、R6-9 由红转绿），不存在「原断言」；实际被改写的是两份既有测试的旧断言：`route-attachments-m4-adversarial.test.ts` ADV-1 第 2/3 条与 `route-attachments-m4-review5-adversarial.test.ts` R5-2 第 2 条在 e3be0ee 中删掉了「不得含 route_itinerary_days」的旧约束，改断墓碑归属与存活天/`not exists` 防护。更早的断言调整：8c72a7d（0004 原地修订定稿）把 `route-attachments-m4.test.ts` 的 keep 断言由 `not (days.client_key = any (keep_keys))` 改为 `not (attachment.entity_id = any (keep_keys))`，并把 m4-adversarial / review5-adversarial 从「0004+0005 叠合取证」改回单读 0004（1360b29 曾按 0005 拆分调整过取证方式）。这些均属契约升级：第六轮修复为堵住调用方自报 removed_keys 的越权删除，引入 replace 同事务墓碑归属证明，正确实现必须查询 `route_itinerary_days` 拒绝存活天，旧的「purge 不得出现 route_itinerary_days」断言与升级后的安全契约直接冲突，故按新契约改写；review6 新文件本身不改写任何既有断言。
 - 验证：udone 全量 `pnpm test` 198 文件 / 3298 通过；typecheck、build、schema:generate+check（141 迁移）、api:coverage、contract:coverage、migration-rpc-contract、sql-expression-safety 全绿；admin-clean 无源码改动，`vue-tsc --noEmit` 0 错、routes 单测 8 文件 57 通过；e2e 逐支（--workers=1，PLAYWRIGHT_CHANNEL=chrome，--output 指到项目外 .pw-out/）route-itinerary 7 passed、trade-master-data 5 passed、orders-flow 11 passed、business-flows 9 passed。
 
 ## 关键决策

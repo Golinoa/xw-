@@ -17,6 +17,14 @@
 --       计数只算 stored 或有效期内的 pending，pending 不再永久占位。
 --   M2  reorder 空列表：array_length('{}',1) 是 NULL，`NULL is distinct from 0` 为真，
 --       会把「0 张图」误判成 attachment_not_found。
+-- 第七轮对抗复核（2027-01-02，有条件通过）残存口 R7-7：
+--   client_key 只在 (route_id, client_key) 内唯一，而 tenant_attachments.entity_id 只存
+--   client_key。同组织 route.write 可在自己线路 B 回填他人存活线路 A 的 client_key，再调
+--   purge_route_attachments(B) 把 A 的日图附件当 B 的删掉。修复：
+--   1) purge_route_attachments 的日图分支加「该 client_key 不同时属于其它线路存活天」守卫
+--      （选项 b，保留孤儿回收语义，且对合法/历史数据零破坏）；
+--   2) replace_route_itinerary 在写墓碑/删天前拒绝与其它线路存活天重复的 clientKey
+--      （INVALID_ITINERARY），从源头阻止跨线路碰撞。
 --
 -- 参数名与 API 调用体一致（requested_* / p_*），供 migration-rpc-contract 扫描。
 
@@ -462,6 +470,20 @@ begin
     end if;
   end loop;
 
+  -- R7-7：client_key 是附件实体的全局键（tenant_attachments.entity_id），不能跨线路复用。
+  -- 若请求里带的 clientKey 已属于本组织其它线路的存活天，直接判非法，避免任何以 client_key
+  -- 为键的后续操作（purge/reorder/create）发生跨线路碰撞。
+  if exists (
+    select 1
+    from public.route_itinerary_days as other
+    where other.organization_id = current_org_id
+      and other.route_id <> requested_route_id
+      and other.client_key = any (kept_keys)
+  ) then
+    return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+    return;
+  end if;
+
   -- B1：删天前在同一事务里登记墓碑（organization + route + client_key）。
   insert into public.route_itinerary_day_tombstones as tombstone (
     organization_id, route_id, client_key, removed_at
@@ -727,11 +749,22 @@ begin
         or (
           attachment.entity_type = 'route_itinerary_day'
           and (
-            attachment.entity_id in (
-              select days.client_key
-              from public.route_itinerary_days as days
-              where days.route_id = requested_route_id
-                and days.organization_id = current_org_id
+            (
+              attachment.entity_id in (
+                select days.client_key
+                from public.route_itinerary_days as days
+                where days.route_id = requested_route_id
+                  and days.organization_id = current_org_id
+              )
+              -- R7-7：日图附件按 client_key 挂载，若同一 key 仍被其它线路存活天引用，
+              -- 说明是本线路回填/碰撞出来的键，不能借删线路把它当本线路附件删掉。
+              and not exists (
+                select 1
+                from public.route_itinerary_days as other
+                where other.organization_id = current_org_id
+                  and other.route_id <> requested_route_id
+                  and other.client_key = attachment.entity_id
+              )
             )
             or not exists (
               select 1
