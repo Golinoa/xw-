@@ -26,6 +26,13 @@ export const itineraryDayInputSchema = z
     meals: z.string().trim().max(200).nullable().optional(),
     transport: z.string().trim().max(200).nullable().optional(),
     note: z.string().trim().max(500).nullable().optional(),
+    /**
+     * 来源快照（M3）：手工保存必须原样回传，否则「与模板差异」「从模板重置」失去依据。
+     * 只读语义由服务端保证，这里只要求「传回来就和读出去一样」。
+     */
+    sourceRouteId: z.uuid().nullable().optional(),
+    sourceRouteVersion: z.number().int().min(0).nullable().optional(),
+    sourceDayIndex: z.number().int().positive().nullable().optional(),
   })
   .refine((day) => Boolean(day.title?.trim()) || Boolean(day.description?.trim()), {
     message: 'title or description is required',
@@ -50,12 +57,15 @@ export const itineraryDaySchema = z.object({
 
 export const orderItineraryItemInputSchema = itineraryItemInputSchema.extend({
   dayIndex: z.number().int().positive(),
+  /** 条目来源快照（M3）：diff 用它做精确匹配；手工保存必须原样回传。 */
+  sourceItemId: z.uuid().nullable().optional(),
 });
 export type OrderItineraryItemInput = z.infer<typeof orderItineraryItemInputSchema>;
 
 export const orderItineraryItemSchema = itineraryItemSchema.extend({
   dayId: z.uuid(),
   dayIndex: z.number().int().positive(),
+  sourceItemId: z.uuid().nullable(),
 });
 export type OrderItineraryItem = z.infer<typeof orderItineraryItemSchema>;
 
@@ -72,6 +82,8 @@ export const replaceOrderItineraryResponseSchema = z.object({
 });
 
 export const listOrderItineraryResponseSchema = z.object({
+  /** 订单版本（orders.version）：三处写入口把它当 expectedVersion 回传，乐观锁才在 UI 链路上生效。 */
+  version: z.number().int().min(0),
   days: z.array(itineraryDaySchema),
   items: z.array(orderItineraryItemSchema),
 });

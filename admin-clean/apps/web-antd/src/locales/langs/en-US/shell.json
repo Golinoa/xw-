@@ -1014,7 +1014,29 @@
     "diffAdded": "Added in template",
     "diffRemoved": "Removed in order",
     "diffChanged": "Changed",
-    "diffUnchanged": "Unchanged"
+    "diffUnchanged": "Unchanged",
+    "dayTitle": "Day title",
+    "summary": "Day summary",
+    "transport": "Transport",
+    "items": "Day items",
+    "itemsEmpty": "No items yet",
+    "changedByOthers": "Someone else changed it; please refresh",
+    "period": {
+      "morning": "Morning",
+      "noon": "Noon",
+      "afternoon": "Afternoon",
+      "evening": "Evening",
+      "all": "All day"
+    },
+    "kind": {
+      "activity": "Activity",
+      "transport": "Transport",
+      "meal": "Meal",
+      "hotel": "Hotel",
+      "ticket": "Ticket",
+      "shopping": "Shopping",
+      "free": "Free time"
+    }
   },
   "attachments": {
     "chooseFile": "Choose file",

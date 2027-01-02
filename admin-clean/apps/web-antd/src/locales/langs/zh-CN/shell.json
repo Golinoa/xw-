@@ -1014,7 +1014,29 @@
     "diffAdded": "模板新增",
     "diffRemoved": "订单已删",
     "diffChanged": "已修改",
-    "diffUnchanged": "一致"
+    "diffUnchanged": "一致",
+    "dayTitle": "当日标题",
+    "summary": "当日概览",
+    "transport": "交通",
+    "items": "当日安排项",
+    "itemsEmpty": "暂无安排项",
+    "changedByOthers": "他人已修改，请刷新",
+    "period": {
+      "morning": "上午",
+      "noon": "中午",
+      "afternoon": "下午",
+      "evening": "晚上",
+      "all": "全天"
+    },
+    "kind": {
+      "activity": "活动",
+      "transport": "交通",
+      "meal": "用餐",
+      "hotel": "住宿",
+      "ticket": "门票",
+      "shopping": "购物",
+      "free": "自由活动"
+    }
   },
   "attachments": {
     "chooseFile": "选择文件",

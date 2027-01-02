@@ -71,7 +71,9 @@ export type LookupTruncatedReason =
  * 未截断或 reason 缺失时返回 null（调用方不提示）。
  */
 export function lookupTruncatedMessageKey(
-  result: Pick<FetchAllPagesResult<unknown>, 'reason' | 'truncated'>,
+  // 只读 truncated/reason；items 允许一并传入，调用方可以直接把整份 fetchAllPagesDetailed
+  // 结果或测试夹具丢进来，不必为了只读两个字段先把结果拆开。
+  result: Pick<FetchAllPagesResult<unknown>, 'reason' | 'truncated'> & { items?: unknown[] },
 ): 'shell.common.lookupPagingAbnormal' | 'shell.common.lookupTruncated' | null {
   if (!result.truncated) return null;
   return result.reason === 'duplicate_page' || result.reason === 'total_mismatch'

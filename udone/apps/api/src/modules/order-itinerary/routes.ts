@@ -52,6 +52,7 @@ interface OrderItineraryItemRow {
   start_time: string | null;
   duration_minutes: number | null;
   is_internal: boolean;
+  source_item_id: string | null;
 }
 
 interface TemplateDayRow {
@@ -142,13 +143,19 @@ orderItineraryRoutes.get(
     const rest = client(context);
     // 逐日行程是组织级资源：不带 X-Organization-ID 时 current_organization_id() 为 null，
     // RLS 会把这张表读成空数组——页面看到的是「没有行程」，而不是「你没权限」。
-    const [rows, itemRows] = await Promise.all([
+    const [rows, itemRows, orderRows] = await Promise.all([
       rest.rest<OrderItineraryDayRow[]>(
         `order_itinerary_days?order_id=eq.${encodeURIComponent(orderId)}&select=id,day_index,travel_date,title,summary,description,accommodation,meals,transport,note,source_route_id,source_route_version,source_day_index&order=day_index.asc`,
         { organizationId },
       ),
       rest.rest<OrderItineraryItemRow[]>(
-        `order_itinerary_items?order_id=eq.${encodeURIComponent(orderId)}&select=id,day_id,period,kind,sort_order,title,description,start_time,duration_minutes,is_internal&order=sort_order.asc`,
+        `order_itinerary_items?order_id=eq.${encodeURIComponent(orderId)}&select=id,day_id,period,kind,sort_order,title,description,start_time,duration_minutes,is_internal,source_item_id&order=sort_order.asc`,
+        { organizationId },
+      ),
+      // 行程写入把版本号推进在 orders.version 上：读行程时一并取回，
+      // 前端三处写入口才有乐观锁依据（否则只能靠订单详情里那份可能过期的版本）。
+      rest.rest<Array<{ id: string; version: number | null }>>(
+        `orders?id=eq.${encodeURIComponent(orderId)}&select=id,version`,
         { organizationId },
       ),
     ]);
@@ -158,7 +165,9 @@ orderItineraryRoutes.get(
       dayIndexById.set(String(row.id), Number(row.day_index));
     }
 
+    const rawVersion = orderRows?.[0]?.version;
     return respond(context, 'listOrderItinerary', {
+      version: rawVersion == null ? 0 : Number(rawVersion),
       days: (rows ?? []).map((row) => ({
         id: String(row.id),
         dayIndex: Number(row.day_index),
@@ -187,6 +196,7 @@ orderItineraryRoutes.get(
         startTime: row.start_time == null ? null : String(row.start_time),
         durationMinutes: row.duration_minutes == null ? null : Number(row.duration_minutes),
         isInternal: Boolean(row.is_internal),
+        sourceItemId: row.source_item_id == null ? null : String(row.source_item_id),
       })),
     });
   },
@@ -235,6 +245,10 @@ orderItineraryRoutes.put(
           ERROR_CODES.CONFLICT,
           'Order itinerary was modified by someone else',
         );
+      }
+      // own 数据范围改他人订单行程：与 copy/save 同一口径，不能落成泛化的 403「不能改」。
+      if (code === 'ORDER_SCOPE_DENIED') {
+        throw new ApiHttpError(403, ERROR_CODES.FORBIDDEN, 'Order is outside your data scope');
       }
       throw new ApiHttpError(403, ERROR_CODES.FORBIDDEN, 'Itinerary cannot be changed', {
         reason: code,
@@ -333,49 +347,89 @@ function normalizedText(value: string | null | undefined): string {
   return (value ?? '').trim();
 }
 
-function dayFingerprint(
-  day: {
-    title: string | null;
-    summary: string | null;
-    description: string | null;
-    accommodation: string | null;
-    meals: string | null;
-    transport: string | null;
-    note: string | null;
-  },
-  items: Array<{
-    period: string;
-    kind: string;
-    sort_order: number;
-    title: string;
-    description: string | null;
-    start_time: string | null;
-    duration_minutes: number | null;
-    is_internal: boolean;
-  }>,
-): string {
-  return JSON.stringify({
-    day: [
-      normalizedText(day.title),
-      normalizedText(day.summary),
-      normalizedText(day.description),
-      normalizedText(day.accommodation),
-      normalizedText(day.meals),
-      normalizedText(day.transport),
-      normalizedText(day.note),
-    ],
-    items: [...items]
-      .sort((left, right) => left.sort_order - right.sort_order)
-      .map((item) => [
-        item.period,
-        item.kind,
-        normalizedText(item.title),
-        normalizedText(item.description),
-        normalizedText(item.start_time),
-        item.duration_minutes ?? null,
-        Boolean(item.is_internal),
-      ]),
-  });
+/**
+ * 天的可比指纹。模板侧 description 常为空、实例侧由 copy RPC 回退成 title，
+ * 两侧走同一套归一（description 与 title 相同即视为空），否则「刚导入」就会全量报 changed。
+ */
+function dayFingerprint(day: {
+  title: string | null;
+  summary: string | null;
+  description: string | null;
+  accommodation: string | null;
+  meals: string | null;
+  transport: string | null;
+  note: string | null;
+}): string {
+  const title = normalizedText(day.title);
+  const description = normalizedText(day.description);
+  return JSON.stringify([
+    title,
+    description === title ? '' : description,
+    normalizedText(day.summary),
+    normalizedText(day.accommodation),
+    normalizedText(day.meals),
+    normalizedText(day.transport),
+    normalizedText(day.note),
+  ]);
+}
+
+interface ComparableItem {
+  id?: string;
+  period: string;
+  kind: string;
+  sort_order: number;
+  title: string;
+  description: string | null;
+  start_time: string | null;
+  duration_minutes: number | null;
+  is_internal: boolean;
+  source_item_id?: string | null;
+}
+
+function itemFingerprint(item: ComparableItem): string {
+  return JSON.stringify([
+    item.period,
+    item.kind,
+    normalizedText(item.title),
+    normalizedText(item.description),
+    normalizedText(item.start_time),
+    item.duration_minutes ?? null,
+    Boolean(item.is_internal),
+  ]);
+}
+
+/**
+ * 条目比较：先按 source_item_id 精确配对（实例项 source_item_id 指向模板项 id，
+ * 与位置无关，所以改序不误报），剩下的再按 sort_order 逐个兜底（手工新增/无来源的老数据）。
+ */
+function itemsEquivalent(
+  orderItems: ComparableItem[],
+  templateItems: ComparableItem[],
+): boolean {
+  const unmatchedTemplate = new Map<string, ComparableItem>();
+  for (const item of templateItems) {
+    unmatchedTemplate.set(String(item.id), item);
+  }
+  const leftovers: ComparableItem[] = [];
+  for (const item of orderItems) {
+    const templateItem = item.source_item_id
+      ? unmatchedTemplate.get(String(item.source_item_id))
+      : undefined;
+    if (!templateItem) {
+      leftovers.push(item);
+      continue;
+    }
+    unmatchedTemplate.delete(String(item.source_item_id));
+    if (itemFingerprint(item) !== itemFingerprint(templateItem)) return false;
+  }
+  const remaining = [...unmatchedTemplate.values()].sort(
+    (left, right) => left.sort_order - right.sort_order,
+  );
+  const ordered = [...leftovers].sort((left, right) => left.sort_order - right.sort_order);
+  if (remaining.length !== ordered.length) return false;
+  return ordered.every(
+    (item, index) => itemFingerprint(item) === itemFingerprint(remaining[index]!),
+  );
 }
 
 orderItineraryRoutes.get(
@@ -396,7 +450,7 @@ orderItineraryRoutes.get(
         { organizationId },
       ),
       rest.rest<OrderItineraryItemRow[]>(
-        `order_itinerary_items?order_id=eq.${encodeURIComponent(orderId)}&select=id,day_id,period,kind,sort_order,title,description,start_time,duration_minutes,is_internal&order=sort_order.asc`,
+        `order_itinerary_items?order_id=eq.${encodeURIComponent(orderId)}&select=id,day_id,period,kind,sort_order,title,description,start_time,duration_minutes,is_internal,source_item_id&order=sort_order.asc`,
         { organizationId },
       ),
     ]);
@@ -486,12 +540,9 @@ orderItineraryRoutes.get(
         continue;
       }
       const same =
-        dayFingerprint(
-          { ...orderDay },
+        dayFingerprint({ ...orderDay }) === dayFingerprint({ ...templateDay }) &&
+        itemsEquivalent(
           (orderItemsByDay.get(String(orderDay.id)) ?? []).map((item) => ({ ...item })),
-        ) ===
-        dayFingerprint(
-          { ...templateDay },
           (templateItemsByDay.get(String(templateDay.id)) ?? []).map((item) => ({ ...item })),
         );
       diffDays.push({

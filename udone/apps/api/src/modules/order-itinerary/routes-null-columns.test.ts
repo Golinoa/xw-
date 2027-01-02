@@ -75,6 +75,8 @@ describe('GET order itinerary day columns', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      // 契约升级（M3）：GET 一并返回 orders.version，供三处写入口做乐观锁。
+      version: 0,
       days: [
         {
           id: '7f6d5a4b-3c2d-4e1f-8a9b-0c1d2e3f4a5b',
@@ -123,6 +125,8 @@ describe('GET order itinerary day columns', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
+      // 契约升级（M3）：GET 一并返回 orders.version，供三处写入口做乐观锁。
+      version: 0,
       days: [
         {
           id: '7f6d5a4b-3c2d-4e1f-8a9b-0c1d2e3f4a5b',

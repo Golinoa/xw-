@@ -185,7 +185,10 @@ async function stubOrderWorld(
       );
     }
     if (request.method() === 'GET' && /\/api\/orders\/[^/]+\/itinerary$/.test(path)) {
-      return fulfillJson(route, listOrderItineraryResponseSchema.parse({ days: [], items: [] }));
+      return fulfillJson(
+        route,
+        listOrderItineraryResponseSchema.parse({ days: [], items: [], version: 0 }),
+      );
     }
     if (request.method() === 'GET' && /\/api\/orders\/[^/]+\/modify-requests$/.test(path)) {
       return fulfillJson(route, { items: [] });

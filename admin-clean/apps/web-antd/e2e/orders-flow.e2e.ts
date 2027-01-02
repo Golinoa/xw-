@@ -228,7 +228,10 @@ async function installOrderStubs(page: Page, initial: OrderDetail) {
       );
     }
     if (method === 'GET' && /\/api\/orders\/[^/]+\/itinerary$/.test(path)) {
-      return fulfillJson(route, listOrderItineraryResponseSchema.parse({ days: [], items: [] }));
+      return fulfillJson(
+        route,
+        listOrderItineraryResponseSchema.parse({ days: [], items: [], version: 0 }),
+      );
     }
     if (method === 'GET' && /\/api\/orders\/[^/]+$/.test(path)) {
       return fulfillJson(route, orderResponseSchema.parse({ order: state.order }));

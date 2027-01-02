@@ -271,7 +271,7 @@ async function installOrderStubs(page: Page, stubs: OrderStubs): Promise<void> {
       return;
     }
     if (path.endsWith('/itinerary')) {
-      await fulfillJson(route, { days: [], items: [] });
+      await fulfillJson(route, { days: [], items: [], version: 0 });
       return;
     }
     if (/\/api\/orders\/[^/]+$/.test(path)) {

@@ -20,11 +20,22 @@ import { uploadToSignedUrl } from '#/lib/upload-signed';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import {
+  daysPayload,
+  itemsPayload,
+  type ItineraryDayRowLike,
+  type ItineraryItemRow,
+} from './order-itinerary-payload';
+
 /**
  * 订单详细行程：逐日文字 + 订单级图片。
  *
  * 草稿可以只存文字；confirm/lock 时服务端还会检查「至少一天 + 至少一张 stored 图片」，
  * 所以这里的提示只是让用户少跑一趟，不是唯一防线。
+ *
+ * M3：整份覆盖 + 级联删天，所以加载了什么就必须原样回传什么——
+ * 天级 title/summary/transport 与 source_* 三列、以及 order_itinerary_items 全部往返，
+ * 否则保存一次就会把模板带出的内容与来源抹平（差异与重置链路随之失效）。
  */
 const props = defineProps<{
   canWrite: boolean;
@@ -33,15 +44,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{ changed: [] }>();
 
-interface DayRow {
+interface DayRow extends ItineraryDayRowLike {
   key: string;
   id?: string;
-  dayIndex: number;
-  travelDate: string;
-  description: string;
-  accommodation: string;
-  meals: string;
-  note: string;
 }
 
 interface AttachmentItem {
@@ -87,6 +92,8 @@ const saveAsSaving = ref(false);
 const actionError = ref('');
 const days = ref<DayRow[]>([]);
 const images = ref<AttachmentItem[]>([]);
+/** 订单版本（GET 响应带回）：三处写入口都拿它当 expectedVersion。 */
+const version = ref(0);
 const saving = ref(false);
 const uploading = ref(false);
 const error = ref('');
@@ -102,21 +109,64 @@ function blankDay(index: number): DayRow {
     key: nextKey(),
     dayIndex: index,
     travelDate: '',
+    title: '',
+    summary: '',
     description: '',
     accommodation: '',
     meals: '',
+    transport: '',
     note: '',
+    sourceRouteId: null,
+    sourceRouteVersion: null,
+    sourceDayIndex: null,
+    items: [],
   };
 }
 
 function describeError(cause: unknown): string {
-  if (cause instanceof ApiClientError) return cause.message;
+  if (cause instanceof ApiClientError) {
+    // 乐观锁冲突：明确告诉用户「别人改过」，不要静默覆盖本地编辑。
+    if (cause.code === 'CONFLICT') return $t('shell.itinerary.changedByOthers');
+    return cause.message;
+  }
   if (cause instanceof ContractViolationError) {
     return `${$t('shell.itinerary.saveFailed')}：${cause.issues
       .map((issue) => issue.path)
       .join('、')}`;
   }
   return $t('shell.itinerary.saveFailed');
+}
+
+function itemRowsByDayId(
+  itineraryItems: {
+    dayId: string;
+    description: null | string;
+    durationMinutes: null | number;
+    isInternal: boolean;
+    kind: ItineraryItemRow['kind'];
+    period: ItineraryItemRow['period'];
+    sortOrder: number;
+    sourceItemId: null | string;
+    startTime: null | string;
+    title: string;
+  }[],
+): Map<string, ItineraryItemRow[]> {
+  const grouped = new Map<string, ItineraryItemRow[]>();
+  for (const item of itineraryItems.toSorted((left, right) => left.sortOrder - right.sortOrder)) {
+    const bucket = grouped.get(item.dayId) ?? [];
+    bucket.push({
+      period: item.period,
+      kind: item.kind,
+      title: item.title,
+      description: item.description,
+      startTime: item.startTime,
+      durationMinutes: item.durationMinutes,
+      isInternal: item.isInternal,
+      sourceItemId: item.sourceItemId,
+    });
+    grouped.set(item.dayId, bucket);
+  }
+  return grouped;
 }
 
 async function load(): Promise<void> {
@@ -128,15 +178,24 @@ async function load(): Promise<void> {
         body: { entityType: 'order_itinerary', entityId: props.orderId },
       }),
     ]);
+    version.value = itinerary.version;
+    const itemsByDay = itemRowsByDayId(itinerary.items);
     days.value = itinerary.days.map((day) => ({
       key: nextKey(),
       id: day.id,
       dayIndex: day.dayIndex,
       travelDate: day.travelDate ?? '',
-      description: day.description,
+      title: day.title ?? '',
+      summary: day.summary ?? '',
+      description: day.description ?? '',
       accommodation: day.accommodation ?? '',
       meals: day.meals ?? '',
+      transport: day.transport ?? '',
       note: day.note ?? '',
+      sourceRouteId: day.sourceRouteId,
+      sourceRouteVersion: day.sourceRouteVersion,
+      sourceDayIndex: day.sourceDayIndex,
+      items: itemsByDay.get(day.id) ?? [],
     }));
     if (days.value.length === 0) days.value = [blankDay(1)];
     images.value = attachments.items as AttachmentItem[];
@@ -194,7 +253,7 @@ async function importFromRoute(routeId: string): Promise<void> {
   try {
     const result = await authStore.api.call('importOrderItineraryFromRoute', {
       params: { orderId: props.orderId },
-      body: { routeId },
+      body: { routeId, expectedVersion: version.value },
     });
     templateOpen.value = false;
     message.success($t('shell.itinerary.importSuccess', { count: result.insertedCount }));
@@ -215,7 +274,7 @@ async function resetFromTemplate(): Promise<void> {
   try {
     const result = await authStore.api.call('resetOrderItineraryFromRoute', {
       params: { orderId: props.orderId },
-      body: { routeId },
+      body: { routeId, expectedVersion: version.value },
     });
     message.success($t('shell.itinerary.importSuccess', { count: result.insertedCount }));
     await load();
@@ -256,7 +315,10 @@ async function submitSaveAs(): Promise<void> {
 }
 
 async function save(): Promise<void> {
-  const filled = days.value.filter((day) => day.description.trim() !== '');
+  // 整份覆盖：只丢掉「完全空白」的天（title 与 description 都空），其余必须原样提交。
+  const filled = days.value.filter(
+    (day) => day.title.trim() !== '' || day.description.trim() !== '',
+  );
   if (filled.length === 0 && images.value.length === 0) {
     days.value = [blankDay(1)];
     return;
@@ -264,16 +326,14 @@ async function save(): Promise<void> {
   saving.value = true;
   error.value = '';
   try {
+    // 天序号按提交顺序重排，items 的 dayIndex 跟着走（服务端按数组下标派 day_index）。
+    const renumbered = filled.map((day, index) => ({ ...day, dayIndex: index + 1 }));
     await authStore.api.call('replaceOrderItinerary', {
       params: { orderId: props.orderId },
       body: {
-        days: filled.map((day) => ({
-          travelDate: day.travelDate === '' ? null : day.travelDate,
-          description: day.description,
-          accommodation: day.accommodation === '' ? null : day.accommodation,
-          meals: day.meals === '' ? null : day.meals,
-          note: day.note === '' ? null : day.note,
-        })),
+        days: daysPayload(renumbered),
+        items: itemsPayload(renumbered),
+        expectedVersion: version.value,
       },
     });
     await load();
@@ -357,6 +417,13 @@ function removeDay(key: string): void {
       ...day,
       dayIndex: index + 1,
     }));
+}
+
+/** 删掉一天里的某个条目：保存时不再提交它，服务端整份覆盖即删除。 */
+function removeItem(dayKey: string, itemIndex: number): void {
+  const day = days.value.find((row) => row.key === dayKey);
+  if (!day) return;
+  day.items.splice(itemIndex, 1);
 }
 
 watch(
@@ -450,12 +517,15 @@ onMounted(() => {
           type="date"
           :placeholder="$t('shell.itinerary.date')"
         />
+        <Input v-model:value="day.title" :placeholder="$t('shell.itinerary.dayTitle')" />
         <Input
           v-model:value="day.accommodation"
           :placeholder="$t('shell.itinerary.accommodation')"
         />
+        <Input v-model:value="day.transport" :placeholder="$t('shell.itinerary.transport')" />
       </div>
       <Input v-model:value="day.meals" class="mt-2" :placeholder="$t('shell.itinerary.meals')" />
+      <Input v-model:value="day.summary" class="mt-2" :placeholder="$t('shell.itinerary.summary')" />
       <Input.TextArea
         v-model:value="day.description"
         class="mt-2"
@@ -463,6 +533,34 @@ onMounted(() => {
         :placeholder="$t('shell.itinerary.description')"
       />
       <Input v-model:value="day.note" class="mt-2" :placeholder="$t('shell.itinerary.note')" />
+
+      <div class="mt-2 rounded bg-muted p-2">
+        <p class="mb-1 text-xs text-muted-foreground">{{ $t('shell.itinerary.items') }}</p>
+        <p v-if="day.items.length === 0" class="text-xs text-muted">
+          {{ $t('shell.itinerary.itemsEmpty') }}
+        </p>
+        <div
+          v-for="(item, itemIndex) in day.items"
+          :key="`${day.key}-item-${itemIndex}`"
+          class="flex items-center justify-between border-b py-1 text-sm last:border-b-0"
+        >
+          <span>
+            <Tag>{{ $t(`shell.itinerary.period.${item.period}`) }}</Tag>
+            <Tag>{{ $t(`shell.itinerary.kind.${item.kind}`) }}</Tag>
+            {{ item.title }}
+            <span v-if="item.startTime" class="ml-1 text-xs text-muted">{{ item.startTime }}</span>
+          </span>
+          <Button
+            v-if="canWrite"
+            danger
+            size="small"
+            type="link"
+            @click="removeItem(day.key, itemIndex)"
+          >
+            {{ $t('shell.itinerary.removeDay') }}
+          </Button>
+        </div>
+      </div>
     </div>
 
     <div class="mt-4">
