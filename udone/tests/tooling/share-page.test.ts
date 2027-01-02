@@ -37,8 +37,7 @@ describe('public share page and Worker /s route', () => {
     expect(wrangler).toContain('"/s/*"');
 
     const fetchAsset = vi.fn(
-      async (_input: RequestInfo | URL) =>
-        new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+      async () => new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } }),
     );
     const env = {
       ...setupEnv(),
@@ -66,7 +65,7 @@ describe('public share page and Worker /s route', () => {
   });
 
   it('returns 405 for non-GET methods on /s/:token', async () => {
-    const fetchAsset = vi.fn(async (_input: RequestInfo | URL) => new Response(''));
+    const fetchAsset = vi.fn(async () => new Response(''));
     const env = {
       ...setupEnv(),
       ASSETS: { fetch: fetchAsset } as unknown as Fetcher,

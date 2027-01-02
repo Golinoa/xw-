@@ -342,7 +342,7 @@ async function buildRoutePayload(
 
   const dayRows = days ?? [];
   let coverImage: PublicSharedImage | null = null;
-  let images: PublicSharedImage[] = [];
+  const images: PublicSharedImage[] = [];
   const imagesByDay = new Map<string, PublicSharedImage[]>();
   if (options.showImages) {
     const attachments = await loadRouteAttachments(

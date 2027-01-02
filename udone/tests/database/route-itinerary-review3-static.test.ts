@@ -90,8 +90,7 @@ describe('R3-M1：迁移布局与基线还原', () => {
     for (const name of sqlFiles) {
       const sql = readSql(name);
       const re = /CREATE OR REPLACE FUNCTION public\.copy_route_itinerary_to_order/g;
-      let match: RegExpExecArray | null;
-      while ((match = re.exec(sql)) !== null) {
+      while (re.exec(sql) !== null) {
         defs.push({
           file: name,
           count: paramCount(signatureOf(sql, 'copy_route_itinerary_to_order')),
