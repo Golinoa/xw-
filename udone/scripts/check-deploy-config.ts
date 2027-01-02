@@ -27,7 +27,8 @@ export const WRANGLER_REQUIREMENTS = [
   'main = "apps/api/src/index.ts"',
   `directory = "${FRONTEND_DIST}"`,
   'not_found_handling = "single-page-application"',
-  'run_worker_first = ["/api/*", "/.well-known/*"]',
+  // /s/* 必须走 Worker：M5 对外分享页由 Worker 注入 noindex 等安全头再转发 share.html。
+  'run_worker_first = ["/api/*", "/.well-known/*", "/s/*"]',
   '[version_metadata]',
   'binding = "CF_VERSION_METADATA"',
   '[observability]',
