@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 138
+- Migration sources scanned: 139
 - Tables discovered: 93
-- Functions discovered: 440
+- Functions discovered: 443
 - Indexes discovered: 146
 - RLS policies discovered: 129
 - Triggers discovered: 17
@@ -150,3 +150,4 @@
 | `20270101000003_route_attachment_entities.sql` | — | `public.tenant_attachment_required_permission`, `public.tenant_attachment_entity_exists`, `public.create_tenant_attachment`, `public.complete_tenant_attachment`, `public.delete_tenant_attachment` | — | — | — |
 | `20270101000004_share_links.sql` | `public.share_links` | `public.create_share_link`, `public.revoke_share_link`, `public.resolve_share_link` | `share_links_entity_idx`, `share_links_expires_idx` | `share_links_select_reader` | — |
 | `20270102000001_route_itinerary_m3.sql` | — | `public.copy_route_itinerary_to_order`, `public.create_order_with_items`, `public.replace_order_itinerary`, `public.reset_order_itinerary_from_route`, `public.save_order_itinerary_as_route`, `public.request_order_modify`, `public.list_route_metrics` | — | — | — |
+| `20270102000002_route_itinerary_m3_scope_fix.sql` | — | `public.copy_route_itinerary_to_order`, `public.replace_order_itinerary`, `public.save_order_itinerary_as_route` | — | — | — |

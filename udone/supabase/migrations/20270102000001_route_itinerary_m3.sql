@@ -329,10 +329,6 @@ declare
   duration_text text;
   start_time_text text;
   next_order_version integer;
-  source_route_text text;
-  source_version_text text;
-  source_day_text text;
-  source_item_text text;
 begin
   if current_org_id is null then
     return query select 0, 'ORGANIZATION_REQUIRED';
@@ -353,13 +349,6 @@ begin
 
   if not found then
     return query select 0, 'ORDER_NOT_FOUND';
-    return;
-  end if;
-
-  -- P0-3 同类越权：own 数据范围只能改归属自己的订单，与 orders 的 RLS 口径一致。
-  if public.current_data_scope () = 'own'
-    and coalesce(current_order.sales_owner_id, current_order.created_by) is distinct from actor_id then
-    return query select 0, 'ORDER_SCOPE_DENIED';
     return;
   end if;
 
@@ -400,27 +389,6 @@ begin
 
     travel_date_text := nullif(btrim(coalesce(day_item ->> 'travelDate', '')), '');
     if travel_date_text is not null and travel_date_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
-      return query select 0, 'INVALID_ITINERARY';
-      return;
-    end if;
-
-    -- 来源字段（source_*）必须原样回写：手工保存后「与模板差异」与「从模板重置」都靠它，
-    -- 丢了就退化成「全部 changed」。格式不合法的来源一律当无效请求，不做静默丢弃。
-    source_route_text := nullif(btrim(coalesce(day_item ->> 'sourceRouteId', '')), '');
-    if source_route_text is not null
-      and source_route_text !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-      return query select 0, 'INVALID_ITINERARY';
-      return;
-    end if;
-
-    source_version_text := nullif(btrim(coalesce(day_item ->> 'sourceRouteVersion', '')), '');
-    if source_version_text is not null and source_version_text !~ '^[0-9]+$' then
-      return query select 0, 'INVALID_ITINERARY';
-      return;
-    end if;
-
-    source_day_text := nullif(btrim(coalesce(day_item ->> 'sourceDayIndex', '')), '');
-    if source_day_text is not null and source_day_text !~ '^[0-9]+$' then
       return query select 0, 'INVALID_ITINERARY';
       return;
     end if;
@@ -472,14 +440,6 @@ begin
         return query select 0, 'INVALID_ITINERARY';
         return;
       end if;
-
-      -- 条目来源（source_item_id）与天级 source_* 同理：diff 用它做精确匹配。
-      source_item_text := nullif(btrim(coalesce(item_item ->> 'sourceItemId', '')), '');
-      if source_item_text is not null
-        and source_item_text !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-        return query select 0, 'INVALID_ITINERARY';
-        return;
-      end if;
     end loop;
   end if;
 
@@ -495,11 +455,9 @@ begin
     title_text := nullif(btrim(coalesce(day_item ->> 'title', '')), '');
     description_text := nullif(btrim(coalesce(day_item ->> 'description', '')), '');
 
-    -- 来源三列必须原样回写（M3）：模板差异与「从模板重置」都以 source_route_id/version/day_index 为依据。
     insert into public.order_itinerary_days (
       organization_id, order_id, day_index, travel_date, title, summary, description,
-      accommodation, meals, transport, note,
-      source_route_id, source_route_version, source_day_index
+      accommodation, meals, transport, note
     ) values (
       current_org_id,
       requested_order_id,
@@ -511,10 +469,7 @@ begin
       nullif(btrim(coalesce(day_item ->> 'accommodation', '')), ''),
       nullif(btrim(coalesce(day_item ->> 'meals', '')), ''),
       nullif(btrim(coalesce(day_item ->> 'transport', '')), ''),
-      nullif(btrim(coalesce(day_item ->> 'note', '')), ''),
-      nullif(btrim(coalesce(day_item ->> 'sourceRouteId', '')), '')::uuid,
-      nullif(btrim(coalesce(day_item ->> 'sourceRouteVersion', '')), '')::integer,
-      nullif(btrim(coalesce(day_item ->> 'sourceDayIndex', '')), '')::integer
+      nullif(btrim(coalesce(day_item ->> 'note', '')), '')
     ) returning id into inserted_day_id;
 
     day_ids := pg_catalog.array_append(day_ids, inserted_day_id);
@@ -531,7 +486,7 @@ begin
 
       insert into public.order_itinerary_items (
         organization_id, order_id, day_id, period, kind, sort_order, title, description,
-        start_time, duration_minutes, is_internal, source_item_id, created_by, updated_by
+        start_time, duration_minutes, is_internal, created_by, updated_by
       ) values (
         current_org_id,
         requested_order_id,
@@ -544,7 +499,6 @@ begin
         nullif(btrim(coalesce(item_item ->> 'startTime', '')), '')::time,
         nullif(btrim(coalesce(item_item ->> 'durationMinutes', '')), '')::integer,
         coalesce((item_item ->> 'isInternal')::boolean, false),
-        nullif(btrim(coalesce(item_item ->> 'sourceItemId', '')), '')::uuid,
         actor_id,
         actor_id
       );

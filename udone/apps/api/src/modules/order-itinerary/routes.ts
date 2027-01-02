@@ -165,9 +165,14 @@ orderItineraryRoutes.get(
       dayIndexById.set(String(row.id), Number(row.day_index));
     }
 
-    const rawVersion = orderRows?.[0]?.version;
+    // orders 行读不到（不存在 / 无权 / 已软删）时不能下发 200 + version 0：
+    // 前端会拿 expectedVersion=0 去写，RPC 永远 VERSION_CONFLICT，提示语却是「他人已修改」，
+    // 变成永久冲突。与订单详情口径一致，按订单不可见返回 404。
+    const orderRow = orderRows?.[0];
+    if (!orderRow) throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Order not found');
+
     return respond(context, 'listOrderItinerary', {
-      version: rawVersion == null ? 0 : Number(rawVersion),
+      version: Number(orderRow.version ?? 0),
       days: (rows ?? []).map((row) => ({
         id: String(row.id),
         dayIndex: Number(row.day_index),
@@ -399,37 +404,29 @@ function itemFingerprint(item: ComparableItem): string {
 }
 
 /**
- * 条目比较：先按 source_item_id 精确配对（实例项 source_item_id 指向模板项 id，
- * 与位置无关，所以改序不误报），剩下的再按 sort_order 逐个兜底（手工新增/无来源的老数据）。
+ * 条目比较：只按 source_item_id 精确配对（实例项 source_item_id 指向模板项 id，
+ * 与位置无关，所以改序不误报）。
+ *
+ * 不再按 sort_order 做内容模糊兜底：「模板项被删 + 手工新增一条同内容项」会被吞成 unchanged，
+ * 而这恰恰是真实的结构变化。无来源的条目一律算新增，与模板不可能是同一项。
  */
 function itemsEquivalent(
   orderItems: ComparableItem[],
   templateItems: ComparableItem[],
 ): boolean {
+  if (orderItems.length !== templateItems.length) return false;
   const unmatchedTemplate = new Map<string, ComparableItem>();
   for (const item of templateItems) {
     unmatchedTemplate.set(String(item.id), item);
   }
-  const leftovers: ComparableItem[] = [];
   for (const item of orderItems) {
-    const templateItem = item.source_item_id
-      ? unmatchedTemplate.get(String(item.source_item_id))
-      : undefined;
-    if (!templateItem) {
-      leftovers.push(item);
-      continue;
-    }
+    if (!item.source_item_id) return false;
+    const templateItem = unmatchedTemplate.get(String(item.source_item_id));
+    if (!templateItem) return false;
     unmatchedTemplate.delete(String(item.source_item_id));
     if (itemFingerprint(item) !== itemFingerprint(templateItem)) return false;
   }
-  const remaining = [...unmatchedTemplate.values()].sort(
-    (left, right) => left.sort_order - right.sort_order,
-  );
-  const ordered = [...leftovers].sort((left, right) => left.sort_order - right.sort_order);
-  if (remaining.length !== ordered.length) return false;
-  return ordered.every(
-    (item, index) => itemFingerprint(item) === itemFingerprint(remaining[index]!),
-  );
+  return unmatchedTemplate.size === 0;
 }
 
 orderItineraryRoutes.get(
@@ -511,12 +508,15 @@ orderItineraryRoutes.get(
       templateItemsByDay.set(String(item.day_id), bucket);
     }
 
-    const orderDayByKey = new Map<number, OrderItineraryDayRow>();
+    // 天只按 source_day_index 精确配对：只有带来源快照的天才算「模板里的那一天」。
+    // 用户新加的天没有来源，不能靠 day_index 撞号去和模板天比，否则差异被掩盖。
+    const orderDayBySourceIndex = new Map<number, OrderItineraryDayRow>();
     for (const day of days) {
-      const key = day.source_day_index == null ? Number(day.day_index) : Number(day.source_day_index);
-      if (!orderDayByKey.has(key)) orderDayByKey.set(key, day);
+      if (day.source_day_index == null) continue;
+      const key = Number(day.source_day_index);
+      if (!orderDayBySourceIndex.has(key)) orderDayBySourceIndex.set(key, day);
     }
-    const templateKeys = new Set<number>();
+    const matchedOrderDayIds = new Set<string>();
     const diffDays: Array<{
       dayIndex: number;
       status: 'added' | 'changed' | 'removed' | 'unchanged';
@@ -527,8 +527,7 @@ orderItineraryRoutes.get(
 
     for (const templateDay of templateDaysList) {
       const key = Number(templateDay.day_index);
-      templateKeys.add(key);
-      const orderDay = orderDayByKey.get(key) ?? null;
+      const orderDay = orderDayBySourceIndex.get(key) ?? null;
       if (!orderDay) {
         diffDays.push({
           dayIndex: key,
@@ -539,6 +538,7 @@ orderItineraryRoutes.get(
         });
         continue;
       }
+      matchedOrderDayIds.add(String(orderDay.id));
       const same =
         dayFingerprint({ ...orderDay }) === dayFingerprint({ ...templateDay }) &&
         itemsEquivalent(
@@ -554,9 +554,9 @@ orderItineraryRoutes.get(
       });
     }
 
+    // 剩下的都是订单独有的天（含用户新建的无来源天）：与模板不同，必须报出来。
     for (const day of days) {
-      const key = day.source_day_index == null ? Number(day.day_index) : Number(day.source_day_index);
-      if (templateKeys.has(key)) continue;
+      if (matchedOrderDayIds.has(String(day.id))) continue;
       diffDays.push({
         dayIndex: Number(day.day_index),
         status: 'removed',

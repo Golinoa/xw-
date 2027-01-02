@@ -10,7 +10,30 @@ import { describe, expect, it } from 'vitest';
  * 真实锁行与审批消费行为仍需在本地 supabase 栈或预发环境跑一次集成测试。
  */
 const migrationsDir = join(__dirname, '../../supabase/migrations');
-const m3 = readFileSync(join(migrationsDir, '20270102000001_route_itinerary_m3.sql'), 'utf8');
+
+/**
+ * 20270102000001 已按 DATABASE_STANDARDS 还原为发布时的原样，本次修复全部落在
+ * 增量迁移 20270102000002。静态取证按「部署后 DDL」视角：后一个迁移里的同名函数
+ * 覆盖前一个的旧定义。
+ */
+function deployedText(baseFile: string, fixFile: string): string {
+  const base = readFileSync(join(migrationsDir, baseFile), 'utf8');
+  const fix = readFileSync(join(migrationsDir, fixFile), 'utf8');
+  let merged = base;
+  for (const match of fix.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)/g)) {
+    const marker = `CREATE OR REPLACE FUNCTION public.${match[1]}`;
+    const start = merged.indexOf(marker);
+    if (start === -1) continue;
+    const next = merged.indexOf('CREATE OR REPLACE FUNCTION public.', start + 1);
+    merged = merged.slice(0, start) + merged.slice(next === -1 ? merged.length : next);
+  }
+  return `${merged}\n${fix}`;
+}
+
+const m3 = deployedText(
+  '20270102000001_route_itinerary_m3.sql',
+  '20270102000002_route_itinerary_m3_scope_fix.sql',
+);
 
 function section(startMarker: string, endMarker: string): string {
   const start = m3.indexOf(startMarker);

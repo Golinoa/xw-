@@ -7,7 +7,26 @@ import { join } from 'node:path';
  * 只读文件，不改业务代码；失败的断言即复核发现。
  */
 const migrationsDir = join(__dirname, '../../supabase/migrations');
-const m3 = readFileSync(join(migrationsDir, '20270102000001_route_itinerary_m3.sql'), 'utf8');
+
+/** 基线迁移保持发布原样，本次修复在增量迁移里；静态取证按部署后的 DDL 叠合。 */
+function deployedText(baseFile: string, fixFile: string): string {
+  const base = readFileSync(join(migrationsDir, baseFile), 'utf8');
+  const fix = readFileSync(join(migrationsDir, fixFile), 'utf8');
+  let merged = base;
+  for (const match of fix.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)/g)) {
+    const marker = `CREATE OR REPLACE FUNCTION public.${match[1]}`;
+    const start = merged.indexOf(marker);
+    if (start === -1) continue;
+    const next = merged.indexOf('CREATE OR REPLACE FUNCTION public.', start + 1);
+    merged = merged.slice(0, start) + merged.slice(next === -1 ? merged.length : next);
+  }
+  return `${merged}\n${fix}`;
+}
+
+const m3 = deployedText(
+  '20270102000001_route_itinerary_m3.sql',
+  '20270102000002_route_itinerary_m3_scope_fix.sql',
+);
 const m1 = readFileSync(join(migrationsDir, '20270101000002_order_itinerary_items.sql'), 'utf8');
 
 function section(source: string, startMarker: string, endMarker?: string): string {
@@ -48,7 +67,7 @@ const requestFn = section(m3, 'CREATE OR REPLACE FUNCTION public.request_order_m
   });
 
   it('create_order_with_items 仍为 INVOKER，调用 copy 时来源记 create；reset RPC 委托 copy 并传 reset', () => {
-    const createFn = section(m3, 'CREATE OR REPLACE FUNCTION public.create_order_with_items', 'CREATE OR REPLACE FUNCTION public.replace_order_itinerary');
+    const createFn = section(m3, 'CREATE OR REPLACE FUNCTION public.create_order_with_items', 'CREATE OR REPLACE FUNCTION public.reset_order_itinerary_from_route');
     expect(createFn).not.toContain('SECURITY DEFINER');
     expect(createFn).toMatch(/copy_route_itinerary_to_order \(new_order_id, requested_route_id, NULL, 'create'\)/);
     const resetFn = section(m3, 'CREATE OR REPLACE FUNCTION public.reset_order_itinerary_from_route', 'CREATE OR REPLACE FUNCTION public.save_order_itinerary_as_route');
