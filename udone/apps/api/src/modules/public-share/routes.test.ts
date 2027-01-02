@@ -685,12 +685,15 @@ describe('GET /api/public/shared/:token', () => {
 });
 
 describe('GET /api/public/shared/:token/images/:attachmentId', () => {
-  function imageStubs(attachment: Record<string, unknown>, options: { days?: unknown[] } = {}) {
+  function imageStubs(
+    attachment: Record<string, unknown>,
+    options: { days?: unknown[]; link?: Record<string, unknown> } = {},
+  ) {
     return [
       {
         match: 'rpc/verify_share_link',
         method: 'POST',
-        rows: linkResponse({ entity_type: 'order', entity_id: ORDER }),
+        rows: linkResponse({ entity_type: 'order', entity_id: ORDER, ...options.link }),
       },
       { match: 'tenant_attachments?id=eq.', rows: [attachment] },
       { match: 'route_itinerary_days?', rows: options.days ?? [] },
@@ -738,6 +741,30 @@ describe('GET /api/public/shared/:token/images/:attachmentId', () => {
       p_token: TOKEN,
     });
   });
+
+  it.each([
+    ['order', { entity_type: 'order', entity_id: ORDER, options: { showImages: false } }],
+    ['route', { entity_type: 'route', entity_id: ROUTE, options: { showImages: false } }],
+  ])(
+    'showImages=false on %s share link rejects the image proxy with 404 and never signs',
+    async (_label, link) => {
+      const adapter = adapterStub();
+      setPublicShareDeps({ adapter });
+      const calls = stubFetch(imageStubs(attachment(), { link }));
+      const { testApp, env } = setupApp();
+
+      const response = await testApp.request(
+        `/api/public/shared/${TOKEN}/images/${IMAGE1}`,
+        {},
+        env,
+      );
+
+      expect(response.status).toBe(404);
+      expect(adapter.signDownload).not.toHaveBeenCalled();
+      // 关闭图片时直接 404，连附件元数据都不查。
+      expect(calls.some((call) => call.url.includes('tenant_attachments'))).toBe(false);
+    },
+  );
 
   it.each([
     ['order_contract', 404],

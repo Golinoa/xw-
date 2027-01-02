@@ -1,5 +1,19 @@
 import './share.css';
 
+/**
+ * 防御性清理：公开分享页不挂后台壳层。若宿主/构建配置意外把 Vben 的
+ * loading 遮罩（#__app-loading__）或后台主题脚本注入到本页，入口启动时立即移除，
+ * 避免全屏遮罩盖住公开行程内容。
+ */
+function stripAdminShellArtifacts(): void {
+  for (const node of document.querySelectorAll(
+    '#__app-loading__, [data-app-loading], script[src*="_app.config.js"]',
+  )) {
+    node.remove();
+  }
+}
+stripAdminShellArtifacts();
+
 interface SharedImage {
   attachmentId: string;
   url: string;

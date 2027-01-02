@@ -2,10 +2,22 @@ import type { PluginOption } from 'vite';
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readPackageJSON } from '@vben/node-utils';
+
+/**
+ * 公开分享页（share.html）是独立的客户只读页，不挂后台壳层：
+ * 不注入全屏 loading 遮罩，也不注入后台主题脚本。
+ */
+function isShareHtml(action: undefined | { filename?: string; path?: string }): boolean {
+  if (!action) return false;
+  const candidates = [action.filename, action.path].filter(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  );
+  return candidates.some((value) => basename(value.split('?')[0] ?? '') === 'share.html');
+}
 
 /**
  * 用于生成将loading样式注入到项目中
@@ -38,7 +50,8 @@ async function viteInjectAppLoadingPlugin(
     enforce: 'pre',
     name: 'vite:inject-app-loading',
     transformIndexHtml: {
-      handler(html) {
+      handler(html, ctx) {
+        if (isShareHtml(ctx)) return html;
         const re = /<body\s*>/;
         html = html.replace(re, `<body>${injectScript}${loadingHtml}`);
         return html;

@@ -1,5 +1,7 @@
 import type { PluginOption } from 'vite';
 
+import { basename } from 'node:path';
+
 import {
   colors,
   generatorContentHash,
@@ -7,6 +9,15 @@ import {
 } from '@vben/node-utils';
 
 import { loadEnv } from '../utils/env';
+
+/** 公开分享页不加载后台主题/运行时配置脚本（_app.config.js）。 */
+function isShareHtml(action: undefined | { filename?: string; path?: string }): boolean {
+  if (!action) return false;
+  const candidates = [action.filename, action.path].filter(
+    (value): value is string => typeof value === 'string' && value.length > 0,
+  );
+  return candidates.some((value) => basename(value.split('?')[0] ?? '') === 'share.html');
+}
 
 interface PluginOptions {
   isBuild: boolean;
@@ -57,7 +68,8 @@ async function viteExtraAppConfigPlugin({
       }
     },
     name: 'vite:extra-app-config',
-    async transformIndexHtml(html) {
+    async transformIndexHtml(html, ctx) {
+      if (isShareHtml(ctx)) return html;
       const hash = `v=${version}-${generatorContentHash(source, 8)}`;
 
       const appConfigSrc = `${publicPath}${GLOBAL_CONFIG_FILE_NAME}?${hash}`;

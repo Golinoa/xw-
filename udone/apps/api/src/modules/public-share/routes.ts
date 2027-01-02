@@ -511,6 +511,11 @@ publicShareRoutes.get(
     const { attachmentId, token } = parseParams(context, publicSharedImageParamsSchema);
     // 不计数校验：图片加载不是一次页面访问。
     const link = await callResolve(context, 'verify_share_link', token);
+    // 宿主分享链接关闭「显示图片」时，图片代理同样 404（不签发任何下载地址）。
+    if (link.entity_type !== 'order' && link.entity_type !== 'route') throw notFound();
+    if (!resolveShareLinkOptions(link.entity_type, link.options).showImages) {
+      throw notFound();
+    }
     const service = createServiceRestClient(context.env);
     const organizationId = String(link.organization_id);
     const entityId = String(link.entity_id);
