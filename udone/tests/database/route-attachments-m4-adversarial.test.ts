@@ -27,8 +27,49 @@ function web(...segments: string[]): string {
 }
 
 const M4 = sql('20270102000004_route_attachments_m4.sql');
+const M5 = sql('20270102000005_route_attachments_m4_fix.sql');
 const M1 = sql('20270101000001_route_itinerary_template.sql');
-const flatM4 = M4.replace(/\s+/g, ' ');
+
+/**
+ * 契约升级（2027-01-02 复核裁决）：修复放入增量迁移 20270102000005，不改已提交的 0004。
+ * 静态取证改为「基线 0004 + 增量 0005 叠合」：0005 里 CREATE OR REPLACE 过的函数剔除
+ * 0004 的旧定义；0005 里 DROP 掉的旧签名连同 0004 里该签名的 GRANT/REVOKE 一并剔除。
+ */
+function deployedMigrations(baseFile: string, fixFile: string): string {
+  const base = sql(baseFile);
+  const fix = sql(fixFile);
+  let merged = base;
+  for (const match of fix.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)/g)) {
+    const marker = `CREATE OR REPLACE FUNCTION public.${match[1]}`;
+    let start = merged.indexOf(marker);
+    while (start !== -1) {
+      const next = merged.indexOf('CREATE OR REPLACE FUNCTION public.', start + 1);
+      merged = merged.slice(0, start) + merged.slice(next === -1 ? merged.length : next);
+      start = merged.indexOf(marker);
+    }
+  }
+  for (const drop of fix.matchAll(/DROP FUNCTION IF EXISTS public\.(\w+)\s*\(([^)]*)\)\s*;/g)) {
+    const name = drop[1];
+    const signature = (drop[2] ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .split(/\s*,\s*/)
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'))
+      .join('\\s*,\\s*');
+    const stale = new RegExp(
+      `(?:GRANT|REVOKE)[^;]*?ON FUNCTION public\\.${name}\\s*\\(\\s*${signature}\\s*\\)[^;]*;`,
+      'g',
+    );
+    merged = merged.replace(stale, '');
+  }
+  return `${merged}\n${fix}`;
+}
+
+const M4_DEPLOYED = deployedMigrations(
+  '20270102000004_route_attachments_m4.sql',
+  '20270102000005_route_attachments_m4_fix.sql',
+);
+const flatM4 = M4_DEPLOYED.replace(/\s+/g, ' ');
 const flatM1 = M1.replace(/\s+/g, ' ');
 
 /** 全部迁移拼一份：唯一索引/约束可能落在别的文件里。 */
@@ -52,10 +93,14 @@ describe('ADV-1：覆盖保存/删天之后，日图孤儿回收能否定位到�
     expect(body).toContain('not (days.client_key = any (kept_keys))');
   });
 
-  it('purge_route_day_attachments 依赖「仍存在的天」反查 client_key', () => {
+  // 契约升级（2027-01-02 复核裁决）：旧断言按 buggy 实现要求 purge 里出现
+  // `from public.route_itinerary_days as days`。正确的修法是「按调用方保存前捕获的
+  // removed client_key 删，不再反查现存的天」，故断言改为验证入参与删除条件。
+  it('purge_route_day_attachments 按 removed client_key 删除（不再反查现存的天）', () => {
     const body = fnBody(flatM4, 'purge_route_day_attachments');
-    expect(body).toContain('from public.route_itinerary_days as days');
-    expect(body).toContain('attachment.entity_id in (');
+    expect(body).toContain('requested_removed_client_keys');
+    expect(body).not.toContain('route_itinerary_days');
+    expect(body).toMatch(/attachment\.entity_id = any \(removed_keys\)/);
   });
 
   it('保存后回收仍能定位被删天的图（不能只依赖已删的天行）', () => {

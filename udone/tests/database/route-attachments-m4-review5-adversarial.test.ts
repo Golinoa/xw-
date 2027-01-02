@@ -24,9 +24,51 @@ function web(...segments: string[]): string {
   return readFileSync(join(WEB, ...segments), 'utf8');
 }
 
-const M4 = migration('20270102000004_route_attachments_m4.sql');
 const M1 = migration('20270101000001_route_itinerary_template.sql');
 const M3 = migration('20270101000003_route_attachment_entities.sql');
+
+/**
+ * 契约升级（2027-01-02 复核裁决）：修复放入增量迁移 20270102000005，不再改已提交的 0004。
+ * 静态取证改为「基线 0004 + 增量 0005 叠合」：
+ *   1) 0005 里 CREATE OR REPLACE 过的函数，剔除 0004 的旧定义（最终生效的是 0005 版）；
+ *   2) 0005 里 DROP 掉的旧签名，连同 0004 里该签名的 GRANT/REVOKE 一并剔除。
+ */
+function deployedMigrations(baseFile: string, fixFile: string): string {
+  const base = readFileSync(join(SQL_DIR, baseFile), 'utf8');
+  const fix = readFileSync(join(SQL_DIR, fixFile), 'utf8');
+  let merged = base;
+  for (const match of fix.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)/g)) {
+    const marker = `CREATE OR REPLACE FUNCTION public.${match[1]}`;
+    let start = merged.indexOf(marker);
+    while (start !== -1) {
+      const next = merged.indexOf('CREATE OR REPLACE FUNCTION public.', start + 1);
+      merged = merged.slice(0, start) + merged.slice(next === -1 ? merged.length : next);
+      start = merged.indexOf(marker);
+    }
+  }
+  for (const drop of fix.matchAll(/DROP FUNCTION IF EXISTS public\.(\w+)\s*\(([^)]*)\)\s*;/g)) {
+    const name = drop[1];
+    const signature = (drop[2] ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .split(/\s*,\s*/)
+      .map((part) =>
+        part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'),
+      )
+      .join('\\s*,\\s*');
+    const stale = new RegExp(
+      `(?:GRANT|REVOKE)[^;]*?ON FUNCTION public\\.${name}\\s*\\(\\s*${signature}\\s*\\)[^;]*;`,
+      'g',
+    );
+    merged = merged.replace(stale, '');
+  }
+  return `${merged}\n${fix}`;
+}
+
+const M4 = deployedMigrations(
+  '20270102000004_route_attachments_m4.sql',
+  '20270102000005_route_attachments_m4_fix.sql',
+).replace(/\s+/g, ' ');
 
 function fnBody(sql: string, name: string): string {
   const start = sql.indexOf(`CREATE OR REPLACE FUNCTION public.${name}`);
@@ -59,12 +101,13 @@ describe('R5-2：删天/覆盖保存后的孤儿回收可达性', () => {
     expect(capturesRemovedKeys).toBe(true);
   });
 
-  it('purge_route_day_attachments 不只依赖仍存在的天反查 client_key', () => {
+  it('purge_route_day_attachments 按 removed client_key 删，不再反查现存的天', () => {
     const body = fnBody(M4, 'purge_route_day_attachments');
-    // 期望：能覆盖「天行已被 replace 物理删除」的附件（例如按 requested_removed_client_keys 删）。
+    // 契约升级：B1 的修法是「按调用方保存前捕获的 removed client_key 删」，
+    // 不再依赖 replace 之后还现存的那些天（那正是断链根因）。
     expect(body).toContain('requested_removed_client_keys');
-    // 现状：只按仍存在的天反查，被删天的附件永远匹配不到。
-    expect(body).toContain('from public.route_itinerary_days as days');
+    expect(body).not.toContain('route_itinerary_days');
+    expect(body).toMatch(/attachment\.entity_id = any \(removed_keys\)/);
   });
 });
 
