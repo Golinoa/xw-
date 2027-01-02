@@ -61,11 +61,12 @@ describe('R5-2：删天/覆盖保存后的孤儿回收可达性', () => {
 
   it('purge_route_day_attachments 按 removed client_key 删，不再反查现存的天', () => {
     const body = fnBody(M4, 'purge_route_day_attachments');
-    // 契约升级：B1 的修法是「按调用方保存前捕获的 removed client_key 删」，
-    // 不再依赖 replace 之后还现存的那些天（那正是断链根因）。
+    // 契约升级（2027-01-02 第六轮复核修复）：仍按 removed client_key 删，不再依赖现存的天
+    // 推导孤儿；route_itinerary_days 仅用于「拒绝存活天」的防护，归属由墓碑表证明。
     expect(body).toContain('requested_removed_client_keys');
-    expect(body).not.toContain('route_itinerary_days');
     expect(body).toMatch(/attachment\.entity_id = any \(removed_keys\)/);
+    expect(body).toContain('route_itinerary_day_tombstones');
+    expect(body).toContain('not exists');
   });
 });
 

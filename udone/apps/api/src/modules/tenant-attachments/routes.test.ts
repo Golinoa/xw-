@@ -625,6 +625,60 @@ describe('route image attachments (M4)', () => {
     expect(response.status).toBe(201);
   });
 
+  it('ignores expired pending rows in the API precheck (same TTL as DB)', async () => {
+    const stale = {
+      attachmentId: ATTACHMENT,
+      fileName: 'cover.webp',
+      contentType: 'image/webp',
+      byteSize: 1024,
+      status: 'pending' as const,
+      createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    };
+    const repository = repositoryStub({
+      list: vi.fn().mockResolvedValue([
+        stale,
+        { ...stale, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
+      ]),
+    });
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: routeUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(repository.create).toHaveBeenCalled();
+  });
+
+  it('still counts fresh pending rows in the API precheck', async () => {
+    const fresh = {
+      attachmentId: ATTACHMENT,
+      fileName: 'cover.webp',
+      contentType: 'image/webp',
+      byteSize: 1024,
+      status: 'pending' as const,
+      createdAt: new Date().toISOString(),
+    };
+    const repository = repositoryStub({
+      list: vi.fn().mockResolvedValue([
+        fresh,
+        { ...fresh, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
+      ]),
+    });
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: routeUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
   it('translates the DB per-entity limit fallback into 409', async () => {
     const repository = repositoryStub({
       create: vi.fn().mockResolvedValue({ status: 'attachment_limit_reached' }),

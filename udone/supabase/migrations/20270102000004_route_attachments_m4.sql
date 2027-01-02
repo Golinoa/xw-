@@ -3,8 +3,11 @@
 -- 第五轮对抗复核（2027-01-02，结论「不通过」）的修复，逐条对应：
 --   B1  purge_route_day_attachments 增加 requested_removed_client_keys：
 --       replace_route_itinerary 会先物理删掉不在请求里的天行，那批 client_key 在删完之后
---       已无从反查，只能由调用方保存前捕获后传进来。purge 不再反查 route_itinerary_days，
---       直接按 entity_id = any(removed_keys) 删（契约升级：取并集的旧写法已被取代）。
+--       已无从反查，只能由调用方保存前捕获后传进来。
+--       第六轮复核修复：调用方自报的数组不可信（直调 PostgREST 可传任意 uuid 跨线路删图）。
+--       replace_route_itinerary 现在会在同一事务里把被删天的 client_key 写入墓碑表
+--       route_itinerary_day_tombstones；purge 只接受「墓碑里确属本线路 + 当前不是任何
+--       存活天」的 key，否则拒绝（invalid_removed_client_keys / live_day_protected）。
 --   B2  a) create_tenant_attachment 对 route_* 实体在 DB 侧只收图片：API 预检被绕过时
 --          （持 JWT 直调 PostgREST RPC）这是最后一道闸门；
 --       b) complete_tenant_attachment 收为 service_role 专用，并强制带入 Worker 的
@@ -27,6 +30,21 @@ ALTER TABLE public.tenant_attachments
 
 ALTER TABLE public.tenant_attachments
   ADD CONSTRAINT tenant_attachments_sort_order_check CHECK (sort_order >= 0);
+
+-- B1 第六轮复核修复：被 replace_route_itinerary 删掉的天在本线路留一条墓碑，
+-- 保存后的 purge 必须凭墓碑证明 removed key 此前确属该线路，且当前已不是任何线路的存活天。
+-- 表只由 SECURITY DEFINER RPC 读写，不给 anon/authenticated 任何权限，并启用 RLS。
+CREATE TABLE IF NOT EXISTS public.route_itinerary_day_tombstones (
+  organization_id uuid NOT NULL,
+  route_id uuid NOT NULL,
+  client_key uuid NOT NULL,
+  removed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (route_id, client_key)
+);
+
+ALTER TABLE public.route_itinerary_day_tombstones ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.route_itinerary_day_tombstones FROM PUBLIC, anon, authenticated;
 
 -- service_role 没有 auth.uid()：complete 收权之后身份只能由 API 显式传入。
 -- 判定规则与 has_permission 完全一致（租户覆盖优先、管理员不可裁剪），
@@ -304,12 +322,270 @@ begin
 end;
 $$;
 
+-- 第六轮复核 B1：同签名重定义 replace_route_itinerary（参数/返回不变，无需 DROP）。
+-- 在物理删掉不在请求里的天之前，先把这批 client_key 记入本线路的墓碑表（与删天同一事务），
+-- 供保存后的 purge 校验归属；正常路径下调用方不需要也无法伪造墓碑。
+CREATE OR REPLACE FUNCTION public.replace_route_itinerary (
+  requested_route_id uuid,
+  requested_days jsonb,
+  requested_expected_version integer
+) RETURNS TABLE (new_version integer, error_code text) LANGUAGE plpgsql SECURITY DEFINER
+SET
+  search_path = '' AS $$
+declare
+  current_org_id uuid := public.current_organization_id ();
+  actor_id uuid := (SELECT auth.uid ());
+  current_route public.routes%rowtype;
+  day_item jsonb;
+  item_item jsonb;
+  day_number integer := 0;
+  client_key_text text;
+  client_key_value uuid;
+  kept_keys uuid[] := '{}';
+  existing_day_id uuid;
+  inserted_items integer := 0;
+  total_items integer := 0;
+  next_version integer;
+  period_value text;
+  kind_value text;
+  duration_text text;
+  start_time_text text;
+begin
+  if current_org_id is null then
+    return query select 0, 'ORGANIZATION_REQUIRED';
+    return;
+  end if;
+
+  if not (SELECT public.has_permission ('route.write')) then
+    return query select 0, 'PERMISSION_DENIED';
+    return;
+  end if;
+
+  select * into current_route
+  from public.routes as route
+  where route.id = requested_route_id
+    and route.organization_id = current_org_id
+    and route.deleted_at is null
+  for update;
+
+  if not found then
+    return query select 0, 'ROUTE_NOT_FOUND';
+    return;
+  end if;
+
+  if requested_expected_version is null
+    or current_route.itinerary_version <> requested_expected_version then
+    return query select current_route.itinerary_version, 'VERSION_CONFLICT';
+    return;
+  end if;
+
+  if pg_catalog.jsonb_typeof(requested_days) <> 'array'
+    or pg_catalog.jsonb_array_length(requested_days) > 365 then
+    return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+    return;
+  end if;
+
+  -- 先全量校验，任何一天/项不合法都不动旧数据。
+  for day_item in
+  select value
+  from pg_catalog.jsonb_array_elements(requested_days) as entries (value)
+  loop
+    if pg_catalog.jsonb_typeof(day_item) <> 'object'
+      or btrim(coalesce(day_item ->> 'title', '')) = '' then
+      return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+      return;
+    end if;
+
+    client_key_text := nullif(btrim(coalesce(day_item ->> 'clientKey', '')), '');
+    if client_key_text is not null
+      and client_key_text !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+      return;
+    end if;
+
+    if day_item ? 'items' and pg_catalog.jsonb_typeof(day_item -> 'items') <> 'array' then
+      return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+      return;
+    end if;
+
+    if day_item ? 'items' then
+      for item_item in
+      select value
+      from pg_catalog.jsonb_array_elements(day_item -> 'items') as entries (value)
+      loop
+        if pg_catalog.jsonb_typeof(item_item) <> 'object'
+          or btrim(coalesce(item_item ->> 'title', '')) = '' then
+          return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+          return;
+        end if;
+
+        period_value := coalesce(nullif(btrim(coalesce(item_item ->> 'period', '')), ''), 'all');
+        if period_value not in ('morning', 'noon', 'afternoon', 'evening', 'all') then
+          return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+          return;
+        end if;
+
+        kind_value := btrim(coalesce(item_item ->> 'kind', ''));
+        if kind_value not in ('activity', 'transport', 'meal', 'hotel', 'ticket', 'shopping', 'free') then
+          return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+          return;
+        end if;
+
+        duration_text := nullif(btrim(coalesce(item_item ->> 'durationMinutes', '')), '');
+        if duration_text is not null and duration_text !~ '^[0-9]+$' then
+          return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+          return;
+        end if;
+
+        start_time_text := nullif(btrim(coalesce(item_item ->> 'startTime', '')), '');
+        if start_time_text is not null and start_time_text !~ '^[0-9]{2}:[0-9]{2}(:[0-9]{2})?$' then
+          return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+          return;
+        end if;
+      end loop;
+    end if;
+  end loop;
+
+  -- 收集保留的 client_key（重复键会让同一天被写两次，直接判非法）。
+  for day_item in
+  select value
+  from pg_catalog.jsonb_array_elements(requested_days) as entries (value)
+  loop
+    client_key_text := nullif(btrim(coalesce(day_item ->> 'clientKey', '')), '');
+    if client_key_text is not null then
+      client_key_value := client_key_text::uuid;
+      if client_key_value = any (kept_keys) then
+        return query select current_route.itinerary_version, 'INVALID_ITINERARY';
+        return;
+      end if;
+      kept_keys := pg_catalog.array_append(kept_keys, client_key_value);
+    end if;
+  end loop;
+
+  -- B1：删天前在同一事务里登记墓碑（organization + route + client_key）。
+  insert into public.route_itinerary_day_tombstones as tombstone (
+    organization_id, route_id, client_key, removed_at
+  )
+  select days.organization_id, days.route_id, days.client_key, now()
+  from public.route_itinerary_days as days
+  where days.route_id = requested_route_id
+    and days.organization_id = current_org_id
+    and not (days.client_key = any (kept_keys))
+  on conflict (route_id, client_key) do update set removed_at = now();
+
+  delete from public.route_itinerary_days as days
+  where days.route_id = requested_route_id
+    and days.organization_id = current_org_id
+    and not (days.client_key = any (kept_keys));
+
+  for day_item in
+  select value
+  from pg_catalog.jsonb_array_elements(requested_days) as entries (value)
+  loop
+    day_number := day_number + 1;
+    client_key_text := nullif(btrim(coalesce(day_item ->> 'clientKey', '')), '');
+    client_key_value := coalesce(client_key_text::uuid, gen_random_uuid());
+
+    select days.id into existing_day_id
+    from public.route_itinerary_days as days
+    where days.route_id = requested_route_id
+      and days.organization_id = current_org_id
+      and days.client_key = client_key_value;
+
+    if existing_day_id is null then
+      insert into public.route_itinerary_days (
+        organization_id, route_id, client_key, day_index, title, summary, description,
+        accommodation, meals, transport, note, created_by, updated_by
+      ) values (
+        current_org_id, requested_route_id, client_key_value, day_number,
+        btrim(day_item ->> 'title'),
+        nullif(btrim(coalesce(day_item ->> 'summary', '')), ''),
+        nullif(btrim(coalesce(day_item ->> 'description', '')), ''),
+        nullif(btrim(coalesce(day_item ->> 'accommodation', '')), ''),
+        nullif(btrim(coalesce(day_item ->> 'meals', '')), ''),
+        nullif(btrim(coalesce(day_item ->> 'transport', '')), ''),
+        nullif(btrim(coalesce(day_item ->> 'note', '')), ''),
+        actor_id, actor_id
+      ) returning id into existing_day_id;
+    else
+      update public.route_itinerary_days as days
+      set
+        day_index = day_number,
+        title = btrim(day_item ->> 'title'),
+        summary = nullif(btrim(coalesce(day_item ->> 'summary', '')), ''),
+        description = nullif(btrim(coalesce(day_item ->> 'description', '')), ''),
+        accommodation = nullif(btrim(coalesce(day_item ->> 'accommodation', '')), ''),
+        meals = nullif(btrim(coalesce(day_item ->> 'meals', '')), ''),
+        transport = nullif(btrim(coalesce(day_item ->> 'transport', '')), ''),
+        note = nullif(btrim(coalesce(day_item ->> 'note', '')), ''),
+        updated_by = actor_id,
+        updated_at = now()
+      where days.id = existing_day_id;
+    end if;
+
+    delete from public.route_itinerary_items as items
+    where items.day_id = existing_day_id
+      and items.organization_id = current_org_id;
+
+    inserted_items := 0;
+    if day_item ? 'items' then
+      insert into public.route_itinerary_items (
+        organization_id, route_id, day_id, period, kind, sort_order, title, description,
+        start_time, duration_minutes, is_internal, created_by, updated_by
+      )
+      select
+        current_org_id,
+        requested_route_id,
+        existing_day_id,
+        coalesce(nullif(btrim(coalesce(item ->> 'period', '')), ''), 'all'),
+        btrim(item ->> 'kind'),
+        ordinality::integer,
+        btrim(item ->> 'title'),
+        nullif(btrim(coalesce(item ->> 'description', '')), ''),
+        nullif(btrim(coalesce(item ->> 'startTime', '')), '')::time,
+        nullif(btrim(coalesce(item ->> 'durationMinutes', '')), '')::integer,
+        coalesce((item ->> 'isInternal')::boolean, false),
+        actor_id,
+        actor_id
+      from pg_catalog.jsonb_array_elements(day_item -> 'items') with ordinality as entries (item, ordinality);
+      get diagnostics inserted_items = row_count;
+      total_items := total_items + inserted_items;
+    end if;
+  end loop;
+
+  next_version := current_route.itinerary_version + 1;
+
+  update public.routes as route
+  set
+    itinerary_version = next_version,
+    itinerary_updated_at = now(),
+    updated_by = actor_id,
+    updated_at = now()
+  where route.id = requested_route_id;
+
+  perform public.write_audit (
+    'route.itinerary_replace',
+    'route',
+    requested_route_id,
+    jsonb_build_object(
+      'dayCount', day_number,
+      'itemCount', total_items,
+      'version', next_version
+    )
+  );
+
+  return query select next_version, null::text;
+end;
+$$;
+
 -- 旧的两参签名先 DROP：与新三参签名并存会让 PostgREST 判为重载歧义。
 DROP FUNCTION IF EXISTS public.purge_route_day_attachments (uuid, uuid[]);
 
 -- 覆盖保存 / 删天：只按调用方保存前捕获、随请求传进来的 requested_removed_client_keys 删
 -- （并扣掉 requested_keep_client_keys，避免误删仍在请求里的天）。
--- 不再反查 route_itinerary_days：replace 已经把那批天行物理删掉了，反查恒为空集。
+-- 第六轮复核修复：removed_keys 不再被无条件信任——
+--   1) 任何仍是存活天（本组织 route_itinerary_days 里存在同 client_key）的 key 直接拒绝；
+--   2) 每个 key 必须在本线路的墓碑表里（replace_route_itinerary 同一事务写入），否则拒绝。
 -- 返回 [{attachmentId, storagePath}]，Worker 拿它去删对象；DB 不持有对象存储凭据。
 CREATE OR REPLACE FUNCTION public.purge_route_day_attachments (
   requested_route_id uuid,
@@ -323,6 +599,8 @@ declare
   route_exists boolean;
   keep_keys uuid[] := coalesce(requested_keep_client_keys, '{}'::uuid[]);
   removed_keys uuid[] := coalesce(requested_removed_client_keys, '{}'::uuid[]);
+  live_key_count integer;
+  unproven_key_count integer;
   removed jsonb;
 begin
   if current_org_id is null then
@@ -345,12 +623,47 @@ begin
     return jsonb_build_object('status', 'permission_denied');
   end if;
 
+  -- 任何仍然存活的天（本线路或组织内其他线路）都不允许经此删除。
+  select count(*) into live_key_count
+  from unnest(removed_keys) as requested (client_key)
+  where exists (
+    select 1
+    from public.route_itinerary_days as days
+    where days.organization_id = current_org_id
+      and days.client_key = requested.client_key
+  );
+
+  if live_key_count > 0 then
+    return jsonb_build_object('status', 'live_day_protected');
+  end if;
+
+  -- 归属证明：每个 key 必须在本线路墓碑里（replace 同一事务写入），否则拒绝。
+  select count(*) into unproven_key_count
+  from unnest(removed_keys) as requested (client_key)
+  where not exists (
+    select 1
+    from public.route_itinerary_day_tombstones as tombstone
+    where tombstone.organization_id = current_org_id
+      and tombstone.route_id = requested_route_id
+      and tombstone.client_key = requested.client_key
+  );
+
+  if unproven_key_count > 0 then
+    return jsonb_build_object('status', 'invalid_removed_client_keys');
+  end if;
+
   with removed_rows as (
     delete from public.tenant_attachments as attachment
     where attachment.organization_id = current_org_id
       and attachment.entity_type = 'route_itinerary_day'
       and attachment.entity_id = any (removed_keys)
       and not (attachment.entity_id = any (keep_keys))
+      and not exists (
+        select 1
+        from public.route_itinerary_days as days
+        where days.organization_id = current_org_id
+          and days.client_key = attachment.entity_id
+      )
     returning attachment.id, attachment.storage_path
   )
   select coalesce(
@@ -361,6 +674,12 @@ begin
   )
   into removed
   from removed_rows;
+
+  delete from public.route_itinerary_day_tombstones as tombstone
+  where tombstone.organization_id = current_org_id
+    and tombstone.route_id = requested_route_id
+    and tombstone.client_key = any (removed_keys)
+    and not (tombstone.client_key = any (keep_keys));
 
   return jsonb_build_object('status', 'ok', 'removed', removed);
 end;
@@ -442,6 +761,10 @@ begin
   )
   into removed
   from removed_rows;
+
+  delete from public.route_itinerary_day_tombstones as tombstone
+  where tombstone.organization_id = current_org_id
+    and tombstone.route_id = requested_route_id;
 
   return jsonb_build_object('status', 'ok', 'removed', removed);
 end;

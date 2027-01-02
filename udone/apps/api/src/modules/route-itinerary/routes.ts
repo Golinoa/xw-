@@ -143,6 +143,8 @@ async function loadDayClientKeys(context: ApiContext, routeId: string): Promise<
  *
  * `removedClientKeys` 是保存前还在、保存后已被 replace 物理删掉的天。DB 侧的死路正是
  * 「先删天、再按现存的天反查」，所以这一组必须由调用方带进去（见 loadDayClientKeys）。
+ * 第六轮复核修复：replace_route_itinerary 已在同一事务把被删天的 client_key 写入
+ * route_itinerary_day_tombstones；purge 会拒绝任何存活天或墓碑无法证明归属的 key。
  *
  * 放在保存成功之后：回收自己失败只会在桶里留孤儿（带日志），不回滚这次保存——
  * 反过来先回收再保存，一次 409 就会让图片白没。

@@ -142,6 +142,12 @@ function rejected(status: string): ApiHttpError {
 
 const attachmentIdSchema = z.object({ attachmentId: z.uuid() });
 
+/**
+ * 与 DB create_tenant_attachment 的 pending_ttl 一致（interval '30 minutes'）：
+ * 预检只统计 stored 或仍在有效期内的 pending，过期 pending 不再永久占位。
+ */
+const ATTACHMENT_PENDING_TTL_MS = 30 * 60 * 1000;
+
 /** 线路图片实体类型：存储侧必须是 image/*，不认客户端声明的 content-type。 */
 const IMAGE_ENTITY_TYPES: ReadonlySet<string> = new Set([
   'route_cover',
@@ -282,6 +288,15 @@ tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), a
     );
   }
   const existing = await repository(context).list(body.entityType, body.entityId);
+  // 与 DB 兜底同口径：只计 stored 或 30 分钟内 pending；过期 pending 不再占位（忽略即可，
+  // 不必为预检专门清理这些行）。统计仍用 existing.length 比较，便于与 DB 阈值对齐。
+  const pendingCutoff = Date.now() - ATTACHMENT_PENDING_TTL_MS;
+  const activeExisting = existing.filter((attachment) => {
+    if (attachment.status === 'stored') return true;
+    const createdAt = Date.parse(attachment.createdAt);
+    return Number.isFinite(createdAt) && createdAt > pendingCutoff;
+  });
+  existing.splice(0, existing.length, ...activeExisting);
   // 封面允许多一个「在途」槽（L2）：换封面是先传新、再原子替换指针，
   // 否则先摘旧再传新时新图一失败就永久丢封面。DB 兜底同口径（max_per_entity + 1）。
   const inFlightSlots = body.entityType === 'route_cover' ? 1 : 0;
