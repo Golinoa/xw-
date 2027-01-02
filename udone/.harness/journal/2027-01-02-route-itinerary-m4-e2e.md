@@ -20,7 +20,7 @@
 | business-flows | **9 passed** (4.7m) |
 | dropdown-search-bugs | 20 支，跑完 4 支后超时终止；**第 4 支失败**（编辑订单弹窗 导游 Select 输入不过滤） |
 
-`dropdown-search-bugs` 第 4 支的断言针对编辑订单弹窗的导游下拉，本次改动未触及该项目文件（只改了线路图片/附件/线路删除/行程保存），判定为预存在失败，需单独复跑确认。
+`dropdown-search-bugs` 第 4 支的断言针对编辑订单弹窗的导游下拉，本次改动未触及该项目文件（`git diff 518adea -- e2e/dropdown-search-bugs.e2e.ts order-form-modal.vue` 为空），当前树单跑该条通过（1 passed, 6.4s），判定为与套件顺序相关的偶发、非本次回归，标注遗留。
 
 ## 下一步计划
 

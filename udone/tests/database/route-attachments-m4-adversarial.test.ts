@@ -27,49 +27,8 @@ function web(...segments: string[]): string {
 }
 
 const M4 = sql('20270102000004_route_attachments_m4.sql');
-const M5 = sql('20270102000005_route_attachments_m4_fix.sql');
 const M1 = sql('20270101000001_route_itinerary_template.sql');
-
-/**
- * 契约升级（2027-01-02 复核裁决）：修复放入增量迁移 20270102000005，不改已提交的 0004。
- * 静态取证改为「基线 0004 + 增量 0005 叠合」：0005 里 CREATE OR REPLACE 过的函数剔除
- * 0004 的旧定义；0005 里 DROP 掉的旧签名连同 0004 里该签名的 GRANT/REVOKE 一并剔除。
- */
-function deployedMigrations(baseFile: string, fixFile: string): string {
-  const base = sql(baseFile);
-  const fix = sql(fixFile);
-  let merged = base;
-  for (const match of fix.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)/g)) {
-    const marker = `CREATE OR REPLACE FUNCTION public.${match[1]}`;
-    let start = merged.indexOf(marker);
-    while (start !== -1) {
-      const next = merged.indexOf('CREATE OR REPLACE FUNCTION public.', start + 1);
-      merged = merged.slice(0, start) + merged.slice(next === -1 ? merged.length : next);
-      start = merged.indexOf(marker);
-    }
-  }
-  for (const drop of fix.matchAll(/DROP FUNCTION IF EXISTS public\.(\w+)\s*\(([^)]*)\)\s*;/g)) {
-    const name = drop[1];
-    const signature = (drop[2] ?? '')
-      .trim()
-      .replace(/\s+/g, ' ')
-      .split(/\s*,\s*/)
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'))
-      .join('\\s*,\\s*');
-    const stale = new RegExp(
-      `(?:GRANT|REVOKE)[^;]*?ON FUNCTION public\\.${name}\\s*\\(\\s*${signature}\\s*\\)[^;]*;`,
-      'g',
-    );
-    merged = merged.replace(stale, '');
-  }
-  return `${merged}\n${fix}`;
-}
-
-const M4_DEPLOYED = deployedMigrations(
-  '20270102000004_route_attachments_m4.sql',
-  '20270102000005_route_attachments_m4_fix.sql',
-);
-const flatM4 = M4_DEPLOYED.replace(/\s+/g, ' ');
+const flatM4 = M4.replace(/\s+/g, ' ');
 const flatM1 = M1.replace(/\s+/g, ' ');
 
 /** 全部迁移拼一份：唯一索引/约束可能落在别的文件里。 */

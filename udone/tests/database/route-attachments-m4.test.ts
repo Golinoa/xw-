@@ -57,7 +57,8 @@ describe('M4 迁移文件', () => {
   it('keeps the day purge scoped to the kept client keys', () => {
     const body = functionBody('purge_route_day_attachments');
     expect(body).toContain('requested_keep_client_keys');
-    expect(body).toContain('not (days.client_key = any (keep_keys))');
+    // 契约升级（2027-01-02）：purge 不再反查 route_itinerary_days，改为按 removed_keys 删并扣 keep。
+    expect(body).toContain('not (attachment.entity_id = any (keep_keys))');
     expect(body).toContain("attachment.entity_type = 'route_itinerary_day'");
   });
 
