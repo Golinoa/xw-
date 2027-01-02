@@ -177,7 +177,11 @@ export const supabaseBackend: StorageBackend = {
       });
     }
     const length = response.headers.get('content-length');
-    return { byteSize: length === null ? Number.NaN : Number(length) };
+    // content-type 一起带回来：附件完成时要和入库值对账，不能只信上传方自报。
+    return {
+      byteSize: length === null ? Number.NaN : Number(length),
+      contentType: response.headers.get('content-type'),
+    };
   },
   async deleteObject(environment, key, bucket) {
     const base = storageBaseOf(environment);

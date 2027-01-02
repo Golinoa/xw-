@@ -12,6 +12,8 @@ import { createRestClient } from '../../lib/rest-client';
 import type { ApiEnvironment } from '../../middleware/auth';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
+import { createStorageAdapter } from '../storage/adapter';
+import { deletePurgedObjects, parsePurgedAttachments } from '../storage/purge';
 
 /**
  * 线路模板行程（M1）：GET/PUT /api/routes/:routeId/itinerary。
@@ -122,6 +124,40 @@ async function loadRouteItinerary(context: ApiContext, routeId: string) {
   };
 }
 
+/**
+ * P3-19：覆盖保存后回收被删掉的天的配图（行 + 对象）。
+ *
+ * 放在保存成功之后：回收自己失败只会在桶里留孤儿（带日志），不回滚这次保存——
+ * 反过来先回收再保存，一次 409 就会让图片白没。
+ */
+async function purgeRemovedDayImages(
+  context: ApiContext,
+  routeId: string,
+  clientKeys: Array<null | string | undefined>,
+): Promise<void> {
+  const kept = clientKeys.filter((key): key is string => typeof key === 'string' && key !== '');
+  try {
+    const result = await client(context).rest<unknown>('rpc/purge_route_day_attachments', {
+      method: 'POST',
+      organizationId: context.get('auth').organizationId,
+      body: { requested_route_id: routeId, requested_keep_client_keys: kept },
+    });
+    await deletePurgedObjects(
+      createStorageAdapter(context.env),
+      parsePurgedAttachments(result),
+      'route_itinerary_attachment_purge_failed',
+    );
+  } catch (cause) {
+    console.warn(
+      JSON.stringify({
+        event: 'route_itinerary_attachment_purge_failed',
+        routeId,
+        message: cause instanceof Error ? cause.message : String(cause),
+      }),
+    );
+  }
+}
+
 routeItineraryRoutes.get(
   ROUTES.getRouteItinerary.path,
   requireAuth(),
@@ -178,6 +214,11 @@ routeItineraryRoutes.put(
     if (!itinerary) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Route not found');
     }
+    await purgeRemovedDayImages(
+      context,
+      routeId,
+      body.days.map((day) => day.clientKey),
+    );
     return respond(context, 'replaceRouteItinerary', itinerary);
   },
 );

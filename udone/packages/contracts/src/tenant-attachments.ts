@@ -181,7 +181,22 @@ export const accessTenantAttachmentResponseSchema = z.object({
 export const deleteTenantAttachmentRequestSchema = z.object({
   attachmentId: z.uuid(),
 });
-
 export const deleteTenantAttachmentResponseSchema = z.object({
   attachmentId: z.uuid(),
+});
+
+/**
+ * 配图排序：交完整有序 id 列表（少一张都会被 RPC 拒），DB 按下标写 sort_order。
+ * 先有 sort_order 列，前端的「上移 / 下移」才是持久顺序，而不是刷新就没的本地假序。
+ */
+export const reorderTenantAttachmentsRequestSchema = z
+  .object({
+    entityType: tenantAttachmentEntityTypeSchema,
+    entityId: z.uuid(),
+    attachmentIds: z.array(z.uuid()).max(50),
+  })
+  .strict();
+
+export const reorderTenantAttachmentsResponseSchema = z.object({
+  attachmentIds: z.array(z.uuid()),
 });

@@ -149,3 +149,28 @@ export const tourRouteRecycleBinResponseSchema = pagedResponseSchema(tourRouteRe
 export const tourRouteRestoredResponseSchema = z.object({
   restoredRouteId: z.string().min(1),
 });
+
+/** 线路封面：单张，图片存在 tenant_attachments（entity_type='route_cover'，entity_id=线路 id）。 */
+export const routeCoverParamsSchema = z.object({ routeId: z.uuid() });
+
+export const routeCoverAttachmentSchema = z.object({
+  attachmentId: z.uuid(),
+  fileName: z.string(),
+  contentType: z.string(),
+  byteSize: z.number().int().nonnegative(),
+  status: z.enum(['pending', 'stored']),
+});
+export type RouteCoverAttachment = z.infer<typeof routeCoverAttachmentSchema>;
+
+export const routeCoverResponseSchema = z.object({
+  routeId: z.uuid(),
+  coverAttachmentId: z.uuid().nullable(),
+  attachment: routeCoverAttachmentSchema.nullable(),
+});
+export type RouteCoverResponse = z.infer<typeof routeCoverResponseSchema>;
+
+/** `attachmentId = null` = 清空封面（不回退到旧图）。 */
+export const setRouteCoverRequestSchema = z
+  .object({ attachmentId: z.uuid().nullable() })
+  .strict();
+export type SetRouteCoverRequest = z.infer<typeof setRouteCoverRequestSchema>;

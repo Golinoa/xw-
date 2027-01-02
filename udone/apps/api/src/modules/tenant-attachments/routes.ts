@@ -9,6 +9,7 @@ import {
   createTenantAttachmentRequestSchema,
   deleteTenantAttachmentRequestSchema,
   listTenantAttachmentsQuerySchema,
+  reorderTenantAttachmentsRequestSchema,
   CUSTOMER_ATTACHMENT_POLICY,
   FINANCE_VOUCHER_ATTACHMENT_POLICY,
   ORDER_CONTRACT_ATTACHMENT_POLICY,
@@ -119,6 +120,14 @@ function rejected(status: string): ApiHttpError {
     case 'attachment_type_rejected':
     case 'invalid_file_name':
       return new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Attachment file is invalid');
+    case 'attachment_limit_reached':
+      // DB 兜底计数与 API 预检同时存在：直调 PostgREST 也只能得到这个结果。
+      return new ApiHttpError(
+        409,
+        ERROR_CODES.CONFLICT,
+        'Attachment count limit reached for this entity',
+        { reason: 'ATTACHMENT_LIMIT_REACHED' },
+      );
     default:
       return new ApiHttpError(
         400,
@@ -132,6 +141,69 @@ function rejected(status: string): ApiHttpError {
 }
 
 const attachmentIdSchema = z.object({ attachmentId: z.uuid() });
+
+/** 线路图片实体类型：存储侧必须是 image/*，不认客户端声明的 content-type。 */
+const IMAGE_ENTITY_TYPES: ReadonlySet<string> = new Set([
+  'route_cover',
+  'route_itinerary_day',
+  'route_itinerary_item',
+]);
+
+/** `image/jpeg; charset=binary` → `image/jpeg`。存储侧带参数不罕见。 */
+function normalizedContentType(value: null | string | undefined): string {
+  const [base] = (value ?? '').split(';');
+  return (base ?? '').trim().toLowerCase();
+}
+
+/**
+ * M9：用存储侧事实核对客户端自报值。
+ *
+ * `createTenantAttachment` 时的 byteSize/contentType 是客户端填的，直传时完全可以
+ * 传一个 1KB 的 PDF 却声明 15MB 的 JPEG。complete 拿到 HEAD 后才第一次有真实元数据，
+ * 所以大小与类型对账只能放在这里；对不上就拒，不让它变成 stored。
+ */
+function assertUploadedObjectMatches(
+  head: { byteSize: number; contentType: null | string },
+  detail: { byte_size: number; content_type: string; entity_type: string },
+): void {
+  const declaredType = normalizedContentType(detail.content_type);
+  const storedType = normalizedContentType(head.contentType);
+  const storedBytes = Number(head.byteSize);
+  const declaredBytes = Number(detail.byte_size);
+
+  if (!Number.isFinite(storedBytes) || storedBytes !== declaredBytes) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Uploaded file size does not match the declared size',
+      {
+        reason: 'ATTACHMENT_SIZE_MISMATCH',
+        declaredBytes,
+        storedBytes: Number.isFinite(storedBytes) ? storedBytes : null,
+      },
+    );
+  }
+
+  if (storedType === '' || storedType !== declaredType) {
+    throw new ApiHttpError(
+      400,
+      ERROR_CODES.VALIDATION_ERROR,
+      'Uploaded file type does not match the declared type',
+      {
+        reason: 'ATTACHMENT_TYPE_MISMATCH',
+        declaredType,
+        storedType: storedType === '' ? null : storedType,
+      },
+    );
+  }
+
+  if (IMAGE_ENTITY_TYPES.has(detail.entity_type) && !storedType.startsWith('image/')) {
+    throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Route attachments must be images', {
+      reason: 'ATTACHMENT_TYPE_REJECTED',
+      storedType,
+    });
+  }
+}
 
 type AttachmentEntityType = keyof typeof permissionByEntityType;
 
@@ -269,6 +341,7 @@ tenantAttachmentRoutes.post(
         reason: 'ATTACHMENT_NOT_UPLOADED',
       });
     }
+    assertUploadedObjectMatches(head, detail);
 
     const result = await repository(context).complete(body.attachmentId);
     if (!result || (result.status !== 'stored' && result.status !== 'deleted')) {
@@ -300,6 +373,19 @@ tenantAttachmentRoutes.get(ROUTES.accessTenantAttachment.path, requireAuth(), as
     status: detail.status,
   });
 });
+
+tenantAttachmentRoutes.put(
+  ROUTES.reorderTenantAttachments.path,
+  requireAuth(),
+  async (context) => {
+    const body = await parseJson(context, reorderTenantAttachmentsRequestSchema);
+    await checkAttachmentPermission(context, body.entityType, 'write');
+    const result = await repository(context).reorder(body);
+    if (!result || result.status !== 'reordered') throw rejected(result?.status ?? 'unknown');
+    // 回传实际排好的 id 顺序：前端不必再拉一遗列表就能就地刷新。
+    return respond(context, 'reorderTenantAttachments', { attachmentIds: body.attachmentIds });
+  },
+);
 
 tenantAttachmentRoutes.delete(
   ROUTES.deleteTenantAttachment.path,

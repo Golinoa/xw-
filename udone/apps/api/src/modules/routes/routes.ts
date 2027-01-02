@@ -13,6 +13,8 @@ import { parseJson, parseParams, parseQuery, respond } from '../../lib/contract'
 import type { ApiEnvironment } from '../../middleware/auth';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { ApiHttpError } from '../../middleware/error-handler';
+import { createStorageAdapter } from '../storage/adapter';
+import { deletePurgedObjects } from '../storage/purge';
 import { TourRouteNameConflictError, tourRouteRepository } from './route-service';
 
 /**
@@ -134,12 +136,31 @@ routeRoutes.delete(
   requirePermission(PERMISSIONS.ROUTE_WRITE),
   async (context) => {
     const { routeId } = parseParams(context, tourRouteParamsSchema);
-    const deleted = await tourRouteRepository(context.env, context.get('authToken')).remove(
-      context.get('auth').organizationId,
-      routeId,
-    );
+    const repository = tourRouteRepository(context.env, context.get('authToken'));
+    const deleted = await repository.remove(context.get('auth').organizationId, routeId);
     if (!deleted) {
       throw new ApiHttpError(404, ERROR_CODES.NOT_FOUND, 'Route not found');
+    }
+    // P3-19：软删后回收该线路的封面与行程配图（行 + 对象）。
+    // 回收失败只记日志：线路已删，留孤儿对象比让用户重试删除（现在是 404）好排查。
+    try {
+      const removed = await repository.purgeAttachments(
+        context.get('auth').organizationId,
+        routeId,
+      );
+      await deletePurgedObjects(
+        createStorageAdapter(context.env),
+        removed,
+        'route_attachment_purge_failed',
+      );
+    } catch (cause) {
+      console.warn(
+        JSON.stringify({
+          event: 'route_attachment_purge_failed',
+          routeId,
+          message: cause instanceof Error ? cause.message : String(cause),
+        }),
+      );
     }
     return respond(context, 'deleteRoute', { deletedRouteId: routeId });
   },

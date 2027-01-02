@@ -163,18 +163,26 @@ describe('qiniu 后端的上传签名', () => {
 });
 
 describe('qiniu 对象管理', () => {
-  it('returns the byte size from the stat response', async () => {
-    const { calls } = stubFetch(json({ fsize: 4096 }));
+  it('returns the byte size and mime type from the stat response', async () => {
+    const { calls } = stubFetch(json({ fsize: 4096, mimeType: 'image/jpeg' }));
 
     const head = await qiniuBackend.headObject(QINIU_ENV, 'a.pdf', 'ops-contracts');
 
-    expect(head).toEqual({ byteSize: 4096 });
+    expect(head).toEqual({ byteSize: 4096, contentType: 'image/jpeg' });
     const entry = qiniuBase64Url('udone-contracts:a.pdf');
     expect(calls[0]?.url).toBe(`https://rs.qiniu.com/stat/${entry}`);
     expect(calls[0]?.init.method).toBe('GET');
     expect(String((calls[0]?.init.headers as Record<string, string>).Authorization)).toMatch(
       /^QBox ak-value:[A-Za-z0-9_-]+$/,
     );
+  });
+
+  it('reports a missing mime type as null instead of guessing one', async () => {
+    stubFetch(json({ fsize: 4096 }));
+
+    const head = await qiniuBackend.headObject(QINIU_ENV, 'a.pdf', 'ops-contracts');
+
+    expect(head).toEqual({ byteSize: 4096, contentType: null });
   });
 
   it('reports an unreachable management API without a status', async () => {
@@ -441,14 +449,17 @@ describe('supabase 后端的签名 URL', () => {
 });
 
 describe('supabase 后端的对象操作', () => {
-  it('reads the size from content-length', async () => {
+  it('reads the size and content type from the response headers', async () => {
     const { calls } = stubFetch(
-      new Response(null, { status: 200, headers: { 'content-length': '2048' } }),
+      new Response(null, {
+        status: 200,
+        headers: { 'content-length': '2048', 'content-type': 'image/webp' },
+      }),
     );
 
     const head = await supabaseBackend.headObject(SUPABASE_ENV, 'a.csv', 'ops-exports');
 
-    expect(head).toEqual({ byteSize: 2048 });
+    expect(head).toEqual({ byteSize: 2048, contentType: 'image/webp' });
     expect(calls[0]?.url).toBe(`${BASE}/storage/v1/object/ops-exports/a.csv`);
     expect(calls[0]?.init.method).toBe('HEAD');
     expect(calls[0]?.init.headers).toEqual({

@@ -108,8 +108,9 @@ describe('R3-M1：迁移布局与基线还原', () => {
     const fixName = '20270102000002_route_itinerary_m3_scope_fix.sql';
     expect(fixName.split('_')[0]).toMatch(/^\d{14}$/);
     expect(sqlFiles.indexOf(fixName)).toBe(sqlFiles.indexOf('20270102000001_route_itinerary_m3.sql') + 1);
+    // 0003 是收权迁移；它之后仍允许追加新的 14 位版本号迁移（M4 起）。
+    expect(sqlFiles).toContain('20270102000003_order_itinerary_days_readonly.sql');
     const last = sqlFiles.at(-1) ?? '';
-    expect(last).toBe('20270102000003_order_itinerary_days_readonly.sql');
     expect(last.split('_')[0]).toMatch(/^\d{14}$/);
   });
 });

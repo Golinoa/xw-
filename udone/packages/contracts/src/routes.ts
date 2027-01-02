@@ -83,6 +83,8 @@ import {
   deleteTenantAttachmentResponseSchema,
   listTenantAttachmentsQuerySchema,
   listTenantAttachmentsResponseSchema,
+  reorderTenantAttachmentsRequestSchema,
+  reorderTenantAttachmentsResponseSchema,
 } from './tenant-attachments';
 import {
   listOrderItineraryResponseSchema,
@@ -447,6 +449,9 @@ import {
 } from './settlements';
 import {
   createTourRouteRequestSchema,
+  routeCoverParamsSchema,
+  routeCoverResponseSchema,
+  setRouteCoverRequestSchema,
   tourRouteDeletedResponseSchema,
   tourRouteListQuerySchema,
   tourRouteListResponseSchema,
@@ -1419,6 +1424,18 @@ export const ROUTES = {
     request: replaceRouteItineraryRequestSchema,
     response: routeItineraryResponseSchema,
   }),
+  getRouteCover: defineRoute({
+    method: 'GET',
+    path: '/api/routes/:routeId/cover',
+    request: routeCoverParamsSchema,
+    response: routeCoverResponseSchema,
+  }),
+  setRouteCover: defineRoute({
+    method: 'PUT',
+    path: '/api/routes/:routeId/cover',
+    request: setRouteCoverRequestSchema,
+    response: routeCoverResponseSchema,
+  }),
   /**
    * 地区主数据（R-REGION-01）。四条端点合起来就是 /regions 页的整棵树：
    * 列表给扁平行（前端拼树，理由见 ./regions.ts 的注释），增删改各一条。
@@ -1676,6 +1693,13 @@ export const ROUTES = {
     path: '/api/attachments/:attachmentId',
     request: deleteTenantAttachmentRequestSchema,
     response: deleteTenantAttachmentResponseSchema,
+  }),
+  /** 配图排序（M4）：完整有序 id 列表 → sort_order。 */
+  reorderTenantAttachments: defineRoute({
+    method: 'PUT',
+    path: '/api/attachments/reorder',
+    request: reorderTenantAttachmentsRequestSchema,
+    response: reorderTenantAttachmentsResponseSchema,
   }),
 } as const;
 

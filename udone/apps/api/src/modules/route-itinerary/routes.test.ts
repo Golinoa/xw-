@@ -208,6 +208,7 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
   function putStub() {
     return stubRest([
       { match: 'rpc/replace_route_itinerary', rows: [{ new_version: 4, error_code: null }] },
+      { match: 'rpc/purge_route_day_attachments', rows: { status: 'ok', removed: [] } },
       { match: 'routes?id=eq.', rows: [{ ...routeRow, itinerary_version: 4 }] },
       { match: 'route_itinerary_days?', rows: [dayRow] },
       { match: 'route_itinerary_items?', rows: [itemRow] },
@@ -237,6 +238,40 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
       requested_days: days,
       requested_expected_version: 3,
     });
+
+    // P3-19：只保留请求里还存在的 client_key，被删掉的天的配图由 DB 行 + 对象一起回收。
+    const purge = captured.find((request) => request.url.includes('rpc/purge_route_day_attachments'));
+    expect(purge?.body).toEqual({
+      requested_route_id: ROUTE_ID,
+      requested_keep_client_keys: [CLIENT_KEY],
+    });
+  });
+
+  it('keeps the save successful when the orphan purge fails', async () => {
+    // 故意不给 purge 桩：stub 会抛「unexpected request」，模拟回收接口挂了。
+    const captured = stubRest([
+      { match: 'rpc/replace_route_itinerary', rows: [{ new_version: 4, error_code: null }] },
+      { match: 'routes?id=eq.', rows: [{ ...routeRow, itinerary_version: 4 }] },
+      { match: 'route_itinerary_days?', rows: [dayRow] },
+      { match: 'route_itinerary_items?', rows: [itemRow] },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/routes/${ROUTE_ID}/itinerary`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ expectedVersion: 3, days }),
+      },
+      env,
+    );
+
+    // 保存已经落库，回收失败只能留孤儿（有日志），不能把这次保存报成失败。
+    expect(response.status).toBe(200);
+    expect(captured.some((request) => request.url.includes('rpc/purge_route_day_attachments'))).toBe(
+      true,
+    );
   });
 
   it('maps VERSION_CONFLICT to 409', async () => {

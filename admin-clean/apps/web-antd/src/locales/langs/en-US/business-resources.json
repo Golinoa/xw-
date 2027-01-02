@@ -499,7 +499,26 @@
       "importConfirm": "Import",
       "importing": "Importing…",
       "importDone": "Imported {days} days; save to apply",
-      "importFailed": "Importing the itinerary failed. Try again later."
+      "importFailed": "Importing the itinerary failed. Try again later.",
+  "coverTitle": "Route cover",
+  "coverHint": "One cover image, 16:9 recommended. Takes effect immediately and does not change the itinerary version.",
+  "coverEmpty": "No cover yet",
+  "coverPick": "Choose cover",
+  "coverReplace": "Replace cover",
+  "coverRemove": "Remove cover",
+  "coverUploading": "Uploading cover…",
+  "coverFailed": "Uploading the cover failed. Try again.",
+  "imagesTitle": "Day images",
+  "imagesHint": "Up to {max} images per day. Takes effect immediately and does not change the itinerary version.",
+  "imagesSaveFirst": "Images for this day can only be uploaded after saving: save the itinerary first, then come back.",
+  "imagesEmpty": "No images yet",
+  "imagesAdd": "Add image",
+  "imagesUploading": "Uploading…",
+  "imagesFailed": "Uploading the image failed. Try again.",
+  "imagesRemove": "Remove",
+  "imagesMoveUp": "Move earlier",
+  "imagesMoveDown": "Move later",
+  "imagesLimit": "At most {max} images; already full."
     }
   },
   "customers": {

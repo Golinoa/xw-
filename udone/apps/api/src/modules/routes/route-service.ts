@@ -2,6 +2,7 @@ import type { SortOrder, TourRoute, TourRouteGroupStatus } from '@erp/contracts'
 import type { ApiEnvironment } from '../../middleware/auth';
 import { RestConflictError, createRestClient } from '../../lib/rest-client';
 import { loadMemberDisplayNames, toNumber } from '../../lib/member-names';
+import { parsePurgedAttachments, type PurgedAttachment } from '../storage/purge';
 
 /**
  * 线路主数据仓储（R-ROUTE-01）。
@@ -119,6 +120,11 @@ export interface TourRouteRepository {
   }>;
   /** `false` 表示该线路不在回收站（不存在、已恢复、或不属于当前组织）。 */
   restore(organizationId: string, routeId: string): Promise<boolean>;
+  /**
+   * 删线路后的附件回收（P3-19）：删掉该线路的封面 / 每日配图 / 单项配图行，
+   * 返回需要 Worker 去删的对象路径。软删后仍可调用，失败时抛错（调用方降级成日志）。
+   */
+  purgeAttachments(organizationId: string, routeId: string): Promise<PurgedAttachment[]>;
 }
 
 export class TourRouteNameConflictError extends Error {
@@ -405,6 +411,18 @@ export function createSupabaseTourRouteRepository(
         body: { requested_route_id: routeId },
       });
       return Boolean(restoredId);
+    },
+
+    async purgeAttachments(organizationId, routeId) {
+      const payload = await client.rest<{ removed?: unknown; status?: string } | undefined>(
+        'rpc/purge_route_attachments',
+        {
+          method: 'POST',
+          organizationId,
+          body: { requested_route_id: routeId },
+        },
+      );
+      return parsePurgedAttachments(payload);
     },
   };
 }

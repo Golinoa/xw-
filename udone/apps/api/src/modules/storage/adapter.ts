@@ -19,7 +19,7 @@ export const TENANT_ATTACHMENT_BUCKET: StorageBucket = TENANT_STORAGE_BUCKET;
 export interface StorageAdapter {
   signUpload(key: string): Promise<{ uploadUrl: string; uploadExpiresAt: string }>;
   signDownload(key: string): Promise<{ url: string; expiresAt: string }>;
-  headObject(key: string): Promise<{ byteSize: number } | null>;
+  headObject(key: string): Promise<{ byteSize: number; contentType: null | string } | null>;
   deleteObject(key: string): Promise<void>;
 }
 

@@ -11,6 +11,8 @@ import { ApiClientError } from '#/lib/api-client';
 import { $t } from '#/locales';
 import { useAuthStore } from '#/store';
 
+import RouteCoverField from './route-cover-field.vue';
+import RouteDayImages from './route-day-images.vue';
 import {
   appendDays,
   blankDay,
@@ -49,6 +51,8 @@ const emit = defineEmits<{
 const authStore = useAuthStore();
 
 const days = ref<ItineraryDayDraft[]>([]);
+/** 已存在于服务端的 client_key；新加的天不在这里，不到保存就不能传图（P3-20）。 */
+const persistedKeys = ref<Set<string>>(new Set());
 const version = ref(0);
 const loading = ref(false);
 const saving = ref(false);
@@ -134,6 +138,7 @@ async function load() {
     const itinerary = await authStore.api.call('getRouteItinerary', { params: { routeId } });
     version.value = itinerary.version;
     days.value = fromRouteItinerary(itinerary);
+    persistedKeys.value = new Set(itinerary.days.map((day) => day.clientKey));
   } catch (error_) {
     days.value = [];
     error.value = errorText(error_, $t('business-resources.routes.itinerary.loadFailed'));
@@ -246,6 +251,7 @@ async function save() {
     });
     version.value = result.version;
     days.value = fromRouteItinerary(result);
+    persistedKeys.value = new Set(result.days.map((day) => day.clientKey));
     message.success(
       $t('business-resources.routes.itinerary.saved', { version: result.version }),
     );
@@ -352,6 +358,8 @@ async function confirmImport() {
       </template>
     </div>
 
+    <RouteCoverField :can-write="canWrite" :route-id="route?.id ?? ''" />
+
     <p v-if="!canWrite" class="alert alert-info py-2 small" data-testid="route-itinerary-readonly-hint">
       {{ $t('business-resources.routes.itinerary.readonlyHint') }}
     </p>
@@ -446,6 +454,11 @@ async function confirmImport() {
         </div>
 
         <div class="card-body py-2">
+          <RouteDayImages
+            :can-write="canWrite"
+            :client-key="day.clientKey"
+            :persisted="persistedKeys.has(day.clientKey)"
+          />
           <div class="mb-2">
             <label class="form-label small mb-1">{{
               $t('business-resources.routes.itinerary.fieldTitle')

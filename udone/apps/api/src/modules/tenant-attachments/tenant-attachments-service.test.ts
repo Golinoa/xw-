@@ -75,7 +75,7 @@ describe('tenant attachments repository list', () => {
     expect(calls[0].url).toBe(
       'https://example.supabase.co/rest/v1/tenant_attachments?entity_type=eq.order&entity_id=eq.' +
         ORDER +
-        '&select=id,file_name,content_type,byte_size,status,created_at&order=created_at.desc',
+        '&select=id,file_name,content_type,byte_size,status,created_at&order=sort_order.asc,created_at.asc',
     );
     expect(calls[0].method).toBe('GET');
     expect(calls[0].headers).toEqual({

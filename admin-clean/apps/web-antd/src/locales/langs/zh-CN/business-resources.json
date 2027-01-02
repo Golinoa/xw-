@@ -499,7 +499,26 @@
       "importConfirm": "导入",
       "importing": "导入中…",
       "importDone": "已导入 {days} 天，保存后生效",
-      "importFailed": "导入行程失败，请稍后重试。"
+      "importFailed": "导入行程失败，请稍后重试。",
+  "coverTitle": "线路封面",
+  "coverHint": "单张封面，建议 16:9；上传后立即生效，不改变行程版本。",
+  "coverEmpty": "还没有封面",
+  "coverPick": "选择封面",
+  "coverReplace": "更换封面",
+  "coverRemove": "移除封面",
+  "coverUploading": "封面上传中…",
+  "coverFailed": "封面上传失败，请重试。",
+  "imagesTitle": "当天配图",
+  "imagesHint": "每天最多 {max} 张；上传即生效，不改变行程版本。",
+  "imagesSaveFirst": "这一天的配图只能在保存后上传：先点「保存行程」，再回来加图。",
+  "imagesEmpty": "还没有配图",
+  "imagesAdd": "添加图片",
+  "imagesUploading": "上传中…",
+  "imagesFailed": "图片上传失败，请重试。",
+  "imagesRemove": "删除",
+  "imagesMoveUp": "前移",
+  "imagesMoveDown": "后移",
+  "imagesLimit": "最多 {max} 张，已满。"
     }
   },
   "customers": {

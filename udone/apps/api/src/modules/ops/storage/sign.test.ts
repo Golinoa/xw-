@@ -261,7 +261,7 @@ describe('headStorageObject / deleteStorageObject', () => {
     // 与签名同一套凭据：少 apikey 会被网关先拦下，看起来像「对象不存在」。
     expect((init.headers as Record<string, string>).apikey).toBe(SERVICE_KEY);
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer ' + SERVICE_KEY);
-    expect(head).toEqual({ byteSize: 42 });
+    expect(head).toEqual({ byteSize: 42, contentType: null });
   });
 
   it('DELETE 落在调用方指定的桶，而不是永远 contracts', async () => {

@@ -52,6 +52,7 @@ function repositoryStub(
       status: 'stored',
     }),
     delete: vi.fn().mockResolvedValue({ status: 'deleted' }),
+    reorder: vi.fn().mockResolvedValue({ status: 'reordered', count: 0 }),
     ...overrides,
   };
 }
@@ -66,7 +67,7 @@ function adapterStub() {
       url: 'http://storage/sign/download',
       expiresAt: '2026-12-02T00:00:00.000Z',
     }),
-    headObject: vi.fn().mockResolvedValue({ byteSize: 5 }),
+    headObject: vi.fn().mockResolvedValue({ byteSize: 5, contentType: 'image/png' }),
     deleteObject: vi.fn().mockResolvedValue(undefined),
   };
 }

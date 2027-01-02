@@ -20,7 +20,8 @@ type CreateResult =
         | 'entity_not_found'
         | 'invalid_file_name'
         | 'attachment_too_large'
-        | 'attachment_type_rejected';
+        | 'attachment_type_rejected'
+        | 'attachment_limit_reached';
     }
   | undefined;
 
@@ -47,6 +48,17 @@ type DetailResult = {
   status: 'pending' | 'stored';
 } | null;
 
+type ReorderResult =
+  | { count: number; status: 'reordered' }
+  | {
+      status:
+        | 'attachment_not_found'
+        | 'entity_not_found'
+        | 'organization_required'
+        | 'permission_denied';
+    }
+  | undefined;
+
 export interface TenantAttachmentsRepository {
   list(entityType: string, entityId: string): Promise<TenantAttachmentRow[]>;
   create(input: {
@@ -59,6 +71,11 @@ export interface TenantAttachmentsRepository {
   complete(attachmentId: string): Promise<SimpleResult>;
   get(attachmentId: string): Promise<DetailResult>;
   delete(attachmentId: string): Promise<SimpleResult>;
+  reorder(input: {
+    attachmentIds: string[];
+    entityId: string;
+    entityType: string;
+  }): Promise<ReorderResult>;
 }
 
 export function createTenantAttachmentsRepository(
@@ -71,7 +88,7 @@ export function createTenantAttachmentsRepository(
   return {
     async list(entityType, entityId) {
       const rows = await client.rest<Array<Record<string, unknown>>>(
-        `tenant_attachments?entity_type=eq.${encodeURIComponent(entityType)}&entity_id=eq.${encodeURIComponent(entityId)}&select=id,file_name,content_type,byte_size,status,created_at&order=created_at.desc`,
+        `tenant_attachments?entity_type=eq.${encodeURIComponent(entityType)}&entity_id=eq.${encodeURIComponent(entityId)}&select=id,file_name,content_type,byte_size,status,created_at&order=sort_order.asc,created_at.asc`,
         { organizationId },
       );
       return rows.map((row) => ({
@@ -128,6 +145,22 @@ export function createTenantAttachmentsRepository(
         body: { p_attachment_id: attachmentId },
       });
       return Array.isArray(rows) ? rows[0] : rows;
+    },
+
+    async reorder(input) {
+      const payload = await client.rest<ReorderResult | ReorderResult[]>(
+        'rpc/reorder_tenant_attachments',
+        {
+          method: 'POST',
+          organizationId,
+          body: {
+            requested_entity_type: input.entityType,
+            requested_entity_id: input.entityId,
+            requested_attachment_ids: input.attachmentIds,
+          },
+        },
+      );
+      return Array.isArray(payload) ? payload[0] : payload;
     },
   };
 }

@@ -162,11 +162,15 @@ export const qiniuBackend: StorageBackend = {
         key,
       });
     }
-    const body = (await response.json()) as { fsize?: unknown };
+    const body = (await response.json()) as { fsize?: unknown; mimeType?: unknown };
     if (typeof body.fsize !== 'number') {
       throw new StorageSignError('qiniu stat response is missing fsize', { bucket, key });
     }
-    return { byteSize: body.fsize };
+    // 七牛 stat 的 mimeType 是它对文件的判定；空字符串按「未提供」处理。
+    return {
+      byteSize: body.fsize,
+      contentType: typeof body.mimeType === 'string' && body.mimeType !== '' ? body.mimeType : null,
+    };
   },
 
   async deleteObject(environment, key, bucket) {

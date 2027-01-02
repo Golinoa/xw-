@@ -1,6 +1,18 @@
 import type { Route } from '@playwright/test';
 
-import { routeItineraryResponseSchema, tourRouteListResponseSchema } from '@erp/contracts';
+import { Buffer } from 'node:buffer';
+
+import {
+  accessTenantAttachmentResponseSchema,
+  completeTenantAttachmentResponseSchema,
+  createTenantAttachmentResponseSchema,
+  deleteTenantAttachmentResponseSchema,
+  listTenantAttachmentsResponseSchema,
+  reorderTenantAttachmentsResponseSchema,
+  routeCoverResponseSchema,
+  routeItineraryResponseSchema,
+  tourRouteListResponseSchema,
+} from '@erp/contracts';
 import { expect, test } from '@playwright/test';
 
 import { fulfillJson, installAuthStub, signIn } from './support/session';
@@ -120,12 +132,27 @@ async function stubRoutes(
     version: number;
   },
 ) {
+  interface AttachmentRecord {
+    attachmentId: string;
+    byteSize: number;
+    contentType: string;
+    createdAt: string;
+    entityId: string;
+    entityType: string;
+    fileName: string;
+    status: 'pending' | 'stored';
+  }
+
   const state = {
+    attachments: [] as AttachmentRecord[],
+    cover: null as null | string,
+    coverPuts: [] as { attachmentId: null | string }[],
     listUrls: [] as string[],
     puts: [] as PutBody[],
     version: options.version,
     days: options.endpointDays,
   };
+  let attachmentSeq = 0;
 
   const listRoutes = () =>
     tourRouteListResponseSchema.parse({
@@ -176,6 +203,42 @@ async function stubRoutes(
   await page.route('**/api/routes**', async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
+    // M4：线路封面。GET 读指针 + 附件元数据；PUT 改指针并记录每次调用（换封面要先摘旧）。
+    if (url.pathname.endsWith('/cover')) {
+      const routeId = url.pathname.split('/')[3] ?? ROUTE_ID;
+      if (request.method() === 'PUT') {
+        const body = JSON.parse(request.postData() ?? '{}') as { attachmentId: null | string };
+        state.coverPuts.push({ attachmentId: body.attachmentId });
+        const previous = state.cover;
+        state.cover = body.attachmentId;
+        // 换封面会连旧行带旧对象回收（M4 P3-19）：内存表里同样把旧行删掉，
+        // 否则列表会同时看到新旧两张，前端会挑错。
+        if (previous && previous !== body.attachmentId) {
+          state.attachments = state.attachments.filter(
+            (item) => item.attachmentId !== previous,
+          );
+        }
+      }
+      const current = state.cover
+        ? state.attachments.find((item) => item.attachmentId === state.cover)
+        : undefined;
+      return fulfillJson(
+        route,
+        routeCoverResponseSchema.parse({
+          routeId,
+          coverAttachmentId: current ? current.attachmentId : null,
+          attachment: current
+            ? {
+                attachmentId: current.attachmentId,
+                fileName: current.fileName,
+                contentType: current.contentType,
+                byteSize: current.byteSize,
+                status: current.status,
+              }
+            : null,
+        }),
+      );
+    }
     if (url.pathname.endsWith('/itinerary')) {
       // 导入源的行程：抽屉里的「从其他线路导入」会 GET 另一条线路。
       if (url.pathname.includes(SOURCE_ROUTE_ID)) {
@@ -215,6 +278,125 @@ async function stubRoutes(
 
   // 地区主数据只要不报错就行：线路页拿不到它会退化成历史值。
   await page.route('**/api/regions**', (route) => fulfillJson(route, { items: [], total: 0 }));
+
+  // M4：线路图片附件（四步上传链路）。按 entityType + entityId 分桶，
+  // 列表/排序/删除都直接读写这张内存表，测试才能断言「刷新后顺序还在」。
+  await page.route('**/upload.test/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/webp', body: '' }),
+  );
+  await page.route('**/api/attachments**', async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    const path = url.pathname;
+
+    if (method === 'POST' && path === '/api/attachments') {
+      const body = JSON.parse(request.postData() ?? '{}') as {
+        byteSize: number;
+        contentType: string;
+        entityId: string;
+        entityType: string;
+        fileName: string;
+      };
+      attachmentSeq += 1;
+      const attachmentId = `a0000000-0000-4000-8000-00000000000${attachmentSeq}`;
+      state.attachments.push({
+        attachmentId,
+        byteSize: body.byteSize,
+        contentType: body.contentType,
+        createdAt: '2027-01-02T00:00:00.000Z',
+        entityId: body.entityId,
+        entityType: body.entityType,
+        fileName: body.fileName,
+        status: 'pending',
+      });
+      return fulfillJson(
+        route,
+        createTenantAttachmentResponseSchema.parse({
+          attachmentId,
+          storagePath: `org/org-alpha/${body.entityType}/${body.entityId}/${attachmentId}`,
+          uploadUrl: `https://upload.test/${attachmentId}`,
+          uploadExpiresAt: '2027-01-02T01:00:00.000Z',
+        }),
+        201,
+      );
+    }
+
+    if (method === 'POST' && path.endsWith('/complete')) {
+      const attachmentId = path.split('/')[3] ?? '';
+      const target = state.attachments.find((item) => item.attachmentId === attachmentId);
+      if (target) target.status = 'stored';
+      return fulfillJson(
+        route,
+        completeTenantAttachmentResponseSchema.parse({ attachmentId, status: 'stored' }),
+      );
+    }
+
+    if (method === 'GET' && path.startsWith('/api/attachments/') && path.endsWith('/access')) {
+      const attachmentId = path.split('/')[3] ?? '';
+      const target = state.attachments.find((item) => item.attachmentId === attachmentId);
+      if (!target) return route.fulfill({ status: 404, body: '{}' });
+      return fulfillJson(
+        route,
+        accessTenantAttachmentResponseSchema.parse({
+          url: `https://signed.test/${attachmentId}`,
+          expiresAt: '2027-01-02T01:00:00.000Z',
+          fileName: target.fileName,
+          contentType: target.contentType,
+          byteSize: target.byteSize,
+          status: target.status,
+        }),
+      );
+    }
+
+    if (method === 'PUT' && path === '/api/attachments/reorder') {
+      const body = JSON.parse(request.postData() ?? '{}') as {
+        attachmentIds: string[];
+        entityId: string;
+        entityType: string;
+      };
+      const others = state.attachments.filter(
+        (item) => !(item.entityType === body.entityType && item.entityId === body.entityId),
+      );
+      const ordered: AttachmentRecord[] = [];
+      for (const id of body.attachmentIds) {
+        const found = state.attachments.find((item) => item.attachmentId === id);
+        if (found) ordered.push(found);
+      }
+      state.attachments = [...others, ...ordered];
+      return fulfillJson(
+        route,
+        reorderTenantAttachmentsResponseSchema.parse({ attachmentIds: body.attachmentIds }),
+      );
+    }
+
+    if (method === 'DELETE' && path.startsWith('/api/attachments/')) {
+      const attachmentId = path.split('/')[3] ?? '';
+      state.attachments = state.attachments.filter((item) => item.attachmentId !== attachmentId);
+      return fulfillJson(
+        route,
+        deleteTenantAttachmentResponseSchema.parse({ attachmentId }),
+      );
+    }
+
+    if (method === 'GET' && path === '/api/attachments') {
+      const entityType = url.searchParams.get('entityType') ?? '';
+      const entityId = url.searchParams.get('entityId') ?? '';
+      const items = state.attachments
+        .filter((item) => item.entityType === entityType && item.entityId === entityId)
+        .map((item) => ({
+          attachmentId: item.attachmentId,
+          fileName: item.fileName,
+          contentType: item.contentType,
+          byteSize: item.byteSize,
+          status: item.status,
+          createdAt: item.createdAt,
+        }));
+      return fulfillJson(route, listTenantAttachmentsResponseSchema.parse({ items }));
+    }
+
+    return route.fulfill({ status: 404, body: '{}' });
+  });
 
   return state;
 }
@@ -440,6 +622,102 @@ test('销售只读角色能进 /routes 查看线路，但看不到任何写操�
   // 写入口全部门禁：表头/行复选框、添加线路、批量操作条都不在 DOM 里。
   await expect(page.locator('table input[type="checkbox"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '添加线路' })).toHaveCount(0);
+});
+
+/** 1x1 透明 PNG：足够让浏览器的 createImageBitmap + canvas 跑完压缩链路。 */
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+function pngFile(name: string) {
+  return { name, mimeType: 'image/png', buffer: PNG_1X1 };
+}
+
+test('M4 封面：选择、替换、移除只改封面指针，不碰行程版本', async ({ page }) => {
+  await installAuthStub(page);
+  const state = await stubRoutes(page, {
+    endpointDays: [{ clientKey: KEY_A, items: [], title: '第一天' }],
+    routes: [routeFixture(ROUTE_ID, '云南三日游', 1)],
+    version: 3,
+  });
+
+  await openDrawer(page);
+  await expect(page.getByTestId('route-itinerary-summary')).toContainText('v3');
+  await expect(page.getByTestId('route-cover-preview')).toContainText('还没有封面');
+
+  // 首次上传：没有旧封面，只需把指针指向新图。
+  await page.getByTestId('route-cover-input').setInputFiles(pngFile('cover-a.png'));
+  await expect(page.getByTestId('route-cover-preview').locator('img')).toBeVisible();
+  await expect.poll(() => state.coverPuts.length).toBe(1);
+  const firstCover = state.cover!;
+  expect(state.coverPuts[0]).toEqual({ attachmentId: firstCover });
+
+  // 换封面：先摘旧（null）再指新；旧行被回收，列表里不会同时剩两张。
+  await page.getByTestId('route-cover-input').setInputFiles(pngFile('cover-b.png'));
+  await expect.poll(() => state.coverPuts.length).toBe(3);
+  const secondCover = state.cover!;
+  expect(secondCover).not.toBe(firstCover);
+  expect(state.coverPuts[1]).toEqual({ attachmentId: null });
+  expect(state.coverPuts[2]).toEqual({ attachmentId: secondCover });
+  expect(
+    state.attachments.some((item) => item.attachmentId === firstCover),
+  ).toBe(false);
+  await expect(page.getByTestId('route-cover-preview').locator('img')).toHaveAttribute(
+    'src',
+    new RegExp(secondCover),
+  );
+
+  // 移除封面：指针置空，预览回到空态。
+  await page.getByTestId('route-cover-remove').click();
+  await expect(page.getByTestId('route-cover-preview')).toContainText('还没有封面');
+  expect(state.cover).toBeNull();
+
+  // 封面上传全程不产生行程 PUT，版本号不变（H5 图片不参与 itinerary_version）。
+  expect(state.puts).toHaveLength(0);
+  await expect(page.getByTestId('route-itinerary-summary')).toContainText('v3');
+});
+
+test('M4 每日配图：已保存的天可传图/排序，未保存的天先提示保存', async ({ page }) => {
+  await installAuthStub(page);
+  const state = await stubRoutes(page, {
+    endpointDays: [{ clientKey: KEY_A, items: [], title: '第一天' }],
+    routes: [routeFixture(ROUTE_ID, '云南三日游', 1)],
+    version: 1,
+  });
+
+  await openDrawer(page);
+  const day1 = page.getByTestId('route-itinerary-day-1');
+  await expect(day1).toBeVisible();
+
+  // 新加的天不在库里，上传会被 entity_not_found 挡掉：抽屉只提示先保存，不给上传入口。
+  await page.getByTestId('route-itinerary-add-day').click();
+  const day2 = page.getByTestId('route-itinerary-day-2');
+  await expect(day2.getByTestId('route-day-images-save-first')).toBeVisible();
+  await expect(day2.getByTestId('route-day-images-add')).toHaveCount(0);
+
+  // 已保存的天：传两张图 → 列表按上传顺序显示 2/6。
+  await day1.getByTestId('route-day-images-input').setInputFiles(pngFile('day1-a.png'));
+  await expect(day1.getByTestId('route-day-images-item-1')).toBeVisible();
+  await day1.getByTestId('route-day-images-input').setInputFiles(pngFile('day1-b.png'));
+  await expect(day1.getByTestId('route-day-images-item-2')).toBeVisible();
+  const uploaded = state.attachments.filter((item) => item.entityId === KEY_A);
+  expect(uploaded).toHaveLength(2);
+  expect(uploaded.every((item) => item.status === 'stored')).toBe(true);
+  const [firstImage, secondImage] = uploaded.map((item) => item.attachmentId);
+
+  // 排序：把第一张后移 → 完整有序 id 列表交给服务端，刷新后顺序才是持久的。
+  await day1
+    .getByTestId('route-day-images-item-1')
+    .locator('button[title="后移"]')
+    .click();
+  await expect
+    .poll(() => state.attachments.filter((item) => item.entityId === KEY_A).map((item) => item.attachmentId))
+    .toEqual([secondImage, firstImage]);
+
+  // 图片上传与排序都不改行程版本：没有 PUT /itinerary，版本仍是 v1。
+  expect(state.puts).toHaveLength(0);
+  await expect(page.getByTestId('route-itinerary-summary')).toContainText('v1');
 });
 
 

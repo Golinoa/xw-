@@ -89,11 +89,18 @@ export interface StorageBackend {
     key: string,
     bucket: StorageBucket,
   ): Promise<SignedUrl>;
+/**
+   * 对象存在性与元数据。
+   *
+   * `contentType` 来自存储侧真实响应（Supabase 的 Content-Type 头、七牛的 mimeType），
+   * 不是上传方自报——附件完成接口要用它和入库值对账，防客户端自报绕过白名单。
+   * 存储不返回时给 null，绝不编造。
+   */
   headObject(
     environment: StorageBindings,
     key: string,
     bucket: StorageBucket,
-  ): Promise<{ byteSize: number } | null>;
+  ): Promise<{ byteSize: number; contentType: null | string } | null>;
   deleteObject(environment: StorageBindings, key: string, bucket: StorageBucket): Promise<void>;
   putObject(
     uploadUrl: string,

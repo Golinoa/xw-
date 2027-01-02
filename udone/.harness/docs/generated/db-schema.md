@@ -3,9 +3,9 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 140
+- Migration sources scanned: 141
 - Tables discovered: 93
-- Functions discovered: 443
+- Functions discovered: 448
 - Indexes discovered: 146
 - RLS policies discovered: 129
 - Triggers discovered: 17
@@ -152,3 +152,4 @@
 | `20270102000001_route_itinerary_m3.sql` | — | `public.copy_route_itinerary_to_order`, `public.create_order_with_items`, `public.replace_order_itinerary`, `public.reset_order_itinerary_from_route`, `public.save_order_itinerary_as_route`, `public.request_order_modify`, `public.list_route_metrics` | — | — | — |
 | `20270102000002_route_itinerary_m3_scope_fix.sql` | — | `public.copy_route_itinerary_to_order`, `public.replace_order_itinerary`, `public.save_order_itinerary_as_route` | — | — | — |
 | `20270102000003_order_itinerary_days_readonly.sql` | — | — | — | — | — |
+| `20270102000004_route_attachments_m4.sql` | — | `public.create_tenant_attachment`, `public.complete_tenant_attachment`, `public.purge_route_day_attachments`, `public.purge_route_attachments`, `public.reorder_tenant_attachments` | — | — | — |

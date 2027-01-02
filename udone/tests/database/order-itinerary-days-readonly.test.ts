@@ -34,7 +34,7 @@ function fnBody(sql: string, name: string): string {
 describe('R3-阻断1：order_itinerary_days 收回 authenticated 直写权限', () => {
   it('新增 14 位版本号的增量迁移，排在 0002 之后，且不改写已有函数', () => {
     expect(READONLY_MIGRATION.split('_')[0]).toMatch(/^\d{14}$/);
-    expect(sqlFiles.at(-1)).toBe(READONLY_MIGRATION);
+    expect(sqlFiles).toContain(READONLY_MIGRATION);
     expect(readonlySql).not.toMatch(/CREATE (OR REPLACE )?FUNCTION/i);
   });
 

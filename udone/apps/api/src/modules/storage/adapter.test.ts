@@ -20,7 +20,7 @@ vi.mock('../ops/storage/sign', () => ({
     url: 'https://storage.test/download',
     expiresAt: '2026-12-17T01:00:00.000Z',
   })),
-  headStorageObject: vi.fn(async () => ({ byteSize: 42 })),
+  headStorageObject: vi.fn(async () => ({ byteSize: 42, contentType: 'image/jpeg' })),
   deleteStorageObject: vi.fn(async () => undefined),
 }));
 
@@ -57,7 +57,10 @@ describe('tenant storage adapter', () => {
       url: 'https://storage.test/download',
       expiresAt: '2026-12-17T01:00:00.000Z',
     });
-    await expect(adapter.headObject('c1/a1/x.pdf')).resolves.toEqual({ byteSize: 42 });
+    await expect(adapter.headObject('c1/a1/x.pdf')).resolves.toEqual({
+      byteSize: 42,
+      contentType: 'image/jpeg',
+    });
     await expect(adapter.deleteObject('c1/a1/x.pdf')).resolves.toBeUndefined();
 
     expect(createSignedUpload).toHaveBeenCalledWith(env, 'c1/a1/x.pdf', 'tenant-attachments');

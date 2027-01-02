@@ -1,4 +1,4 @@
-﻿import { Hono } from 'hono';
+import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '@erp/contracts';
 import { app } from '../../index';
@@ -44,6 +44,7 @@ function repositoryStub(
       status: 'stored',
     }),
     delete: vi.fn().mockResolvedValue({ status: 'deleted' }),
+    reorder: vi.fn().mockResolvedValue({ status: 'reordered', count: 2 }),
     ...overrides,
   };
 }
@@ -58,7 +59,7 @@ function adapterStub() {
       url: 'http://storage/sign/download',
       expiresAt: '2026-12-02T00:00:00.000Z',
     }),
-    headObject: vi.fn().mockResolvedValue({ byteSize: 5 }),
+    headObject: vi.fn().mockResolvedValue({ byteSize: 5, contentType: 'image/png' }),
     deleteObject: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -482,5 +483,294 @@ describe('tenant attachment routes', () => {
 
     expect(response.status).toBe(403);
     expect(repository.create).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * M4：线路图片。策略独立于租户统一附件策略，complete 要用 HEAD 事实核对客户端自报值。
+ */
+describe('route image attachments (M4)', () => {
+  const ROUTE = 'c5000000-0000-4000-8000-000000000001';
+  const routeIdentity: AuthContext = {
+    ...identity,
+    permissions: ['route.read', 'route.write'],
+  };
+
+  function coverDetail(overrides: Record<string, unknown> = {}) {
+    return {
+      entity_type: 'route_cover',
+      attachment_id: ATTACHMENT,
+      storage_path: `org/${ORG}/route_cover/${ROUTE}/x-cover.webp`,
+      file_name: 'cover.webp',
+      content_type: 'image/webp',
+      byte_size: 1024,
+      status: 'stored' as const,
+      ...overrides,
+    };
+  }
+
+  function routeUpload(body: Record<string, unknown> = {}) {
+    return JSON.stringify({
+      entityType: 'route_cover',
+      entityId: ROUTE,
+      fileName: 'cover.webp',
+      contentType: 'image/webp',
+      byteSize: 1024,
+      ...body,
+    });
+  }
+
+  function complete(attachmentId = ATTACHMENT) {
+    return {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ attachmentId }),
+    };
+  }
+
+  it('creates a route cover under route.write using the route policy', async () => {
+    const repository = repositoryStub({
+      create: vi.fn().mockResolvedValue({
+        status: 'created',
+        attachment_id: ATTACHMENT,
+        storage_path: `org/${ORG}/route_cover/${ROUTE}/x-cover.webp`,
+      }),
+    });
+    // 租户策略只收 png 且 2 字节：线路封面若误用了它，这里会 400。
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity, {
+      attachmentPolicy: { maxBytes: 2, allowedTypes: ['image/png'], maxPerEntity: 10 },
+    });
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: routeUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ entityType: 'route_cover', entityId: ROUTE }),
+    );
+  });
+
+  it('rejects a PDF declared as a route cover', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: routeUpload({ fileName: 'cover.pdf', contentType: 'application/pdf' }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a second cover for the same route', async () => {
+    const repository = repositoryStub({
+      list: vi.fn().mockResolvedValue([
+        {
+          attachmentId: ATTACHMENT,
+          fileName: 'cover.webp',
+          contentType: 'image/webp',
+          byteSize: 1024,
+          status: 'stored',
+          createdAt: '2027-01-02T00:00:00Z',
+        },
+      ]),
+    });
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: routeUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('translates the DB per-entity limit fallback into 409', async () => {
+    const repository = repositoryStub({
+      create: vi.fn().mockResolvedValue({ status: 'attachment_limit_reached' }),
+    });
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: routeUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ code: 'CONFLICT', details: { reason: 'ATTACHMENT_LIMIT_REACHED' } });
+  });
+
+  it('stores a cover whose HEAD size and type match the declared values', async () => {
+    const repository = repositoryStub({ get: vi.fn().mockResolvedValue(coverDetail()) });
+    const adapter = adapterStub();
+    adapter.headObject.mockResolvedValue({ byteSize: 1024, contentType: 'image/webp' });
+    const { testApp, env } = setup(repository, adapter, routeIdentity, {});
+
+    const response = await testApp.request(
+      `/api/attachments/${ATTACHMENT}/complete`,
+      complete(),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ attachmentId: ATTACHMENT, status: 'stored' });
+  });
+
+  it('rejects an uploaded object whose size differs from the declared size', async () => {
+    const repository = repositoryStub({ get: vi.fn().mockResolvedValue(coverDetail()) });
+    const adapter = adapterStub();
+    // 客户端声明 1KB，实际只传了 100 字节：不能因为「对象存在」就当成功。
+    adapter.headObject.mockResolvedValue({ byteSize: 100, contentType: 'image/webp' });
+    const { testApp, env } = setup(repository, adapter, routeIdentity, {});
+
+    const response = await testApp.request(
+      `/api/attachments/${ATTACHMENT}/complete`,
+      complete(),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      details: { reason: 'ATTACHMENT_SIZE_MISMATCH', declaredBytes: 1024, storedBytes: 100 },
+    });
+    expect(repository.complete).not.toHaveBeenCalled();
+  });
+
+  it('rejects an uploaded object whose type differs from the declared type', async () => {
+    const repository = repositoryStub({ get: vi.fn().mockResolvedValue(coverDetail()) });
+    const adapter = adapterStub();
+    adapter.headObject.mockResolvedValue({ byteSize: 1024, contentType: 'application/pdf' });
+    const { testApp, env } = setup(repository, adapter, routeIdentity, {});
+
+    const response = await testApp.request(
+      `/api/attachments/${ATTACHMENT}/complete`,
+      complete(),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ details: { reason: 'ATTACHMENT_TYPE_MISMATCH' } });
+    expect(repository.complete).not.toHaveBeenCalled();
+  });
+
+  it('rejects a route image whose stored object is not an image even when both sides agree', async () => {
+    const repository = repositoryStub({
+      get: vi.fn().mockResolvedValue(coverDetail({ content_type: 'application/pdf' })),
+    });
+    const adapter = adapterStub();
+    adapter.headObject.mockResolvedValue({ byteSize: 1024, contentType: 'application/pdf' });
+    const { testApp, env } = setup(repository, adapter, routeIdentity, {});
+
+    const response = await testApp.request(
+      `/api/attachments/${ATTACHMENT}/complete`,
+      complete(),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ details: { reason: 'ATTACHMENT_TYPE_REJECTED' } });
+  });
+
+  it('refuses complete on a route cover without route.write', async () => {
+    const repository = repositoryStub({ get: vi.fn().mockResolvedValue(coverDetail()) });
+    const { testApp, env } = setup(repository, adapterStub(), identity);
+
+    const response = await testApp.request(
+      `/api/attachments/${ATTACHMENT}/complete`,
+      complete(),
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(repository.complete).not.toHaveBeenCalled();
+  });
+
+  it('reorders day images through the reorder RPC', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
+    const first = 'c7000000-0000-4000-8000-000000000001';
+    const second = 'c7000000-0000-4000-8000-000000000002';
+
+    const response = await testApp.request(
+      '/api/attachments/reorder',
+      {
+        method: 'PUT',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          entityType: 'route_itinerary_day',
+          entityId: ROUTE,
+          attachmentIds: [second, first],
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(repository.reorder).toHaveBeenCalledWith({
+      entityType: 'route_itinerary_day',
+      entityId: ROUTE,
+      attachmentIds: [second, first],
+    });
+  });
+
+  it('maps a reorder rejection about the attachment set into 404', async () => {
+    const repository = repositoryStub({
+      reorder: vi.fn().mockResolvedValue({ status: 'attachment_not_found' }),
+    });
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments/reorder',
+      {
+        method: 'PUT',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          entityType: 'route_itinerary_day',
+          entityId: ROUTE,
+          attachmentIds: ['c7000000-0000-4000-8000-000000000009'],
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(404);
+  });
+
+  it('refuses reorder without route.write', async () => {
+    const repository = repositoryStub();
+    const { testApp, env } = setup(repository, adapterStub(), identity);
+
+    const response = await testApp.request(
+      '/api/attachments/reorder',
+      {
+        method: 'PUT',
+        headers: jsonHeaders,
+        body: JSON.stringify({
+          entityType: 'route_itinerary_day',
+          entityId: ROUTE,
+          attachmentIds: [],
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(repository.reorder).not.toHaveBeenCalled();
   });
 });
