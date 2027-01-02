@@ -518,6 +518,7 @@ orderItineraryRoutes.get(
     }
     const matchedOrderDayIds = new Set<string>();
     const diffDays: Array<{
+      key: string;
       dayIndex: number;
       status: 'added' | 'changed' | 'removed' | 'unchanged';
       orderDayIndex: number | null;
@@ -530,6 +531,7 @@ orderItineraryRoutes.get(
       const orderDay = orderDayBySourceIndex.get(key) ?? null;
       if (!orderDay) {
         diffDays.push({
+          key: `${key}-added`,
           dayIndex: key,
           status: 'added',
           orderDayIndex: null,
@@ -545,9 +547,11 @@ orderItineraryRoutes.get(
           (orderItemsByDay.get(String(orderDay.id)) ?? []).map((item) => ({ ...item })),
           (templateItemsByDay.get(String(templateDay.id)) ?? []).map((item) => ({ ...item })),
         );
+      const status = same ? 'unchanged' : 'changed';
       diffDays.push({
+        key: `${key}-${status}`,
         dayIndex: key,
-        status: same ? 'unchanged' : 'changed',
+        status,
         orderDayIndex: Number(orderDay.day_index),
         templateDayIndex: key,
         title: templateDay.title,
@@ -557,15 +561,20 @@ orderItineraryRoutes.get(
     // 剩下的都是订单独有的天（含用户新建的无来源天）：与模板不同，必须报出来。
     for (const day of days) {
       if (matchedOrderDayIds.has(String(day.id))) continue;
+      const key = Number(day.day_index);
       diffDays.push({
-        dayIndex: Number(day.day_index),
+        key: `${key}-removed`,
+        dayIndex: key,
         status: 'removed',
-        orderDayIndex: Number(day.day_index),
+        orderDayIndex: key,
         templateDayIndex: null,
         title: day.title,
       });
     }
-    diffDays.sort((left, right) => left.dayIndex - right.dayIndex);
+    // 同序号 added+removed 时 dayIndex 重复但 key 唯一（前端 v-for 用 key）。
+    diffDays.sort(
+      (left, right) => left.dayIndex - right.dayIndex || left.key.localeCompare(right.key),
+    );
 
     const summary = { added: 0, removed: 0, changed: 0, unchanged: 0 };
     for (const day of diffDays) summary[day.status] += 1;

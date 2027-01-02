@@ -710,4 +710,99 @@ describe('M3 修复：diff 归一与精确匹配', () => {
     // 精确匹配：位置无关，所以第 1 天仍为 unchanged（第 2 天模板没有条目）。
     expect(body.days[0]?.status).toBe('unchanged');
   });
+
+  it('同序号 added+removed 同时出现时每项带稳定唯一 key（前端 v-for 用 key，不产生重复键）', async () => {
+    stubRest([
+      { match: `orders?id=eq.${ORDER_ID}`, rows: [{ id: ORDER_ID, route_name: '云南两日游' }] },
+      {
+        match: `order_itinerary_days?order_id=eq.${ORDER_ID}`,
+        rows: [
+          {
+            id: DAY_ID,
+            day_index: 1,
+            travel_date: null,
+            title: '抵达昆明',
+            summary: null,
+            description: '抵达昆明',
+            accommodation: null,
+            meals: null,
+            transport: null,
+            note: null,
+            source_route_id: ROUTE_ID,
+            source_route_version: 1,
+            source_day_index: 1,
+          },
+          {
+            id: '99999999-9999-4999-8999-999999999999',
+            day_index: 2,
+            travel_date: null,
+            title: '自由活动',
+            summary: null,
+            description: '自由活动',
+            accommodation: null,
+            meals: null,
+            transport: null,
+            note: null,
+            source_route_id: null,
+            source_route_version: null,
+            source_day_index: null,
+          },
+        ],
+      },
+      { match: `order_itinerary_items?order_id=eq.${ORDER_ID}`, rows: [] },
+      {
+        match: `routes?id=eq.${ROUTE_ID}`,
+        rows: [{ id: ROUTE_ID, name: '云南两日游', itinerary_version: 1, deleted_at: null }],
+      },
+      {
+        match: `route_itinerary_days?route_id=eq.${ROUTE_ID}`,
+        rows: [
+          {
+            id: TEMPLATE_DAY_1,
+            day_index: 1,
+            title: '抵达昆明',
+            summary: null,
+            description: null,
+            accommodation: null,
+            meals: null,
+            transport: null,
+            note: null,
+          },
+          {
+            id: TEMPLATE_DAY_2,
+            day_index: 2,
+            title: '石林一日',
+            summary: null,
+            description: null,
+            accommodation: null,
+            meals: null,
+            transport: null,
+            note: null,
+          },
+        ],
+      },
+      { match: `route_itinerary_items?route_id=eq.${ROUTE_ID}`, rows: [] },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/diff`,
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      days: Array<{ key: string; dayIndex: number; status: string }>;
+    };
+    expect(body.days.map((day) => day.status)).toEqual(['unchanged', 'added', 'removed']);
+    const added = body.days.find((day) => day.status === 'added');
+    const removed = body.days.find((day) => day.status === 'removed');
+    expect(added?.dayIndex).toBe(2);
+    expect(removed?.dayIndex).toBe(2);
+    expect(added?.key).toBe('2-added');
+    expect(removed?.key).toBe('2-removed');
+    const keys = body.days.map((day) => day.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
 });

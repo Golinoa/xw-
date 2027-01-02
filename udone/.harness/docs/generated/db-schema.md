@@ -3,7 +3,7 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 139
+- Migration sources scanned: 140
 - Tables discovered: 93
 - Functions discovered: 443
 - Indexes discovered: 146
@@ -151,3 +151,4 @@
 | `20270101000004_share_links.sql` | `public.share_links` | `public.create_share_link`, `public.revoke_share_link`, `public.resolve_share_link` | `share_links_entity_idx`, `share_links_expires_idx` | `share_links_select_reader` | — |
 | `20270102000001_route_itinerary_m3.sql` | — | `public.copy_route_itinerary_to_order`, `public.create_order_with_items`, `public.replace_order_itinerary`, `public.reset_order_itinerary_from_route`, `public.save_order_itinerary_as_route`, `public.request_order_modify`, `public.list_route_metrics` | — | — | — |
 | `20270102000002_route_itinerary_m3_scope_fix.sql` | — | `public.copy_route_itinerary_to_order`, `public.replace_order_itinerary`, `public.save_order_itinerary_as_route` | — | — | — |
+| `20270102000003_order_itinerary_days_readonly.sql` | — | — | — | — | — |

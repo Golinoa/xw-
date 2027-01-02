@@ -65,6 +65,8 @@ const canWriteRoute = computed(() => {
 });
 
 interface ItineraryDiffDay {
+  /** 稳定唯一键（契约保证）：v-for 用它，不用 dayIndex（同序号 added+removed 会重复）。 */
+  key: string;
   dayIndex: number;
   status: 'added' | 'changed' | 'removed' | 'unchanged';
   title: null | string;
@@ -657,7 +659,7 @@ onMounted(() => {
           +{{ diff.summary.added }} / -{{ diff.summary.removed }} / ~{{ diff.summary.changed }} /
           ={{ diff.summary.unchanged }}
         </p>
-        <div v-for="day in diff.days" :key="day.dayIndex" class="border-b py-1 text-sm">
+        <div v-for="day in diff.days" :key="day.key" class="border-b py-1 text-sm">
           <Tag>{{ day.dayIndex }}</Tag>
           <Tag
             :color="

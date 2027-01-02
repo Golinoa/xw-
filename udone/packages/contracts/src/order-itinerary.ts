@@ -117,6 +117,11 @@ export const saveOrderItineraryAsRouteResponseSchema = z.object({
 });
 
 export const orderItineraryDiffDaySchema = z.object({
+  /**
+   * 稳定唯一键：前端 v-for 必须用它，不能用 dayIndex。
+   * 同一天序号可能同时出现 added（模板缺失天）与 removed（订单多余天），dayIndex 语义上会重复。
+   */
+  key: z.string().min(1),
   dayIndex: z.number().int().positive(),
   status: z.enum(['added', 'changed', 'removed', 'unchanged']),
   orderDayIndex: z.number().int().positive().nullable(),
