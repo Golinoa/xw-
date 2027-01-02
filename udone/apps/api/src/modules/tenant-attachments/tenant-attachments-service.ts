@@ -1,5 +1,5 @@
 import type { ApiEnvironment } from '../../middleware/auth';
-import { createRestClient } from '../../lib/rest-client';
+import { createRestClient, createServiceRestClient } from '../../lib/rest-client';
 
 export interface TenantAttachmentRow {
   attachmentId: string;
@@ -68,7 +68,13 @@ export interface TenantAttachmentsRepository {
     contentType: string;
     byteSize: number;
   }): Promise<CreateResult>;
-  complete(attachmentId: string): Promise<SimpleResult>;
+  complete(input: {
+    actorId: string;
+    attachmentId: string;
+    organizationId: string;
+    verifiedByteSize: number;
+    verifiedContentType: string;
+  }): Promise<SimpleResult>;
   get(attachmentId: string): Promise<DetailResult>;
   delete(attachmentId: string): Promise<SimpleResult>;
   reorder(input: {
@@ -117,12 +123,23 @@ export function createTenantAttachmentsRepository(
       return Array.isArray(rows) ? rows[0] : rows;
     },
 
-    async complete(attachmentId) {
-      const rows = await client.rest<SimpleResult[]>('rpc/complete_tenant_attachment', {
-        method: 'POST',
-        organizationId,
-        body: { p_attachment_id: attachmentId },
-      });
+    async complete(input) {
+      // complete 只授予 service_role（B2）：持用户 JWT 直调 PostgREST 绕不过 HEAD 对账。
+      // 权限判定仍留在库里，身份由本次调用显式传入（service_role 没有 auth.uid()）。
+      const rows = await createServiceRestClient(environment).rest<SimpleResult[]>(
+        'rpc/complete_tenant_attachment',
+        {
+          method: 'POST',
+          organizationId: input.organizationId,
+          body: {
+            p_attachment_id: input.attachmentId,
+            p_organization_id: input.organizationId,
+            p_actor_id: input.actorId,
+            p_verified_byte_size: input.verifiedByteSize,
+            p_verified_content_type: input.verifiedContentType,
+          },
+        },
+      );
       return Array.isArray(rows) ? rows[0] : rows;
     },
 

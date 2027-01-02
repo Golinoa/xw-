@@ -11,9 +11,9 @@ import { loadAttachmentUrls, uploadRouteImage } from './route-image-upload';
 /**
  * 线路封面（M4）：单张、16:9 裁切预览、可替换 / 删除。
  *
- * 封面策略是「每条线路 1 张」（ROUTE_COVER_ATTACHMENT_POLICY.maxPerEntity = 1），
- * 所以换封面是「先摘旧（会连行带对象回收），再传新」，而不是直接传第二张——
- * 直接传会被 API 预检与 DB 兜底双双 409。
+ * 封面策略是「每条线路 1 张」（ROUTE_COVER_ATTACHMENT_POLICY.maxPerEntity = 1）。
+ * 换封面是「先传新 → 再把指针原子地指向新图 → 旧行与旧对象由 API 回收」：
+ * 不是先摘旧再传新。先摘旧的话，新图上传/complete 一失败就永久丢封面（L2）。
  */
 const props = defineProps<{ canWrite: boolean; routeId: string }>();
 
@@ -63,35 +63,22 @@ async function upload(file: File): Promise<void> {
   busy.value = true;
   error.value = '';
   try {
-    if (cover.value?.coverAttachmentId) {
-      await authStore.api.call('setRouteCover', {
-        params: { routeId: props.routeId },
-        body: { attachmentId: null },
-      });
-      cover.value = null;
-      previewUrl.value = '';
-    }
-
-    await uploadRouteImage(authStore, {
+    // L2：先传新图，再把指针原子地指向新图（setRouteCover 会回收旧行与旧对象）。
+    // 不先摘旧：先 setRouteCover(null) 的话，新图上传或 complete 一失败就永久丢封面。
+    const newAttachmentId = await uploadRouteImage(authStore, {
       entityId: props.routeId,
       entityType: 'route_cover',
       file,
     });
 
-    const list = await authStore.api.call('listTenantAttachments', {
-      body: { entityId: props.routeId, entityType: 'route_cover' },
-    });
-    const items = list.items ?? [];
-    const stored = items.find((item) => item.status === 'stored') ?? items[0];
-    if (!stored) throw new Error($t('business-resources.routes.itinerary.coverFailed'));
-
     await authStore.api.call('setRouteCover', {
       params: { routeId: props.routeId },
-      body: { attachmentId: stored.attachmentId },
+      body: { attachmentId: newAttachmentId },
     });
     await load();
   } catch (error_) {
     error.value = describe(error_);
+    // 失败不动指针：旧封面仍在（新图可能成为一条 pending/stored 的孤儿，由配额过期清理）。
     await load();
   } finally {
     busy.value = false;

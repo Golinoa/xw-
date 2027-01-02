@@ -12,6 +12,16 @@ export type RouteImageEntityType = 'route_cover' | 'route_itinerary_day';
 type RouteImageContentType = 'image/jpeg' | 'image/png' | 'image/webp';
 
 /**
+ * 入口就拦的类型白名单（L3）：与契约的 ROUTE_*_ATTACHMENT_POLICY.allowedTypes 对齐。
+ * 只查 `startsWith('image/')` 的话，svg/gif 会一路走到 create 才被 400，
+ * 用户看到的是「附件请求被拒绝」而不是「这种图不能传」。
+ */
+// 白名单与契约 ROUTE_*_ATTACHMENT_POLICY.allowedTypes 逐项对齐；保留数组字面量以便静态对账。
+// eslint-disable-next-line unicorn/prefer-set-has -- 三条固定类型，数组字面量比 Set 更便于与契约对账
+const ROUTE_IMAGE_CONTENT_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/webp'];
+
+
+/**
  * 线路图上传的单一入口：压缩 → 建 pending → 直传 → complete。
  *
  * 封面与每日配图共用它，页面里不再各写一遍三步链路；
@@ -22,8 +32,9 @@ export async function uploadRouteImage(
   input: { entityId: string; entityType: RouteImageEntityType; file: File },
 ): Promise<string> {
   const compressed = await compressImage(input.file);
-  if (!compressed.type.startsWith('image/')) {
-    throw new Error('only images can be uploaded as route images');
+  // 白名单要与契约 ROUTE_*_ATTACHMENT_POLICY.allowedTypes 逐项对齐，保留数组字面量形式。
+  if (!ROUTE_IMAGE_CONTENT_TYPES.includes(compressed.type)) {
+    throw new Error('only png/jpeg/webp images can be uploaded as route images');
   }
 
   const created = await authStore.api.call('createTenantAttachment', {

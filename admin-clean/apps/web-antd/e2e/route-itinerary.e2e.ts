@@ -653,13 +653,14 @@ test('M4 封面：选择、替换、移除只改封面指针，不碰行程版�
   const firstCover = state.cover!;
   expect(state.coverPuts[0]).toEqual({ attachmentId: firstCover });
 
-  // 换封面：先摘旧（null）再指新；旧行被回收，列表里不会同时剩两张。
+  // 换封面：先传新图，再把指针原子地指向新图（不再先摘旧），旧行由服务端回收。
   await page.getByTestId('route-cover-input').setInputFiles(pngFile('cover-b.png'));
-  await expect.poll(() => state.coverPuts.length).toBe(3);
+  await expect.poll(() => state.coverPuts.length).toBe(2);
   const secondCover = state.cover!;
   expect(secondCover).not.toBe(firstCover);
-  expect(state.coverPuts[1]).toEqual({ attachmentId: null });
-  expect(state.coverPuts[2]).toEqual({ attachmentId: secondCover });
+  // 全程不得出现 attachmentId: null 的中间态：新图上传/complete 一失败就永久丢封面（L2）。
+  expect(state.coverPuts.some((put) => put.attachmentId === null)).toBe(false);
+  expect(state.coverPuts[1]).toEqual({ attachmentId: secondCover });
   expect(
     state.attachments.some((item) => item.attachmentId === firstCover),
   ).toBe(false);

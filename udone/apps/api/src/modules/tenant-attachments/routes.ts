@@ -282,11 +282,15 @@ tenantAttachmentRoutes.post(ROUTES.createTenantAttachment.path, requireAuth(), a
     );
   }
   const existing = await repository(context).list(body.entityType, body.entityId);
-  if (existing.length >= policy.maxPerEntity) {
+  // 封面允许多一个「在途」槽（L2）：换封面是先传新、再原子替换指针，
+  // 否则先摘旧再传新时新图一失败就永久丢封面。DB 兜底同口径（max_per_entity + 1）。
+  const inFlightSlots = body.entityType === 'route_cover' ? 1 : 0;
+  if (existing.length >= policy.maxPerEntity + inFlightSlots) {
     throw new ApiHttpError(
       409,
       ERROR_CODES.CONFLICT,
       `At most ${policy.maxPerEntity} attachments are allowed`,
+      { reason: 'ATTACHMENT_LIMIT_REACHED' },
     );
   }
 
@@ -343,7 +347,15 @@ tenantAttachmentRoutes.post(
     }
     assertUploadedObjectMatches(head, detail);
 
-    const result = await repository(context).complete(body.attachmentId);
+    // B2：complete 只授予 service_role，且必须带入 HEAD 对账结果——
+    // 「对象真的传上去了、大小与类型与声明一致」只能在这里成立。
+    const result = await repository(context).complete({
+      actorId: context.get('auth').userId,
+      attachmentId: body.attachmentId,
+      organizationId: context.get('auth').organizationId,
+      verifiedByteSize: Number(head.byteSize),
+      verifiedContentType: head.contentType ?? detail.content_type,
+    });
     if (!result || (result.status !== 'stored' && result.status !== 'deleted')) {
       throw rejected(result?.status ?? 'unknown');
     }

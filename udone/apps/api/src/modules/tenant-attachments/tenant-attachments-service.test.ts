@@ -8,8 +8,18 @@ const ATTACHMENT = 'c0000000-0000-4000-8000-0000000000bb';
 
 const env = {
   SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
+  // complete 只授予 service_role（B2），所以仓储必须持有 service 密钥。
+  SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
   SUPABASE_URL: 'https://example.supabase.co',
 } as ApiEnvironment['Bindings'];
+
+const COMPLETE_INPUT = {
+  actorId: 'c0000000-0000-4000-8000-0000000000cc',
+  attachmentId: 'c0000000-0000-4000-8000-0000000000bb',
+  organizationId: ORG,
+  verifiedByteSize: 1024,
+  verifiedContentType: 'image/webp',
+};
 
 interface FetchCall {
   url: string;
@@ -166,18 +176,29 @@ describe('tenant attachments repository create', () => {
 });
 
 describe('tenant attachments repository complete', () => {
-  it('unwraps the array form and posts the attachment id', async () => {
+  it('posts the HEAD-verified facts with the service role key', async () => {
     const { calls } = stubFetch([[{ status: 'stored', attachment_id: ATTACHMENT }]]);
-    const result = await repository().complete(ATTACHMENT);
+    const result = await repository().complete(COMPLETE_INPUT);
     expect(calls[0].url).toBe('https://example.supabase.co/rest/v1/rpc/complete_tenant_attachment');
     expect(calls[0].method).toBe('POST');
-    expect(calls[0].body).toEqual({ p_attachment_id: ATTACHMENT });
+    // service_role：apikey 与 Authorization 必须是同一个令牌，否则 PostgREST 以 anon 执行。
+    expect(calls[0].headers.apikey).toBe('service-role-key');
+    expect(calls[0].headers.Authorization).toBe('Bearer service-role-key');
+    expect(calls[0].body).toEqual({
+      p_attachment_id: ATTACHMENT,
+      p_organization_id: ORG,
+      p_actor_id: COMPLETE_INPUT.actorId,
+      p_verified_byte_size: 1024,
+      p_verified_content_type: 'image/webp',
+    });
     expect(result).toEqual({ status: 'stored', attachment_id: ATTACHMENT });
   });
 
   it('returns the object form as-is', async () => {
     stubFetch([{ status: 'attachment_not_found' }]);
-    expect(await repository().complete(ATTACHMENT)).toEqual({ status: 'attachment_not_found' });
+    expect(await repository().complete(COMPLETE_INPUT)).toEqual({
+      status: 'attachment_not_found',
+    });
   });
 });
 

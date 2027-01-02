@@ -497,7 +497,9 @@ describe('attachment complete', () => {
       attachmentId: ATTACHMENT,
       status: 'stored',
     });
-    expect(repository.complete).toHaveBeenCalledWith(ATTACHMENT);
+    expect(repository.complete).toHaveBeenCalledWith(
+      expect.objectContaining({ attachmentId: ATTACHMENT }),
+    );
   });
 
   it('maps a rejected completion to 404', async () => {

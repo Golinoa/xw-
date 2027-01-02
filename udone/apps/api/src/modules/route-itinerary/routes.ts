@@ -125,7 +125,24 @@ async function loadRouteItinerary(context: ApiContext, routeId: string) {
 }
 
 /**
+ * 保存前先读旧 clientKey（B1）。
+ *
+ * 必须早于 replace：`replace_route_itinerary` 会先物理删掉不在请求里的天行，
+ * 删完再查就只剩仍然存在的天，被删天的配图永远匹配不到（孤儿行 + 孤儿对象）。
+ */
+async function loadDayClientKeys(context: ApiContext, routeId: string): Promise<string[]> {
+  const rows = await client(context).rest<Array<{ client_key: string }>>(
+    `route_itinerary_days?route_id=eq.${encodeURIComponent(routeId)}&select=client_key`,
+    { organizationId: context.get('auth').organizationId },
+  );
+  return (rows ?? []).map((row) => String(row.client_key));
+}
+
+/**
  * P3-19：覆盖保存后回收被删掉的天的配图（行 + 对象）。
+ *
+ * `removedClientKeys` 是保存前还在、保存后已被 replace 物理删掉的天。DB 侧的死路正是
+ * 「先删天、再按现存的天反查」，所以这一组必须由调用方带进去（见 loadDayClientKeys）。
  *
  * 放在保存成功之后：回收自己失败只会在桶里留孤儿（带日志），不回滚这次保存——
  * 反过来先回收再保存，一次 409 就会让图片白没。
@@ -134,13 +151,18 @@ async function purgeRemovedDayImages(
   context: ApiContext,
   routeId: string,
   clientKeys: Array<null | string | undefined>,
+  removedClientKeys: readonly string[],
 ): Promise<void> {
   const kept = clientKeys.filter((key): key is string => typeof key === 'string' && key !== '');
   try {
     const result = await client(context).rest<unknown>('rpc/purge_route_day_attachments', {
       method: 'POST',
       organizationId: context.get('auth').organizationId,
-      body: { requested_route_id: routeId, requested_keep_client_keys: kept },
+      body: {
+        requested_route_id: routeId,
+        requested_keep_client_keys: kept,
+        requested_removed_client_keys: [...removedClientKeys],
+      },
     });
     await deletePurgedObjects(
       createStorageAdapter(context.env),
@@ -179,6 +201,12 @@ routeItineraryRoutes.put(
   async (context) => {
     const { routeId } = parseParams(context, routeItineraryParamsSchema);
     const body = await parseJson(context, replaceRouteItineraryRequestSchema);
+    // B1：先捕获旧 clientKey，再让 replace 物理删天；反过来就只剩下没被删的几天。
+    const previousClientKeys = await loadDayClientKeys(context, routeId);
+    const keptClientKeys = body.days
+      .map((day) => day.clientKey)
+      .filter((key): key is string => typeof key === 'string' && key !== '');
+    const removedClientKeys = previousClientKeys.filter((key) => !keptClientKeys.includes(key));
     const rows = await client(context).rest<
       Array<{ new_version: number | null; error_code: string | null }>
     >('rpc/replace_route_itinerary', {
@@ -218,6 +246,7 @@ routeItineraryRoutes.put(
       context,
       routeId,
       body.days.map((day) => day.clientKey),
+      removedClientKeys,
     );
     return respond(context, 'replaceRouteItinerary', itinerary);
   },

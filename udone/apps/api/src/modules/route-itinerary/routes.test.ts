@@ -207,6 +207,8 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
 
   function putStub() {
     return stubRest([
+      // B1：保存前先读旧 clientKey（必须在 replace 之前）。
+      { match: 'select=client_key', rows: [{ client_key: CLIENT_KEY }] },
       { match: 'rpc/replace_route_itinerary', rows: [{ new_version: 4, error_code: null }] },
       { match: 'rpc/purge_route_day_attachments', rows: { status: 'ok', removed: [] } },
       { match: 'routes?id=eq.', rows: [{ ...routeRow, itinerary_version: 4 }] },
@@ -239,11 +241,47 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
       requested_expected_version: 3,
     });
 
-    // P3-19：只保留请求里还存在的 client_key，被删掉的天的配图由 DB 行 + 对象一起回收。
+    // P3-19 / B1：keep 列表是本次请求的天，removed 列表是保存前还在、保存后已被物理删掉的天。
     const purge = captured.find((request) => request.url.includes('rpc/purge_route_day_attachments'));
     expect(purge?.body).toEqual({
       requested_route_id: ROUTE_ID,
       requested_keep_client_keys: [CLIENT_KEY],
+      requested_removed_client_keys: [],
+    });
+  });
+
+  it('captures the removed day client keys before replace deletes them', async () => {
+    const OLD_KEY = '99999999-9999-4999-8999-999999999999';
+    const captured = stubRest([
+      {
+        match: 'select=client_key',
+        rows: [{ client_key: CLIENT_KEY }, { client_key: OLD_KEY }],
+      },
+      { match: 'rpc/replace_route_itinerary', rows: [{ new_version: 4, error_code: null }] },
+      { match: 'rpc/purge_route_day_attachments', rows: { status: 'ok', removed: [] } },
+      { match: 'routes?id=eq.', rows: [{ ...routeRow, itinerary_version: 4 }] },
+      { match: 'route_itinerary_days?', rows: [dayRow] },
+      { match: 'route_itinerary_items?', rows: [itemRow] },
+    ]);
+    const { testApp, env } = setup();
+
+    await testApp.request(
+      `/api/routes/${ROUTE_ID}/itinerary`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ expectedVersion: 3, days }),
+      },
+      env,
+    );
+
+    const lookups = captured.filter((request) => request.url.includes('select=client_key'));
+    expect(lookups).toHaveLength(1);
+    const purge = captured.find((request) => request.url.includes('rpc/purge_route_day_attachments'));
+    expect(purge?.body).toEqual({
+      requested_route_id: ROUTE_ID,
+      requested_keep_client_keys: [CLIENT_KEY],
+      requested_removed_client_keys: [OLD_KEY],
     });
   });
 
@@ -276,6 +314,8 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
 
   it('maps VERSION_CONFLICT to 409', async () => {
     stubRest([
+      // B1：保存前先读旧 clientKey，短路的分支也要给它一个空集。
+      { match: 'select=client_key', rows: [] },
       {
         match: 'rpc/replace_route_itinerary',
         rows: [{ new_version: 3, error_code: 'VERSION_CONFLICT' }],
@@ -299,6 +339,8 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
 
   it('maps ROUTE_NOT_FOUND to 404', async () => {
     stubRest([
+      // B1：保存前先读旧 clientKey，短路的分支也要给它一个空集。
+      { match: 'select=client_key', rows: [] },
       {
         match: 'rpc/replace_route_itinerary',
         rows: [{ new_version: 0, error_code: 'ROUTE_NOT_FOUND' }],
@@ -321,6 +363,8 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
 
   it('maps INVALID_ITINERARY to a validation error', async () => {
     stubRest([
+      // B1：保存前先读旧 clientKey，短路的分支也要给它一个空集。
+      { match: 'select=client_key', rows: [] },
       {
         match: 'rpc/replace_route_itinerary',
         rows: [{ new_version: 0, error_code: 'INVALID_ITINERARY' }],

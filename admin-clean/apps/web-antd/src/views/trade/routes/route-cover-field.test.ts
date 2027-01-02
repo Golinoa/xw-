@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * 线路封面（M4）组件测试。
  *
- * 钉住三件事：只读不渲染写入口；换封面先摘旧再传新（策略只允许 1 张）；
+ * 钉住三件事：只读不渲染写入口；换封面先传新再换指针（不先摘旧）；
  * 移除封面真的调 setRouteCover(null)，而不是只本地清预览。
  */
 const ROUTE_ID = '11111111-1111-4111-8111-111111111111';
@@ -119,7 +119,7 @@ describe('线路封面字段', () => {
     wrapper.unmount();
   });
 
-  it('换封面先摘旧（会回收旧行与对象）再传新', async () => {
+  it('换封面先传新、再把指针指向新图，全程不先摘旧（L2）', async () => {
     const wrapper = await mountField(true);
     const input = query('[data-testid="route-cover-input"]') as HTMLInputElement;
 
@@ -128,20 +128,58 @@ describe('线路封面字段', () => {
     await flushPromises();
 
     const keys = hoisted.call.mock.calls.map((call) => call[0]);
-    const clearIndex = keys.indexOf('setRouteCover');
-    expect(clearIndex).toBeGreaterThan(-1);
-    expect(hoisted.call.mock.calls[clearIndex]?.[1]).toMatchObject({
-      body: { attachmentId: null },
+    // 不能先 setRouteCover(null)：新图上传/complete 一失败就永久丢封面。
+    const cleared = hoisted.call.mock.calls.some(
+      (call) =>
+        call[0] === 'setRouteCover' &&
+        (call[1] as { body?: { attachmentId?: null | string } })?.body?.attachmentId === null,
+    );
+    expect(cleared).toBe(false);
+
+    const assignIndex = keys.indexOf('setRouteCover');
+    expect(assignIndex).toBeGreaterThan(-1);
+    // 先建新（含 complete），再换指针。
+    expect(keys.indexOf('createTenantAttachment')).toBeLessThan(assignIndex);
+    expect(keys.indexOf('completeTenantAttachment')).toBeLessThan(assignIndex);
+    expect(hoisted.call.mock.calls[assignIndex]?.[1]).toMatchObject({
+      body: { attachmentId: NEW_COVER },
       params: { routeId: ROUTE_ID },
     });
-    // 摘旧必须在建新之前：封面策略 maxPerEntity = 1，颠倒就会 409。
-    expect(keys.indexOf('createTenantAttachment')).toBeGreaterThan(clearIndex);
-    expect(keys).toContain('completeTenantAttachment');
 
-    // 上传完再指一次新封面（第二次 setRouteCover 带新 id）。
-    const assign = hoisted.call.mock.calls
-      .findLast((call) => call[0] === 'setRouteCover')?.[1] as { body: { attachmentId: null | string } };
-    expect(assign.body.attachmentId).toBe(NEW_COVER);
+    wrapper.unmount();
+  });
+
+  it('新图上传失败时不动封面指针（旧封面仍在）并报错', async () => {
+    const wrapper = await mountField(true);
+    hoisted.call.mockImplementation(async (key: string) => {
+      if (key === 'getRouteCover') {
+        return {
+          routeId: ROUTE_ID,
+          coverAttachmentId: OLD_COVER,
+          attachment: {
+            attachmentId: OLD_COVER,
+            fileName: 'cover.webp',
+            contentType: 'image/webp',
+            byteSize: 1024,
+            status: 'stored',
+          },
+        };
+      }
+      if (key === 'accessTenantAttachment') {
+        return { expiresAt: '2027-01-02T00:00:00Z', url: `https://signed.test/${OLD_COVER}` };
+      }
+      if (key === 'createTenantAttachment') throw new Error('upload rejected');
+      return {};
+    });
+
+    const input = query('[data-testid="route-cover-input"]') as HTMLInputElement;
+    attachFile(input, new File([new Uint8Array(2048)], 'new.webp', { type: 'image/webp' }));
+    await flushPromises();
+    await flushPromises();
+
+    const keys = hoisted.call.mock.calls.map((call) => call[0]);
+    expect(keys).not.toContain('setRouteCover');
+    expect(query('[data-testid="route-cover-error"]')).not.toBeNull();
 
     wrapper.unmount();
   });

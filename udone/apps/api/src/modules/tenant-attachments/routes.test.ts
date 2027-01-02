@@ -571,7 +571,37 @@ describe('route image attachments (M4)', () => {
     expect(repository.create).not.toHaveBeenCalled();
   });
 
-  it('refuses a second cover for the same route', async () => {
+  // L2：封面允许一张在途（先传新再换指针），但不能再多：DB 兜底就是 max_per_entity + 1。
+  it('refuses a third cover while a replacement is still in flight', async () => {
+    const inFlight = {
+      attachmentId: ATTACHMENT,
+      fileName: 'cover.webp',
+      contentType: 'image/webp',
+      byteSize: 1024,
+      status: 'stored' as const,
+      createdAt: '2027-01-02T00:00:00Z',
+    };
+    const repository = repositoryStub({
+      list: vi.fn().mockResolvedValue([
+        inFlight,
+        { ...inFlight, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
+      ]),
+    });
+    const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
+
+    const response = await testApp.request(
+      '/api/attachments',
+      { method: 'POST', headers: jsonHeaders, body: routeUpload() },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ details: { reason: 'ATTACHMENT_LIMIT_REACHED' } });
+    expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it('allows one replacement cover to be uploaded before the pointer moves', async () => {
     const repository = repositoryStub({
       list: vi.fn().mockResolvedValue([
         {
@@ -592,8 +622,7 @@ describe('route image attachments (M4)', () => {
       env,
     );
 
-    expect(response.status).toBe(409);
-    expect(repository.create).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
   });
 
   it('translates the DB per-entity limit fallback into 409', async () => {
