@@ -20,9 +20,7 @@ describe('share link contracts', () => {
       showImages: true,
       showDescriptions: true,
     });
-    expect(resolveShareLinkOptions('route', undefined)).toEqual(
-      DEFAULT_SHARE_LINK_OPTIONS.route,
-    );
+    expect(resolveShareLinkOptions('route', undefined)).toEqual(DEFAULT_SHARE_LINK_OPTIONS.route);
     expect(resolveShareLinkOptions('order', { showPrice: false })).toEqual({
       ...DEFAULT_SHARE_LINK_OPTIONS.order,
       showPrice: false,

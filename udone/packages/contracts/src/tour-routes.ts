@@ -170,7 +170,5 @@ export const routeCoverResponseSchema = z.object({
 export type RouteCoverResponse = z.infer<typeof routeCoverResponseSchema>;
 
 /** `attachmentId = null` = 清空封面（不回退到旧图）。 */
-export const setRouteCoverRequestSchema = z
-  .object({ attachmentId: z.uuid().nullable() })
-  .strict();
+export const setRouteCoverRequestSchema = z.object({ attachmentId: z.uuid().nullable() }).strict();
 export type SetRouteCoverRequest = z.infer<typeof setRouteCoverRequestSchema>;

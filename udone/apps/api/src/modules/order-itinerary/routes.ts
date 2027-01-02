@@ -410,10 +410,7 @@ function itemFingerprint(item: ComparableItem): string {
  * 不再按 sort_order 做内容模糊兜底：「模板项被删 + 手工新增一条同内容项」会被吞成 unchanged，
  * 而这恰恰是真实的结构变化。无来源的条目一律算新增，与模板不可能是同一项。
  */
-function itemsEquivalent(
-  orderItems: ComparableItem[],
-  templateItems: ComparableItem[],
-): boolean {
+function itemsEquivalent(orderItems: ComparableItem[], templateItems: ComparableItem[]): boolean {
   if (orderItems.length !== templateItems.length) return false;
   const unmatchedTemplate = new Map<string, ComparableItem>();
   for (const item of templateItems) {
@@ -474,7 +471,14 @@ orderItineraryRoutes.get(
     const sourceRouteVersion =
       sourceDay.source_route_version == null ? null : Number(sourceDay.source_route_version);
     const [routeRows, templateDays, templateItems] = await Promise.all([
-      rest.rest<Array<{ id: string; name: string; itinerary_version: number | null; deleted_at: string | null }>>(
+      rest.rest<
+        Array<{
+          id: string;
+          name: string;
+          itinerary_version: number | null;
+          deleted_at: string | null;
+        }>
+      >(
         `routes?id=eq.${encodeURIComponent(sourceRouteId)}&select=id,name,itinerary_version,deleted_at`,
         { organizationId },
       ),

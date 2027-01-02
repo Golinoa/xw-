@@ -102,8 +102,7 @@ function statefulRouteStubs(initial: null | string) {
       match: 'routes?id=eq.',
       method: 'PATCH',
       respond: (body: unknown) => {
-        state.cover =
-          (body as { cover_attachment_id?: null | string }).cover_attachment_id ?? null;
+        state.cover = (body as { cover_attachment_id?: null | string }).cover_attachment_id ?? null;
         return null;
       },
     },

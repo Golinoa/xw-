@@ -38,25 +38,49 @@ function section(source: string, startMarker: string, endMarker?: string): strin
   return end === -1 ? rest : rest.slice(0, end);
 }
 
-const copyFn = section(m3, 'CREATE OR REPLACE FUNCTION public.copy_route_itinerary_to_order', 'CREATE OR REPLACE FUNCTION public.create_order_with_items');
-const replaceFn = section(m3, 'CREATE OR REPLACE FUNCTION public.replace_order_itinerary', 'CREATE OR REPLACE FUNCTION public.reset_order_itinerary_from_route');
-const saveFn = section(m3, 'CREATE OR REPLACE FUNCTION public.save_order_itinerary_as_route', 'CREATE OR REPLACE FUNCTION public.request_order_modify');
-const requestFn = section(m3, 'CREATE OR REPLACE FUNCTION public.request_order_modify', 'CREATE OR REPLACE FUNCTION public.list_route_metrics');
+const copyFn = section(
+  m3,
+  'CREATE OR REPLACE FUNCTION public.copy_route_itinerary_to_order',
+  'CREATE OR REPLACE FUNCTION public.create_order_with_items',
+);
+const replaceFn = section(
+  m3,
+  'CREATE OR REPLACE FUNCTION public.replace_order_itinerary',
+  'CREATE OR REPLACE FUNCTION public.reset_order_itinerary_from_route',
+);
+const saveFn = section(
+  m3,
+  'CREATE OR REPLACE FUNCTION public.save_order_itinerary_as_route',
+  'CREATE OR REPLACE FUNCTION public.request_order_modify',
+);
+const requestFn = section(
+  m3,
+  'CREATE OR REPLACE FUNCTION public.request_order_modify',
+  'CREATE OR REPLACE FUNCTION public.list_route_metrics',
+);
 
- describe('P0-3 copy_route_itinerary_to_order 加固', () => {
+describe('P0-3 copy_route_itinerary_to_order 加固', () => {
   it('先 DROP 两参旧签名再建四参新函数，不留重载', () => {
-    const dropIndex = m3.indexOf('DROP FUNCTION IF EXISTS public.copy_route_itinerary_to_order (uuid, uuid);');
-    const createIndex = m3.indexOf('CREATE OR REPLACE FUNCTION public.copy_route_itinerary_to_order (');
+    const dropIndex = m3.indexOf(
+      'DROP FUNCTION IF EXISTS public.copy_route_itinerary_to_order (uuid, uuid);',
+    );
+    const createIndex = m3.indexOf(
+      'CREATE OR REPLACE FUNCTION public.copy_route_itinerary_to_order (',
+    );
     expect(dropIndex).toBeGreaterThanOrEqual(0);
     expect(createIndex).toBeGreaterThan(dropIndex);
-    expect(m3).not.toMatch(/DROP FUNCTION IF EXISTS public\.copy_route_itinerary_to_order \(uuid, uuid, integer, text\)/);
+    expect(m3).not.toMatch(
+      /DROP FUNCTION IF EXISTS public\.copy_route_itinerary_to_order \(uuid, uuid, integer, text\)/,
+    );
   });
 
   it('SECURITY DEFINER + 固定 search_path，且有 dataScope / 审批 / 乐观锁 / 审计', () => {
     expect(copyFn).toContain('SECURITY DEFINER');
     expect(copyFn).toContain("search_path = ''");
     expect(copyFn).toMatch(/current_data_scope \(\) = 'own'/);
-    expect(copyFn).toMatch(/coalesce\(target_order\.sales_owner_id, target_order\.created_by\) is distinct from actor_id/);
+    expect(copyFn).toMatch(
+      /coalesce\(target_order\.sales_owner_id, target_order\.created_by\) is distinct from actor_id/,
+    );
     expect(copyFn).toContain('order_modify_approved (requested_order_id)');
     expect(copyFn).toContain('version_conflict');
     expect(copyFn).toContain('perform public.consume_order_modify (requested_order_id);');
@@ -67,10 +91,20 @@ const requestFn = section(m3, 'CREATE OR REPLACE FUNCTION public.request_order_m
   });
 
   it('create_order_with_items 仍为 INVOKER，调用 copy 时来源记 create；reset RPC 委托 copy 并传 reset', () => {
-    const createFn = section(m3, 'CREATE OR REPLACE FUNCTION public.create_order_with_items', 'CREATE OR REPLACE FUNCTION public.reset_order_itinerary_from_route');
+    const createFn = section(
+      m3,
+      'CREATE OR REPLACE FUNCTION public.create_order_with_items',
+      'CREATE OR REPLACE FUNCTION public.reset_order_itinerary_from_route',
+    );
     expect(createFn).not.toContain('SECURITY DEFINER');
-    expect(createFn).toMatch(/copy_route_itinerary_to_order \(new_order_id, requested_route_id, NULL, 'create'\)/);
-    const resetFn = section(m3, 'CREATE OR REPLACE FUNCTION public.reset_order_itinerary_from_route', 'CREATE OR REPLACE FUNCTION public.save_order_itinerary_as_route');
+    expect(createFn).toMatch(
+      /copy_route_itinerary_to_order \(new_order_id, requested_route_id, NULL, 'create'\)/,
+    );
+    const resetFn = section(
+      m3,
+      'CREATE OR REPLACE FUNCTION public.reset_order_itinerary_from_route',
+      'CREATE OR REPLACE FUNCTION public.save_order_itinerary_as_route',
+    );
     expect(resetFn).toMatch(/'reset'/);
     expect(resetFn).toContain('SECURITY DEFINER');
   });
@@ -93,7 +127,9 @@ describe('B4 / Q2 / 另存为模板', () => {
   it('list_route_metrics 在 RPC 内按 dataScope 收敛', () => {
     const metricsFn = section(m3, 'CREATE OR REPLACE FUNCTION public.list_route_metrics');
     expect(metricsFn).toMatch(/public\.current_data_scope \(\) <> 'own'/);
-    expect(metricsFn).toMatch(/coalesce\(orders\.sales_owner_id, orders\.created_by\) = \(SELECT auth\.uid \(\)\)/);
+    expect(metricsFn).toMatch(
+      /coalesce\(orders\.sales_owner_id, orders\.created_by\) = \(SELECT auth\.uid \(\)\)/,
+    );
   });
 });
 

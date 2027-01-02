@@ -74,7 +74,11 @@ async function loadRouteRow(context: ApiContext, routeId: string) {
   return route;
 }
 
-function toPayload(routeId: string, coverAttachmentId: null | string, detail: AttachmentDetail | null) {
+function toPayload(
+  routeId: string,
+  coverAttachmentId: null | string,
+  detail: AttachmentDetail | null,
+) {
   return {
     routeId,
     coverAttachmentId: detail ? coverAttachmentId : null,

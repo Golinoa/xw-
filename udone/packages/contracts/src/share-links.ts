@@ -1,8 +1,5 @@
 import { z } from 'zod';
-import {
-  itineraryItemKindSchema,
-  itineraryPeriodSchema,
-} from './route-itinerary';
+import { itineraryItemKindSchema, itineraryPeriodSchema } from './route-itinerary';
 
 /**
  * 对外分享链接（M5 / owner 决策 3 / §2.7 / §4.2）。

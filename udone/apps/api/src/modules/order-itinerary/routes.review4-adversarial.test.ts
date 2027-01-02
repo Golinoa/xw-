@@ -146,7 +146,10 @@ function stubDiff(params: {
   templateItems?: unknown[];
 }) {
   stubRest([
-    { match: `orders?id=eq.${ORDER_ID}&select=id,route_name`, rows: [{ id: ORDER_ID, route_name: '昆明线' }] },
+    {
+      match: `orders?id=eq.${ORDER_ID}&select=id,route_name`,
+      rows: [{ id: ORDER_ID, route_name: '昆明线' }],
+    },
     { match: 'order_itinerary_days?', rows: params.orderDays },
     { match: 'order_itinerary_items?', rows: params.orderItems ?? [] },
     {
@@ -188,9 +191,31 @@ describe('R4-K：diff 稳定唯一 key 的对抗性数据形态', () => {
     const body = await diffOf({
       orderDays: [
         orderDay(),
-        orderDay({ id: ORDER_DAY2_ID, day_index: 2, title: '自由活动', description: '自由活动', source_route_id: null, source_route_version: null, source_day_index: null }),
-        orderDay({ id: ORDER_DAY3_ID, day_index: 3, title: '石林一日（改）', description: '石林一日（改）', source_day_index: 3 }),
-        orderDay({ id: ORDER_DAY12_ID, day_index: 12, title: '第十二天自建', description: '第十二天自建', source_route_id: null, source_route_version: null, source_day_index: null }),
+        orderDay({
+          id: ORDER_DAY2_ID,
+          day_index: 2,
+          title: '自由活动',
+          description: '自由活动',
+          source_route_id: null,
+          source_route_version: null,
+          source_day_index: null,
+        }),
+        orderDay({
+          id: ORDER_DAY3_ID,
+          day_index: 3,
+          title: '石林一日（改）',
+          description: '石林一日（改）',
+          source_day_index: 3,
+        }),
+        orderDay({
+          id: ORDER_DAY12_ID,
+          day_index: 12,
+          title: '第十二天自建',
+          description: '第十二天自建',
+          source_route_id: null,
+          source_route_version: null,
+          source_day_index: null,
+        }),
       ],
       orderItems: [item()],
       templateDays: [
@@ -220,10 +245,21 @@ describe('R4-K：diff 稳定唯一 key 的对抗性数据形态', () => {
     const params = {
       orderDays: [
         orderDay(),
-        orderDay({ id: ORDER_DAY2_ID, day_index: 2, title: '自由活动', description: '自由活动', source_route_id: null, source_route_version: null, source_day_index: null }),
+        orderDay({
+          id: ORDER_DAY2_ID,
+          day_index: 2,
+          title: '自由活动',
+          description: '自由活动',
+          source_route_id: null,
+          source_route_version: null,
+          source_day_index: null,
+        }),
       ],
       orderItems: [item()],
-      templateDays: [templateDay(), templateDay({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' })],
+      templateDays: [
+        templateDay(),
+        templateDay({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' }),
+      ],
       templateItems: [templateItem()],
     };
     const first = await diffOf(params);
@@ -236,7 +272,13 @@ describe('R4-K：diff 稳定唯一 key 的对抗性数据形态', () => {
     const body = await diffOf({
       orderDays: [
         orderDay(),
-        orderDay({ id: ORDER_DAY2_ID, day_index: 2, title: '重复来源快照', description: '重复来源快照', source_day_index: 1 }),
+        orderDay({
+          id: ORDER_DAY2_ID,
+          day_index: 2,
+          title: '重复来源快照',
+          description: '重复来源快照',
+          source_day_index: 1,
+        }),
       ],
       orderItems: [item()],
       templateDays: [templateDay()],
@@ -266,7 +308,13 @@ describe('R4-K：diff 稳定唯一 key 的对抗性数据形态', () => {
     const body = await diffOf({
       orderDays: [
         orderDay(),
-        orderDay({ id: ORDER_DAY2_ID, day_index: 2, title: '第二日', description: '第二日', source_day_index: 2 }),
+        orderDay({
+          id: ORDER_DAY2_ID,
+          day_index: 2,
+          title: '第二日',
+          description: '第二日',
+          source_day_index: 2,
+        }),
       ],
       orderItems: [],
       templateDays: [],

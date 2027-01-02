@@ -115,7 +115,9 @@ describe('C2：sales 直调 copy / save-as-route 的两道门', () => {
     ]) {
       expect(m3).toContain(`REVOKE ALL ON FUNCTION ${signature} FROM PUBLIC;`);
     }
-    expect(m3).toMatch(/GRANT\s+EXECUTE ON FUNCTION public\.save_order_itinerary_as_route[\s\S]*?TO authenticated/);
+    expect(m3).toMatch(
+      /GRANT\s+EXECUTE ON FUNCTION public\.save_order_itinerary_as_route[\s\S]*?TO authenticated/,
+    );
   });
 });
 

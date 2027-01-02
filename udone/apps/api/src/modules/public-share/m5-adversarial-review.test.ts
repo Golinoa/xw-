@@ -54,7 +54,8 @@ type Stub = {
 };
 
 function stubFetch(stubs: Stub[]) {
-  const calls: { body: unknown; headers: Record<string, string>; method: string; url: string }[] = [];
+  const calls: { body: unknown; headers: Record<string, string>; method: string; url: string }[] =
+    [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown, init?: RequestInit) => {
@@ -379,9 +380,13 @@ describe('M5 adversarial: migration static grants and cancelled checks', () => {
     expect(m5Sql).toMatch(/CREATE OR REPLACE FUNCTION public\.resolve_share_link \(p_token text\)/);
     expect(m5Sql).toMatch(/CREATE OR REPLACE FUNCTION public\.verify_share_link \(p_token text\)/);
     // 0004 已建 resolve_share_link(text)，签名一致，不存在新增重载；0004 没有 verify_share_link。
-    expect(initialSql).toMatch(/CREATE OR REPLACE FUNCTION public\.resolve_share_link \(p_token text\)/);
+    expect(initialSql).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.resolve_share_link \(p_token text\)/,
+    );
     expect(initialSql).not.toContain('verify_share_link');
-    expect(m5Sql).not.toMatch(/CREATE OR REPLACE FUNCTION public\.resolve_share_link \((?!p_token text\))/);
+    expect(m5Sql).not.toMatch(
+      /CREATE OR REPLACE FUNCTION public\.resolve_share_link \((?!p_token text\))/,
+    );
   });
 
   it('resolve/verify are never executable by anon/authenticated/public after migration', () => {
@@ -393,7 +398,9 @@ describe('M5 adversarial: migration static grants and cancelled checks', () => {
       'REVOKE ALL ON FUNCTION public.verify_share_link (text) FROM PUBLIC, anon, authenticated;',
     );
     const grants = m5SqlNoComments.match(/GRANT[^;]*;/g) ?? [];
-    const resolveGrants = grants.filter((line: string) => line.includes('resolve_share_link') || line.includes('verify_share_link'));
+    const resolveGrants = grants.filter(
+      (line: string) => line.includes('resolve_share_link') || line.includes('verify_share_link'),
+    );
     expect(resolveGrants.length).toBe(2);
     for (const line of resolveGrants) {
       expect(line).toContain('TO service_role');

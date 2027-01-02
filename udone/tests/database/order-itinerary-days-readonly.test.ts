@@ -125,6 +125,8 @@ describe('R3-阻断1：order_itinerary_days 收回 authenticated 直写权限', 
     expect(create).toMatch(
       /copy_route_itinerary_to_order \(new_order_id, requested_route_id, NULL, 'create'\)/,
     );
-    expect(create).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b[^;]*public\.order_itinerary_(days|items)/i);
+    expect(create).not.toMatch(
+      /\b(INSERT|UPDATE|DELETE)\b[^;]*public\.order_itinerary_(days|items)/i,
+    );
   });
 });

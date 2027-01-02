@@ -95,7 +95,9 @@ function settingsData() {
   };
 }
 
-function routeStubs(overrides: { link?: Record<string, unknown>; route?: Record<string, unknown> } = {}) {
+function routeStubs(
+  overrides: { link?: Record<string, unknown>; route?: Record<string, unknown> } = {},
+) {
   return [
     { match: 'rpc/resolve_share_link', method: 'POST', rows: linkResponse(overrides.link) },
     {
@@ -229,7 +231,9 @@ function routeStubs(overrides: { link?: Record<string, unknown>; route?: Record<
   ];
 }
 
-function orderStubs(overrides: { link?: Record<string, unknown>; order?: Record<string, unknown> } = {}) {
+function orderStubs(
+  overrides: { link?: Record<string, unknown>; order?: Record<string, unknown> } = {},
+) {
   return [
     {
       match: 'rpc/resolve_share_link',
@@ -719,16 +723,10 @@ describe('GET /api/public/shared/:token/images/:attachmentId', () => {
     const calls = stubFetch(imageStubs(attachment()));
     const { testApp, env } = setupApp();
 
-    const response = await testApp.request(
-      `/api/public/shared/${TOKEN}/images/${IMAGE1}`,
-      {},
-      env,
-    );
+    const response = await testApp.request(`/api/public/shared/${TOKEN}/images/${IMAGE1}`, {}, env);
 
     expect(response.status).toBe(302);
-    expect(response.headers.get('Location')).toBe(
-      'https://storage.example.test/signed?token=temp',
-    );
+    expect(response.headers.get('Location')).toBe('https://storage.example.test/signed?token=temp');
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await response.text()).toBe('');
@@ -789,11 +787,7 @@ describe('GET /api/public/shared/:token/images/:attachmentId', () => {
     stubFetch(imageStubs(attachment({ entity_id: OTHER_ORDER })));
     const { testApp, env } = setupApp();
 
-    const response = await testApp.request(
-      `/api/public/shared/${TOKEN}/images/${IMAGE1}`,
-      {},
-      env,
-    );
+    const response = await testApp.request(`/api/public/shared/${TOKEN}/images/${IMAGE1}`, {}, env);
     expect(response.status).toBe(404);
   });
 
@@ -806,11 +800,7 @@ describe('GET /api/public/shared/:token/images/:attachmentId', () => {
     stubFetch(imageStubs(attachment(overrides)));
     const { testApp, env } = setupApp();
 
-    const response = await testApp.request(
-      `/api/public/shared/${TOKEN}/images/${IMAGE1}`,
-      {},
-      env,
-    );
+    const response = await testApp.request(`/api/public/shared/${TOKEN}/images/${IMAGE1}`, {}, env);
     expect(response.status).toBe(404);
   });
 
@@ -838,11 +828,7 @@ describe('GET /api/public/shared/:token/images/:attachmentId', () => {
     stubFetch(stubs);
     const { testApp, env } = setupApp();
 
-    const response = await testApp.request(
-      `/api/public/shared/${TOKEN}/images/${IMAGE1}`,
-      {},
-      env,
-    );
+    const response = await testApp.request(`/api/public/shared/${TOKEN}/images/${IMAGE1}`, {}, env);
     expect(response.status).toBe(404);
   });
 
@@ -869,11 +855,7 @@ describe('GET /api/public/shared/:token/images/:attachmentId', () => {
     ]);
     const { testApp, env } = setupApp();
 
-    const response = await testApp.request(
-      `/api/public/shared/${TOKEN}/images/${IMAGE1}`,
-      {},
-      env,
-    );
+    const response = await testApp.request(`/api/public/shared/${TOKEN}/images/${IMAGE1}`, {}, env);
     expect(response.status).toBe(302);
   });
 
@@ -882,11 +864,7 @@ describe('GET /api/public/shared/:token/images/:attachmentId', () => {
     stubFetch([{ match: 'rpc/verify_share_link', method: 'POST', rows: { status: 'not_found' } }]);
     const { testApp, env } = setupApp();
 
-    const response = await testApp.request(
-      `/api/public/shared/${TOKEN}/images/${IMAGE1}`,
-      {},
-      env,
-    );
+    const response = await testApp.request(`/api/public/shared/${TOKEN}/images/${IMAGE1}`, {}, env);
     expect(response.status).toBe(404);
   });
 
@@ -897,12 +875,7 @@ describe('GET /api/public/shared/:token/images/:attachmentId', () => {
     stubFetch(imageStubs(attachment()));
     const { testApp, env } = setupApp();
 
-    const response = await testApp.request(
-      `/api/public/shared/${TOKEN}/images/${IMAGE1}`,
-      {},
-      env,
-    );
+    const response = await testApp.request(`/api/public/shared/${TOKEN}/images/${IMAGE1}`, {}, env);
     expect(response.status).toBe(503);
   });
 });
-

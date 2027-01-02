@@ -144,7 +144,8 @@ function sourceFiles(dir: string, acc: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) sourceFiles(full, acc);
-    else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.includes('.test.')) acc.push(full);
+    else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.includes('.test.'))
+      acc.push(full);
   }
   return acc;
 }
@@ -163,7 +164,9 @@ describe('R4-ACL：折叠部署态下 order_itinerary_days 对 authenticated 只
 
   it('0003 的 DROP POLICY 名称与 20261201000002 创建的三支写策略逐一对应（防拼写错漏）', () => {
     const base = readSql('20261201000002_order_itinerary.sql');
-    const created = [...base.matchAll(/CREATE POLICY\s+(order_itinerary_days_\w+_writer)/g)].map((m) => m[1]);
+    const created = [...base.matchAll(/CREATE POLICY\s+(order_itinerary_days_\w+_writer)/g)].map(
+      (m) => m[1],
+    );
     expect(created.sort()).toEqual([
       'order_itinerary_days_delete_writer',
       'order_itinerary_days_insert_writer',
@@ -171,7 +174,9 @@ describe('R4-ACL：折叠部署态下 order_itinerary_days 对 authenticated 只
     ]);
     const readonly = readSql(READONLY);
     for (const name of created) {
-      expect(readonly).toMatch(new RegExp(`DROP POLICY IF EXISTS ${name} ON public\\.order_itinerary_days`));
+      expect(readonly).toMatch(
+        new RegExp(`DROP POLICY IF EXISTS ${name} ON public\\.order_itinerary_days`),
+      );
     }
   });
 
@@ -198,7 +203,9 @@ describe('R4-ACL：折叠部署态下 order_itinerary_days 对 authenticated 只
     expect(base).toMatch(/CONSTRAINT order_itinerary_days_day_key UNIQUE \(order_id, day_index\)/);
     for (const { name, sql } of allSql) {
       expect(sql, name).not.toMatch(/DISABLE ROW LEVEL SECURITY/i);
-      expect(sql, name).not.toMatch(/DROP\s+CONSTRAINT\s+(?:IF EXISTS\s+)?order_itinerary_days_day_key/i);
+      expect(sql, name).not.toMatch(
+        /DROP\s+CONSTRAINT\s+(?:IF EXISTS\s+)?order_itinerary_days_day_key/i,
+      );
       expect(sql, name).not.toMatch(/FORCE\s+ROW\s+LEVEL\s+SECURITY/i);
     }
   });
@@ -222,7 +229,8 @@ describe('R4-ACL：折叠部署态下 order_itinerary_days 对 authenticated 只
 describe('R4-FN：所有写行程两表的「最终定义」必须是 SECURITY DEFINER，不依赖调用者表权限', () => {
   it('写 order_itinerary_days / items 的最终函数只有 DEFINER，且 search_path 固定为空', () => {
     const latest = latestFunctions();
-    const writeRe = /\b(insert\s+into|delete\s+from|update)\s+public\.order_itinerary_(days|items)\b/i;
+    const writeRe =
+      /\b(insert\s+into|delete\s+from|update)\s+public\.order_itinerary_(days|items)\b/i;
     const writers = Object.entries(latest)
       .filter(([, def]) => writeRe.test(def.body))
       .map(([name]) => name)
@@ -233,7 +241,10 @@ describe('R4-FN：所有写行程两表的「最终定义」必须是 SECURITY D
     for (const name of writers) {
       const def = latest[name];
       expect(def, name).toBeDefined();
-      expect(isDefiner(def as FnDef), `${name} @ ${(def as FnDef).file} 必须是 SECURITY DEFINER`).toBe(true);
+      expect(
+        isDefiner(def as FnDef),
+        `${name} @ ${(def as FnDef).file} 必须是 SECURITY DEFINER`,
+      ).toBe(true);
       expect(hasEmptySearchPath(def as FnDef), `${name} 缺少固定 search_path`).toBe(true);
     }
   });
@@ -265,8 +276,12 @@ describe('R4-FN：所有写行程两表的「最终定义」必须是 SECURITY D
     expect(create, '缺少 create 最终定义').toBeDefined();
     expect(isDefiner(create), 'create 应是 INVOKER').toBe(false);
     expect(create.header).not.toMatch(/SECURITY\s+DEFINER/i);
-    expect(create.body).not.toMatch(/\b(insert\s+into|update|delete\s+from)\s+public\.order_itinerary_(days|items)\b/i);
-    expect(create.body).toMatch(/copy_route_itinerary_to_order\s*\(\s*new_order_id\s*,\s*requested_route_id\s*,\s*NULL\s*,\s*'create'\s*\)/);
+    expect(create.body).not.toMatch(
+      /\b(insert\s+into|update|delete\s+from)\s+public\.order_itinerary_(days|items)\b/i,
+    );
+    expect(create.body).toMatch(
+      /copy_route_itinerary_to_order\s*\(\s*new_order_id\s*,\s*requested_route_id\s*,\s*NULL\s*,\s*'create'\s*\)/,
+    );
   });
 
   it('五个可调用函数的 EXECUTE 保留给 authenticated，且没有任何迁移从 authenticated 收回', () => {
@@ -280,10 +295,16 @@ describe('R4-FN：所有写行程两表的「最终定义」必须是 SECURITY D
     for (const name of names) {
       const source = allSql.map((entry) => entry.sql).join('\n');
       expect(source, name).toMatch(
-        new RegExp(`GRANT\\s+EXECUTE\\s+ON\\s+FUNCTION\\s+public\\.${name}\\s*\\([^;]*?TO\\s+[^;]*authenticated`, 'i'),
+        new RegExp(
+          `GRANT\\s+EXECUTE\\s+ON\\s+FUNCTION\\s+public\\.${name}\\s*\\([^;]*?TO\\s+[^;]*authenticated`,
+          'i',
+        ),
       );
       expect(source, name).not.toMatch(
-        new RegExp(`REVOKE\\s+[^;]*ON\\s+FUNCTION\\s+public\\.${name}\\b[^;]*FROM\\s+[^;]*authenticated`, 'i'),
+        new RegExp(
+          `REVOKE\\s+[^;]*ON\\s+FUNCTION\\s+public\\.${name}\\b[^;]*FROM\\s+[^;]*authenticated`,
+          'i',
+        ),
       );
     }
   });

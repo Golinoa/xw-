@@ -46,11 +46,12 @@ function stubRest(routes: RestRoute[]) {
 function stubFailure(status: number, payload: unknown) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      new Response(JSON.stringify(payload), {
-        status,
-        headers: { 'Content-Type': 'application/json' },
-      }),
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(payload), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        }),
     ),
   );
 }
@@ -75,9 +76,27 @@ afterEach(() => {
 
 describe('M3 对抗：from-route / reset-from-route 的数据库异常映射', () => {
   const cases: Array<[string, number, { code: string; message: string }, number, string]> = [
-    ['order_state_conflict（无审批）', 409, { code: 'P0001', message: 'order_state_conflict' }, 409, 'ORDER_STATE_CONFLICT'],
-    ['version_conflict（乐观锁）', 409, { code: 'P0001', message: 'version_conflict' }, 409, 'CONFLICT'],
-    ['order_scope_denied（own 越权）', 403, { code: '42501', message: 'order_scope_denied' }, 403, 'FORBIDDEN'],
+    [
+      'order_state_conflict（无审批）',
+      409,
+      { code: 'P0001', message: 'order_state_conflict' },
+      409,
+      'ORDER_STATE_CONFLICT',
+    ],
+    [
+      'version_conflict（乐观锁）',
+      409,
+      { code: 'P0001', message: 'version_conflict' },
+      409,
+      'CONFLICT',
+    ],
+    [
+      'order_scope_denied（own 越权）',
+      403,
+      { code: '42501', message: 'order_scope_denied' },
+      403,
+      'FORBIDDEN',
+    ],
     ['order_not_found', 404, { code: 'P0002', message: 'order_not_found' }, 404, 'NOT_FOUND'],
   ];
 
@@ -150,7 +169,10 @@ describe('M3 对抗：save-as-route 权限与撞名', () => {
 describe('M3 对抗：PUT replace_order_itinerary 结果码', () => {
   it('无审批的 completed 订单返回 409 ORDER_STATE_CONFLICT 而非 403', async () => {
     stubRest([
-      { match: 'rpc/replace_order_itinerary', rows: [{ inserted_count: 0, error_code: 'ORDER_STATE_CONFLICT' }] },
+      {
+        match: 'rpc/replace_order_itinerary',
+        rows: [{ inserted_count: 0, error_code: 'ORDER_STATE_CONFLICT' }],
+      },
     ]);
     const { testApp, env } = setup();
     const response = await testApp.request(

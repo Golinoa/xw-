@@ -245,13 +245,13 @@ async function loadRouteAttachments(
     `tenant_attachments?organization_id=eq.${encodeURIComponent(organizationId)}&entity_type=eq.route_cover&entity_id=eq.${encodeURIComponent(routeId)}&select=id,organization_id,entity_type,entity_id,status,content_type,storage_path,sort_order&order=sort_order.asc,created_at.asc`,
   );
   const cover = route.cover_attachment_id
-    ? (coverRows ?? []).find(
+    ? ((coverRows ?? []).find(
         (row) =>
           String(row.id) === String(route.cover_attachment_id) &&
           row.entity_type === 'route_cover' &&
           row.entity_id === routeId &&
           isValidImageAttachment(row, organizationId),
-      ) ?? null
+      ) ?? null)
     : null;
 
   const clientKeys = days
@@ -262,7 +262,9 @@ async function loadRouteAttachments(
     const dayRows = await service.rest<AttachmentRow[]>(
       `tenant_attachments?organization_id=eq.${encodeURIComponent(organizationId)}&entity_type=eq.route_itinerary_day&entity_id=in.(${clientKeys
         .map((key) => encodeURIComponent(key))
-        .join(',')})&select=id,organization_id,entity_type,entity_id,status,content_type,storage_path,sort_order&order=sort_order.asc,created_at.asc`,
+        .join(
+          ',',
+        )})&select=id,organization_id,entity_type,entity_id,status,content_type,storage_path,sort_order&order=sort_order.asc,created_at.asc`,
     );
     for (const row of dayRows ?? []) {
       if (row.entity_type !== 'route_itinerary_day') continue;
@@ -296,8 +298,7 @@ function buildDays(
       title: String(day.title ?? ''),
       date: day.travel_date == null ? null : String(day.travel_date),
       summary: showDescriptions && day.summary != null ? String(day.summary) : null,
-      description:
-        showDescriptions && day.description != null ? String(day.description) : null,
+      description: showDescriptions && day.description != null ? String(day.description) : null,
       accommodation: day.accommodation == null ? null : String(day.accommodation),
       meals: day.meals == null ? null : String(day.meals),
       transport: day.transport == null ? null : String(day.transport),
@@ -344,7 +345,13 @@ async function buildRoutePayload(
   let images: PublicSharedImage[] = [];
   const imagesByDay = new Map<string, PublicSharedImage[]>();
   if (options.showImages) {
-    const attachments = await loadRouteAttachments(service, organizationId, entityId, route, dayRows);
+    const attachments = await loadRouteAttachments(
+      service,
+      organizationId,
+      entityId,
+      route,
+      dayRows,
+    );
     coverImage = attachments.cover ? imageFromRow(token, attachments.cover) : null;
     for (const day of dayRows) {
       const key = day.client_key;
@@ -437,8 +444,7 @@ async function buildOrderPayload(
     coverImage,
     images,
     itinerary,
-    price:
-      options.showPrice && amount !== null ? { label: '订单金额', amount } : null,
+    price: options.showPrice && amount !== null ? { label: '订单金额', amount } : null,
     company,
     contact: options.showContact ? company : null,
     expiresAt: link.expires_at == null ? null : String(link.expires_at),
@@ -460,8 +466,7 @@ const shareLimiters = new Map<number, RateLimiter>();
 
 function shareLimiterFor(rawLimit: string | undefined): RateLimiter {
   const parsed = Number.parseInt(rawLimit ?? '', 10);
-  const limit =
-    Number.isFinite(parsed) && parsed > 0 ? parsed : PUBLIC_SHARE_RATE_LIMIT_DEFAULT;
+  const limit = Number.isFinite(parsed) && parsed > 0 ? parsed : PUBLIC_SHARE_RATE_LIMIT_DEFAULT;
   const cached = shareLimiters.get(limit);
   if (cached) return cached;
   const created = createFixedWindowRateLimiter({ limit, windowMs: SHARE_WINDOW_MS });
@@ -535,10 +540,7 @@ publicShareRoutes.get(
 
     if (link.entity_type === 'order') {
       // B7：订单分享只允许 order_itinerary，且必须属于本订单。
-      if (
-        attachment.entity_type !== 'order_itinerary' ||
-        attachment.entity_id !== entityId
-      ) {
+      if (attachment.entity_type !== 'order_itinerary' || attachment.entity_id !== entityId) {
         throw notFound();
       }
     } else if (link.entity_type === 'route') {

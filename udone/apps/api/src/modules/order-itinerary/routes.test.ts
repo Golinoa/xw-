@@ -329,9 +329,7 @@ describe('M3 itinerary ↔ route template endpoints', () => {
   const ROUTE_ID = '33333333-3333-4333-8333-333333333333';
 
   it('imports from a route template via the reset RPC and returns insertedCount', async () => {
-    const captured = stubRest([
-      { match: 'rpc/reset_order_itinerary_from_route', rows: 3 },
-    ]);
+    const captured = stubRest([{ match: 'rpc/reset_order_itinerary_from_route', rows: 3 }]);
     const { testApp, env } = setup();
 
     const response = await testApp.request(
@@ -350,9 +348,7 @@ describe('M3 itinerary ↔ route template endpoints', () => {
   });
 
   it('resets from a route template with expectedVersion', async () => {
-    const captured = stubRest([
-      { match: 'rpc/reset_order_itinerary_from_route', rows: 2 },
-    ]);
+    const captured = stubRest([{ match: 'rpc/reset_order_itinerary_from_route', rows: 2 }]);
     const { testApp, env } = setup();
 
     const response = await testApp.request(
@@ -689,12 +685,38 @@ describe('M3 修复：diff 归一与精确匹配', () => {
     stubRest(
       importedFixture({
         orderItemRows: [
-          { ...baseItem, id: 'aaaaaaa1-0000-4000-8000-000000000001', day_id: DAY_ID, sort_order: 2, source_item_id: TEMPLATE_ITEM_2, title: '洱海' },
-          { ...baseItem, id: 'aaaaaaa1-0000-4000-8000-000000000002', day_id: DAY_ID, sort_order: 1, source_item_id: TEMPLATE_ITEM_1, title: '滇池' },
+          {
+            ...baseItem,
+            id: 'aaaaaaa1-0000-4000-8000-000000000001',
+            day_id: DAY_ID,
+            sort_order: 2,
+            source_item_id: TEMPLATE_ITEM_2,
+            title: '洱海',
+          },
+          {
+            ...baseItem,
+            id: 'aaaaaaa1-0000-4000-8000-000000000002',
+            day_id: DAY_ID,
+            sort_order: 1,
+            source_item_id: TEMPLATE_ITEM_1,
+            title: '滇池',
+          },
         ],
         templateItemRows: [
-          { ...baseItem, id: TEMPLATE_ITEM_1, day_id: TEMPLATE_DAY_1, sort_order: 1, title: '滇池' },
-          { ...baseItem, id: TEMPLATE_ITEM_2, day_id: TEMPLATE_DAY_1, sort_order: 2, title: '洱海' },
+          {
+            ...baseItem,
+            id: TEMPLATE_ITEM_1,
+            day_id: TEMPLATE_DAY_1,
+            sort_order: 1,
+            title: '滇池',
+          },
+          {
+            ...baseItem,
+            id: TEMPLATE_ITEM_2,
+            day_id: TEMPLATE_DAY_1,
+            sort_order: 2,
+            title: '洱海',
+          },
         ],
       }),
     );

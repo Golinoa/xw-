@@ -36,8 +36,9 @@ describe('public share page and Worker /s route', () => {
     const wrangler = await readFile(resolve(process.cwd(), 'wrangler.toml'), 'utf8');
     expect(wrangler).toContain('"/s/*"');
 
-    const fetchAsset = vi.fn(async (_input: RequestInfo | URL) =>
-      new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+    const fetchAsset = vi.fn(
+      async (_input: RequestInfo | URL) =>
+        new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } }),
     );
     const env = {
       ...setupEnv(),
@@ -60,8 +61,7 @@ describe('public share page and Worker /s route', () => {
     expect(await response.text()).toContain('noindex, nofollow');
     expect(fetchAsset).toHaveBeenCalledTimes(1);
     const requested = fetchAsset.mock.calls[0]?.[0] as unknown;
-    const requestedUrl =
-      typeof requested === 'string' ? requested : (requested as Request).url;
+    const requestedUrl = typeof requested === 'string' ? requested : (requested as Request).url;
     expect(new URL(requestedUrl, 'https://app.example.test').pathname).toBe('/share.html');
   });
 

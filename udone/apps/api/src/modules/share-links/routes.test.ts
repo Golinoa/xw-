@@ -1,10 +1,6 @@
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type {
-  AuthContext,
-  CreateShareLinkResponse,
-  ListShareLinksResponse,
-} from '@erp/contracts';
+import type { AuthContext, CreateShareLinkResponse, ListShareLinksResponse } from '@erp/contracts';
 import { app } from '../../index';
 import type { ApiEnvironment } from '../../middleware/auth';
 
@@ -46,7 +42,8 @@ type Stub = {
 };
 
 function stubFetch(stubs: Stub[]) {
-  const calls: { body: unknown; method: string; url: string; headers: Record<string, string> }[] = [];
+  const calls: { body: unknown; method: string; url: string; headers: Record<string, string> }[] =
+    [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown, init?: RequestInit) => {
@@ -285,9 +282,7 @@ describe('GET /api/share-links', () => {
   });
 
   it('hides another sales owner order links (own scope → 404, no share_links query)', async () => {
-    const calls = stubFetch([
-      { match: 'rpc/share_link_host_exists', method: 'POST', rows: false },
-    ]);
+    const calls = stubFetch([{ match: 'rpc/share_link_host_exists', method: 'POST', rows: false }]);
     const { testApp, env } = setup(salesIdentity);
 
     const response = await testApp.request(
@@ -298,9 +293,7 @@ describe('GET /api/share-links', () => {
 
     expect(response.status).toBe(404);
     expect(calls.some((call) => call.url.includes('share_links?'))).toBe(false);
-    expect(
-      calls.find((call) => call.url.includes('rpc/share_link_host_exists'))?.body,
-    ).toEqual({
+    expect(calls.find((call) => call.url.includes('rpc/share_link_host_exists'))?.body).toEqual({
       p_entity_type: 'order',
       p_entity_id: OTHER_ORDER,
       p_organization_id: ORG,

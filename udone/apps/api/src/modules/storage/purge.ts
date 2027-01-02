@@ -21,11 +21,7 @@ export function parsePurgedAttachments(payload: unknown): PurgedAttachment[] {
     if (!row || typeof row !== 'object') return [];
     const attachmentId = (row as { attachmentId?: unknown }).attachmentId;
     const storagePath = (row as { storagePath?: unknown }).storagePath;
-    if (
-      typeof attachmentId !== 'string' ||
-      typeof storagePath !== 'string' ||
-      storagePath === ''
-    ) {
+    if (typeof attachmentId !== 'string' || typeof storagePath !== 'string' || storagePath === '') {
       return [];
     }
     return [{ attachmentId, storagePath }];

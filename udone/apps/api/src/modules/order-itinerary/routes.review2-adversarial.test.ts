@@ -167,7 +167,7 @@ describe('R2-A：订单行读不到时下发 version=0 会把「没权限」变�
   });
 });
 
- describe('R2-B：order_itinerary_version 取自 GET 的同一次读取，并在 PUT 原样回传', () => {
+describe('R2-B：order_itinerary_version 取自 GET 的同一次读取，并在 PUT 原样回传', () => {
   it('GET 只多取 id,version 两列，PUT 把 expectedVersion 送进 requested_expected_version', async () => {
     const captured = stubRest([
       {
@@ -196,7 +196,15 @@ describe('R2-A：订单行读不到时下发 version=0 会把「没权限」变�
         method: 'PUT',
         headers: authHeaders,
         body: JSON.stringify({
-          days: [{ title: '抵达昆明', description: '抵达昆明', sourceRouteId: ROUTE_ID, sourceDayIndex: 1, sourceRouteVersion: 1 }],
+          days: [
+            {
+              title: '抵达昆明',
+              description: '抵达昆明',
+              sourceRouteId: ROUTE_ID,
+              sourceDayIndex: 1,
+              sourceRouteVersion: 1,
+            },
+          ],
           items: [
             {
               dayIndex: 1,
@@ -220,7 +228,10 @@ describe('R2-A：订单行读不到时下发 version=0 会把「没权限」变�
 describe('R2-C：VERSION_CONFLICT / reset 的乐观锁映射', () => {
   it('PUT 返回 VERSION_CONFLICT 时映射 409 CONFLICT，而不是 403', async () => {
     stubRest([
-      { match: 'rpc/replace_order_itinerary', rows: [{ inserted_count: 0, error_code: 'VERSION_CONFLICT' }] },
+      {
+        match: 'rpc/replace_order_itinerary',
+        rows: [{ inserted_count: 0, error_code: 'VERSION_CONFLICT' }],
+      },
     ]);
     const { testApp, env } = setup();
     const response = await testApp.request(
@@ -240,11 +251,12 @@ describe('R2-C：VERSION_CONFLICT / reset 的乐观锁映射', () => {
   it('reset-from-route 抛 version_conflict 时映射 409，不落成 500/403', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(JSON.stringify({ message: 'version_conflict', code: 'P0001' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        }),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ message: 'version_conflict', code: 'P0001' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          }),
       ),
     );
     const { testApp, env } = setup();
@@ -264,8 +276,14 @@ describe('R2-C：VERSION_CONFLICT / reset 的乐观锁映射', () => {
 describe('R2-D：diff 的模糊兜底会吞掉真实差异', () => {
   function stubDiffTemplate(params: { orderItems: unknown[]; templateItems: unknown[] }) {
     return stubRest([
-      { match: `orders?id=eq.${ORDER_ID}&select=id,route_name`, rows: [{ id: ORDER_ID, route_name: '昆明线' }] },
-      { match: 'order_itinerary_days?', rows: [dayRow({ source_route_id: ROUTE_ID, source_day_index: 1 })] },
+      {
+        match: `orders?id=eq.${ORDER_ID}&select=id,route_name`,
+        rows: [{ id: ORDER_ID, route_name: '昆明线' }],
+      },
+      {
+        match: 'order_itinerary_days?',
+        rows: [dayRow({ source_route_id: ROUTE_ID, source_day_index: 1 })],
+      },
       { match: 'order_itinerary_items?', rows: params.orderItems },
       {
         match: `routes?id=eq.${ROUTE_ID}`,
@@ -309,7 +327,10 @@ describe('R2-D：diff 的模糊兜底会吞掉真实差异', () => {
 
   it('订单新增的一天与模板天序号撞号时，不能被当成模板天（模板第 2 天已不存在）', async () => {
     stubRest([
-      { match: `orders?id=eq.${ORDER_ID}&select=id,route_name`, rows: [{ id: ORDER_ID, route_name: '昆明线' }] },
+      {
+        match: `orders?id=eq.${ORDER_ID}&select=id,route_name`,
+        rows: [{ id: ORDER_ID, route_name: '昆明线' }],
+      },
       {
         match: 'order_itinerary_days?',
         rows: [
@@ -362,7 +383,14 @@ describe('R2-E：GET items 的 sourceItemId 原样下发', () => {
       { match: 'order_itinerary_days?', rows: [dayRow()] },
       {
         match: 'order_itinerary_items?',
-        rows: [itemRow({ source_item_id: TPL_ITEM_A }), itemRow({ id: '66666666-6666-4666-8666-666666666668', source_item_id: null, sort_order: 2 })],
+        rows: [
+          itemRow({ source_item_id: TPL_ITEM_A }),
+          itemRow({
+            id: '66666666-6666-4666-8666-666666666668',
+            source_item_id: null,
+            sort_order: 2,
+          }),
+        ],
       },
       { match: `orders?id=eq.${ORDER_ID}&select=id,version`, rows: [{ id: ORDER_ID, version: 4 }] },
     ]);

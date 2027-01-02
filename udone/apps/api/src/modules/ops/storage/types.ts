@@ -89,7 +89,7 @@ export interface StorageBackend {
     key: string,
     bucket: StorageBucket,
   ): Promise<SignedUrl>;
-/**
+  /**
    * 对象存在性与元数据。
    *
    * `contentType` 来自存储侧真实响应（Supabase 的 Content-Type 头、七牛的 mimeType），

@@ -52,10 +52,7 @@ type ReorderResult =
   | { count: number; status: 'reordered' }
   | {
       status:
-        | 'attachment_not_found'
-        | 'entity_not_found'
-        | 'organization_required'
-        | 'permission_denied';
+        'attachment_not_found' | 'entity_not_found' | 'organization_required' | 'permission_denied';
     }
   | undefined;
 

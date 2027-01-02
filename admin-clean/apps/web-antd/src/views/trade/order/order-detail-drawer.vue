@@ -650,6 +650,7 @@ const financeRows = computed(() => {
     :title="$t('shell.orders.detailTitle')"
     :width="920"
     data-testid="order-detail-drawer"
+    root-class-name="oms-order-detail-drawer"
     @close="close"
   >
     <template #extra>
@@ -1213,5 +1214,32 @@ const financeRows = computed(() => {
 
 .oms-pick-list li + li {
   margin-top: 8px;
+}
+</style>
+
+<style>
+/**
+ * 订单详情抽屉头部操作很多（M5 又加了「分享给客户」）。antd 默认把 extra 设成
+ * flex:none，按钮总宽超出抽屉宽度时不会换行，会挤瘪标题区并盖住左侧关闭按钮，
+ * 导致 .ant-drawer-close 被拦截点不到。这里让 extra 占剩余宽度并在自身内换行，
+ * 标题区与关闭按钮保持原宽不被挤压。
+ */
+.oms-order-detail-drawer .ant-drawer-header {
+  gap: 12px;
+}
+
+.oms-order-detail-drawer .ant-drawer-header-title {
+  flex: 0 0 auto;
+}
+
+.oms-order-detail-drawer .ant-drawer-extra {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.oms-order-detail-drawer .ant-drawer-extra > .ant-space {
+  display: flex;
+  width: 100%;
+  justify-content: flex-end;
 }
 </style>

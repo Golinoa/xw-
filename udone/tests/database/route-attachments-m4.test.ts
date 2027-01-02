@@ -48,7 +48,7 @@ describe('M4 迁移文件', () => {
       const body = functionBody(name);
       expect(body).toContain('delete from public.tenant_attachments');
       expect(body).toContain("'storagePath'");
-      expect(body).toContain('public.has_permission (\'route.write\')');
+      expect(body).toContain("public.has_permission ('route.write')");
       expect(flat).toContain(`REVOKE ALL ON FUNCTION public.${name}`);
       expect(flat).toContain(`GRANT EXECUTE ON FUNCTION public.${name}`);
     }

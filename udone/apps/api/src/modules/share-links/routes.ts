@@ -110,9 +110,14 @@ function rejected(status: string | undefined): ApiHttpError {
         reason: status,
       });
     default:
-      return new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Share link request was rejected', {
-        reason: status ?? 'unknown',
-      });
+      return new ApiHttpError(
+        400,
+        ERROR_CODES.VALIDATION_ERROR,
+        'Share link request was rejected',
+        {
+          reason: status ?? 'unknown',
+        },
+      );
   }
 }
 
@@ -148,8 +153,7 @@ async function assertOrderReadable(context: ApiContext, entityId: string): Promi
 shareLinkRoutes.get(ROUTES.listShareLinks.path, requireAuth(), async (context) => {
   const query = parseQuery(context, listShareLinksQuerySchema);
   const identity = context.get('auth');
-  const permission =
-    query.entityType === 'route' ? PERMISSIONS.ROUTE_READ : PERMISSIONS.ORDER_READ;
+  const permission = query.entityType === 'route' ? PERMISSIONS.ROUTE_READ : PERMISSIONS.ORDER_READ;
   if (!(await authVerifier(context.env).hasPermission(identity, permission))) {
     throw new ApiHttpError(
       403,

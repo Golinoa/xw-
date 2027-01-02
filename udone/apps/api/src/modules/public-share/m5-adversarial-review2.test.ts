@@ -111,7 +111,11 @@ describe('M5 R2 adversarial: showImages boundary (no false pass)', () => {
     const adapter = adapterStub();
     setPublicShareDeps({ adapter });
     stubFetch([
-      { match: 'rpc/verify_share_link', method: 'POST', rows: linkPayload({ options: { showImages: false } }) },
+      {
+        match: 'rpc/verify_share_link',
+        method: 'POST',
+        rows: linkPayload({ options: { showImages: false } }),
+      },
       { match: 'tenant_attachments?id=eq.', rows: [routeCoverRow] },
     ]);
     const { testApp, env } = setup();
@@ -147,7 +151,11 @@ describe('M5 R2 adversarial: showImages boundary (no false pass)', () => {
     const adapter = adapterStub();
     setPublicShareDeps({ adapter });
     stubFetch([
-      { match: 'rpc/verify_share_link', method: 'POST', rows: linkPayload({ options: { showImages: true } }) },
+      {
+        match: 'rpc/verify_share_link',
+        method: 'POST',
+        rows: linkPayload({ options: { showImages: true } }),
+      },
       { match: 'tenant_attachments?id=eq.', rows: [routeCoverRow] },
     ]);
     const { testApp, env } = setup();
@@ -159,18 +167,16 @@ describe('M5 R2 adversarial: showImages boundary (no false pass)', () => {
 
 describe('M5 R2 adversarial: DB migration static checks', () => {
   it('migration grants nothing to anon/authenticated/PUBLIC on resolve_share_link or verify_share_link', () => {
-    const sql = readFileSync('supabase/migrations/20270103000001_share_links_m5.sql', 'utf8').replace(
-      /--[^\n]*/g,
-      '',
-    );
+    const sql = readFileSync(
+      'supabase/migrations/20270103000001_share_links_m5.sql',
+      'utf8',
+    ).replace(/--[^\n]*/g, '');
     for (const fnName of ['resolve_share_link', 'verify_share_link']) {
       const re = new RegExp(
         `GRANT\\s+(?:ALL|EXECUTE)[^;]*${fnName}[^;]*TO\\s+((?:[^;]|;(?!\\s*$))*?);`,
         'gi',
       );
-      const grants = (sql.match(re) ?? []).filter(
-        (line: string) => !/REVOKE/i.test(line),
-      );
+      const grants = (sql.match(re) ?? []).filter((line: string) => !/REVOKE/i.test(line));
       expect(grants.length, `grants for ${fnName}`).toBeGreaterThan(0);
       for (const grant of grants) {
         expect(grant).toMatch(/TO\s+service_role\s*;?$/i);

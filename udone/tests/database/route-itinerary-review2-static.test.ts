@@ -33,7 +33,10 @@ const m3 = deployedText(
   '20270102000001_route_itinerary_m3.sql',
   '20270102000002_route_itinerary_m3_scope_fix.sql',
 );
-const ordersRls = readFileSync(join(migrationsDir, '20261219000003_order_owner_scope_flip.sql'), 'utf8');
+const ordersRls = readFileSync(
+  join(migrationsDir, '20261219000003_order_owner_scope_flip.sql'),
+  'utf8',
+);
 
 function section(startMarker: string, endMarker: string): string {
   const start = m3.indexOf(startMarker);
@@ -83,17 +86,25 @@ describe('R2-H：已取消（cancelled）订单应当与其它写入口一致地
 describe('R2-I：own 数据范围的表达式与 orders RLS 同口径', () => {
   it('三个写入口都用 coalesce(sales_owner_id, created_by) is distinct from actor_id', () => {
     for (const fn of [copyFn, replaceFn, saveFn]) {
-      expect(fn).toMatch(/coalesce\(\w+\.sales_owner_id, \w+\.created_by\) is distinct from actor_id/);
+      expect(fn).toMatch(
+        /coalesce\(\w+\.sales_owner_id, \w+\.created_by\) is distinct from actor_id/,
+      );
     }
   });
 
   it('与 orders RLS 的 own 分支完全一致（coalesce(sales_owner_id, created_by) = auth.uid()）', () => {
-    expect(ordersRls).toMatch(/coalesce\(sales_owner_id, created_by\) = \([\s\S]{0,60}auth\.uid \(\)/);
+    expect(ordersRls).toMatch(
+      /coalesce\(sales_owner_id, created_by\) = \([\s\S]{0,60}auth\.uid \(\)/,
+    );
   });
 
   it('dataScope=all 确实不受限：判定被包在 current_data_scope() = own 的条件里', () => {
-    expect(replaceFn).toMatch(/if public\.current_data_scope \(\) = 'own'[\s\S]{0,200}ORDER_SCOPE_DENIED/);
-    expect(copyFn).toMatch(/if public\.current_data_scope \(\) = 'own'[\s\S]{0,200}order_scope_denied/);
+    expect(replaceFn).toMatch(
+      /if public\.current_data_scope \(\) = 'own'[\s\S]{0,200}ORDER_SCOPE_DENIED/,
+    );
+    expect(copyFn).toMatch(
+      /if public\.current_data_scope \(\) = 'own'[\s\S]{0,200}order_scope_denied/,
+    );
   });
 
   it('软删订单一律拒：三个入口都要求 deleted_at is null', () => {
@@ -111,7 +122,9 @@ describe('R2-J：乐观锁只推进 orders.version，且仅在传入 expectedVer
   });
 
   it('copy 同口径，并且版本号写进审计', () => {
-    expect(copyFn).toMatch(/if p_expected_version is not null then[\s\S]{0,200}version = next_order_version/);
+    expect(copyFn).toMatch(
+      /if p_expected_version is not null then[\s\S]{0,200}version = next_order_version/,
+    );
     expect(copyFn).toContain("'version', next_order_version");
   });
 });

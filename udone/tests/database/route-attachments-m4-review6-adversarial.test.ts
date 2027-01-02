@@ -33,9 +33,10 @@ function fnBody(flat: string, name: string): string {
 describe('R6-1：直调 create 传 pdf 占配额（B2 DB 白名单）', () => {
   it('route_cover/day/item 的 allowed_types 只含 image/png|jpeg|webp，pdf 只在其他实体分支', () => {
     const body = fnBody(M5, 'create_tenant_attachment');
-    const routeBranch = /p_entity_type in \('route_cover', 'route_itinerary_day', 'route_itinerary_item'\)\s+then array\['image\/png', 'image\/jpeg', 'image\/webp'\]/.test(
-      body,
-    );
+    const routeBranch =
+      /p_entity_type in \('route_cover', 'route_itinerary_day', 'route_itinerary_item'\)\s+then array\['image\/png', 'image\/jpeg', 'image\/webp'\]/.test(
+        body,
+      );
     expect(routeBranch).toBe(true);
     expect(body.indexOf("then array['image/png', 'image/jpeg', 'image/webp']")).toBeLessThan(
       body.indexOf("'application/pdf'"),
@@ -46,9 +47,8 @@ describe('R6-1：直调 create 传 pdf 占配额（B2 DB 白名单）', () => {
 describe('R6-2：直调 complete 置 stored（B2 收权 + 受信参数）', () => {
   it('旧一参签名已 DROP、新五参只授 service_role，且强制校验 verified 大小/类型', () => {
     expect(M5).toMatch(/DROP FUNCTION IF EXISTS public\.complete_tenant_attachment \(uuid\)\s*;/);
-    const grant = /GRANT EXECUTE ON FUNCTION public\.complete_tenant_attachment \([^)]*\) TO ([^;]*);/.exec(
-      M5,
-    );
+    const grant =
+      /GRANT EXECUTE ON FUNCTION public\.complete_tenant_attachment \([^)]*\) TO ([^;]*);/.exec(M5);
     expect(grant?.[1] ?? '').toContain('service_role');
     expect(grant?.[1] ?? '').not.toContain('authenticated');
     const body = fnBody(M5, 'complete_tenant_attachment');
@@ -62,9 +62,8 @@ describe('R6-2：直调 complete 置 stored（B2 收权 + 受信参数）', () =
     const actor = fnBody(M5, 'actor_has_permission');
     expect(actor).toContain("member.role = 'admin'");
     expect(actor).toContain('COALESCE(override.permissions, ARRAY[grant_row.permission])');
-    const grant = /GRANT EXECUTE ON FUNCTION public\.actor_has_permission \([^)]*\) TO ([^;]*);/.exec(
-      M5,
-    );
+    const grant =
+      /GRANT EXECUTE ON FUNCTION public\.actor_has_permission \([^)]*\) TO ([^;]*);/.exec(M5);
     expect(grant?.[1] ?? '').not.toContain('authenticated');
   });
 });
@@ -77,7 +76,9 @@ describe('R6-3：并发创建超配额（B3）', () => {
     expect(lockAt).toBeGreaterThan(-1);
     expect(countAt).toBeGreaterThan(lockAt);
     expect(body).toMatch(/hashtextextended|hashtext/);
-    expect(body).toMatch(/current_org_id::text \|\| ':' \|\| p_entity_type \|\| ':' \|\| p_entity_id::text/);
+    expect(body).toMatch(
+      /current_org_id::text \|\| ':' \|\| p_entity_type \|\| ':' \|\| p_entity_id::text/,
+    );
   });
 });
 
@@ -129,7 +130,9 @@ describe('R6-8：B1 purge 的 removed_keys 不得越权删除存活天/其他线
     const body = fnBody(M5, 'purge_route_day_attachments');
     const guardAgainstLiveDays =
       body.includes('not exists') && body.includes('route_itinerary_days');
-    const scopedToRoute = /route_itinerary_days\s+as\s+days[\s\S]{0,200}requested_route_id/.test(body);
+    const scopedToRoute = /route_itinerary_days\s+as\s+days[\s\S]{0,200}requested_route_id/.test(
+      body,
+    );
     expect(guardAgainstLiveDays || scopedToRoute).toBe(true);
   });
 });

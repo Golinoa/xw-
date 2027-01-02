@@ -131,7 +131,9 @@ describe('R7-5：API 预检与 DB pending TTL 口径一致，409 reason 统一',
     expect(t).toContain("{ reason: 'ATTACHMENT_LIMIT_REACHED' }");
     const db = fnBody(M4, 'create_tenant_attachment');
     expect(db).toContain("pending_ttl constant interval := interval '30 minutes'");
-    expect(db).toMatch(/attachment\.status = 'stored'\s+or attachment\.created_at > now\(\) - pending_ttl/);
+    expect(db).toMatch(
+      /attachment\.status = 'stored'\s+or attachment\.created_at > now\(\) - pending_ttl/,
+    );
   });
   it('API 预检失败不会调用 create（并发仍由 DB advisory lock 兜底）', () => {
     const checkAt = t.indexOf('if (existing.length >= policy.maxPerEntity + inFlightSlots)');
@@ -144,10 +146,16 @@ describe('R7-5：API 预检与 DB pending TTL 口径一致，409 reason 统一',
 
 describe('R7-6：迁移无重载残留，墓碑在 purge/删线路时清理', () => {
   it('purge_route_day_attachments 只有三参签名（旧两参先 DROP）；replace 只有一份定义', () => {
-    expect(M4).toMatch(/DROP FUNCTION IF EXISTS public\.purge_route_day_attachments \(uuid, uuid\[\]\);/);
-    const defs = [...M4.matchAll(/CREATE OR REPLACE FUNCTION public\.purge_route_day_attachments\s*\(/g)];
+    expect(M4).toMatch(
+      /DROP FUNCTION IF EXISTS public\.purge_route_day_attachments \(uuid, uuid\[\]\);/,
+    );
+    const defs = [
+      ...M4.matchAll(/CREATE OR REPLACE FUNCTION public\.purge_route_day_attachments\s*\(/g),
+    ];
     expect(defs.length).toBe(1);
-    const replaceDefs = [...M4.matchAll(/CREATE OR REPLACE FUNCTION public\.replace_route_itinerary\s*\(/g)];
+    const replaceDefs = [
+      ...M4.matchAll(/CREATE OR REPLACE FUNCTION public\.replace_route_itinerary\s*\(/g),
+    ];
     expect(replaceDefs.length).toBe(1);
   });
   it('purge 与 purge_route_attachments 都清理墓碑（不会无限增长）', () => {
@@ -174,6 +182,8 @@ describe('R7-7（残存绕过口）：purge_route_attachments 未防护 client_k
       routePurge.indexOf("attachment.entity_type = 'route_itinerary_item'"),
     );
     // 期望的防护：本线路天分支里的 key 不能同时是别条线路的存活天
-    expect(dayBranch).toMatch(/not exists \(\s*select 1\s+from public\.route_itinerary_days as other/);
+    expect(dayBranch).toMatch(
+      /not exists \(\s*select 1\s+from public\.route_itinerary_days as other/,
+    );
   });
 });

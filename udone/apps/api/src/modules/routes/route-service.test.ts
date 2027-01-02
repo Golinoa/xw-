@@ -254,12 +254,7 @@ describe('tour route repository create', () => {
   });
 
   it('defaults the optional columns when only a name is given', async () => {
-    const { calls } = stubFetch([
-      { body: [routeRow] },
-      { body: [] },
-      { body: [] },
-      { body: [] },
-    ]);
+    const { calls } = stubFetch([{ body: [routeRow] }, { body: [] }, { body: [] }, { body: [] }]);
     await createSupabaseTourRouteRepository(env, 'token-abc').create(ORG, { name: '新线路' });
     expect(calls[0].body).toEqual({
       organization_id: ORG,
@@ -343,12 +338,7 @@ describe('tour route repository update', () => {
   });
 
   it('sends only updated_at when no field is provided', async () => {
-    const { calls } = stubFetch([
-      { body: [routeRow] },
-      { body: [] },
-      { body: [] },
-      { body: [] },
-    ]);
+    const { calls } = stubFetch([{ body: [routeRow] }, { body: [] }, { body: [] }, { body: [] }]);
     await createSupabaseTourRouteRepository(env, 'token-abc').update(ORG, ROUTE, {});
     expect(Object.keys(calls[0].body ?? {})).toEqual(['updated_at']);
   });

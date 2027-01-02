@@ -582,10 +582,12 @@ describe('route image attachments (M4)', () => {
       createdAt: '2027-01-02T00:00:00Z',
     };
     const repository = repositoryStub({
-      list: vi.fn().mockResolvedValue([
-        inFlight,
-        { ...inFlight, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
-      ]),
+      list: vi
+        .fn()
+        .mockResolvedValue([
+          inFlight,
+          { ...inFlight, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
+        ]),
     });
     const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
 
@@ -635,10 +637,12 @@ describe('route image attachments (M4)', () => {
       createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
     };
     const repository = repositoryStub({
-      list: vi.fn().mockResolvedValue([
-        stale,
-        { ...stale, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
-      ]),
+      list: vi
+        .fn()
+        .mockResolvedValue([
+          stale,
+          { ...stale, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
+        ]),
     });
     const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
 
@@ -662,10 +666,12 @@ describe('route image attachments (M4)', () => {
       createdAt: new Date().toISOString(),
     };
     const repository = repositoryStub({
-      list: vi.fn().mockResolvedValue([
-        fresh,
-        { ...fresh, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
-      ]),
+      list: vi
+        .fn()
+        .mockResolvedValue([
+          fresh,
+          { ...fresh, attachmentId: 'c3000000-0000-4000-8000-000000000002' },
+        ]),
     });
     const { testApp, env } = setup(repository, adapterStub(), routeIdentity);
 
@@ -693,7 +699,10 @@ describe('route image attachments (M4)', () => {
 
     expect(response.status).toBe(409);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ code: 'CONFLICT', details: { reason: 'ATTACHMENT_LIMIT_REACHED' } });
+    expect(body).toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'ATTACHMENT_LIMIT_REACHED' },
+    });
   });
 
   it('stores a cover whose HEAD size and type match the declared values', async () => {
@@ -710,6 +719,45 @@ describe('route image attachments (M4)', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ attachmentId: ATTACHMENT, status: 'stored' });
+  });
+
+  it('stores a cover when HEAD omits content-type, falling back to the validated declared type', async () => {
+    const repository = repositoryStub({ get: vi.fn().mockResolvedValue(coverDetail()) });
+    const adapter = adapterStub();
+    adapter.headObject.mockResolvedValue({ byteSize: 1024, contentType: null });
+    const { testApp, env } = setup(repository, adapter, routeIdentity, {});
+
+    const response = await testApp.request(
+      `/api/attachments/${ATTACHMENT}/complete`,
+      complete(),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ attachmentId: ATTACHMENT, status: 'stored' });
+    expect(repository.complete).toHaveBeenCalledWith(
+      expect.objectContaining({ verifiedContentType: 'image/webp' }),
+    );
+  });
+
+  it('still rejects a route image declared as pdf when HEAD omits content-type', async () => {
+    const repository = repositoryStub({
+      get: vi.fn().mockResolvedValue(coverDetail({ content_type: 'application/pdf' })),
+    });
+    const adapter = adapterStub();
+    adapter.headObject.mockResolvedValue({ byteSize: 1024, contentType: null });
+    const { testApp, env } = setup(repository, adapter, routeIdentity, {});
+
+    const response = await testApp.request(
+      `/api/attachments/${ATTACHMENT}/complete`,
+      complete(),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ details: { reason: 'ATTACHMENT_TYPE_REJECTED' } });
+    expect(repository.complete).not.toHaveBeenCalled();
   });
 
   it('rejects an uploaded object whose size differs from the declared size', async () => {

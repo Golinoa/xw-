@@ -73,7 +73,10 @@ describe('R5-2：删天/覆盖保存后的孤儿回收可达性', () => {
 describe('R5-3：API 预检 409 的口径与 DB 兜底一致', () => {
   it('API 预检超限 409 也应携带 reason=ATTACHMENT_LIMIT_REACHED', () => {
     const routes = api('modules/tenant-attachments/routes.ts');
-    const precheck = routes.slice(routes.indexOf('existing.length >= policy.maxPerEntity') - 200, routes.indexOf('const result = await repository(context).create(body)'));
+    const precheck = routes.slice(
+      routes.indexOf('existing.length >= policy.maxPerEntity') - 200,
+      routes.indexOf('const result = await repository(context).create(body)'),
+    );
     expect(precheck).toContain('ATTACHMENT_LIMIT_REACHED');
   });
 });
@@ -154,7 +157,9 @@ describe('R5-8：验收口径未回退（正向确认）', () => {
 
   it('route_cover→routes.id、route_itinerary_day→client_key 挂载键未变', () => {
     expect(M3).toContain("'route_cover'");
-    expect(M4).toContain("attachment.entity_type = 'route_cover' and attachment.entity_id = requested_route_id");
+    expect(M4).toContain(
+      "attachment.entity_type = 'route_cover' and attachment.entity_id = requested_route_id",
+    );
     expect(M4).toContain('days.client_key');
     expect(M1).toContain('client_key');
   });

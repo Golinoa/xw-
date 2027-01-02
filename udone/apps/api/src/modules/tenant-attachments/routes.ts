@@ -190,7 +190,13 @@ function assertUploadedObjectMatches(
     );
   }
 
-  if (storedType === '' || storedType !== declaredType) {
+  // 存储侧不提供类型（Supabase HEAD 无 Content-Type 头 / 七牛 mimeType 为空 / 本地栈
+  // 只回 Content-Length）时不能按「未知」拒绝：此时回退信任 create 已按策略校验过的
+  // declaredType。只要存储侧给出类型，就必须与声明一致；route_* 实体仍强制 image/*
+  // （对生效类型判定，含 declaredType 回退的情况）。
+  const effectiveType = storedType === '' ? declaredType : storedType;
+
+  if (storedType !== '' && storedType !== declaredType) {
     throw new ApiHttpError(
       400,
       ERROR_CODES.VALIDATION_ERROR,
@@ -198,15 +204,15 @@ function assertUploadedObjectMatches(
       {
         reason: 'ATTACHMENT_TYPE_MISMATCH',
         declaredType,
-        storedType: storedType === '' ? null : storedType,
+        storedType,
       },
     );
   }
 
-  if (IMAGE_ENTITY_TYPES.has(detail.entity_type) && !storedType.startsWith('image/')) {
+  if (IMAGE_ENTITY_TYPES.has(detail.entity_type) && !effectiveType.startsWith('image/')) {
     throw new ApiHttpError(400, ERROR_CODES.VALIDATION_ERROR, 'Route attachments must be images', {
       reason: 'ATTACHMENT_TYPE_REJECTED',
-      storedType,
+      storedType: effectiveType,
     });
   }
 }
@@ -401,18 +407,14 @@ tenantAttachmentRoutes.get(ROUTES.accessTenantAttachment.path, requireAuth(), as
   });
 });
 
-tenantAttachmentRoutes.put(
-  ROUTES.reorderTenantAttachments.path,
-  requireAuth(),
-  async (context) => {
-    const body = await parseJson(context, reorderTenantAttachmentsRequestSchema);
-    await checkAttachmentPermission(context, body.entityType, 'write');
-    const result = await repository(context).reorder(body);
-    if (!result || result.status !== 'reordered') throw rejected(result?.status ?? 'unknown');
-    // 回传实际排好的 id 顺序：前端不必再拉一遗列表就能就地刷新。
-    return respond(context, 'reorderTenantAttachments', { attachmentIds: body.attachmentIds });
-  },
-);
+tenantAttachmentRoutes.put(ROUTES.reorderTenantAttachments.path, requireAuth(), async (context) => {
+  const body = await parseJson(context, reorderTenantAttachmentsRequestSchema);
+  await checkAttachmentPermission(context, body.entityType, 'write');
+  const result = await repository(context).reorder(body);
+  if (!result || result.status !== 'reordered') throw rejected(result?.status ?? 'unknown');
+  // 回传实际排好的 id 顺序：前端不必再拉一遗列表就能就地刷新。
+  return respond(context, 'reorderTenantAttachments', { attachmentIds: body.attachmentIds });
+});
 
 tenantAttachmentRoutes.delete(
   ROUTES.deleteTenantAttachment.path,

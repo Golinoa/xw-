@@ -955,15 +955,9 @@ describe('create and update writes', () => {
 
   it('forwards routeId as requested_route_id in the create RPC body', async () => {
     const captured: CapturedRequest[] = [];
-    stubRest(
-      baseRoutes([{ match: 'rpc/create_order_with_items', rows: 'order-1' }]),
-      captured,
-    );
+    stubRest(baseRoutes([{ match: 'rpc/create_order_with_items', rows: 'order-1' }]), captured);
 
-    await repo().create(
-      ORGANIZATION_ID,
-      writeInput({ routeId: 'route-1' }) as never,
-    );
+    await repo().create(ORGANIZATION_ID, writeInput({ routeId: 'route-1' }) as never);
 
     const body = rpcBody(captured, 'rpc/create_order_with_items');
     expect(body.requested_route_id).toBe('route-1');
@@ -972,11 +966,12 @@ describe('create and update writes', () => {
   it('maps route_not_available from the create RPC to OrderRouteNotAvailableError', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({ code: '23503', message: 'route_not_available' }),
-          { status: 409, headers: { 'Content-Type': 'application/json' } },
-        ),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ code: '23503', message: 'route_not_available' }), {
+            status: 409,
+            headers: { 'Content-Type': 'application/json' },
+          }),
       ),
     );
 

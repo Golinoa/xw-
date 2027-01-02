@@ -41,7 +41,9 @@ describe('share links M5 migration static contract', () => {
   it('resolve_share_link returns not_found for revoked, expired, deleted, inactive and cancelled hosts', () => {
     const body = functionBody(m5Sql, 'resolve_share_link');
     expect(body).toContain('target_link.revoked_at is not null');
-    expect(body).toContain('target_link.expires_at is not null and target_link.expires_at <= now()');
+    expect(body).toContain(
+      'target_link.expires_at is not null and target_link.expires_at <= now()',
+    );
     expect(body).toContain('route.deleted_at is null');
     expect(body).toContain('and route.is_active');
     expect(body).toContain('orders.deleted_at is null');
@@ -61,7 +63,9 @@ describe('share links M5 migration static contract', () => {
   it('adds a non-counting verify_share_link with the same host validity rules and no UPDATE', () => {
     const body = functionBody(m5Sql, 'verify_share_link');
     expect(body).toContain('target_link.revoked_at is not null');
-    expect(body).toContain('target_link.expires_at is not null and target_link.expires_at <= now()');
+    expect(body).toContain(
+      'target_link.expires_at is not null and target_link.expires_at <= now()',
+    );
     expect(body).toContain('route.deleted_at is null');
     expect(body).toContain('and route.is_active');
     expect(body).toContain('orders.deleted_at is null');

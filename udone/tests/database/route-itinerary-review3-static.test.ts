@@ -40,7 +40,11 @@ function signatureOf(sql: string, name: string): string {
     if (sql[i] === '(') depth += 1;
     else if (sql[i] === ')') {
       depth -= 1;
-      if (depth === 0) return sql.slice(open, i + 1).replace(/\s+/g, ' ').trim();
+      if (depth === 0)
+        return sql
+          .slice(open, i + 1)
+          .replace(/\s+/g, ' ')
+          .trim();
     }
   }
   throw new Error(`unbalanced signature for ${name}`);
@@ -79,7 +83,9 @@ describe('R3-M1：迁移布局与基线还原', () => {
   });
 
   it('copy 旧 2 参重载已 DROP；部署后最后一个 copy 定义是 4 参', () => {
-    expect(m3Base).toMatch(/DROP FUNCTION IF EXISTS public\.copy_route_itinerary_to_order \(uuid, uuid\);/);
+    expect(m3Base).toMatch(
+      /DROP FUNCTION IF EXISTS public\.copy_route_itinerary_to_order \(uuid, uuid\);/,
+    );
     const defs: Array<{ file: string; count: number; signature: string }> = [];
     for (const name of sqlFiles) {
       const sql = readSql(name);
@@ -98,16 +104,22 @@ describe('R3-M1：迁移布局与基线还原', () => {
     expect(last?.count).toBe(4);
     // 0002 之后的文件不得再定义 2 参 copy（契约升级：第三轮修复新增了
     // 20270102000003 收权迁移，只动表权限、不重定义任何函数，因此不再要求「其后为空」）。
-    const afterFix = sqlFiles.slice(sqlFiles.indexOf('20270102000002_route_itinerary_m3_scope_fix.sql') + 1);
+    const afterFix = sqlFiles.slice(
+      sqlFiles.indexOf('20270102000002_route_itinerary_m3_scope_fix.sql') + 1,
+    );
     for (const name of afterFix) {
-      expect(readSql(name), name).not.toMatch(/FUNCTION public\.copy_route_itinerary_to_order\s*\(/);
+      expect(readSql(name), name).not.toMatch(
+        /FUNCTION public\.copy_route_itinerary_to_order\s*\(/,
+      );
     }
   });
 
   it('版本号 14 位且紧跟在 0001 之后；后续增量迁移仍用 14 位版本号', () => {
     const fixName = '20270102000002_route_itinerary_m3_scope_fix.sql';
     expect(fixName.split('_')[0]).toMatch(/^\d{14}$/);
-    expect(sqlFiles.indexOf(fixName)).toBe(sqlFiles.indexOf('20270102000001_route_itinerary_m3.sql') + 1);
+    expect(sqlFiles.indexOf(fixName)).toBe(
+      sqlFiles.indexOf('20270102000001_route_itinerary_m3.sql') + 1,
+    );
     // 0003 是收权迁移；它之后仍允许追加新的 14 位版本号迁移（M4 起）。
     expect(sqlFiles).toContain('20270102000003_order_itinerary_days_readonly.sql');
     const last = sqlFiles.at(-1) ?? '';
@@ -157,8 +169,12 @@ describe('R3-M2：cancelled 拦截逐个函数落到 SQL 且在 completed 之前
 
   it('建单路径：create_order_with_items 调用 copy 传 create，新单状态为 booking/active', () => {
     const create = fnBody(m3Base, 'create_order_with_items');
-    expect(create).toMatch(/copy_route_itinerary_to_order \(new_order_id, requested_route_id, NULL, 'create'\)/);
-    expect(create).toMatch(/when requested_order_type = 'booking' then 'booking' else 'active' end/);
+    expect(create).toMatch(
+      /copy_route_itinerary_to_order \(new_order_id, requested_route_id, NULL, 'create'\)/,
+    );
+    expect(create).toMatch(
+      /when requested_order_type = 'booking' then 'booking' else 'active' end/,
+    );
     expect(create).not.toMatch(/status = 'cancelled'/);
   });
 });
@@ -167,7 +183,9 @@ describe('R3-M3：0002 补全 replace 的 dataScope 与来源快照', () => {
   it('replace 单独含 own 范围判定，且表达式与 orders RLS 同口径', () => {
     const body = fnBody(m3Fix, 'replace_order_itinerary');
     expect(body).toMatch(/if public\.current_data_scope \(\) = 'own'/);
-    expect(body).toMatch(/coalesce\(current_order\.sales_owner_id, current_order\.created_by\) is distinct from actor_id/);
+    expect(body).toMatch(
+      /coalesce\(current_order\.sales_owner_id, current_order\.created_by\) is distinct from actor_id/,
+    );
     expect(body).toMatch(/return query select 0, 'ORDER_SCOPE_DENIED'/);
   });
 
@@ -215,9 +233,10 @@ describe('R3-BYPASS：cancelled/审批拦截的其它绕过口', () => {
         ) {
           writeGranted = false;
         }
-        const created = /^CREATE POLICY (order_itinerary_days_(?:insert|update|delete)_writer)\b/i.exec(
-          statement,
-        );
+        const created =
+          /^CREATE POLICY (order_itinerary_days_(?:insert|update|delete)_writer)\b/i.exec(
+            statement,
+          );
         if (created?.[1]) writerPolicies.add(created[1]);
         const dropped =
           /^DROP POLICY (?:IF EXISTS )?(order_itinerary_days_(?:insert|update|delete)_writer)\b/i.exec(

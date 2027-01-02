@@ -242,7 +242,9 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
     });
 
     // P3-19 / B1：keep 列表是本次请求的天，removed 列表是保存前还在、保存后已被物理删掉的天。
-    const purge = captured.find((request) => request.url.includes('rpc/purge_route_day_attachments'));
+    const purge = captured.find((request) =>
+      request.url.includes('rpc/purge_route_day_attachments'),
+    );
     expect(purge?.body).toEqual({
       requested_route_id: ROUTE_ID,
       requested_keep_client_keys: [CLIENT_KEY],
@@ -277,7 +279,9 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
 
     const lookups = captured.filter((request) => request.url.includes('select=client_key'));
     expect(lookups).toHaveLength(1);
-    const purge = captured.find((request) => request.url.includes('rpc/purge_route_day_attachments'));
+    const purge = captured.find((request) =>
+      request.url.includes('rpc/purge_route_day_attachments'),
+    );
     expect(purge?.body).toEqual({
       requested_route_id: ROUTE_ID,
       requested_keep_client_keys: [CLIENT_KEY],
@@ -307,9 +311,9 @@ describe('PUT /api/routes/:routeId/itinerary', () => {
 
     // 保存已经落库，回收失败只能留孤儿（有日志），不能把这次保存报成失败。
     expect(response.status).toBe(200);
-    expect(captured.some((request) => request.url.includes('rpc/purge_route_day_attachments'))).toBe(
-      true,
-    );
+    expect(
+      captured.some((request) => request.url.includes('rpc/purge_route_day_attachments')),
+    ).toBe(true);
   });
 
   it('maps VERSION_CONFLICT to 409', async () => {

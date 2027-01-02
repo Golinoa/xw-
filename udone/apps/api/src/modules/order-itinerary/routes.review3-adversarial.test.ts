@@ -171,7 +171,11 @@ describe('R3-A：GET 行程 404 只落在 orders 行不可读时', () => {
       { match: `orders?id=eq.${ORDER_ID}&select=id,version`, rows: [] },
     ]);
     const { testApp, env } = setup();
-    const response = await testApp.request(`/api/orders/${ORDER_ID}/itinerary`, { headers: authHeaders }, env);
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary`,
+      { headers: authHeaders },
+      env,
+    );
     const body = (await response.json()) as Record<string, unknown>;
     expect(response.status, JSON.stringify(body)).toBe(404);
     expect(body.code).toBe('NOT_FOUND');
@@ -187,7 +191,11 @@ describe('R3-A：GET 行程 404 只落在 orders 行不可读时', () => {
       { match: `orders?id=eq.${ORDER_ID}&select=id,version`, rows: [{ id: ORDER_ID, version: 7 }] },
     ]);
     const { testApp, env } = setup();
-    const response = await testApp.request(`/api/orders/${ORDER_ID}/itinerary`, { headers: authHeaders }, env);
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary`,
+      { headers: authHeaders },
+      env,
+    );
     const body = (await response.json()) as { version: number; days: unknown[] };
     expect(response.status).toBe(200);
     expect(body.version).toBe(7);
@@ -201,7 +209,11 @@ describe('R3-A：GET 行程 404 只落在 orders 行不可读时', () => {
       { match: `orders?id=eq.${ORDER_ID}&select=id,version`, rows: [{ id: ORDER_ID, version: 3 }] },
     ]);
     const { testApp, env } = setup();
-    const response = await testApp.request(`/api/orders/${ORDER_ID}/itinerary`, { headers: authHeaders }, env);
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary`,
+      { headers: authHeaders },
+      env,
+    );
     const body = (await response.json()) as { version: number; days: unknown[] };
     expect(response.status).toBe(200);
     expect(body.version).toBe(3);
@@ -212,14 +224,21 @@ describe('R3-A：GET 行程 404 只落在 orders 行不可读时', () => {
 describe('R3-B：cancelled 拦截经四条 API 写路径都映射到 409 ORDER_STATE_CONFLICT', () => {
   it('PUT replace 返回 ORDER_STATE_CONFLICT → 409 ORDER_STATE_CONFLICT', async () => {
     stubRest([
-      { match: 'rpc/replace_order_itinerary', rows: [{ inserted_count: 0, error_code: 'ORDER_STATE_CONFLICT' }] },
+      {
+        match: 'rpc/replace_order_itinerary',
+        rows: [{ inserted_count: 0, error_code: 'ORDER_STATE_CONFLICT' }],
+      },
     ]);
     const { testApp, env } = setup();
-    const response = await testApp.request(`/api/orders/${ORDER_ID}/itinerary`, {
-      method: 'PUT',
-      headers: authHeaders,
-      body: JSON.stringify({ days: [{ title: 'x' }], expectedVersion: 2 }),
-    }, env);
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ days: [{ title: 'x' }], expectedVersion: 2 }),
+      },
+      env,
+    );
     const body = (await response.json()) as { code?: string };
     expect(response.status).toBe(409);
     expect(body.code).toBe('ORDER_STATE_CONFLICT');
@@ -232,11 +251,15 @@ describe('R3-B：cancelled 拦截经四条 API 写路径都映射到 409 ORDER_S
     it(`${label} 上游 order_state_conflict → 409 ORDER_STATE_CONFLICT，并回传 expectedVersion`, async () => {
       const captured = failRpc('order_state_conflict');
       const { testApp, env } = setup();
-      const response = await testApp.request(path, {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify({ routeId: ROUTE_ID, expectedVersion: 4 }),
-      }, env);
+      const response = await testApp.request(
+        path,
+        {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ routeId: ROUTE_ID, expectedVersion: 4 }),
+        },
+        env,
+      );
       const body = (await response.json()) as { code?: string };
       expect(response.status).toBe(409);
       expect(body.code).toBe('ORDER_STATE_CONFLICT');
@@ -248,11 +271,15 @@ describe('R3-B：cancelled 拦截经四条 API 写路径都映射到 409 ORDER_S
   it('save-as-route 上游 order_state_conflict → 409（不误报成 500 或 403）', async () => {
     failRpc('order_state_conflict');
     const { testApp, env } = setup();
-    const response = await testApp.request(`/api/orders/${ORDER_ID}/itinerary/save-as-route`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ name: '昆明三日的副本' }),
-    }, env);
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/save-as-route`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ name: '昆明三日的副本' }),
+      },
+      env,
+    );
     const body = (await response.json()) as { code?: string };
     expect(response.status).toBe(409);
     expect(body.code).toBe('ORDER_STATE_CONFLICT');
@@ -262,14 +289,21 @@ describe('R3-B：cancelled 拦截经四条 API 写路径都映射到 409 ORDER_S
 describe('R3-C：own 越权与 dataScope=all 的 API 映射', () => {
   it('replace ORDER_SCOPE_DENIED → 403 且不是泛化 PERMISSION_DENIED', async () => {
     stubRest([
-      { match: 'rpc/replace_order_itinerary', rows: [{ inserted_count: 0, error_code: 'ORDER_SCOPE_DENIED' }] },
+      {
+        match: 'rpc/replace_order_itinerary',
+        rows: [{ inserted_count: 0, error_code: 'ORDER_SCOPE_DENIED' }],
+      },
     ]);
     const { testApp, env } = setup({ ...writerIdentity, dataScope: 'own' });
-    const response = await testApp.request(`/api/orders/${ORDER_ID}/itinerary`, {
-      method: 'PUT',
-      headers: authHeaders,
-      body: JSON.stringify({ days: [{ title: 'x' }] }),
-    }, env);
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary`,
+      {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({ days: [{ title: 'x' }] }),
+      },
+      env,
+    );
     const body = (await response.json()) as { code?: string; message?: string };
     expect(response.status).toBe(403);
     expect(body.code).toBe('FORBIDDEN');
@@ -279,11 +313,15 @@ describe('R3-C：own 越权与 dataScope=all 的 API 映射', () => {
   it('copy / reset 的 order_scope_denied 同样映射 403 scope 文案', async () => {
     failRpc('order_scope_denied');
     const { testApp, env } = setup({ ...writerIdentity, dataScope: 'own' });
-    const response = await testApp.request(`/api/orders/${ORDER_ID}/itinerary/reset-from-route`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ routeId: ROUTE_ID }),
-    }, env);
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/reset-from-route`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ routeId: ROUTE_ID }),
+      },
+      env,
+    );
     const body = (await response.json()) as { code?: string; message?: string };
     expect(response.status).toBe(403);
     expect(body.code).toBe('FORBIDDEN');
@@ -293,11 +331,15 @@ describe('R3-C：own 越权与 dataScope=all 的 API 映射', () => {
   it('save-as-route 的 order_scope_denied 映射 403 scope 文案', async () => {
     failRpc('order_scope_denied');
     const { testApp, env } = setup({ ...writerIdentity, dataScope: 'own' });
-    const response = await testApp.request(`/api/orders/${ORDER_ID}/itinerary/save-as-route`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ name: '昆明三日的副本' }),
-    }, env);
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/save-as-route`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ name: '昆明三日的副本' }),
+      },
+      env,
+    );
     const body = (await response.json()) as { code?: string; message?: string };
     expect(response.status).toBe(403);
     expect(body.code).toBe('FORBIDDEN');
@@ -367,16 +409,25 @@ describe('R3-D：diff 精确配对后的回归面', () => {
     const body = await diffOf({
       orderDays: [
         dayRow({ title: '抵达昆明（已改）', description: '抵达昆明（已改）' }),
-        dayRow({ id: DAY2_ID, day_index: 2, title: '石林一日', description: '石林一日', source_day_index: 2 }),
+        dayRow({
+          id: DAY2_ID,
+          day_index: 2,
+          title: '石林一日',
+          description: '石林一日',
+          source_day_index: 2,
+        }),
       ],
       orderItems: [
         itemRow({ day_id: DAY_ID }),
-        itemRow({ id: '66666666-6666-4666-8666-666666666667', day_id: DAY2_ID, source_item_id: TPL_ITEM_B, title: '石林', sort_order: 1 }),
+        itemRow({
+          id: '66666666-6666-4666-8666-666666666667',
+          day_id: DAY2_ID,
+          source_item_id: TPL_ITEM_B,
+          title: '石林',
+          sort_order: 1,
+        }),
       ],
-      templateDays: [
-        tplDayRow(),
-        tplDayRow({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' }),
-      ],
+      templateDays: [tplDayRow(), tplDayRow({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' })],
       templateItems: [
         tplItemRow(),
         tplItemRow({ id: TPL_ITEM_B, day_id: TPL_DAY2_ID, title: '石林' }),
@@ -413,8 +464,19 @@ describe('R3-D：diff 精确配对后的回归面', () => {
     const body = await diffOf({
       orderDays: [dayRow()],
       orderItems: [
-        itemRow({ id: '66666666-6666-4666-8666-666666666669', sort_order: 1, source_item_id: TPL_ITEM_B, period: 'noon', kind: 'meal', title: '午餐' }),
-        itemRow({ id: '66666666-6666-4666-8666-666666666666', sort_order: 2, source_item_id: TPL_ITEM_A }),
+        itemRow({
+          id: '66666666-6666-4666-8666-666666666669',
+          sort_order: 1,
+          source_item_id: TPL_ITEM_B,
+          period: 'noon',
+          kind: 'meal',
+          title: '午餐',
+        }),
+        itemRow({
+          id: '66666666-6666-4666-8666-666666666666',
+          sort_order: 2,
+          source_item_id: TPL_ITEM_A,
+        }),
       ],
       templateDays: [tplDayRow()],
       templateItems: [
@@ -438,17 +500,35 @@ describe('R3-D：diff 精确配对后的回归面', () => {
   it('天顺序被重排（source_day_index 保留）：按模板天序号正确配对', async () => {
     const body = await diffOf({
       orderDays: [
-        dayRow({ id: DAY2_ID, day_index: 1, title: '石林一日', description: '石林一日', source_day_index: 2 }),
-        dayRow({ id: DAY_ID, day_index: 2, title: '抵达昆明', description: '抵达昆明', source_day_index: 1 }),
+        dayRow({
+          id: DAY2_ID,
+          day_index: 1,
+          title: '石林一日',
+          description: '石林一日',
+          source_day_index: 2,
+        }),
+        dayRow({
+          id: DAY_ID,
+          day_index: 2,
+          title: '抵达昆明',
+          description: '抵达昆明',
+          source_day_index: 1,
+        }),
       ],
       orderItems: [
-        itemRow({ id: '66666666-6666-4666-8666-666666666667', day_id: DAY2_ID, source_item_id: TPL_ITEM_B, title: '石林' }),
-        itemRow({ id: '66666666-6666-4666-8666-666666666666', day_id: DAY_ID, source_item_id: TPL_ITEM_A }),
+        itemRow({
+          id: '66666666-6666-4666-8666-666666666667',
+          day_id: DAY2_ID,
+          source_item_id: TPL_ITEM_B,
+          title: '石林',
+        }),
+        itemRow({
+          id: '66666666-6666-4666-8666-666666666666',
+          day_id: DAY_ID,
+          source_item_id: TPL_ITEM_A,
+        }),
       ],
-      templateDays: [
-        tplDayRow(),
-        tplDayRow({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' }),
-      ],
+      templateDays: [tplDayRow(), tplDayRow({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' })],
       templateItems: [
         tplItemRow(),
         tplItemRow({ id: TPL_ITEM_B, day_id: TPL_DAY2_ID, title: '石林' }),
@@ -463,7 +543,13 @@ describe('R3-D：diff 精确配对后的回归面', () => {
     const body = await diffOf({
       orderDays: [
         dayRow(),
-        dayRow({ id: DAY2_ID, day_index: 2, title: '自由活动', description: '自由活动', source_day_index: 1 }),
+        dayRow({
+          id: DAY2_ID,
+          day_index: 2,
+          title: '自由活动',
+          description: '自由活动',
+          source_day_index: 1,
+        }),
       ],
       orderItems: [itemRow()],
       templateDays: [tplDayRow()],
@@ -476,13 +562,18 @@ describe('R3-D：diff 精确配对后的回归面', () => {
     const body = await diffOf({
       orderDays: [
         dayRow(),
-        dayRow({ id: DAY2_ID, day_index: 2, title: '自由活动', description: '自由活动', source_route_id: null, source_route_version: null, source_day_index: null }),
+        dayRow({
+          id: DAY2_ID,
+          day_index: 2,
+          title: '自由活动',
+          description: '自由活动',
+          source_route_id: null,
+          source_route_version: null,
+          source_day_index: null,
+        }),
       ],
       orderItems: [itemRow()],
-      templateDays: [
-        tplDayRow(),
-        tplDayRow({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' }),
-      ],
+      templateDays: [tplDayRow(), tplDayRow({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' })],
       templateItems: [tplItemRow()],
     });
     expect(body.summary).toEqual({ added: 1, changed: 0, removed: 1, unchanged: 1 });
@@ -494,13 +585,18 @@ describe('R3-D：diff 精确配对后的回归面', () => {
     const body = await diffOf({
       orderDays: [
         dayRow(),
-        dayRow({ id: DAY2_ID, day_index: 2, title: '自由活动', description: '自由活动', source_route_id: null, source_route_version: null, source_day_index: null }),
+        dayRow({
+          id: DAY2_ID,
+          day_index: 2,
+          title: '自由活动',
+          description: '自由活动',
+          source_route_id: null,
+          source_route_version: null,
+          source_day_index: null,
+        }),
       ],
       orderItems: [itemRow()],
-      templateDays: [
-        tplDayRow(),
-        tplDayRow({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' }),
-      ],
+      templateDays: [tplDayRow(), tplDayRow({ id: TPL_DAY2_ID, day_index: 2, title: '石林一日' })],
       templateItems: [tplItemRow()],
     });
     // 契约升级（第三轮必修 2）：同序号 added+removed 的 dayIndex 按契约分别表示模板天序号与订单天序号
@@ -513,7 +609,9 @@ describe('R3-D：diff 精确配对后的回归面', () => {
 
   it('无任何来源快照时 hasSource=false 且 summary 全 0（基线行为）', async () => {
     const body = await diffOf({
-      orderDays: [dayRow({ source_route_id: null, source_route_version: null, source_day_index: null })],
+      orderDays: [
+        dayRow({ source_route_id: null, source_route_version: null, source_day_index: null }),
+      ],
       orderItems: [itemRow({ source_item_id: null })],
       templateDays: [],
       templateItems: [],

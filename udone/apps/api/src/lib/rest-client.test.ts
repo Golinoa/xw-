@@ -91,10 +91,7 @@ describe('createRestClient', () => {
   });
 
   it('keeps the upstream message and code on conflict errors for mapping', async () => {
-    respondWith(
-      JSON.stringify({ code: '23503', message: 'route_not_available' }),
-      409,
-    );
+    respondWith(JSON.stringify({ code: '23503', message: 'route_not_available' }), 409);
     const failure = await createRestClient(environment, 'caller-token')
       .rest('rpc/create_order_with_items')
       .catch((error: unknown) => error);
