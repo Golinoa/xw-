@@ -13,8 +13,8 @@ import {
   orderResponseSchema,
   summarizeOrderFinance,
   supplierListResponseSchema,
-  tourRouteListResponseSchema,
   touristRosterResponseSchema,
+  tourRouteListResponseSchema,
 } from '@erp/contracts';
 import { expect, test } from '@playwright/test';
 
@@ -148,10 +148,19 @@ async function stubRoutes(page: Page, items: ReturnType<typeof makeRoutes>) {
     const url = new URL(route.request().url());
     const pageNo = Number(url.searchParams.get('page') ?? '1');
     const pageSize = Number(url.searchParams.get('pageSize') ?? '100');
-    const slice = items.slice((pageNo - 1) * pageSize, pageNo * pageSize);
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
+    const filtered = keyword
+      ? items.filter((item) => item.name.toLowerCase().includes(keyword))
+      : items;
+    const slice = filtered.slice((pageNo - 1) * pageSize, pageNo * pageSize);
     return fulfillJson(
       route,
-      tourRouteListResponseSchema.parse({ items: slice, page: pageNo, pageSize, total: items.length }),
+      tourRouteListResponseSchema.parse({
+        items: slice,
+        page: pageNo,
+        pageSize,
+        total: filtered.length,
+      }),
     );
   });
 }

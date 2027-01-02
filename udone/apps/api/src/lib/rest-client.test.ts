@@ -90,6 +90,23 @@ describe('createRestClient', () => {
     );
   });
 
+  it('keeps the upstream message and code on conflict errors for mapping', async () => {
+    respondWith(
+      JSON.stringify({ code: '23503', message: 'route_not_available' }),
+      409,
+    );
+    const failure = await createRestClient(environment, 'caller-token')
+      .rest('rpc/create_order_with_items')
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(RestConflictError);
+    expect((failure as RestConflictError).message).toBe('route_not_available');
+    expect((failure as RestConflictError).upstream).toEqual({
+      code: '23503',
+      message: 'route_not_available',
+    });
+  });
+
   it('treats a 416 range error as an empty page but keeps the total', async () => {
     // PostgREST 在 offset 超过总行数时返回 416，并带上 `Content-Range: */<total>`。
     // 当成错误抛出去的话，任何筛选后翻到第 2 页的用户都会看到 500。

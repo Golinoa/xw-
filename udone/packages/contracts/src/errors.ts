@@ -124,6 +124,15 @@ export const ERROR_CODES = {
   AI_CREDITS_INSUFFICIENT: 'AI_CREDITS_INSUFFICIENT',
   /** 账号服务（Supabase Auth）拒绝了管理员设置的新密码（如弱密码/与原密码相同）。 */
   MEMBER_PASSWORD_REJECTED: 'MEMBER_PASSWORD_REJECTED',
+  /**
+   * 建单/从模板导入时选的线路不存在、已软删或不属于本组织。
+   *
+   * 不复用 VALIDATION_ERROR：线路选择器是远程搜索，用户选到旧缓存项时应该知道
+   * 重新选线路，而不是看到「参数不合法」去逐项检查表单。
+   */
+  ROUTE_NOT_AVAILABLE: 'ROUTE_NOT_AVAILABLE',
+  /** 封团后修改申请已有未使用的批准：必须先完成本次修改，再提交新申请。 */
+  MODIFY_REQUEST_ALREADY_APPROVED: 'MODIFY_REQUEST_ALREADY_APPROVED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

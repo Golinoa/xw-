@@ -76,6 +76,58 @@ export const listOrderItineraryResponseSchema = z.object({
   items: z.array(orderItineraryItemSchema),
 });
 
+export const orderItineraryFromRouteRequestSchema = z
+  .object({
+    routeId: z.uuid(),
+    expectedVersion: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+export const orderItineraryFromRouteResponseSchema = z.object({
+  insertedCount: z.number().int().nonnegative(),
+});
+
+export const saveOrderItineraryAsRouteRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    routeType: z.string().trim().min(1).max(30).nullable().optional(),
+    region: z.string().trim().min(1).max(50).nullable().optional(),
+    departureCity: z.string().trim().min(1).max(50).nullable().optional(),
+    days: z.number().int().min(1).max(365).nullable().optional(),
+    isSelfGroup: z.boolean().optional(),
+    remark: z.string().max(2000).nullable().optional(),
+  })
+  .strict();
+
+export const saveOrderItineraryAsRouteResponseSchema = z.object({
+  routeId: z.uuid(),
+  name: z.string(),
+});
+
+export const orderItineraryDiffDaySchema = z.object({
+  dayIndex: z.number().int().positive(),
+  status: z.enum(['added', 'changed', 'removed', 'unchanged']),
+  orderDayIndex: z.number().int().positive().nullable(),
+  templateDayIndex: z.number().int().positive().nullable(),
+  title: z.string().nullable(),
+});
+
+export const orderItineraryDiffResponseSchema = z.object({
+  hasSource: z.boolean(),
+  sourceRouteId: z.uuid().nullable(),
+  sourceRouteVersion: z.number().int().nullable(),
+  routeName: z.string().nullable(),
+  templateVersion: z.number().int().nullable(),
+  templateUpdated: z.boolean(),
+  summary: z.object({
+    added: z.number().int().nonnegative(),
+    removed: z.number().int().nonnegative(),
+    changed: z.number().int().nonnegative(),
+    unchanged: z.number().int().nonnegative(),
+  }),
+  days: z.array(orderItineraryDiffDaySchema),
+});
+
 export type OrderItineraryDay = z.infer<typeof itineraryDaySchema>;
 export type OrderItineraryItemKind = z.infer<typeof itineraryItemKindSchema>;
 export type OrderItineraryPeriod = z.infer<typeof itineraryPeriodSchema>;

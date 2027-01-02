@@ -13,8 +13,8 @@ import {
   orderResponseSchema,
   summarizeOrderFinance,
   supplierListResponseSchema,
-  tourRouteListResponseSchema,
   touristRosterResponseSchema,
+  tourRouteListResponseSchema,
 } from '@erp/contracts';
 import { expect, test } from '@playwright/test';
 
@@ -103,26 +103,33 @@ async function stubCommonLookups(page: Page, options: { suppliers?: SupplierLike
       }),
     ),
   );
-  await page.route('**/api/routes**', (route) =>
-    fulfillJson(
+  // keyword 感知桩：线路选择器走 listRoutes 远程搜索，服务端按 keyword 过滤。
+  await page.route('**/api/routes**', (route) => {
+    const url = new URL(route.request().url());
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
+    const all = [
+      {
+        createdAt: NOW,
+        id: 'route-1',
+        isActive: true,
+        isSelfGroup: true,
+        name: '千岛湖两日游',
+        updatedAt: NOW,
+      },
+    ];
+    const items = keyword
+      ? all.filter((item) => item.name.toLowerCase().includes(keyword))
+      : all;
+    return fulfillJson(
       route,
       tourRouteListResponseSchema.parse({
-        items: [
-          {
-            createdAt: NOW,
-            id: 'route-1',
-            isActive: true,
-            isSelfGroup: true,
-            name: '千岛湖两日游',
-            updatedAt: NOW,
-          },
-        ],
+        items,
         page: 1,
-        pageSize: 100,
-        total: 1,
+        pageSize: 50,
+        total: items.length,
       }),
-    ),
-  );
+    );
+  });
   await page.route('**/api/guides**', (route) =>
     fulfillJson(
       route,
@@ -314,19 +321,31 @@ test('【bug 复现】新建订单页（计调）：应付供应商输入中文�
   ).toBeVisible();
 });
 
-test('【bug 复现】编辑订单弹窗：线路 Select 写了 show-search 但 filter-option=false 且无远程搜索，输入关键字不过滤', async ({
+test('编辑订单弹窗：线路选择器走 keyword 远程搜索，无匹配为空，历史 routeName 哨兵仍能回显', async ({
   page,
 }) => {
+  const routeRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/routes')) routeRequests.push(request.url());
+  });
   await loginAs(page, 'departure');
   await stubOrderWorld(page);
   await stubCommonLookups(page);
   await page.goto('/orders');
   const modal = await openEditModal(page);
 
+  // 历史订单 routeName 快照（snapshot: 哨兵）仍能回显。
+  await expect(modal.locator('.ant-select:has(#order-route)').first()).toContainText('千岛湖两日游');
+
   const routeSelect = modal.locator('.ant-select:has(#order-route)').first();
   await routeSelect.click();
   const routeInput = modal.locator('#order-route');
   await routeInput.fill('不存在的线路XYZ');
+  await expect
+    .poll(() => routeRequests.some((url) => decodeURIComponent(url).includes('keyword=不存在的线路XYZ')), {
+      message: '输入关键词后应真的发出带 keyword 的远程搜索请求',
+    })
+    .toBe(true);
   await expect(
     page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: '千岛湖两日游' }),
     '线路搜索“不存在的线路XYZ”后不应仍展示原线路选项',

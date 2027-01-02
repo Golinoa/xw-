@@ -43,10 +43,14 @@ import SupplierFormModal from '../suppliers/supplier-form-modal.vue';
 import { useCustomerOptions } from './customer-options';
 import {
   fetchAllPagesDetailed,
+  isRouteSnapshotValue,
+  isUuidValue,
   type LookupOption,
   lookupTruncatedMessageKey,
   optionsWithPins,
   partialItemsOf,
+  routeNameFromSnapshotValue,
+  routeSnapshotValue,
 } from './lookup-options';
 import { ORDER_TYPE_OPTIONS } from './order-display';
 
@@ -188,34 +192,71 @@ async function loadGuides() {
   }
 }
 
-async function loadRoutes() {
+/**
+ * 线路选择器：listRoutes keyword 远程搜索（防抖 300ms、pageSize 50），value 用 routeId。
+ * 不再拉全量；历史 routeName 快照以 `snapshot:<name>` 哨兵钉项。
+ */
+async function loadRoutes(keyword = '') {
   const seq = ++routesLookupSeq;
   routesLoading.value = true;
   lookupNotices.routes = '';
+  const selectedOption = routeBaseOptions.value.find(
+    (item) => item.value === form.routeKey && !isRouteSnapshotValue(item.value),
+  );
   try {
-    const result = await fetchAllPagesDetailed((page, pageSize) =>
-      authStore.api.call('listRoutes', {
-        body: { order: 'asc', page, pageSize, sort: 'name' },
-      }),
-    );
+    const cleaned = keyword.trim();
+    const result = await authStore.api.call('listRoutes', {
+      body: {
+        order: 'asc',
+        page: 1,
+        pageSize: 50,
+        sort: 'name',
+        ...(cleaned ? { keyword: cleaned } : {}),
+      },
+    });
     if (seq !== routesLookupSeq) return;
-    routeBaseOptions.value = result.items.map((item) => ({ label: item.name, value: item.name }));
-    if (result.truncated) {
-      lookupNotices.routes = $t(
-        lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
-        { count: result.items.length },
-      );
+    const options = result.items.map((item) => ({ label: item.name, value: item.id }));
+    if (selectedOption && !options.some((item) => item.value === selectedOption.value)) {
+      options.unshift(selectedOption);
     }
-  } catch (error_) {
+    routeBaseOptions.value = options;
+  } catch {
     if (seq !== routesLookupSeq) return;
-    const partial = partialItemsOf<{ name: string }>(error_);
-    if (partial.length > 0) {
-      routeBaseOptions.value = partial.map((item) => ({ label: item.name, value: item.name }));
-    }
-    lookupNotices.routes = noticeOfFailure(error_, partial);
+    lookupNotices.routes = $t('shell.common.lookupPartialFailed', {
+      count: routeOptions.value.length,
+    });
   } finally {
     if (seq === routesLookupSeq) routesLoading.value = false;
   }
+}
+
+let routeSearchTimer: null | ReturnType<typeof setTimeout> = null;
+
+function searchRoutes(keyword: string) {
+  if (routeSearchTimer) clearTimeout(routeSearchTimer);
+  routeSearchTimer = setTimeout(() => {
+    void loadRoutes(keyword);
+  }, 300);
+}
+
+function onRouteChange() {
+  const key = form.routeKey;
+  if (!key) {
+    form.routeName = undefined;
+    return;
+  }
+  if (isRouteSnapshotValue(key)) {
+    form.routeName = routeNameFromSnapshotValue(key);
+    return;
+  }
+  const hit = routeOptions.value.find((item) => item.value === key);
+  form.routeName = hit?.label ?? (key.trim() || undefined);
+}
+
+/** 远程搜索时隐藏历史快照钉项（选中值仍保留在 options 里以回显名称），无匹配时下拉为空。 */
+function filterRouteOption(input: string, option?: { value?: unknown }) {
+  if (!input) return true;
+  return !isRouteSnapshotValue(String(option?.value ?? ''));
 }
 
 async function loadSuppliers() {
@@ -264,6 +305,7 @@ const form = reactive({
   orderType: 'booking' as OrderType,
   remark: '',
   returnDate: undefined as string | undefined,
+  routeKey: undefined as string | undefined,
   routeName: undefined as string | undefined,
 });
 
@@ -315,6 +357,7 @@ watch(
     form.orderType = order?.orderType ?? 'booking';
     form.adultCount = order?.adultCount ?? 1;
     form.childCount = order?.childCount ?? 0;
+    form.routeKey = order?.routeName ? routeSnapshotValue(order.routeName) : undefined;
     form.routeName = order?.routeName;
     form.guideId = order?.guideId;
     form.departureDate = order?.departureDate;
@@ -346,8 +389,9 @@ watch(
     // 历史订单可能存着没建档/已改名的线路、已停用或已删的导游/供应商：
     // 钉在 optionsWithPins 的 pinned 里，异步 load 回来由 computed 合并，不会被覆盖。
     pinnedRoute.value = order?.routeName
-      ? { label: order.routeName, value: order.routeName }
+      ? { label: order.routeName, value: routeSnapshotValue(order.routeName) }
       : null;
+    routeBaseOptions.value = [];
     pinnedGuide.value = order?.guideId
       ? { label: order.guideName ?? order.guideId.slice(0, 8), value: order.guideId }
       : null;
@@ -474,6 +518,9 @@ async function submit() {
   const payables = buildPayables();
   if (formError.value) return;
 
+  const routeKey = form.routeKey;
+  const routeId = isUuidValue(routeKey) ? (routeKey as string) : null;
+  const routeName = (form.routeName ?? '').trim() || null;
   const body: CreateOrderRequest = {
     adultCount: Math.max(0, Math.trunc(form.adultCount ?? 0)),
     childCount: Math.max(0, Math.trunc(form.childCount ?? 0)),
@@ -486,7 +533,7 @@ async function submit() {
     departureDate: form.departureDate ?? null,
     remark: form.remark.trim() || null,
     returnDate: form.returnDate ?? null,
-    routeName: (form.routeName ?? '').trim() || null,
+    routeName,
   };
 
   saving.value = true;
@@ -496,7 +543,7 @@ async function submit() {
           body: { ...body, version: props.order.version } satisfies UpdateOrderRequest,
           params: { orderId: props.order.id },
         })
-      : await authStore.api.call('createOrder', { body });
+      : await authStore.api.call('createOrder', { body: { ...body, routeId } });
     emit('saved', result.order);
     emit('update:open', false);
   } catch (error) {
@@ -518,9 +565,10 @@ function openSupplierModal(row: PayableRow) {
 
 function onRouteSaved(route: TourRoute) {
   routeBaseOptions.value = [
-    { label: route.name, value: route.name },
-    ...routeBaseOptions.value.filter((item) => item.value !== route.name),
+    { label: route.name, value: route.id },
+    ...routeBaseOptions.value.filter((item) => item.value !== route.id),
   ];
+  form.routeKey = route.id;
   form.routeName = route.name;
   routeModalOpen.value = false;
 }
@@ -595,14 +643,16 @@ function onSupplierSaved(supplier: { id: string; name: string }) {
           <div class="flex items-center gap-2">
             <Select
               id="order-route"
-              v-model:value="form.routeName"
+              v-model:value="form.routeKey"
               allow-clear
+              :filter-option="filterRouteOption"
               :loading="routesLoading"
               :options="routeOptions"
-              option-filter-prop="label"
               class="flex-1"
               :placeholder="$t('shell.orders.routePlaceholder')"
               show-search
+              @change="onRouteChange"
+              @search="searchRoutes"
             />
             <Button v-if="canCreateRoute" size="small" type="link" @click="routeModalOpen = true">
               {{ $t('shell.orders.newRoute') }}

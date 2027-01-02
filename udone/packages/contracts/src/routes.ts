@@ -86,8 +86,13 @@ import {
 } from './tenant-attachments';
 import {
   listOrderItineraryResponseSchema,
+  orderItineraryDiffResponseSchema,
+  orderItineraryFromRouteRequestSchema,
+  orderItineraryFromRouteResponseSchema,
   replaceOrderItineraryRequestSchema,
   replaceOrderItineraryResponseSchema,
+  saveOrderItineraryAsRouteRequestSchema,
+  saveOrderItineraryAsRouteResponseSchema,
 } from './order-itinerary';
 import {
   replaceRouteItineraryRequestSchema,
@@ -1613,6 +1618,33 @@ export const ROUTES = {
     path: '/api/orders/:orderId/itinerary',
     request: replaceOrderItineraryRequestSchema,
     response: replaceOrderItineraryResponseSchema,
+  }),
+  /** 订单行程：从线路模板导入（M3）；覆盖写入并按完成态走审批消费。 */
+  importOrderItineraryFromRoute: defineRoute({
+    method: 'POST',
+    path: '/api/orders/:orderId/itinerary/from-route',
+    request: orderItineraryFromRouteRequestSchema,
+    response: orderItineraryFromRouteResponseSchema,
+  }),
+  /** 订单行程：从线路模板重置（M3）；与 from-route 同口径，审计来源记为 reset。 */
+  resetOrderItineraryFromRoute: defineRoute({
+    method: 'POST',
+    path: '/api/orders/:orderId/itinerary/reset-from-route',
+    request: orderItineraryFromRouteRequestSchema,
+    response: orderItineraryFromRouteResponseSchema,
+  }),
+  /** 订单行程另存为新线路模板（M3）；需 order.write + route.write。 */
+  saveOrderItineraryAsRoute: defineRoute({
+    method: 'POST',
+    path: '/api/orders/:orderId/itinerary/save-as-route',
+    request: saveOrderItineraryAsRouteRequestSchema,
+    response: saveOrderItineraryAsRouteResponseSchema,
+  }),
+  /** 订单行程与当前线路模板的差异（M3）；只读。 */
+  getOrderItineraryDiff: defineRoute({
+    method: 'GET',
+    path: '/api/orders/:orderId/itinerary/diff',
+    response: orderItineraryDiffResponseSchema,
   }),
 
   /** 租户附件：建 pending → 签名直传 → complete；路径前缀独立，避免与业务单据抢占子资源。 */

@@ -1,7 +1,19 @@
 <script lang="ts" setup>
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
-import { Alert, Button, Input, Popconfirm, Space, Tag, Upload } from 'ant-design-vue';
+import { authorizationForRole, PERMISSIONS } from '@erp/contracts';
+import {
+  Alert,
+  Button,
+  Input,
+  InputSearch,
+  message,
+  Modal,
+  Popconfirm,
+  Space,
+  Tag,
+  Upload,
+} from 'ant-design-vue';
 
 import { ApiClientError, ContractViolationError } from '#/lib/api-client';
 import { uploadToSignedUrl } from '#/lib/upload-signed';
@@ -41,6 +53,38 @@ interface AttachmentItem {
 }
 
 const authStore = useAuthStore();
+
+const canWriteRoute = computed(() => {
+  const role = authStore.currentOrganization?.role;
+  return role ? authorizationForRole(role).permissions.includes(PERMISSIONS.ROUTE_WRITE) : false;
+});
+
+interface ItineraryDiffDay {
+  dayIndex: number;
+  status: 'added' | 'changed' | 'removed' | 'unchanged';
+  title: null | string;
+}
+interface ItineraryDiff {
+  hasSource: boolean;
+  sourceRouteId: null | string;
+  sourceRouteVersion: null | number;
+  routeName: null | string;
+  templateVersion: null | number;
+  templateUpdated: boolean;
+  summary: { added: number; changed: number; removed: number; unchanged: number };
+  days: ItineraryDiffDay[];
+}
+const diff = ref<ItineraryDiff | null>(null);
+const diffOpen = ref(false);
+const templateOpen = ref(false);
+const templateKeyword = ref('');
+const templateRoutes = ref<{ id: string; name: string }[]>([]);
+const templateLoading = ref(false);
+let templateSeq = 0;
+const saveAsOpen = ref(false);
+const saveAsName = ref('');
+const saveAsSaving = ref(false);
+const actionError = ref('');
 const days = ref<DayRow[]>([]);
 const images = ref<AttachmentItem[]>([]);
 const saving = ref(false);
@@ -96,8 +140,118 @@ async function load(): Promise<void> {
     }));
     if (days.value.length === 0) days.value = [blankDay(1)];
     images.value = attachments.items as AttachmentItem[];
+    void loadDiff();
   } catch (error_) {
     error.value = describeError(error_);
+  }
+}
+
+async function loadDiff(): Promise<void> {
+  try {
+    diff.value = await authStore.api.call('getOrderItineraryDiff', {
+      params: { orderId: props.orderId },
+    });
+  } catch {
+    diff.value = null;
+  }
+}
+
+function openTemplateImport(): void {
+  actionError.value = '';
+  templateKeyword.value = '';
+  templateRoutes.value = [];
+  templateOpen.value = true;
+  void searchTemplateRoutes();
+}
+
+async function searchTemplateRoutes(): Promise<void> {
+  const seq = ++templateSeq;
+  templateLoading.value = true;
+  try {
+    const cleaned = templateKeyword.value.trim();
+    const result = await authStore.api.call('listRoutes', {
+      body: {
+        order: 'asc',
+        page: 1,
+        pageSize: 50,
+        sort: 'name',
+        ...(cleaned ? { keyword: cleaned } : {}),
+      },
+    });
+    if (seq !== templateSeq) return;
+    templateRoutes.value = result.items.map((item) => ({ id: item.id, name: item.name }));
+  } catch (error_) {
+    if (seq !== templateSeq) return;
+    actionError.value = describeError(error_);
+  } finally {
+    if (seq === templateSeq) templateLoading.value = false;
+  }
+}
+
+async function importFromRoute(routeId: string): Promise<void> {
+  actionError.value = '';
+  saving.value = true;
+  try {
+    const result = await authStore.api.call('importOrderItineraryFromRoute', {
+      params: { orderId: props.orderId },
+      body: { routeId },
+    });
+    templateOpen.value = false;
+    message.success($t('shell.itinerary.importSuccess', { count: result.insertedCount }));
+    await load();
+    emit('changed');
+  } catch (error_) {
+    actionError.value = describeError(error_);
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function resetFromTemplate(): Promise<void> {
+  const routeId = diff.value?.sourceRouteId;
+  if (!routeId) return;
+  actionError.value = '';
+  saving.value = true;
+  try {
+    const result = await authStore.api.call('resetOrderItineraryFromRoute', {
+      params: { orderId: props.orderId },
+      body: { routeId },
+    });
+    message.success($t('shell.itinerary.importSuccess', { count: result.insertedCount }));
+    await load();
+    emit('changed');
+  } catch (error_) {
+    actionError.value = describeError(error_);
+  } finally {
+    saving.value = false;
+  }
+}
+
+function openSaveAs(): void {
+  actionError.value = '';
+  saveAsName.value = diff.value?.routeName ? `${diff.value.routeName} 副本` : '';
+  saveAsOpen.value = true;
+}
+
+async function submitSaveAs(): Promise<void> {
+  const name = saveAsName.value.trim();
+  if (!name) {
+    actionError.value = $t('shell.itinerary.saveAsNameRequired');
+    return;
+  }
+  saveAsSaving.value = true;
+  actionError.value = '';
+  try {
+    const result = await authStore.api.call('saveOrderItineraryAsRoute', {
+      params: { orderId: props.orderId },
+      body: { name },
+    });
+    saveAsOpen.value = false;
+    message.success($t('shell.itinerary.saveAsSuccess', { name: result.name }));
+  } catch (error_) {
+    actionError.value = describeError(error_);
+  } finally {
+    saveAsSaving.value = false;
   }
 }
 
@@ -230,6 +384,54 @@ onMounted(() => {
     </div>
 
     <Alert v-if="error" class="mb-3" type="error" :message="error" />
+    <Alert v-if="actionError" class="mb-3" type="error" :message="actionError" />
+    <Alert
+      v-if="diff?.templateUpdated"
+      class="mb-3"
+      data-testid="itinerary-template-updated"
+      type="warning"
+      :message="$t('shell.itinerary.templateUpdated')"
+    >
+      <template #action>
+        <Button size="small" type="link" @click="resetFromTemplate">
+          {{ $t('shell.itinerary.resetFromTemplate') }}
+        </Button>
+      </template>
+    </Alert>
+    <div v-if="canWrite" class="mb-2 flex flex-wrap gap-2">
+      <Button data-testid="itinerary-import-template" size="small" @click="openTemplateImport">
+        {{ $t('shell.itinerary.importFromTemplate') }}
+      </Button>
+      <Popconfirm
+        v-if="diff?.sourceRouteId"
+        :title="$t('shell.itinerary.resetConfirm')"
+        @confirm="resetFromTemplate"
+      >
+        <Button data-testid="itinerary-reset-template" size="small">
+          {{ $t('shell.itinerary.resetFromTemplate') }}
+        </Button>
+      </Popconfirm>
+      <Button
+        data-testid="itinerary-save-as-template"
+        :disabled="!canWriteRoute"
+        :title="canWriteRoute ? '' : $t('shell.itinerary.saveAsTemplateNoPermission')"
+        size="small"
+        @click="openSaveAs"
+      >
+        {{ $t('shell.itinerary.saveAsTemplate') }}
+      </Button>
+      <span v-if="!canWriteRoute" class="text-xs text-muted">
+        {{ $t('shell.itinerary.saveAsTemplateNoPermission') }}
+      </span>
+      <Button
+        v-if="diff?.hasSource"
+        data-testid="itinerary-diff-template"
+        size="small"
+        @click="diffOpen = true"
+      >
+        {{ $t('shell.itinerary.diffWithTemplate') }}
+      </Button>
+    </div>
 
     <div v-for="(day, index) in days" :key="day.key" class="mb-3 rounded border border-border p-3">
       <div class="mb-2 flex items-center justify-between">
@@ -293,5 +495,94 @@ onMounted(() => {
       </Upload>
       <p class="mt-2 text-xs text-muted-foreground">{{ $t('shell.itinerary.hint') }}</p>
     </div>
+
+    <Modal
+      :footer="null"
+      :open="templateOpen"
+      :title="$t('shell.itinerary.importFromTemplate')"
+      @update:open="templateOpen = $event"
+    >
+      <div class="mb-2 flex gap-2">
+        <InputSearch
+          v-model:value="templateKeyword"
+          :placeholder="$t('shell.itinerary.templateSearchPlaceholder')"
+          @search="searchTemplateRoutes"
+        />
+        <Button :loading="templateLoading" @click="searchTemplateRoutes">
+          {{ $t('shell.itinerary.templateSearch') }}
+        </Button>
+      </div>
+      <p v-if="!templateLoading && templateRoutes.length === 0" class="text-muted">
+        {{ $t('shell.itinerary.templateEmpty') }}
+      </p>
+      <div class="max-h-80 overflow-auto">
+        <div
+          v-for="item in templateRoutes"
+          :key="item.id"
+          class="flex items-center justify-between border-b py-2"
+        >
+          <span>{{ item.name }}</span>
+          <Button
+            :disabled="saving"
+            data-testid="itinerary-import-route"
+            size="small"
+            type="link"
+            @click="importFromRoute(item.id)"
+          >
+            {{ $t('shell.itinerary.importFromTemplate') }}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+
+    <Modal
+      :confirm-loading="saveAsSaving"
+      :open="saveAsOpen"
+      :title="$t('shell.itinerary.saveAsTemplate')"
+      @cancel="saveAsOpen = false"
+      @ok="submitSaveAs"
+    >
+      <Input
+        v-model:value="saveAsName"
+        :placeholder="$t('shell.itinerary.saveAsNamePlaceholder')"
+      />
+    </Modal>
+
+    <Modal
+      :footer="null"
+      :open="diffOpen"
+      :title="$t('shell.itinerary.diffTitle')"
+      @update:open="diffOpen = $event"
+    >
+      <div v-if="diff" data-testid="itinerary-diff-list">
+        <p class="mb-2 text-xs text-muted">
+          +{{ diff.summary.added }} / -{{ diff.summary.removed }} / ~{{ diff.summary.changed }} /
+          ={{ diff.summary.unchanged }}
+        </p>
+        <div v-for="day in diff.days" :key="day.dayIndex" class="border-b py-1 text-sm">
+          <Tag>{{ day.dayIndex }}</Tag>
+          <Tag
+            :color="
+              day.status === 'unchanged'
+                ? 'default'
+                : day.status === 'removed'
+                  ? 'red'
+                  : 'orange'
+            "
+          >
+            {{
+              day.status === 'added'
+                ? $t('shell.itinerary.diffAdded')
+                : day.status === 'removed'
+                  ? $t('shell.itinerary.diffRemoved')
+                  : day.status === 'changed'
+                    ? $t('shell.itinerary.diffChanged')
+                    : $t('shell.itinerary.diffUnchanged')
+            }}
+          </Tag>
+          {{ day.title ?? '' }}
+        </div>
+      </div>
+    </Modal>
   </section>
 </template>

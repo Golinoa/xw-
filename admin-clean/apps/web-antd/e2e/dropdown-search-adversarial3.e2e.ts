@@ -13,8 +13,8 @@ import {
   orderResponseSchema,
   summarizeOrderFinance,
   supplierListResponseSchema,
-  tourRouteListResponseSchema,
   touristRosterResponseSchema,
+  tourRouteListResponseSchema,
 } from '@erp/contracts';
 import { expect, test } from '@playwright/test';
 
@@ -447,10 +447,10 @@ test.describe('第三轮对抗：S3 多数据源提示合并', () => {
     await expect(warning).toContainText('服务端分页异常');
   });
 
-  test('新建订单页：线路第 2 页失败 + 供应商整页重复，两条提示合并展示', async ({ page }) => {
+  test('新建订单页：线路远程搜索失败 + 供应商整页重复，两条提示合并展示', async ({ page }) => {
     await loginAs(page, 'departure');
     await stubCustomers(page);
-    await stubRouteFailPage2(page);
+    await page.route('**/api/routes**', (route: Route) => fail500(route, 'route search boom'));
     await stubSupplierDuplicatePage(page);
     await page.route('**/api/order-ai-credits**', (route) => fulfillJson(route, { remaining: 0 }));
     await page.route('**/api/attachments**', (route) =>

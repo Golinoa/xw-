@@ -4,7 +4,11 @@ import type { AuthContext } from '@erp/contracts';
 import { app } from '../../index';
 import type { ApiEnvironment } from '../../middleware/auth';
 import type { OrderRecord, OrderRepository } from './order-service';
-import { OrderCustomerInvalidError, OrderGuideInvalidError } from './order-service';
+import {
+  OrderCustomerInvalidError,
+  OrderGuideInvalidError,
+  OrderRouteNotAvailableError,
+} from './order-service';
 
 const adminIdentity: AuthContext = {
   userId: 'user-owner',
@@ -435,6 +439,51 @@ describe('order routes', () => {
     expect(response.status).toBe(400);
     const body = (await response.json()) as { code: string };
     expect(body.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('passes routeId through to the order repository on create', async () => {
+    const create = vi.fn().mockResolvedValue(order());
+    const { testApp, env } = setup(repositoryStub({ create }));
+
+    const response = await testApp.request(
+      '/api/orders',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...createBody,
+          routeId: '11111111-1111-4111-8111-111111111111',
+        }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledWith(
+      'org-alpha',
+      expect.objectContaining({ routeId: '11111111-1111-4111-8111-111111111111' }),
+    );
+  });
+
+  it('maps an unavailable route to 409 ROUTE_NOT_AVAILABLE', async () => {
+    const repository = repositoryStub({
+      create: vi.fn().mockRejectedValue(new OrderRouteNotAvailableError()),
+    });
+    const { testApp, env } = setup(repository);
+
+    const response = await testApp.request(
+      '/api/orders',
+      {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(createBody),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    const body = (await response.json()) as { code: string };
+    expect(body.code).toBe('ROUTE_NOT_AVAILABLE');
   });
 
   it('maps an illegal status transition to ORDER_STATE_CONFLICT', async () => {

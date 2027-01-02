@@ -3,6 +3,27 @@ export interface LookupOption {
   value: string;
 }
 
+/** 历史订单 routeName 快照哨兵前缀：永不是合法 UUID，选中后只提交 routeName。 */
+export const ROUTE_SNAPSHOT_PREFIX = 'snapshot:';
+
+export function routeSnapshotValue(name: string): string {
+  return `${ROUTE_SNAPSHOT_PREFIX}${name}`;
+}
+
+export function isRouteSnapshotValue(value: null | string | undefined): boolean {
+  return typeof value === 'string' && value.startsWith(ROUTE_SNAPSHOT_PREFIX);
+}
+
+export function routeNameFromSnapshotValue(value: string): string {
+  return value.slice(ROUTE_SNAPSHOT_PREFIX.length);
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuidValue(value: null | string | undefined): boolean {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
 /**
  * 契约 `pageSizeSchema` 只认 `[15, 10, 20, 30, 50, 100]`，100 已是单页上限。
  * 下拉选项超过 100 条时，只拉第一页就会让第 101 家/条永远选不到，
@@ -141,8 +162,6 @@ export async function fetchAllPagesDetailed<T>(
   let reportedTotal = 0;
   /** 最近一次返回的有限 total（允许缩小）。只用于跑满 maxPages 时判断「total 少报」。 */
   let lastTotal = 0;
-  /** 本页 total 是否为 0 抖动（服务端归零）：归零时不覆盖 lastTotal，并禁止短页提前判定已取全。 */
-  let totalWasReset = false;
   /** 是否至少有一页返回了有限 total；total 缺失时无法确认是否取全，需保守判截断。 */
   let totalKnown = false;
   /** 最后一页实际返回的条数（去重前）。用来判断跑满 maxPages 时是否「仍为满页」。 */
@@ -181,7 +200,8 @@ export async function fetchAllPagesDetailed<T>(
       throw new LookupFetchError(error_, [...collected]);
     }
     const total = result.total;
-    totalWasReset = false;
+    /** 本页 total 是否为 0 抖动（服务端归零）：归零时不覆盖 lastTotal，并禁止短页提前判定已取全。 */
+    let totalWasReset = false;
     if (typeof total === 'number' && Number.isFinite(total)) {
       totalKnown = true;
       // 归零视为「抖动/统计异常」：已经见过正数 total 时不再用 0 覆盖 lastTotal，

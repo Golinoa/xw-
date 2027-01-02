@@ -12,7 +12,7 @@ import type {
 
 import type { OrderMeasure } from '../order-calc';
 
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import {
@@ -49,8 +49,12 @@ import { useAuthStore } from '#/store';
 import { useCustomerOptions } from '#/views/trade/order/customer-options';
 import {
   fetchAllPagesDetailed,
+  isRouteSnapshotValue,
+  isUuidValue,
   lookupTruncatedMessageKey,
   partialItemsOf,
+  routeNameFromSnapshotValue,
+  routeSnapshotValue,
 } from '#/views/trade/order/lookup-options';
 
 import {
@@ -157,6 +161,8 @@ const supplierLoading = ref(false);
 const lookupNotices = reactive({ routes: '', suppliers: '' });
 /** 线路/供应商下拉各自的请求序号：重试或重复触发时，慢返回的旧响应不能覆盖新一轮的选项与提示。 */
 let routeLookupSeq = 0;
+let routeOptionSearchSeq = 0;
+let routeOptionSearchTimer: null | ReturnType<typeof setTimeout> = null;
 let supplierLookupSeq = 0;
 const lookupFailed = computed(() =>
   [lookupNotices.routes, lookupNotices.suppliers].filter(Boolean).join('；'),
@@ -338,7 +344,10 @@ function applySuggestion() {
   if (patch.childCount !== undefined) form.childCount = patch.childCount;
   if (patch.departureDate !== undefined) form.departureDate = patch.departureDate;
   if (patch.returnDate !== undefined) form.returnDate = patch.returnDate;
-  if (patch.routeName !== undefined) form.routeName = patch.routeName;
+  if (patch.routeName !== undefined) {
+    form.routeKey = routeSnapshotValue(patch.routeName);
+    form.routeName = patch.routeName;
+  }
   if (patch.remark !== undefined) form.remark = patch.remark;
 
   const line = receivableFromDraft(result.draft);
@@ -449,10 +458,9 @@ async function submitQuickCustomer() {
 }
 
 function useRouteMatch(routeName: string) {
+  // AI 路线匹配只给名称：以快照哨兵钉项，提交只带 routeName（routeId=null）。
+  form.routeKey = routeSnapshotValue(routeName);
   form.routeName = routeName;
-  if (!routeOptions.value.some((item) => item.value === routeName)) {
-    routeOptions.value = [{ label: routeName, value: routeName }, ...routeOptions.value];
-  }
 }
 
 const submitting = ref(false);
@@ -467,7 +475,41 @@ const form = reactive({
   orderType: 'booking' as OrderType,
   remark: '',
   returnDate: undefined as string | undefined,
+  routeKey: undefined as string | undefined,
   routeName: undefined as string | undefined,
+});
+
+/** 线路选择器绑定值：UUID(routeId) / snapshot:<name> / 自由文本；同步维护 routeName 快照。 */
+watch(
+  () => form.routeKey,
+  (value) => {
+    if (!value) {
+      form.routeName = undefined;
+      return;
+    }
+    if (isRouteSnapshotValue(value)) {
+      form.routeName = routeNameFromSnapshotValue(value);
+      return;
+    }
+    const hit = routeOptions.value.find((item) => item.value === value);
+    if (hit) {
+      form.routeName = hit.label;
+    } else if (!isUuidValue(value)) {
+      form.routeName = value;
+    }
+    if (!isUuidValue(value)) searchRouteOptions(value);
+  },
+);
+
+/** 当前选中项（含快照/自由文本）始终保留在 AutoComplete 选项里，避免只显示 UUID。 */
+const autoRouteOptions = computed<LookupOption[]>(() => {
+  const key = form.routeKey;
+  if (!key) return routeOptions.value;
+  if (routeOptions.value.some((item) => item.value === key)) return routeOptions.value;
+  const label =
+    form.routeName ??
+    (isRouteSnapshotValue(key) ? routeNameFromSnapshotValue(key) : key);
+  return [{ label, value: key }, ...routeOptions.value];
 });
 
 let rowSeq = 0;
@@ -595,8 +637,12 @@ function openRoutePicker() {
   routePickerOpen.value = true;
 }
 
-/** 选中线路：只取名称快照（tour-routes.ts:4-9），地区顺带带出到目的地。 */
+/** 选中线路：value 用 routeId，同时保留名称快照；地区顺带带出到目的地。 */
 function pickRoute(record: RouteRecord) {
+  if (!routeOptions.value.some((item) => item.value === record.id)) {
+    routeOptions.value = [{ label: record.name, value: record.id }, ...routeOptions.value];
+  }
+  form.routeKey = record.id;
   form.routeName = record.name;
   if (record.region) destination.value = record.region;
   routePickerOpen.value = false;
@@ -673,9 +719,10 @@ async function submitQuickRoute() {
       },
       ...routeRecords.value,
     ];
-    if (!routeOptions.value.some((item) => item.value === record.name)) {
-      routeOptions.value = [{ label: record.name, value: record.name }, ...routeOptions.value];
+    if (!routeOptions.value.some((item) => item.value === record.id)) {
+      routeOptions.value = [{ label: record.name, value: record.id }, ...routeOptions.value];
     }
+    form.routeKey = record.id;
     form.routeName = record.name;
     if (record.region) destination.value = record.region;
     quickRouteOpen.value = false;
@@ -848,22 +895,26 @@ function loadLookups() {
   if (showPayables.value) void loadSuppliers();
 }
 
-async function loadRoutes() {
+async function loadRoutes(keyword = '') {
   const seq = ++routeLookupSeq;
   routeLoading.value = true;
   // 先清上一轮的提示：新请求往返期间不残留旧提示，失败/截断分支再写入本轮结果。
   lookupNotices.routes = '';
   try {
     // 单页 100 是契约上限：线路超过一页时逐页拉全，否则后面的线路选不到。
-    const result = await fetchAllPagesDetailed((page, pageSize) =>
-      authStore.api.call('listRoutes', {
-        body: { order: 'asc', page, pageSize, sort: 'name' },
-      }),
-    );
+    const result = await authStore.api.call('listRoutes', {
+      body: {
+        order: 'asc',
+        page: 1,
+        pageSize: 50,
+        sort: 'name',
+        ...(keyword.trim() ? { keyword: keyword.trim() } : {}),
+      },
+    });
     if (seq !== routeLookupSeq) return;
     const items = result.items;
     // 订单只保存线路名快照，因此 label 与 value 都用名称，不引用线路 id。
-    routeOptions.value = items.map((item) => ({ label: item.name, value: item.name }));
+    routeOptions.value = items.map((item) => ({ label: item.name, value: item.id }));
     routeRecords.value = items.map((item) => ({
       departureCity: item.departureCity,
       days: item.days,
@@ -872,12 +923,6 @@ async function loadRoutes() {
       region: item.region,
       routeType: item.routeType,
     }));
-    if (result.truncated) {
-      lookupNotices.routes = $t(
-        lookupTruncatedMessageKey(result) ?? 'shell.common.lookupTruncated',
-        { count: items.length },
-      );
-    }
   } catch (error_) {
     if (seq !== routeLookupSeq) return;
     const partial = partialItemsOf<{
@@ -889,7 +934,7 @@ async function loadRoutes() {
       routeType: null | string;
     }>(error_);
     if (partial.length > 0) {
-      routeOptions.value = partial.map((item) => ({ label: item.name, value: item.name }));
+      routeOptions.value = partial.map((item) => ({ label: item.name, value: item.id }));
       routeRecords.value = partial.map((item) => ({
         departureCity: item.departureCity ?? undefined,
         days: item.days,
@@ -899,10 +944,48 @@ async function loadRoutes() {
         routeType: item.routeType ?? undefined,
       }));
     }
-    lookupNotices.routes = lookupFailureMessage(error_, partial);
+    lookupNotices.routes = $t('shell.common.lookupPartialFailed', {
+      count: routeOptions.value.length,
+    });
   } finally {
     if (seq === routeLookupSeq) routeLoading.value = false;
   }
+}
+
+/** 线路选择器远程搜索：防抖 300ms、pageSize 50、自增序号丢弃过期响应。 */
+function searchRouteOptions(keyword: string) {
+  if (routeOptionSearchTimer) clearTimeout(routeOptionSearchTimer);
+  const seq = ++routeOptionSearchSeq;
+  routeOptionSearchTimer = setTimeout(async () => {
+    const cleaned = keyword.trim();
+    routeLoading.value = true;
+    try {
+      const result = await authStore.api.call('listRoutes', {
+        body: {
+          order: 'asc',
+          page: 1,
+          pageSize: 50,
+          sort: 'name',
+          ...(cleaned ? { keyword: cleaned } : {}),
+        },
+      });
+      if (seq !== routeOptionSearchSeq) return;
+      const selected = routeOptions.value.find((item) => item.value === form.routeKey);
+      const options = result.items.map((item) => ({ label: item.name, value: item.id }));
+      if (selected && !options.some((item) => item.value === selected.value)) {
+        options.unshift(selected);
+      }
+      routeOptions.value = options;
+      lookupNotices.routes = '';
+    } catch {
+      if (seq !== routeOptionSearchSeq) return;
+      lookupNotices.routes = $t('shell.common.lookupPartialFailed', {
+        count: routeOptions.value.length,
+      });
+    } finally {
+      if (seq === routeOptionSearchSeq) routeLoading.value = false;
+    }
+  }, 300);
 }
 
 async function loadSuppliers() {
@@ -1013,6 +1096,7 @@ function buildBody(): CreateOrderRequest {
     })),
     remark: form.remark.trim() || null,
     returnDate: form.returnDate ?? null,
+    routeId: isUuidValue(form.routeKey) ? form.routeKey : null,
     routeName: (form.routeName ?? '').trim() || null,
   };
 }
@@ -1391,9 +1475,11 @@ onMounted(() => {
                   <FormItem :label="$t('business-orders.createOrder.fieldRouteName')">
                     <div class="d-flex align-items-start gap-2">
                       <AutoComplete
-                        v-model:value="form.routeName"
+                        v-model:value="form.routeKey"
                         class="flex-1"
-                        :options="routeOptions"
+                        :filter-option="false"
+                        :options="autoRouteOptions"
+                        @search="searchRouteOptions"
                         :placeholder="regionFilter ? `请选择线路（${regionFilter}）` : '请选择线路'"
                       />
                       <Button data-testid="pick-route-button" @click="openRoutePicker">

@@ -647,7 +647,7 @@ onMounted(() => {
           <i class="bi bi-plus-lg me-1"></i
           >{{ $t('business-resources.routes.add') }}
         </button>
-        <template v-if="selected.size > 0">
+        <template v-if="canWrite && selected.size > 0">
           <span class="text-muted small">
             {{
               $t('business-resources.routes.selectedCount', {
@@ -775,7 +775,7 @@ onMounted(() => {
           <table class="table oms-data-table table-hover align-middle mb-0">
             <thead>
               <tr>
-                <th style="width: 44px">
+                <th v-if="canWrite" style="width: 44px">
                   <input
                     :checked="allSelected"
                     class="form-check-input"
@@ -816,7 +816,7 @@ onMounted(() => {
             </thead>
             <tbody>
               <tr v-for="route in items" :key="route.id">
-                <td>
+                <td v-if="canWrite">
                   <input
                     :checked="selected.has(route.id)"
                     class="form-check-input"

@@ -416,4 +416,30 @@ test('并发编辑：后保存者收到 409，提示他人已修改且不静默�
   await expect(page.getByTestId('route-itinerary-summary')).toContainText('v6');
 });
 
+test('销售只读角色能进 /routes 查看线路，但看不到任何写操作入口', async ({ page }) => {
+  await installAuthStub(page, {
+    memberships: [
+      { organizationId: 'org-alpha', organizationName: 'Alpha Travel', role: 'sales' },
+    ],
+  });
+  await stubRoutes(page, {
+    endpointDays: [{ clientKey: KEY_A, items: [], title: '第一天' }],
+    routes: [routeFixture(ROUTE_ID, '云南三日游', 1)],
+    version: 1,
+  });
+  await page.route('**/rest/v1/rpc/list_route_metrics**', (route) =>
+    fulfillJson(route, []),
+  );
+
+  await page.goto('/auth/login');
+  await signIn(page);
+  await expect(page).toHaveURL('/');
+  await page.goto('/routes');
+  await expect(page.getByTestId('routes-no-permission')).toHaveCount(0);
+  await expect(page.getByText('云南三日游').first()).toBeVisible();
+  // 写入口全部门禁：表头/行复选框、添加线路、批量操作条都不在 DOM 里。
+  await expect(page.locator('table input[type="checkbox"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '添加线路' })).toHaveCount(0);
+});
+
 

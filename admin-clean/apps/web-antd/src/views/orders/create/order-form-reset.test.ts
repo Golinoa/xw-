@@ -27,6 +27,7 @@ describe('建单页清空重填', () => {
     expect(snapshot.form.customerId).toBeUndefined();
     expect(snapshot.form.departureDate).toBeUndefined();
     expect(snapshot.form.returnDate).toBeUndefined();
+    expect(snapshot.form.routeKey).toBeUndefined();
     expect(snapshot.form.routeName).toBeUndefined();
     expect(snapshot.form.remark).toBe('');
   });

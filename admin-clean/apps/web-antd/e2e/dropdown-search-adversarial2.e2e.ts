@@ -13,8 +13,8 @@ import {
   orderResponseSchema,
   summarizeOrderFinance,
   supplierListResponseSchema,
-  tourRouteListResponseSchema,
   touristRosterResponseSchema,
+  tourRouteListResponseSchema,
 } from '@erp/contracts';
 import { expect, test } from '@playwright/test';
 
@@ -346,7 +346,7 @@ test.describe('二轮对抗：编辑弹窗钉选', () => {
     expect(supplierReqs).toEqual(expect.arrayContaining([1, 2]));
   });
 
-  test('线路第 2 页 500：保留第 1 页 100 条 + 钉选线路，显示可重试提示；点重试后恢复全量', async ({
+  test('线路远程搜索失败：保留钉选线路并提示可重试；重试后输入关键词能搜到服务端返回项', async ({
     page,
   }) => {
     await loginAs(page, 'admin');
@@ -354,24 +354,32 @@ test.describe('二轮对抗：编辑弹窗钉选', () => {
     await stubCustomers(page);
 
     const routes = makeRoutes(250);
-    let failPage2 = true;
-    const routeReqs: number[] = [];
+    let failSearch = true;
+    const routeReqs: string[] = [];
     await page.route('**/api/routes**', (route: Route) => {
       const url = new URL(route.request().url());
-      const pageNo = Number(url.searchParams.get('page') ?? '1');
       const pageSize = Number(url.searchParams.get('pageSize') ?? '100');
-      routeReqs.push(pageNo);
-      if (failPage2 && pageNo === 2) {
+      const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
+      routeReqs.push(url.toString());
+      if (keyword && failSearch) {
         return route.fulfill({
-          body: JSON.stringify({ error: { code: 'internal_error', message: 'page 2 boom' } }),
+          body: JSON.stringify({ error: { code: 'internal_error', message: 'search boom' } }),
           contentType: 'application/json',
           status: 500,
         });
       }
-      const slice = routes.slice((pageNo - 1) * pageSize, pageNo * pageSize);
+      const filtered = keyword
+        ? routes.filter((item) => item.name.toLowerCase().includes(keyword))
+        : routes;
+      const slice = filtered.slice(0, pageSize);
       return fulfillJson(
         route,
-        tourRouteListResponseSchema.parse({ items: slice, page: pageNo, pageSize, total: routes.length }),
+        tourRouteListResponseSchema.parse({
+          items: slice,
+          page: 1,
+          pageSize,
+          total: filtered.length,
+        }),
       );
     });
     await page.route('**/api/guides**', (route) => {
@@ -398,33 +406,28 @@ test.describe('二轮对抗：编辑弹窗钉选', () => {
     });
 
     const modal = await openEditModal(page);
-    const warning = modal.getByRole('alert').filter({ hasText: /部分选项加载失败|选项过多/ });
-    await expect(warning).toBeVisible();
-    await expect(warning).toContainText('100');
     const routeSelect = modal.locator('#order-route').locator('xpath=ancestor::div[contains(@class,"ant-select")][1]');
     await expect(routeSelect.locator('.ant-select-selection-item').first()).toContainText(
       '不在主数据里的线路',
     );
-    // 第 1 页 100 条仍可用
-    await routeSelect.click();
-    await routeSelect.locator('input').first().fill('线路0100');
-    await expect(page.locator('.ant-select-item-option').filter({ hasText: '线路0100' })).toBeVisible();
-    // 用点击弹窗标题关闭下拉（Escape 会连 antd Modal 一起关掉）
-    await modal.locator('h4').first().click();
-    await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0);
 
-    // 重试：恢复后线路0201 出现
-    failPage2 = false;
-    const beforeRetry = routeReqs.filter((n) => n === 2).length;
-    // 提示 role=alert 覆盖在内容之上；用 evaluate 直接触发按钮 click（等价用户点中按钮）
-    const retry = modal.getByRole('button', { name: '重试' }).first();
-    await retry.click();
-    // 重试后应重新拉第 2 页并成功
+    // 搜索失败：历史钉选线路不被洗掉，出现可重试提示。
+    await routeSelect.click();
+    await routeSelect.locator('input').first().fill('线路0201');
+    const warning = modal.getByRole('alert').filter({ hasText: /部分选项加载失败|选项过多/ });
+    await expect(warning).toBeVisible();
+    // 搜索中 antd 会把单选值收进输入框；关掉下拉后钉选的历史线路仍应回显。
+    await modal.locator('h4').first().click();
+    await expect(routeSelect.locator('.ant-select-selection-item').first()).toContainText(
+      '不在主数据里的线路',
+    );
     await expect
-      .poll(() => routeReqs.filter((n) => n === 2).length)
-      .toBeGreaterThan(beforeRetry);
-    // 重试后提示消失（或至少线路0201 可选到）
-    // 输入框已被销毁重建（#order-route 外层的 .ant-select 仍可复用，但内层 selector div 换了），重新取
+      .poll(() => routeReqs.some((url) => decodeURIComponent(url).includes('keyword=线路0201')))
+      .toBe(true);
+
+    // 恢复后重试并重新搜索：服务端按 keyword 返回线路0201。
+    failSearch = false;
+    await modal.getByRole('button', { name: '重试' }).first().click();
     await expect(warning).toBeHidden();
     const routeSelect2 = modal.locator('#order-route').locator('xpath=ancestor::div[contains(@class,"ant-select")][1]');
     await routeSelect2.click();

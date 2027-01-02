@@ -13,6 +13,7 @@ export interface CreateOrderFormState {
   orderType: OrderType;
   remark: string;
   returnDate: string | undefined;
+  routeKey: string | undefined;
   routeName: string | undefined;
 }
 
@@ -45,6 +46,7 @@ export function createOrderResetSnapshot(today: string): CreateOrderResetSnapsho
       orderType: 'booking',
       remark: '',
       returnDate: undefined,
+      routeKey: undefined,
       routeName: undefined,
     },
     page: {

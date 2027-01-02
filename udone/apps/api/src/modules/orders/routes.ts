@@ -37,6 +37,7 @@ import type { OrderMutationError, OrderRecord, OrderRepository } from './order-s
 import {
   OrderCustomerInvalidError,
   OrderGuideInvalidError,
+  OrderRouteNotAvailableError,
   orderRepository,
 } from './order-service';
 import { orderModifyRepository } from './order-modify-service';
@@ -73,6 +74,13 @@ function modifyError(cause: unknown): never {
   }
   if (message.includes('modify_request_already_pending')) {
     throw new ApiHttpError(409, ERROR_CODES.CONFLICT, 'A pending modify request already exists');
+  }
+  if (message.includes('modify_request_already_approved')) {
+    throw new ApiHttpError(
+      409,
+      ERROR_CODES.MODIFY_REQUEST_ALREADY_APPROVED,
+      '已有未使用的批准，请先完成本次修改',
+    );
   }
   if (message.includes('request_not_pending')) {
     throw new ApiHttpError(409, ERROR_CODES.CONFLICT, 'The modify request is not pending');
@@ -388,6 +396,7 @@ orderRoutes.post(
         orderType: input.orderType,
         guideId: input.guideId,
         routeName: input.routeName,
+        routeId: input.routeId,
         departureDate: input.departureDate,
         returnDate: input.returnDate,
         // 团号来源：三者齐备时创建函数自动生成团号。
@@ -412,6 +421,13 @@ orderRoutes.post(
             409,
             ERROR_CODES.GUIDE_INVALID,
             'The guide is inactive or does not belong to this organization',
+          );
+        }
+        if (cause instanceof OrderRouteNotAvailableError) {
+          throw new ApiHttpError(
+            409,
+            ERROR_CODES.ROUTE_NOT_AVAILABLE,
+            'The selected route is unavailable; please choose another route',
           );
         }
         throw cause;

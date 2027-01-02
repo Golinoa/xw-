@@ -443,6 +443,14 @@ export class OrderCustomerInvalidError extends Error {
   }
 }
 
+/** 选中的线路不存在 / 已软删 / 不属于本组织：不能建单，也不能从模板带出行程。 */
+export class OrderRouteNotAvailableError extends Error {
+  constructor() {
+    super('The selected route is unavailable');
+    this.name = 'OrderRouteNotAvailableError';
+  }
+}
+
 /** 导游不存在 / 已停用 / 已删除：订单不能排给这样一个人。 */
 export class OrderGuideInvalidError extends Error {
   constructor() {
@@ -1375,9 +1383,20 @@ export function createSupabaseOrderRepository(
           body: { ...rpcBody(input), requested_route_id: input.routeId ?? null },
         });
       } catch (cause) {
-        // 函数用 23503 报「客户或供应商不属于本组织」，PostgREST 会转成 409。
-        const status = (cause as { status?: number }).status;
-        if (status === 409 || status === 400) throw new OrderCustomerInvalidError();
+        // 函数用 23503 报「客户 / 供应商不属于本组织」或「线路不可用」，
+        // PostgREST 会转成 409（或 400）。按函数原始消息区分，不能全部折叠成客户校验错误。
+        const failure = cause as {
+          status?: number;
+          message?: string;
+          upstream?: { code?: string; message?: string; hint?: string };
+        };
+        const detail = `${failure.message ?? ''} ${failure.upstream?.message ?? ''} ${failure.upstream?.hint ?? ''}`;
+        if (detail.includes('route_not_available')) {
+          throw new OrderRouteNotAvailableError();
+        }
+        if (failure.status === 409 || failure.status === 400) {
+          throw new OrderCustomerInvalidError();
+        }
         throw cause;
       }
       if (!newId) throw new Error('Order creation returned no identifier');

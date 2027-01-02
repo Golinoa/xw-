@@ -286,7 +286,7 @@ public.orders (订单，已有；不加 route_id)
 
 ### 4.2 对外分享链接（按 owner 决策 3 重写）
 
-**网址形式**：`https://app.example.com/s/<token>`，token 43 字符 base64url，不可枚举；前端公开路由 `/s/:token` 不要求登录。
+**网址形式**：`https://app.example.com/s/<token>`，token 43 字符 base64url，不可枚举；分享页走**独立轻量入口 `share.html`**（不挂后台 SPA bundle），由 Worker 在 `run_worker_first` 承接 `/s/*` 并用 `ASSETS.fetch('/share.html')` 返回，不要求登录。
 
 **访问控制（简化）**：
 
@@ -298,8 +298,8 @@ public.orders (订单，已有；不加 route_id)
 | 登录/身份 | **不做登录、不接微信授权、不记录 openid/用户身份** |
 | 统计 | 仅 `view_count` + `last_viewed_at`；DB 侧 60 秒节流（同一 token 60 秒内不重复计数），不接第三方埋点 |
 | 授权清单（B6） | 表只读走 RLS（authenticated，按宿主归属）；`create_share_link`/`revoke_share_link` GRANT authenticated+service_role；`resolve_share_link` **只 GRANT service_role**（REVOKE public/anon/authenticated），公开 API 用 service_role 调用并加独立限流桶 |
-| 宿主生命周期（M4） | 线路/订单软删、线路停用（`is_active=false`）、订单删除时 resolve 返回 404；`entity_id` 多态由 RPC 校验宿主存在与组织 |
-| 内容裁剪 | 服务端生成 payload：不含成本/应付/利润、供应商、`is_internal` 项、`note` 内部备注、订单号、客户姓名/电话/证件、销售姓名；`options` 默认值：线路 `{showPrice:false, showContact:false, showImages:true, showDescriptions:true}`，订单 `{showPrice:true, showContact:true, showImages:true, showDescriptions:true}`；`showDescriptions` 控制公开描述，`note` 永不输出（M7）；线路分享 M5 不展示价格（不复用 `routes.remark`，M6），订单分享展示订单金额 |
+| 宿主生命周期（M4） | 线路/订单软删、线路停用（`is_active=false`）、订单删除时 resolve 返回 404；**订单 `cancelled` 后分享链接同样返回 404**（owner 最终口径：取消的行程不能继续对客户展示，resolve 必须判订单状态，不能默默留 200；M5 测试显式覆盖）；`entity_id` 多态由 RPC 校验宿主存在与组织 |
+| 内容裁剪 | 服务端生成 payload：不含成本/应付/利润、供应商、`is_internal` 项、`note` 内部备注、订单号、客户姓名/电话/证件、销售姓名；`options` 默认值：线路 `{showPrice:false, showContact:false, showImages:true, showDescriptions:true}`，订单 `{showPrice:true, showContact:true, showImages:true, showDescriptions:true}`；`showDescriptions` 控制公开描述，`note` 永不输出（M7）；线路分享 M5 不展示价格（不复用 `routes.remark`，M6），订单分享展示订单金额；**分享页「联系我们」只取公司 settings 的公开联系方式，绝不展示销售个人手机号**（owner 最终口径，M5 测试逐字段断言） |
 | 图片代理（B7） | `/api/public/shared/:token/images/:attachmentId` 必须校验：token 有效 → 宿主一致 → 附件 `entity_type` 白名单（订单分享只允许 `order_itinerary`；线路分享只允许 `route_cover` / `route_itinerary_day`）→ `status='stored'` → `content_type LIKE 'image/%'` → 同组织；任一不满足返回 404，再 302 到短时签名 URL，不暴露 storage 路径 |
 | 搜索引擎 | 响应头 `X-Robots-Tag: noindex, nofollow`（API 响应）；公开页静态入口另在 `_headers`/meta 配 noindex（注意 `security-headers.test.ts` 要求 `_headers` 与 API 头同步，M5 一并处理） |
 | 性能验收 | M5 公开页使用独立轻量入口，不挂后台 SPA bundle，避免首屏指标与 Vben 主包冲突（H8） |
@@ -308,7 +308,7 @@ public.orders (订单，已有；不加 route_id)
 
 ### 4.3 客户看到的页面信息架构
 
-公司抬头 → 线路名/天数/出发地/地区 → 封面大图 → 逐日行程（第 N 天标题、日期（订单分享才有）、配图横滑、按时段排序的项、餐食/住宿/交通、公开描述）→ 费用（可选）→ 联系我们（公司公开信息）→ 页脚（公司名；如显式设了有效期则显示有效期）。不显示成本/利润/供应商/内部备注/订单号/游客名单/销售姓名。
+公司抬头 → 线路名/天数/出发地/地区 → 封面大图 → 逐日行程（第 N 天标题、日期（订单分享才有）、配图横滑、按时段排序的项、餐食/住宿/交通、公开描述）→ 费用（可选）→ 联系我们（**只取公司 settings 的公开联系方式，绝不展示销售个人手机号**）→ 页脚（公司名；如显式设了有效期则显示有效期）。不显示成本/利润/供应商/内部备注/订单号/游客名单/销售姓名。
 
 ---
 
@@ -348,7 +348,7 @@ public.orders (订单，已有；不加 route_id)
 
 ### M5 · 分享页
 
-`share-links` 鉴权内模块 + `public-share` 无鉴权模块（独立限流桶，service_role 调 `resolve_share_link`）；公开路由 `/s/:token` 独立轻量入口（H8）；图片代理白名单（B7）；测试：撤销/过期/宿主软删 404、payload 逐字段不含敏感字段、合同/发票附件 ID 走图片代理 404、访问计数节流、noindex、`_headers` 同步。
+`share-links` 鉴权内模块 + `public-share` 无鉴权模块（独立限流桶，service_role 调 `resolve_share_link`）；公开路由 `/s/:token` 走独立 `share.html` + Worker `run_worker_first` 承接 `/s/*`（H8，同步 `security-headers.test.ts`）；新建 `public/robots.txt`；图片代理白名单（B7）与不计数校验入口；测试：撤销/过期/宿主软删 404、**订单 `cancelled` → 404**、payload 逐字段不含敏感字段且「联系我们」只取公司公开 settings、合同/发票附件 ID 走图片代理 404、访问计数节流、noindex、`_headers` 同步。
 
 ---
 
@@ -402,7 +402,7 @@ public.orders (订单，已有；不加 route_id)
 
 ### 决策 3：分享页规则？
 
-**已定（owner）**：不需要访问码；不强制过期（默认长期有效，可显式设置）；只统计访问次数（`view_count`，可加 `last_viewed_at`）；不做登录、不接微信授权、不记录 openid/用户身份。线路分享 M5 不展示价格（不复用 `remark`），订单分享按 options 展示金额/公司公开联系方式。
+**已定（owner）**：不需要访问码；不强制过期（默认长期有效，可显式设置）；只统计访问次数（`view_count`，可加 `last_viewed_at`，60 秒节流）；不做登录、不接微信授权、不记录 openid/用户身份。线路分享 M5 不展示价格（不复用 `remark`），订单分享按 options 展示金额/公司公开联系方式。**订单 `cancelled` 后分享链接返回 404**（不默默留 200）；分享页「联系我们」**只取公司 settings 的公开联系方式，绝不展示销售个人手机号**。
 
 ### 决策 4：已锁团订单改行程走不走审批？
 
@@ -411,6 +411,60 @@ public.orders (订单，已有；不加 route_id)
 ### 决策 5：模板图片的挂载键？
 
 **已定：`route_itinerary_days.client_key uuid`**，附件 `entity_id = client_key`；`replace_route_itinerary` 按 client_key upsert 保留 day 行；`tenant_attachment_entity_exists` 按 client_key 联查线路校验。
+
+---
+
+## 8. 辩论收敛结论（2027-01-02，A3 + B3 已统一）
+
+辩论文档：`route-itinerary-debate-A.md` / `-A3.md` / `-B.md` / `-B2.md` / `-B3.md`。以下为双方最终一致结论与优先级清单，owner 对两条遗留口径已拍板：
+
+1. **订单 `cancelled` 的分享链接返回 404**（不能默默留 200）：`resolve_share_link` 需判订单状态，`cancelled` → `not_found` → 公开端点 404；写入设计与 M5 测试预期（见 §4.2 宿主生命周期）。
+2. **分享页「联系我们」只取公司 settings 的公开联系方式，绝不展示销售个人手机号**（见 §4.2 内容裁剪、§4.3）。
+
+### 8.1 已统一结论表（Q1–Q8）
+
+| 议题 | 状态 | 关键落点 |
+|---|---|---|
+| Q1 线路下拉 | 已统一 | 筛选类下拉保留 `fetchAllPagesDetailed`（≤100 页、truncated/partial 提示）+ `option-filter-prop="label"`；订单建单/编辑两处线路选择器改 `listRoutes` keyword 远程搜索（防抖 300ms、pageSize 50）+ `value=routeId` + `label=名称` + 自增序号丢弃过期响应；历史 `routeName` 快照用 `snapshot:<name>` 哨兵钉项（选中只提交 `routeName`、`routeId=null`）；四个写入点同批改；`dropdown-search-bugs` 改 keyword 感知桩 |
+| Q2 `/routes` 放开 | 已统一 | `PAGE_ACCESS.routes → [ROUTE_READ]`；`list_route_metrics` 在 RPC 内加 dataScope（own 只聚合 `coalesce(sales_owner_id, created_by)=auth.uid()` 的订单）；`routes/index.vue` 复选框与批量操作条补 `v-if="canWrite"`；`route-access.test.ts` 给 sales/finance 加 `/routes`；补 sales 只读 e2e |
+| Q3 12 个既有 e2e | 已统一 | 修 3 处夹具、不回退契约：`orders-flow.e2e.ts:231` 补 `items: []`；`business-flows.e2e.ts:268-270` 补 `items: []`；`business-flows.e2e.ts:237` `maxBytes` 改 `15 * 1024 * 1024` |
+| Q4 B1–B7 | 已统一 | B1/B2/B3/B5 已落实；B4 部分；B6 DB 层落实；B7 未落实 |
+| Q5 分享页 | 已统一 | 独立 `share.html` + Worker `run_worker_first` 承接 `/s/*`；不计数校验入口；`no-store`/`X-Robots-Tag` 只加公开模块；新建 `public/robots.txt` |
+| Q6 建单事务 | 已统一 | DB 同事务成立；API 漏传 `routeId` + 错误映射折叠 → P0 |
+| Q7 另存/审批 | 已统一 | 另存仅 `route.write`；`replace_order_itinerary` 与 reset RPC 在同一 RPC 内完成「for update 锁行 → completed 判 `order_modify_approved` → 写入 → `consume_order_modify`」；`request_order_modify` 遇未消费 approved 直接 409（`modify_request_already_approved`，文案「已有未使用的批准，请先完成本次修改」） |
+| Q8 M4 依赖 | 已统一 | 与 M3 无硬依赖可并行，M5 在 M4 后；M4 前先定 `headObject` content type、maxPerEntity 兜底、孤儿清理、`rekeyDay` 上传时机 |
+
+### 8.2 优先级清单（合并两方）
+
+**P0（M3 前，M1 缺陷，本次实施）**
+
+1. `orders/routes.ts` 建单处理器漏传 `routeId: input.routeId` → 补上并补 API 单测断言 RPC body 含 `requested_route_id`。
+2. `order-service.ts` 把一切 400/409 折叠成 `OrderCustomerInvalidError` → 按错误码/消息区分，`route_not_available` 单独映射 `ROUTE_NOT_AVAILABLE` 并给可读提示。
+3. `copy_route_itinerary_to_order` 越权（SECURITY DEFINER + GRANT authenticated，无 dataScope/completed/审批/审计）：保留函数不裸 REVOKE（`create_order_with_items` 是 SECURITY INVOKER，裸撤权会让建单 permission denied），函数体内补 dataScope（own 只允许 `coalesce(sales_owner_id, created_by)=auth.uid()`）、completed 时 `order_modify_approved` 判定并 `consume_order_modify`、可选版本乐观锁、`write_audit`（action `order.itinerary_from_route`，meta 含 `source=create|reset`、`previousDayCount`、`previousItemCount`）；加参前先 `DROP FUNCTION IF EXISTS public.copy_route_itinerary_to_order(uuid, uuid);` 再建新签名，避免重载与 PostgREST 命名调用歧义。
+4. 修 3 处既有 e2e 夹具，不回退契约；修完 `orders-flow` 与 `business-flows` 全绿。
+
+**P1（M3 内，本次实施）**
+
+5. 两处建单入口远程搜索 + `value=routeId` + `snapshot:` 哨兵 + 四个写入点（`order-form-modal.vue`、`views/orders/create/index.vue`），以及 `order-itinerary-section.vue` 的模板导入/重置/另存/差异横幅。
+6. `replace_order_itinerary` 接审批放行/消费；新增 reset RPC 同口径（同 RPC 内完成锁行、审批判定、写入、消费）。
+7. 另存为模板权限（仅 `route.write`）与撞名 409（或 RPC 内追加序号）。
+8. `request_order_modify` 遇未消费 approved → 409 `modify_request_already_approved`。
+9. `PAGE_ACCESS.routes` + `list_route_metrics` dataScope + 复选框/批量条门禁。
+
+**P2（M5 前）**
+
+10. `run_worker_first` 与 `security-headers.test.ts` 同批改；11. 新建 `public/robots.txt`；12. 不计数校验入口；13. `share_links` 软删宿主可撤销；14. 图片代理 `entity_type` 白名单 + 合同附件 ID → 404 用例；15. `complete_tenant_attachment` 权限检查挪到 stored 短路之前（保留「已 stored 且有写权限 → 幂等 success」）；16. 分享页联系人只取公司 settings 公开信息、订单 cancelled 分享 404（M5 落实并测试）。
+
+**P3（M4 前定稿）**
+
+17. `headObject` 扩 contentType（两个存储实现）；18. DB 层 maxPerEntity 兜底；19. 孤儿清理归属（删天/覆盖保存/删线路/换封面）；20. `rekeyDay` 上传时机（先保存天再传图或临时键持久化）。
+
+### 8.3 owner 最终口径摘要
+
+- 订单 `cancelled` 后分享链接返回 404（resolve 判订单状态，cancelled → 404；不默默留 200；写入设计与 M5 测试预期）。
+- 分享页「联系我们」只取公司 settings 的公开联系方式，绝不展示销售个人手机号。
+- 沿用已定：无访问码、不强制过期、只统计访问次数（`view_count` / `last_viewed_at`，60 秒节流）、不做登录/微信授权。
+- 同时采纳发散细节：筛选类下拉保留 `fetchAllPages`（`fetchAllPagesDetailed`）；建单/编辑线路选择器走 keyword 远程搜索 + `value=routeId` + `snapshot:<name>` 哨兵；分享页走独立 `share.html` + Worker 承接 `/s/*`。
 
 ---
 

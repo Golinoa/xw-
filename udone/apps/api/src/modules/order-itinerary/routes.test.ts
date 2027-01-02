@@ -321,3 +321,190 @@ describe('PUT /api/orders/:orderId/itinerary', () => {
     expect(captured).toEqual([]);
   });
 });
+
+describe('M3 itinerary ↔ route template endpoints', () => {
+  const ROUTE_ID = '33333333-3333-4333-8333-333333333333';
+
+  it('imports from a route template via the reset RPC and returns insertedCount', async () => {
+    const captured = stubRest([
+      { match: 'rpc/reset_order_itinerary_from_route', rows: 3 },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/from-route`,
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ routeId: ROUTE_ID }) },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ insertedCount: 3 });
+    expect(captured[0]?.body).toEqual({
+      requested_order_id: ORDER_ID,
+      requested_route_id: ROUTE_ID,
+      requested_expected_version: null,
+    });
+  });
+
+  it('resets from a route template with expectedVersion', async () => {
+    const captured = stubRest([
+      { match: 'rpc/reset_order_itinerary_from_route', rows: 2 },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/reset-from-route`,
+      {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ routeId: ROUTE_ID, expectedVersion: 4 }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ insertedCount: 2 });
+    expect(captured[0]?.body).toEqual({
+      requested_order_id: ORDER_ID,
+      requested_route_id: ROUTE_ID,
+      requested_expected_version: 4,
+    });
+  });
+
+  it('maps route_not_available to 409 ROUTE_NOT_AVAILABLE', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw Object.assign(new Error('Supabase request failed'), {
+          status: 409,
+          upstream: { code: '23503', message: 'route_not_available' },
+        });
+      }),
+    );
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/from-route`,
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ routeId: ROUTE_ID }) },
+      env,
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'ROUTE_NOT_AVAILABLE' });
+  });
+
+  it('saves the order itinerary as a new route template', async () => {
+    const savedRouteId = '44444444-4444-4444-8444-444444444444';
+    const captured = stubRest([
+      { match: 'rpc/save_order_itinerary_as_route', rows: savedRouteId },
+      {
+        match: `routes?id=eq.${savedRouteId}`,
+        rows: [{ id: savedRouteId, name: '新模板' }],
+      },
+    ]);
+    const writerWithRoute: AuthContext = {
+      ...writerIdentity,
+      permissions: ['order.read', 'order.write', 'route.write'],
+    };
+    const { testApp, env } = setup(writerWithRoute);
+
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/save-as-route`,
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ name: '新模板' }) },
+      env,
+    );
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ routeId: savedRouteId, name: '新模板' });
+    expect(captured[0]?.body).toMatchObject({
+      requested_order_id: ORDER_ID,
+      requested_route_name: '新模板',
+    });
+  });
+
+  it('refuses save-as-route without route.write', async () => {
+    stubRest([{ match: 'rpc/save_order_itinerary_as_route', rows: null }]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/save-as-route`,
+      { method: 'POST', headers: authHeaders, body: JSON.stringify({ name: '新模板' }) },
+      env,
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('returns the diff between the order itinerary and its source template', async () => {
+    stubRest([
+      { match: `orders?id=eq.${ORDER_ID}`, rows: [{ id: ORDER_ID, route_name: '云南六日游' }] },
+      {
+        match: `order_itinerary_days?order_id=eq.${ORDER_ID}`,
+        rows: [
+          {
+            id: DAY_ID,
+            day_index: 1,
+            travel_date: null,
+            title: '抵达昆明',
+            summary: null,
+            description: '抵达昆明',
+            accommodation: null,
+            meals: null,
+            transport: null,
+            note: null,
+            source_route_id: ROUTE_ID,
+            source_route_version: 1,
+            source_day_index: 1,
+          },
+        ],
+      },
+      { match: `order_itinerary_items?order_id=eq.${ORDER_ID}`, rows: [] },
+      {
+        match: `routes?id=eq.${ROUTE_ID}`,
+        rows: [{ id: ROUTE_ID, name: '云南六日游', itinerary_version: 2, deleted_at: null }],
+      },
+      {
+        match: `route_itinerary_days?route_id=eq.${ROUTE_ID}`,
+        rows: [
+          {
+            id: '55555555-5555-4555-8555-555555555555',
+            day_index: 1,
+            title: '抵达昆明',
+            summary: null,
+            description: '抵达昆明',
+            accommodation: null,
+            meals: null,
+            transport: null,
+            note: null,
+          },
+        ],
+      },
+      { match: `route_itinerary_items?route_id=eq.${ROUTE_ID}`, rows: [] },
+    ]);
+    const { testApp, env } = setup();
+
+    const response = await testApp.request(
+      `/api/orders/${ORDER_ID}/itinerary/diff`,
+      { headers: authHeaders },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      hasSource: boolean;
+      templateUpdated: boolean;
+      summary: { unchanged: number };
+      days: Array<{ status: string }>;
+    };
+    expect(body).toMatchObject({
+      hasSource: true,
+      routeName: '云南六日游',
+      sourceRouteVersion: 1,
+      templateVersion: 2,
+      templateUpdated: true,
+      summary: { added: 0, removed: 0, changed: 0, unchanged: 1 },
+      days: [{ status: 'unchanged' }],
+    });
+  });
+});

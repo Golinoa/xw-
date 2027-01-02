@@ -234,7 +234,7 @@ function companySettingsStub() {
       approvalRules: { minApprovalSteps: 2, selfApproval: false },
       attachmentPolicy: {
         allowedTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
-        maxBytes: 26_214_400,
+        maxBytes: 15 * 1024 * 1024,
         maxPerEntity: 10,
       },
       businessDictionary: [],
@@ -271,7 +271,7 @@ async function installOrderStubs(page: Page, stubs: OrderStubs): Promise<void> {
       return;
     }
     if (path.endsWith('/itinerary')) {
-      await fulfillJson(route, { days: [] });
+      await fulfillJson(route, { days: [], items: [] });
       return;
     }
     if (/\/api\/orders\/[^/]+$/.test(path)) {
@@ -917,6 +917,25 @@ async function fillSettleDate(page: Page, iso: string): Promise<void> {
   // 用 .ant-picker-input 的 first() 会点到筛选框，付款日期始终为空（提交被挡「请选择结算月份」）。
   const input = page.locator('input#settle-date');
   await input.click();
+  const [targetYear, targetMonth] = iso.split('-').map(Number) as [number, number];
+  // 面板默认停在当前月份：按目标年月翻月，避免跨月/跨年后日期格不在当前面板里。
+  for (let step = 0; step < 36; step += 1) {
+    const header = await page
+      .locator('.ant-picker-dropdown:visible .ant-picker-header-view')
+      .first()
+      .innerText();
+    const match = /(\d{4})\D+(\d{1,2})/.exec(header);
+    if (!match) break;
+    const currentYear = Number(match[1]);
+    const currentMonth = Number(match[2]);
+    if (currentYear === targetYear && currentMonth === targetMonth) break;
+    const delta = (currentYear - targetYear) * 12 + (currentMonth - targetMonth);
+    const nav =
+      delta > 0
+        ? page.locator('.ant-picker-dropdown:visible .ant-picker-header-prev-btn').first()
+        : page.locator('.ant-picker-dropdown:visible .ant-picker-header-next-btn').first();
+    await nav.click();
+  }
   // 直接点面板里的日期格：先 fill 再 Enter 会把面板关掉，随后的格子定位只在隐藏 DOM 里。
   await page.locator(`.ant-picker-dropdown:visible td.ant-picker-cell[title="${iso}"]`).first().click();
   await expect(input).toHaveValue(iso);

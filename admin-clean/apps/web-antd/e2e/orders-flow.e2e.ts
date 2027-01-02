@@ -228,7 +228,7 @@ async function installOrderStubs(page: Page, initial: OrderDetail) {
       );
     }
     if (method === 'GET' && /\/api\/orders\/[^/]+\/itinerary$/.test(path)) {
-      return fulfillJson(route, listOrderItineraryResponseSchema.parse({ days: [] }));
+      return fulfillJson(route, listOrderItineraryResponseSchema.parse({ days: [], items: [] }));
     }
     if (method === 'GET' && /\/api\/orders\/[^/]+$/.test(path)) {
       return fulfillJson(route, orderResponseSchema.parse({ order: state.order }));
@@ -512,6 +512,7 @@ test('新建订单：摘要按 §4 口径显示利润/毛利率/客单价，提�
     receivables: [{ amount: 7500, feeCategory: 'total', name: '团费' }],
     remark: null,
     returnDate: '2026-12-02',
+    routeId: null,
     routeName: '千岛湖两日游',
   });
   // 写端点必须带幂等键：服务端靠它识别重复提交（网络重试、双击提交）。

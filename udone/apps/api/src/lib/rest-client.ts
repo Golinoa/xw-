@@ -48,8 +48,11 @@ export class RestMissingResourceError extends RestRequestError {
 
 /** A unique-constraint violation, reported either as 409 or as Postgres code 23505. */
 export class RestConflictError extends RestRequestError {
-  constructor(message = 'Resource conflict') {
-    super(409, message);
+  constructor(
+    message = 'Resource conflict',
+    upstream?: { code?: string; message?: string; hint?: string },
+  ) {
+    super(409, message, upstream);
     this.name = 'RestConflictError';
   }
 }
@@ -218,7 +221,11 @@ export function createRestClient(
     if (!response.ok && !allowedStatuses.includes(response.status)) {
       const payload: unknown = await response.json().catch(() => null);
       if (response.status === 409 || isUniqueViolation(payload)) {
-        throw new RestConflictError();
+        const conflictUpstream = upstreamErrorOf(payload);
+        throw new RestConflictError(
+          conflictUpstream.message ?? 'Resource conflict',
+          conflictUpstream,
+        );
       }
       if (response.status === 404 || isMissingResource(payload)) {
         // path 里已经带了 `rpc/xxx` 或表名，正是排查时最需要的那一条信息。
