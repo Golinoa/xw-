@@ -16,7 +16,7 @@ binding = "CF_VERSION_METADATA"
 directory = "../admin-clean/apps/web-antd/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/.well-known/*"]
+run_worker_first = ["/api/*", "/.well-known/*", "/s/*"]
 
 # Workers Logs. Inherited by every named environment above; without it a
 # production incident leaves no request-level trace to read.

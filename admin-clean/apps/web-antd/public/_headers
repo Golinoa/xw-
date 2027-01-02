@@ -12,3 +12,9 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
+
+# 公开分享页独立入口：只对 share.html 加 noindex / no-store（Worker /s/* 响应同样设置）。
+# 不并入上面 /* 的全局规则，避免破坏 _headers 与 API SECURITY_HEADERS 的强制相等断言。
+/share.html
+  Cache-Control: private, no-store
+  X-Robots-Tag: noindex, nofollow

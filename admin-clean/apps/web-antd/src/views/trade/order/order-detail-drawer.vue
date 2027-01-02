@@ -22,6 +22,7 @@ import { useAuthStore } from '#/store';
 
 import AttachmentPanel from '../../finance/attachment-panel.vue';
 import FinanceApplicationFormModal from '../../finance/finance-application-form-modal.vue';
+import ShareLinkModal from '../share/share-link-modal.vue';
 import { fetchAllPagesDetailed, lookupTruncatedMessageKey, partialItemsOf } from './lookup-options';
 import {
   availableOrderActions,
@@ -61,6 +62,7 @@ const emit = defineEmits<{
 
 const authStore = useAuthStore();
 const ownershipOpen = ref(false);
+const shareOpen = ref(false);
 const arrangementOpen = ref(false);
 const arrangementPayable = ref<null | OrderPayable>(null);
 const detail = ref<null | OrderDetail>(null);
@@ -653,6 +655,13 @@ const financeRows = computed(() => {
     <template #extra>
       <Space v-if="detail" wrap>
         <Button
+          v-if="canWrite && detail.status !== 'cancelled'"
+          data-testid="detail-share-button"
+          @click="shareOpen = true"
+        >
+          {{ $t('business-resources.share.orderTitle') }}
+        </Button>
+        <Button
           v-if="canWrite"
           :disabled="!editable"
           data-testid="detail-edit-button"
@@ -1142,6 +1151,13 @@ const financeRows = computed(() => {
     v-model:open="applicationOpen"
     :target="applicationTarget"
     @created="onApplicationCreated"
+  />
+
+  <ShareLinkModal
+    v-model:open="shareOpen"
+    :entity-id="detail?.id ?? ''"
+    :entity-name="detail?.routeName"
+    entity-type="order"
   />
 </template>
 

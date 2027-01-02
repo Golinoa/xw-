@@ -38,7 +38,7 @@ describe('Worker deployment configuration', () => {
 
     expect(config).toContain('main = "apps/api/src/index.ts"');
     expect(config).toContain(`directory = "${FRONTEND_DIST}"`);
-    expect(config).toContain('run_worker_first = ["/api/*", "/.well-known/*"]');
+    expect(config).toContain('run_worker_first = ["/api/*", "/.well-known/*", "/s/*"]');
     expect(config).toContain('[version_metadata]');
     expect(config).toContain('binding = "CF_VERSION_METADATA"');
     expect(config).not.toMatch(/ATTACHMENTS|r2_buckets|R2_OPTIONAL/i);

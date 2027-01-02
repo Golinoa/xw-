@@ -41,6 +41,7 @@ export * from './regions';
 export * from './reports';
 export * from './routes';
 export * from './settlements';
+export * from './share-links';
 export * from './suppliers';
 export * from './tour-routes';
 export * from './tenant-attachments';

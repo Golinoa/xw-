@@ -159,7 +159,7 @@ public.orders (订单，已有；不加 route_id)
 |---|---|---|---|
 | `id` | uuid | PK | |
 | `organization_id` | uuid | NOT NULL → `organizations(id)` | |
-| `token` | text | NOT NULL UNIQUE, CHECK `length(token) = 43` | 32 字节随机 base64url（去 `=`），不可枚举 |
+| `token` | text | NOT NULL UNIQUE, CHECK `length(token) = 43` | **按现有实现对齐**：两段 uuid 去连字符拼接后截 43 位小写十六进制（约 172 bit 熵，不可枚举）；不是 base64url，DB 生成与契约正则统一为 `^[0-9a-f]{43}$` |
 | `entity_type` | text | CHECK IN (`route`,`order`) | 分享范围 |
 | `entity_id` | uuid | NOT NULL | 线路 id 或订单 id（多态，RPC 校验宿主） |
 | `options` | jsonb | NOT NULL DEFAULT `'{}'`，CHECK 为 object | `{showPrice, showContact, showImages, showDescriptions}`，RPC 校验键集合 |
@@ -286,7 +286,7 @@ public.orders (订单，已有；不加 route_id)
 
 ### 4.2 对外分享链接（按 owner 决策 3 重写）
 
-**网址形式**：`https://app.example.com/s/<token>`，token 43 字符 base64url，不可枚举；分享页走**独立轻量入口 `share.html`**（不挂后台 SPA bundle），由 Worker 在 `run_worker_first` 承接 `/s/*` 并用 `ASSETS.fetch('/share.html')` 返回，不要求登录。
+**网址形式**：`https://app.example.com/s/<token>`，token 43 字符（按现有迁移实现为小写十六进制，约 172 bit 熵，不可枚举；契约正则 `^[0-9a-f]{43}$`）；分享页走**独立轻量入口 `share.html`**（不挂后台 SPA bundle），由 Worker 在 `run_worker_first` 承接 `/s/*` 并用 `ASSETS.fetch('/share.html')` 返回，不要求登录。
 
 **访问控制（简化）**：
 

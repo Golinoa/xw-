@@ -3,11 +3,11 @@
 
 > Migration-derived object inventory. Names are extracted from SQL declarations; this report does not infer product fields or runtime behavior.
 
-- Migration sources scanned: 141
+- Migration sources scanned: 142
 - Tables discovered: 94
-- Functions discovered: 450
+- Functions discovered: 453
 - Indexes discovered: 146
-- RLS policies discovered: 129
+- RLS policies discovered: 130
 - Triggers discovered: 17
 
 | Migration | Tables | Functions | Indexes | Policies | Triggers |
@@ -153,3 +153,4 @@
 | `20270102000002_route_itinerary_m3_scope_fix.sql` | — | `public.copy_route_itinerary_to_order`, `public.replace_order_itinerary`, `public.save_order_itinerary_as_route` | — | — | — |
 | `20270102000003_order_itinerary_days_readonly.sql` | — | — | — | — | — |
 | `20270102000004_route_attachments_m4.sql` | `public.route_itinerary_day_tombstones` | `public.actor_has_permission`, `public.create_tenant_attachment`, `public.complete_tenant_attachment`, `public.replace_route_itinerary`, `public.purge_route_day_attachments`, `public.purge_route_attachments`, `public.reorder_tenant_attachments` | — | — | — |
+| `20270103000001_share_links_m5.sql` | — | `public.share_link_host_exists`, `public.resolve_share_link`, `public.verify_share_link` | — | `share_links_select_reader` | — |

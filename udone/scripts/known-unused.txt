@@ -10,5 +10,4 @@ inviteMember  旧邀请流程：新员工账户改由 POST /api/organizations/:i
 listInvitations  旧邀请流程：页面不再展示邀请记录；保留接口用于查询历史待接受邀请。
 revokeInvitation  旧邀请流程：保留接口用于撤销历史尚未接受的邀请。
 resendInvitation  旧邀请流程：保留接口用于重发历史尚未接受的邀请。
-getRouteItinerary  线路模板行程读取：M1 仅交付后端与契约，线路行程编辑 UI（M2）尚未接入前端；保留供 M2 调用。
-replaceRouteItinerary  线路模板行程保存：M1 仅交付后端与契约，线路行程编辑 UI（M2）尚未接入前端；保留供 M2 调用。
+getPublicSharedImage  公开分享图片代理：前台 share.html 直接使用服务端裁剪 payload 里的 url 字段，源码不静态拼出该路径；接口由公开页运行时浏览器请求，属于有职责的保留端点。

@@ -128,6 +128,8 @@ export interface ApiEnvironment {
     QINIU_UPLOAD_BASE?: string;
     ALLOWED_ORIGINS?: string;
     RATE_LIMIT_PER_MINUTE?: string;
+    /** 公开分享模块独立限流桶（/api/public/shared/*），与全局 RATE_LIMIT_PER_MINUTE 分开计数。 */
+    SHARE_RATE_LIMIT_PER_MINUTE?: string;
     CF_VERSION_METADATA?: WorkerVersionMetadata;
     /** 静态资源 binding，只用于 health 读部署时盖上的 release.json。 */
     ASSETS?: Fetcher;

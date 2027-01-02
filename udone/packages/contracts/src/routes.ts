@@ -102,6 +102,17 @@ import {
   routeItineraryResponseSchema,
 } from './route-itinerary';
 import {
+  createShareLinkRequestSchema,
+  createShareLinkResponseSchema,
+  listShareLinksQuerySchema,
+  listShareLinksResponseSchema,
+  publicSharedImageParamsSchema,
+  publicSharedParamsSchema,
+  publicSharedPayloadSchema,
+  revokeShareLinkResponseSchema,
+  shareLinkParamsSchema,
+} from './share-links';
+import {
   markAllNotificationsReadResponseSchema,
   markNotificationsReadRequestSchema,
   markNotificationsReadResponseSchema,
@@ -1435,6 +1446,38 @@ export const ROUTES = {
     path: '/api/routes/:routeId/cover',
     request: setRouteCoverRequestSchema,
     response: routeCoverResponseSchema,
+  }),
+  /** 对外分享链接（M5）：鉴权内创建/列表/撤销；公开读取见 getPublicShared / getPublicSharedImage。 */
+  listShareLinks: defineRoute({
+    method: 'GET',
+    path: '/api/share-links',
+    request: listShareLinksQuerySchema,
+    response: listShareLinksResponseSchema,
+  }),
+  createShareLink: defineRoute({
+    method: 'POST',
+    path: '/api/share-links',
+    request: createShareLinkRequestSchema,
+    response: createShareLinkResponseSchema,
+  }),
+  revokeShareLink: defineRoute({
+    method: 'DELETE',
+    path: '/api/share-links/:linkId',
+    request: shareLinkParamsSchema,
+    response: revokeShareLinkResponseSchema,
+  }),
+  getPublicShared: defineRoute({
+    method: 'GET',
+    path: '/api/public/shared/:token',
+    request: publicSharedParamsSchema,
+    response: publicSharedPayloadSchema,
+  }),
+  getPublicSharedImage: defineRoute({
+    method: 'GET',
+    path: '/api/public/shared/:token/images/:attachmentId',
+    request: publicSharedImageParamsSchema,
+    // 302 到短时签名 URL，不经 respond()；契约只为路由清单与入参校验而登记。
+    response: z.unknown(),
   }),
   /**
    * 地区主数据（R-REGION-01）。四条端点合起来就是 /regions 页的整棵树：

@@ -42,7 +42,7 @@ describe('security response headers configuration', () => {
   it('routes /.well-known/* through the Worker so security.txt is not shadowed by the SPA', async () => {
     const config = await readFile(resolve(process.cwd(), 'wrangler.toml'), 'utf8');
 
-    expect(config).toContain('run_worker_first = ["/api/*", "/.well-known/*"]');
+    expect(config).toContain('run_worker_first = ["/api/*", "/.well-known/*", "/s/*"]');
   });
 
   it('serves security.txt from the Worker entry with security headers', async () => {

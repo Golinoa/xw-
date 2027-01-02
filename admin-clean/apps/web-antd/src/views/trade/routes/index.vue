@@ -28,6 +28,7 @@ import {
 } from '#/views/trade/order/lookup-options';
 
 import { regionNameChoices } from '../../regions/regions-display';
+import ShareLinkModal from '../share/share-link-modal.vue';
 import {
   distinctValues,
   filterRoutes,
@@ -91,6 +92,8 @@ const form = reactive({
  */
 const itineraryOpen = ref(false);
 const itineraryRoute = ref<null | TourRoute>(null);
+const shareOpen = ref(false);
+const shareRoute = ref<null | TourRoute>(null);
 
 const statsOpen = ref(false);
 const statsLoading = ref(false);
@@ -402,6 +405,11 @@ function openCreate() {
 function openItinerary(route: TourRoute) {
   itineraryRoute.value = route;
   itineraryOpen.value = true;
+}
+
+function openShare(route: TourRoute) {
+  shareRoute.value = route;
+  shareOpen.value = true;
 }
 
 /** 行程保存后重拉列表：操作列的天数徽标读的是 listRoutes 的行程计数。 */
@@ -893,6 +901,14 @@ onMounted(() => {
                     <template v-if="canWrite">
                       <button
                         class="btn btn-sm btn-light"
+                        data-testid="route-share-open"
+                        type="button"
+                        @click="openShare(route)"
+                      >
+                        {{ $t('business-resources.routes.share') }}
+                      </button>
+                      <button
+                        class="btn btn-sm btn-light"
                         type="button"
                         @click="openEdit(route)"
                       >
@@ -1351,6 +1367,13 @@ onMounted(() => {
       :can-write="canWrite"
       :route="itineraryRoute"
       @saved="onItinerarySaved"
+    />
+
+    <ShareLinkModal
+      v-model:open="shareOpen"
+      :entity-id="shareRoute?.id ?? ''"
+      :entity-name="shareRoute?.name"
+      entity-type="route"
     />
   </div>
 </template>

@@ -15,6 +15,18 @@ export default defineConfig(async () => {
   return {
     application: {},
     vite: {
+      build: {
+        /**
+         * 多页入口：后台 SPA 仍走 index.html；对外分享页走独立 share.html
+         * （M5 / H8：不挂后台 SPA bundle，Worker 在 /s/* 用 ASSETS.fetch('/share.html') 返回）。
+         */
+        rolldownOptions: {
+          input: {
+            index: fileURLToPath(new URL('index.html', import.meta.url)),
+            share: fileURLToPath(new URL('share.html', import.meta.url)),
+          },
+        },
+      },
       resolve: {
         alias: {
           '@erp/contracts': contractsEntry,

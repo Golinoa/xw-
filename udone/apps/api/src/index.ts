@@ -8,6 +8,7 @@ import { securityHeaders } from './middleware/security-headers';
 import type { ApiEnvironment } from './middleware/auth';
 import { healthRoutes } from './routes/health';
 import { securityTxtResponse } from './routes/security-txt';
+import { sharePageResponse } from './routes/share-page';
 import { organizationRoutes } from './routes/organizations';
 import { memberRoutes } from './modules/members/routes';
 import { profileRoutes } from './modules/profile/routes';
@@ -28,6 +29,8 @@ import { supplierRoutes } from './modules/suppliers/routes';
 import { routeRoutes } from './modules/routes/routes';
 import { routeItineraryRoutes } from './modules/route-itinerary/routes';
 import { routeImageRoutes } from './modules/route-images/routes';
+import { shareLinkRoutes } from './modules/share-links/routes';
+import { publicShareRoutes } from './modules/public-share/routes';
 import { regionRoutes } from './modules/regions/routes';
 import { productCategoryRoutes } from './modules/product-categories/routes';
 import { settlementRoutes } from './modules/settlements/routes';
@@ -102,6 +105,9 @@ app.route('/', routeRoutes);
 app.route('/', routeItineraryRoutes);
 // 线路封面与行程图片同属线路子资源：挂在同一前缀下，路径 /api/routes/:routeId/cover。
 app.route('/', routeImageRoutes);
+// 对外分享（M5）：鉴权内的分享链接管理 + 无鉴权的公开只读 API（独立限流桶）。
+app.route('/', shareLinkRoutes);
+app.route('/', publicShareRoutes);
 // 地区挂在路线之后：地区是线路的基础资料（线路的 region 列直接引用地区名），
 // 挂载顺序与依赖顺序一致。它的路径只有 /api/regions 与 /api/regions/:regionId，
 // 没有固定子路径，所以不存在被 :regionId 吃掉的注册顺序问题。
@@ -185,10 +191,19 @@ const worker: typeof app & {
    * route-parity 会把它当成未声明端点），在入口按路径直接应答；响应头与
    * securityHeaders 中间件共用同一组常量。
    */
-  fetch: (request: Request, env?: ApiEnvironment['Bindings'], executionCtx?: ExecutionContext) =>
-    new URL(request.url).pathname === '/.well-known/security.txt'
-      ? securityTxtResponse()
-      : honoFetch(request, env, executionCtx),
+  fetch: async (
+    request: Request,
+    env?: ApiEnvironment['Bindings'],
+    executionCtx?: ExecutionContext,
+  ) => {
+    if (new URL(request.url).pathname === '/.well-known/security.txt') {
+      return securityTxtResponse();
+    }
+    // 公开分享页：/s/<token> 走独立 share.html（Worker 在 run_worker_first 中承接）。
+    const sharePage = await sharePageResponse(request, env);
+    if (sharePage) return sharePage;
+    return honoFetch(request, env, executionCtx);
+  },
   scheduled: async (_controller: unknown, env: ApiEnvironment['Bindings']) => {
     await runScheduledDispatch(env);
     // 每日首页提醒：按岗位写站内通知（函数内部按天幂等，多跑几次不会重复）。
